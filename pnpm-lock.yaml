@@ -183,12 +183,39 @@ settings:
 
 catalogs:
   default:
+    '@hyperframes/player':
+      specifier: 0.9.97
+      version: 0.9.97
+    '@hyperframes/sdk':
+      specifier: 0.9.97
+      version: 0.9.97
+    '@types/node':
+      specifier: ^26.6.11
+      version: 26.6.11
+    fflate:
+      specifier: ^0.8.2
+      version: 0.8.3
+    modelbay:
+      specifier: 0.6.0
+      version: 0.6.0
+    sharp:
+      specifier: ^0.35.5
+      version: 0.35.5
+    tsx:
+      specifier: ^4.23.15
+      version: 4.23.15
+    typescript:
+      specifier: ^7.0.2
+      version: 7.0.2
     vite:
       specifier: npm:@voidzero-dev/vite-plus-core@8.3.8001
       version: 8.3.8001
     vite-plus:
       specifier: 1.8.0
       version: 1.8.0
+    y-websocket:
+      specifier: ^3.1.0
+      version: 3.1.0
     yjs:
       specifier: ^13.6.33
       version: 13.6.33
@@ -225,7 +252,7 @@ importers:
         specifier: 1.65.1
         version: 1.65.1
       '@types/node':
-        specifier: ^26.6.11
+        specifier: 'catalog:'
         version: 26.6.11
       '@vitest/coverage-v8':
         specifier: 5.1.1
@@ -237,7 +264,7 @@ importers:
         specifier: 0.50.1
         version: 0.50.1(supports-color@7.2.0)
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
       vite:
         specifier: 'catalog:'
@@ -252,7 +279,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/protocol
       '@types/node':
-        specifier: ^26.6.11
+        specifier: 'catalog:'
         version: 26.6.11
       electron:
         specifier: ^45.5.0
@@ -264,10 +291,10 @@ importers:
         specifier: ^6.8.11
         version: 6.8.11(supports-color@7.2.0)
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
       vite-plus:
         specifier: 'catalog:'
@@ -282,13 +309,13 @@ importers:
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.22)
       '@hyperframes/player':
-        specifier: 0.9.97
+        specifier: 'catalog:'
         version: 0.9.97(@types/node@26.6.11)
       '@hyperframes/producer':
         specifier: 0.9.97
         version: 0.9.97(@types/node@26.6.11)
       '@hyperframes/sdk':
-        specifier: 0.9.97
+        specifier: 'catalog:'
         version: 0.9.97(@types/node@26.6.11)
       '@plein/canonical':
         specifier: workspace:*
@@ -324,7 +351,7 @@ importers:
         specifier: ^0.45.4
         version: 0.45.4(@types/better-sqlite3@9.6.0)(better-sqlite3@13.2.0)(kysely@0.29.9)
       fflate:
-        specifier: ^0.8.2
+        specifier: 'catalog:'
         version: 0.8.3
       gsap:
         specifier: 3.15.1
@@ -342,7 +369,7 @@ importers:
         specifier: ^7.8.6
         version: 7.8.6
       sharp:
-        specifier: ^0.35.5
+        specifier: 'catalog:'
         version: 0.35.5(@types/node@26.6.11)
       undici:
         specifier: 8.13.1
@@ -364,7 +391,7 @@ importers:
         specifier: ^9.6.0
         version: 9.6.0
       '@types/node':
-        specifier: ^26.6.11
+        specifier: 'catalog:'
         version: 26.6.11
       '@types/semver':
         specifier: ^7.8.0
@@ -376,16 +403,16 @@ importers:
         specifier: ^0.31.11
         version: 0.31.11
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
       vite-plus:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@26.6.11)(@vitest/coverage-v8@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(playwright@1.65.1)(tsx@4.23.15)(typescript@7.0.2)
       y-websocket:
-        specifier: ^3.1.0
+        specifier: 'catalog:'
         version: 3.1.0(yjs@13.6.33)
 
   apps/web:
@@ -412,10 +439,10 @@ importers:
         specifier: 10.0.0
         version: 10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       '@hyperframes/player':
-        specifier: 0.9.97
+        specifier: 'catalog:'
         version: 0.9.97(@types/node@26.6.11)
       '@hyperframes/sdk':
-        specifier: 0.9.97
+        specifier: 'catalog:'
         version: 0.9.97(@types/node@26.6.11)
       '@plein/canvas-core':
         specifier: workspace:*
@@ -445,7 +472,7 @@ importers:
         specifier: ^2.1.1
         version: 2.1.1
       fflate:
-        specifier: ^0.8.2
+        specifier: 'catalog:'
         version: 0.8.3
       jassub:
         specifier: 2.5.38
@@ -484,7 +511,7 @@ importers:
         specifier: ^9.0.12
         version: 9.0.12(yjs@13.6.33)
       y-websocket:
-        specifier: ^3.1.0
+        specifier: 'catalog:'
         version: 3.1.0(yjs@13.6.33)
       yjs:
         specifier: 'catalog:'
@@ -524,7 +551,7 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
       vite:
         specifier: 'catalog:'
@@ -536,7 +563,7 @@ importers:
   packages/canonical:
     devDependencies:
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   packages/canvas-core:
@@ -555,7 +582,7 @@ importers:
         specifier: ^4.0.0
         version: 4.0.0
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   packages/capabilities:
@@ -577,7 +604,7 @@ importers:
         version: 4.6.7
     devDependencies:
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   packages/doc:
@@ -593,13 +620,13 @@ importers:
         version: 13.6.33
     devDependencies:
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   packages/flow:
     devDependencies:
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   packages/nodes:
@@ -612,20 +639,20 @@ importers:
         version: 4.6.7
     devDependencies:
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   packages/plugin-sdk:
     dependencies:
       modelbay:
-        specifier: 0.6.0
+        specifier: 'catalog:'
         version: 0.6.0(@volcengine/tos-sdk@2.9.1(supports-color@7.2.0))(sharp@0.35.5(@types/node@26.6.11))(ws@8.23.0)(zod@4.6.7)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   packages/protocol:
@@ -638,7 +665,7 @@ importers:
         version: 4.6.7
     devDependencies:
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   packages/providers:
@@ -650,20 +677,20 @@ importers:
         specifier: ^2.9.1
         version: 2.9.1(supports-color@7.2.0)
       modelbay:
-        specifier: 0.6.0
+        specifier: 'catalog:'
         version: 0.6.0(@volcengine/tos-sdk@2.9.1(supports-color@7.2.0))(sharp@0.35.5(@types/node@26.6.11))(ws@8.23.0)(zod@4.6.7)
       sharp:
-        specifier: ^0.35.5
+        specifier: 'catalog:'
         version: 0.35.5(@types/node@26.6.11)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: ^26.6.11
+        specifier: 'catalog:'
         version: 26.6.11
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
 packages:

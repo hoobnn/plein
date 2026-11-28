@@ -11,7 +11,7 @@
     "typecheck": "tsc -p ."
   },
   "devDependencies": {
-    "typescript": "^7.0.2"
+    "typescript": "catalog:"
   },
   "dependencies": {
     "@plein/plugin-sdk": "workspace:*",

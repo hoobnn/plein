@@ -20,6 +20,15 @@ catalog:
   # 跨包共用的依赖固定单版本：yjs 多实例会破坏 instanceof 判断，zod 供协议与能力层共用
   yjs: ^13.6.33
   zod: 4.6.7
+  "@hyperframes/player": 0.9.97
+  "@hyperframes/sdk": 0.9.97
+  "@types/node": ^26.6.11
+  fflate: ^0.8.2
+  modelbay: 0.6.0
+  sharp: ^0.35.5
+  tsx: ^4.23.15
+  typescript: ^7.0.2
+  y-websocket: ^3.1.0
 overrides:
   vite@*: "catalog:"
   # @volcengine/tos-sdk 把 axios 锁在 ^0.21.1，0.21.4 带 10 项 high 漏洞；0.x 分支的修复版为 >=0.32.0
