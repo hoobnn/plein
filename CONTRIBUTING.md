@@ -132,9 +132,9 @@ apps/server/src
 
 ### 结构调整约定
 
-下面几条是改结构时共同遵守的约定，来源与背景见[架构调整方案](docs/plan/architecture-refactor-plan.md)。
+跨应用功能先在拥有数据或规则的包确定公开契约。Web 编辑器、服务端执行和集成测试可以按这个契约并行开发。修改保存格式或平台调用身份时，先固定一份可重新读取的旧样本。模块的修改入口和现行检查见[架构治理台账](docs/plan/architecture-governance.md)，早期方案的取舍见[架构调整方案](docs/plan/architecture-refactor-plan.md)。
 
-- **元素类型注册**：新增节点类型只在 `packages/nodes` 声明；需要专门的打开行为或编辑器时，在前端节点注册表登记（注册表由方案 A2 建立，未建立前沿用现有分发处）。不要新增 `ElementKind`，除非是新的媒体类元素。
+- **元素类型注册**：新增节点类型只在 `packages/nodes` 声明；需要专门的打开行为或编辑器时，在 `apps/web/src/canvas/node-registry.tsx` 登记。不要新增 `ElementKind`，除非是新的媒体类元素。
 - **能力审批**：能力的副作用等级用 `effect` 声明；不要在 `apps/server/src/agent/tools.ts` 或 `approvals.ts` 里按能力名加特判。
 - **路由顺序**：路径形状互相覆盖的路由要有专门的回归用例，见 `apps/server/src/media-index/route-order.test.ts`。
 - **数据访问**：Drizzle 查询放在存储模块（`store.ts` / `*-store.ts` / `storage/` 目录）；路由文件里不直接写库。检查用例见 `apps/server/src/storage/data-access.test.ts`，它扫全部路由文件（`routes.ts` 与 `*-routes.ts`）：出现 Drizzle import，或 `db.` / `tx.` 后接数据库入口（`query`、`run`、`all`、`get`、`values`、`execute`、`prepare`、`transaction`、`select`、`insert`、`update`、`delete`、`$client`）就失败——读操作同样算直连，路由自己拼查询一样要把表结构漏出去。确需例外时写进该文件的 `ALLOWED` 并写明理由。
