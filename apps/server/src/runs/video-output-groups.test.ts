@@ -1,7 +1,6 @@
 import { adoptResult, connect, currentResult } from '@plein/doc'
 import { mockProvider } from '@plein/providers'
-import { solidPng } from '../../../../packages/providers/src/mock/media'
-import { MOCK_WEBM_BASE64 } from '../../../../packages/providers/src/mock/video-fixture'
+import { solidPng, MOCK_WEBM_BASE64 } from '@plein/providers/testing'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { addNode, bootServer, createCanvas, mockSettings } from '../testing'
 

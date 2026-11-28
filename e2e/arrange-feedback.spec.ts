@@ -1,7 +1,7 @@
 import { expect, type Page, test } from './fixtures'
 import { newProject, waitEngine } from './canvas'
 
-type Engine = import('../packages/canvas-core/src/engine').Engine
+type Engine = import('@plein/canvas-core').Engine
 const pageErrors = new WeakMap<Page, string[]>()
 test.beforeEach(({ page }) => {
   const errors: string[] = []

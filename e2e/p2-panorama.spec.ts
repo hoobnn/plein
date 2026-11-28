@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixtures'
-import type { LibraryItem } from '../packages/protocol/src'
+import type { LibraryItem } from '@plein/protocol'
 import { newProject } from './canvas'
 import { openLibraryPanel } from './library-ui'
 

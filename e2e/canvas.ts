@@ -1,7 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test'
-import type { ProductionRecord } from '../packages/doc/src/domain/production'
-import type { DeliveryRecord } from '../packages/doc/src/domain/delivery'
-import type { NodeResult } from '../packages/doc/src/types'
+import type { ProductionRecord, DeliveryRecord, NodeResult } from '@plein/doc'
 
 /** e2e 构建在 window 上暴露的只读入口（见 apps/web/src/canvas/CanvasView.tsx），这里只声明用到的部分 */
 interface RawElement {

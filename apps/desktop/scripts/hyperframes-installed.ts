@@ -1,30 +1,20 @@
 /** Installed acceptance app only. Seed through the public Yjs protocol and exercise real UI/export. */
 import { execFileSync } from 'node:child_process'
-import { createRequire } from 'node:module'
+import { WebsocketProvider } from 'y-websocket'
+import WebSocket from 'ws'
+import { strFromU8, unzipSync } from 'fflate'
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { _electron, expect } from '@playwright/test'
-import {
-  createDoc,
-  createElement,
-  connect,
-  adoptResult,
-  currentResult,
-} from '../../../packages/doc/src/index'
+import { createDoc, createElement, connect, adoptResult, currentResult } from '@plein/doc'
 import {
   MotionParams,
   motionNode,
   sequenceNode,
   arrangeSequence,
   subtitleInputKey,
-} from '../../../packages/nodes/src/index'
+} from '@plein/nodes'
 
-const requireServer = createRequire(new URL('../../server/package.json', import.meta.url))
-const { WebsocketProvider } = await import(
-  new URL('../../server/node_modules/y-websocket/src/y-websocket.js', import.meta.url).href
-)
-const WebSocket = requireServer('ws')
-const { unzipSync, strFromU8 } = requireServer('fflate')
 const installed = resolve(process.argv[2]!)
 const evidence = resolve(process.argv[3]!)
 if (!installed.endsWith('Plein Acceptance.app') || !process.argv[3])
@@ -110,9 +100,9 @@ const launch = async () => {
   expect(runtime.packaged).toBe(true)
   expect(runtime.userData).toContain('/Plein Acceptance/hyperframes-2026-10-23')
   expect(runtime.appPath).toBe(join(resource, 'app.asar'))
-  expect(
-    await page.evaluate(() => typeof (window as unknown as { __plein?: unknown }).__plein),
-  ).toBe('undefined')
+  expect(await page.evaluate(() => typeof (globalThis as { __plein?: unknown }).__plein)).toBe(
+    'undefined',
+  )
   return { instance, page, runtime }
 }
 try {
@@ -143,13 +133,14 @@ try {
   expect(uploaded.status()).toBe(201)
   const baseAsset = await uploaded.json()
   class AuthSocket extends WebSocket {
-    constructor(url: string, protocols?: string[]) {
+    constructor(url: string | URL, protocols?: string | string[]) {
       super(url, protocols, { headers: { cookie } })
     }
   }
   const doc = createDoc()
   const sync = new WebsocketProvider(origin.replace('http:', 'ws:') + '/sync', canvasId, doc.ydoc, {
-    WebSocketPolyfill: AuthSocket,
+    // y-websocket 使用 ws 已实现的连接和事件接口，声明还要求 DOM 的 dispatchEvent。
+    WebSocketPolyfill: AuthSocket as unknown as typeof globalThis.WebSocket,
     disableBc: true,
   })
   provider = sync
@@ -453,7 +444,9 @@ try {
   evidenceData.package = {
     bytes: readFileSync(zipFile).length,
     files: names,
-    srt: names.filter((n) => n.endsWith('.srt')).map((n) => ({ name: n, text: strFromU8(zip[n]) })),
+    srt: names
+      .filter((n) => n.endsWith('.srt'))
+      .map((n) => ({ name: n, text: strFromU8(zip[n]!) })),
   }
   await editor.getByRole('button', { name: '关闭', exact: true }).click()
   evidenceData.ids = { projectId: project.id, canvasId, motionId, sequenceId }

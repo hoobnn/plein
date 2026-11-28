@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { type Browser, type CDPSession, chromium, type Page } from '@playwright/test'
-import type { CanvasElement, Edge } from '../../packages/doc/src/types'
+import type { CanvasElement, Edge } from '@plein/doc'
 import {
   createMediaFixture,
   fixtureContentHash,

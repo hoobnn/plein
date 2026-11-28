@@ -3,8 +3,7 @@ import { addResults, adoptResult } from '@plein/doc'
 import type { Canvas, MediaSourcesPage } from '@plein/protocol'
 import { expect, it } from 'vite-plus/test'
 import { addNode, bootServer, createCanvas, request, until } from '../testing'
-import { solidPng } from '../../../../packages/providers/src/mock/media'
-import { MOCK_WEBM_BASE64 } from '../../../../packages/providers/src/mock/video-fixture'
+import { solidPng, MOCK_WEBM_BASE64 } from '@plein/providers/testing'
 
 it('历史采用旧尾帧后 HTTP 封面与素材来源都认同配对主视频，撤销恢复新结果', async () => {
   const { server } = await bootServer()

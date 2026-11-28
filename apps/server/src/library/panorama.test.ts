@@ -11,7 +11,7 @@ import {
   type ProjectImportPreview,
   type ProjectImportResult,
 } from '@plein/protocol'
-import { solidPng } from '../../../../packages/providers/src/mock/media'
+import { solidPng } from '@plein/providers/testing'
 import { documentReferences } from '../media-index/references'
 import { addNode, bootServer, createCanvas, request } from '../testing'
 import type { AuthEnv } from '../auth'

@@ -12,8 +12,7 @@ import {
   type ProviderRequest,
 } from '@plein/plugin-sdk'
 import { z } from 'zod'
-import { colorOf, sineWav, solidPng } from './media'
-import { MOCK_WEBM_BASE64 } from './video-fixture'
+import { colorOf, MOCK_WEBM_BASE64, sineWav, solidPng } from './media'
 
 const ASPECT: Record<string, [number, number]> = {
   '16:9': [256, 144],

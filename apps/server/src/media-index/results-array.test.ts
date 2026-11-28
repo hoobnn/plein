@@ -2,8 +2,7 @@ import { Readable } from 'node:stream'
 import { addResults, removeResults } from '@plein/doc'
 import { expect, it } from 'vite-plus/test'
 import { addNode, bootServer, createCanvas, until } from '../testing'
-import { solidPng } from '../../../../packages/providers/src/mock/media'
-import { MOCK_WEBM_BASE64 } from '../../../../packages/providers/src/mock/video-fixture'
+import { solidPng, MOCK_WEBM_BASE64 } from '@plein/providers/testing'
 
 /**
  * 结果数组是元素映射里的子类型：逐条插删只改子数组，元素自身的键没动。

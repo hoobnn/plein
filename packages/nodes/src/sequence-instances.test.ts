@@ -11,7 +11,7 @@ import {
   duplicateElements,
   videoSegmentConflict,
   ReadOnlyDocError,
-} from '../../doc/src/index'
+} from '@plein/doc'
 import type { PortValue } from '@plein/plugin-sdk'
 import { sequenceV1Goldens } from './sequence-v1.fixture'
 import {

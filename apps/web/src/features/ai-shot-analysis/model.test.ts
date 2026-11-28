@@ -23,7 +23,7 @@ import { describeNode } from '@plein/plugin-sdk'
 import type { Catalog, JobInfo } from '@plein/protocol'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { ApiError } from '../../api/client'
-import { aiFixture } from '../../../../../packages/nodes/src/aiShotAnalysis.fixture'
+import { aiFixture } from '@plein/nodes/testing'
 import {
   aiModels,
   createScenePlan,

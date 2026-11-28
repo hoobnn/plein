@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi, beforeEach } from 'vite-plus/test'
 import { adoptResult, connect, currentResult, setParam } from '@plein/doc'
 import { MotionParams } from '@plein/nodes'
-import { MOCK_WEBM_BASE64 } from '../../../../packages/providers/src/mock/video-fixture'
+import { MOCK_WEBM_BASE64 } from '@plein/providers/testing'
 import { bootServer, createCanvas, addNode, until, tempDir, request } from '../testing'
 import { renderMotion } from './render'
 

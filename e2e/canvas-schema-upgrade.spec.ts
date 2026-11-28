@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures'
 import { newProject, waitEngine } from './canvas'
-import type { Engine } from '../packages/canvas-core/src/engine'
+import type { Engine } from '@plein/canvas-core'
 
 test('协作版本升级立即只读并跨刷新保留文档', { tag: '@core' }, async ({ page, context }) => {
   const errors: string[] = []

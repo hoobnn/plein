@@ -1,13 +1,13 @@
 import { expect, test } from 'vite-plus/test'
 import type { CanvasElement, Edge } from '@plein/doc'
-import { demoContentHash, fixtureContentHash } from '../../../../e2e/perf/fixtures'
+import { demoContentHash, fixtureContentHash } from './fixtures'
 import {
   assertCompletePerfReport,
   comparePerfReports,
   EXPECTED_METRIC_KEYS,
   PERF_FORMAT_VERSION,
   type PerfReport,
-} from '../../../../e2e/perf/report'
+} from './report'
 
 const PAN = '平移.jsMs'
 const OPEN = 'cold.firstVisiblePreviewMs'

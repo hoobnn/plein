@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import sharp from 'sharp'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, type Page, test } from './fixtures'
@@ -14,10 +14,6 @@ import {
   waitNode,
   zoomTo,
 } from './canvas'
-
-const sharp = createRequire(new URL('../apps/server/package.json', import.meta.url))(
-  'sharp',
-) as typeof import('../apps/server/node_modules/sharp').default
 
 /** 截图的中心像素：用来判断画面真的画出来了，而不只是元素在 DOM 里。 */
 async function centerRgb(png: Buffer) {

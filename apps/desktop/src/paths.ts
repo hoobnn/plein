@@ -57,7 +57,7 @@ export function serverPaths(): ServerPaths {
   if (isDev) {
     // 开发模式直接跑源码（经 tsx），改服务端代码后重启桌面端即可生效
     return {
-      entry: join(repoRoot, 'apps/desktop/scripts/dev-server.mjs'),
+      entry: join(server, 'scripts/dev-server.mjs'),
       cwd: server,
       ...media,
       subtitleFont: existing(join(repoRoot, 'apps/desktop/stage/fonts', SUBTITLE_FONT)),

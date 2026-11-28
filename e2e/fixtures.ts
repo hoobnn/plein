@@ -10,7 +10,7 @@
 import { test as base, expect } from '@playwright/test'
 import { join } from 'node:path'
 import { basePort, dataPath, portSpan } from './run-scope'
-import type { Catalog } from '../packages/protocol/src/plugins'
+import type { Catalog } from '@plein/protocol'
 import {
   pickPort,
   startWorkerServer,

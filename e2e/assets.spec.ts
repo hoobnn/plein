@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, type Page, test } from './fixtures'
-import { solidPng } from '../packages/providers/src/mock/media'
+import { solidPng } from '@plein/providers/testing'
 import {
   addNode,
   byName,

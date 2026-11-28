@@ -21,14 +21,21 @@
     "test:history-video": "node scripts/runtime.ts && vp pack && node ../../scripts/build-e2e-web.mjs && node scripts/history-video.contract.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@plein/doc": "workspace:*",
+    "@plein/nodes": "workspace:*",
     "@plein/protocol": "workspace:*",
     "@types/node": "catalog:",
+    "@types/ws": "catalog:",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
     "electron-updater": "^6.8.11",
+    "fflate": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "ws": "catalog:",
+    "y-websocket": "catalog:"
   },
   "author": "hoobnn",
   "description": "Plein 桌面端"

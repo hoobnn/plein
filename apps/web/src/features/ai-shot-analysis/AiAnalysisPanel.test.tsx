@@ -11,7 +11,7 @@ import {
 import { describeNode } from '@plein/plugin-sdk'
 import type { Catalog, JobInfo, PreparedInput } from '@plein/protocol'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
-import { aiFixture } from '../../../../../packages/nodes/src/aiShotAnalysis.fixture'
+import { aiFixture } from '@plein/nodes/testing'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { useSession } from '../../stores/session'

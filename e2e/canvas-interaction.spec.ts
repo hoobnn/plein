@@ -11,9 +11,9 @@ import {
   waitNode,
   zoomTo,
 } from './canvas'
-import { solidPng } from '../packages/providers/src/mock/media'
+import { solidPng } from '@plein/providers/testing'
 
-type Engine = import('../packages/canvas-core/src/engine').Engine
+type Engine = import('@plein/canvas-core').Engine
 
 test.describe('画布实际渲染与输入关键旅程', { tag: '@core' }, () => {
   test('长提示词放大和收起时保留选区，键盘可在原段落继续改稿', async ({ page }) => {

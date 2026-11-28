@@ -70,6 +70,8 @@ flowchart TB
 
 依赖只能自上而下，下层包不反向引用上层；`apps/*` 之间不互相 import，桌面端通过子进程和 `protocol` 里的类型与服务端、前端交互。两个应用内部的目录约定见 [CONTRIBUTING](../../CONTRIBUTING.md#代码结构)。
 
+`pnpm test:architecture` 按工作区清单及包的 `exports` 核对代码中的字面模块引用，安装时 pnpm 拒绝工作区环。图中展示产品依赖。仓库级 E2E 可以装配私有服务端的 `/config` 和 `/start`。Web、桌面验收和包测试通过各自的开发依赖使用真实目录或 `/testing` 夹具。性能工具的单测与工具放在 `e2e/perf`，由 Vitest 单独发现。
+
 当前分层的状态所有权、兼容约束及实施记录见[架构治理进度](../plan/architecture-governance.md)。下文总体架构图中的独立 Worker、Postgres、对象存储属于长期规划。
 
 ## 架构原则

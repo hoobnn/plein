@@ -1,6 +1,6 @@
 // Captured from the real schema10/sequence@1 helpers, not hand-written expected values.
 // Source evidence: test-results/creative-workbench/P11/pre-migration/manifest.json.
-import type { NewElement, Edge } from '../../doc/src/types'
+import type { NewElement, Edge } from '@plein/doc'
 import type { PortValue } from '@plein/plugin-sdk'
 export interface SequenceV1Golden {
   id: string

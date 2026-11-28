@@ -44,13 +44,24 @@
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "catalog:",
+    "@plein/canvas-core": "workspace:*",
+    "@plein/doc": "workspace:*",
+    "@plein/nodes": "workspace:*",
+    "@plein/plugin-sdk": "workspace:*",
+    "@plein/protocol": "workspace:*",
+    "@plein/providers": "workspace:*",
+    "@plein/server": "workspace:*",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "5.1.1",
+    "fflate": "catalog:",
     "husky": "^9.1.7",
     "markdownlint-cli": "0.50.1",
+    "sharp": "catalog:",
+    "tsx": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "zod": "catalog:"
   }
 }

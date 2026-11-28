@@ -1,12 +1,8 @@
 import { expect, test } from './fixtures'
-import { createRequire } from 'node:module'
-import type { Engine } from '../packages/canvas-core/src/engine'
+import sharp from 'sharp'
+import type { Engine } from '@plein/canvas-core'
 import { createMediaFixture } from './perf/fixtures'
 import { installFunctionSerialization, readMediaStats, waitEngine } from './perf/probe'
-
-const sharp = createRequire(new URL('../apps/server/package.json', import.meta.url))(
-  'sharp',
-) as typeof import('../apps/server/node_modules/sharp').default
 
 interface BufferStats {
   live: number

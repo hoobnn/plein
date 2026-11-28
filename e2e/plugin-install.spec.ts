@@ -1,13 +1,7 @@
-import { createRequire } from 'node:module'
+import { zipSync } from 'fflate'
 import { expect, test } from './fixtures'
 import { newProject } from './canvas'
 import { openCanvasSettings } from './settings-ui'
-
-const { zipSync } = createRequire(new URL('../apps/server/package.json', import.meta.url))(
-  'fflate',
-) as {
-  zipSync(files: Record<string, Uint8Array>, options: { level: number }): Uint8Array
-}
 
 const pack = (id: string, extra: Record<string, Uint8Array> = {}) =>
   Buffer.from(

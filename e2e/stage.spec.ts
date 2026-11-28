@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixtures'
-import { StageScene } from '../packages/nodes/src/stage'
+import { StageScene } from '@plein/nodes'
 import { addNode, centerOf, elements, newProject, waitEngine, zoomTo } from './canvas'
 
 // 只保留 WebGL 像素、原生滑杆及手柄命中；状态与恢复分支在相邻快速测试中验证。

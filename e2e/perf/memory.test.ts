@@ -1,6 +1,6 @@
 import type { CDPSession, Page } from '@playwright/test'
 import { afterEach, expect, test, vi } from 'vite-plus/test'
-import { measureSession, sampleHeap } from '../../../../e2e/perf/memory'
+import { measureSession, sampleHeap } from './memory'
 
 afterEach(() => vi.useRealTimers())
 
