@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { createRequire } from 'node:module'
+import { execSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { GSAP_VERSION, FONT_VERSION, HYPERFRAMES_VERSION, motionRuntimeAssets } from './runtime'
 
 describe('motion packaged font contract', () => {
@@ -22,15 +23,27 @@ describe('motion packaged font contract', () => {
 
 // Cache identities and archived source locks must describe the versions actually shipped.
 it('keeps renderer versions aligned with server and web dependency pins', () => {
-  const require = createRequire(import.meta.url)
-  const server = require('../../package.json') as { dependencies: Record<string, string> }
-  const web = require('../../../web/package.json') as { dependencies: Record<string, string> }
-  for (const name of ['@hyperframes/producer', '@hyperframes/sdk', '@hyperframes/player']) {
-    expect(server.dependencies[name]).toBe(HYPERFRAMES_VERSION)
+  const catalog = JSON.parse(
+    execSync('pnpm config get catalog --json', {
+      cwd: new URL('../../../../', import.meta.url),
+      encoding: 'utf8',
+    }),
+  ) as Record<string, string>
+  function expectPin(app: 'server' | 'web', name: string, version: string) {
+    const root = new URL(`../../../${app}/`, import.meta.url)
+    const manifest = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'))
+    const spec = manifest.dependencies[name]
+    expect(spec === 'catalog:' ? catalog[name] : spec).toBe(version)
+    const installed = JSON.parse(
+      readFileSync(new URL(`node_modules/${name}/package.json`, root), 'utf8'),
+    )
+    expect(installed.version).toBe(version)
   }
-  for (const name of ['@hyperframes/sdk', '@hyperframes/player']) {
-    expect(web.dependencies[name]).toBe(HYPERFRAMES_VERSION)
+  expectPin('server', '@hyperframes/producer', HYPERFRAMES_VERSION)
+  for (const app of ['server', 'web'] as const) {
+    expectPin(app, '@hyperframes/sdk', HYPERFRAMES_VERSION)
+    expectPin(app, '@hyperframes/player', HYPERFRAMES_VERSION)
   }
-  expect(server.dependencies.gsap).toBe(GSAP_VERSION)
-  expect(server.dependencies['@fontsource/noto-sans-sc']).toBe(FONT_VERSION)
+  expectPin('server', 'gsap', GSAP_VERSION)
+  expectPin('server', '@fontsource/noto-sans-sc', FONT_VERSION)
 })
