@@ -11,7 +11,7 @@ import type { AuthEnv } from '../auth'
 import { addNode, bootServer, createCanvas, mockModel, mockSettings } from '../testing'
 import { subtitleRoutes } from './routes'
 import * as journal from './journal'
-import { cacheParams } from '../runs/runs'
+import { cacheParams } from '../runs/cache-key'
 import { sequenceNode } from '@plein/nodes'
 import { assets, user } from '../storage/schema'
 

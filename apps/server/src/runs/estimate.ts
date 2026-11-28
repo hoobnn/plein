@@ -1,6 +1,7 @@
 import { createDoc, currentResult, SYSTEM_ORIGIN } from '@plein/doc'
 import { NodeRunError } from '../plugins/provider-protocol'
-import { type NodeRuns, runGraph } from './runs'
+import type { NodeRuns } from './runs'
+import { runGraph } from './graph'
 
 export type EstimateScope = 'node' | 'upstream' | 'downstream' | 'frame'
 /** run：一定会调用平台；maybe：只在上游重做、输入真的变了才会调用；reused：沿用现有结果 */

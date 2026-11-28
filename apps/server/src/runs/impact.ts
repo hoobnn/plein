@@ -30,7 +30,8 @@ import { newId } from '../ids'
 import { assetDuration } from '../assets/store'
 import { NodeRunError } from '../plugins/provider-protocol'
 import type { DB } from '../storage/db'
-import { type Inspection, type NodeRuns, runGraph } from './runs'
+import type { Inspection, NodeRuns } from './runs'
+import { runGraph } from './graph'
 import type { DecisionRow, JobRow } from './store'
 
 /**

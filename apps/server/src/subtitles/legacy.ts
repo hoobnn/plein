@@ -4,14 +4,14 @@ import { ProviderError } from '@plein/plugin-sdk'
 import { z } from 'zod'
 
 import type { CallRecord } from '../plugins/provider-protocol'
-import { cacheParams, contentInputs } from '../runs/runs'
+import { V2_KEY_PREFIX, cacheParams, contentInputs, v2InputKey } from '../runs/cache-key'
 import type { DB } from '../storage/db'
 import { legacySubtitleJobs } from './store'
 
 const frozenSchema = z.object({
   params: z.record(z.string(), z.unknown()),
   inputs: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))),
-  inputHash: z.string().startsWith('v2:'),
+  inputHash: z.string().startsWith(V2_KEY_PREFIX),
 })
 const doneSchema = z.object({
   state: z.literal('done'),
@@ -80,13 +80,15 @@ export function legacySubtitleRecord(
     const matches = inputEncodings.some(
       (inputs) =>
         snapshot.inputHash ===
-        `v2:${canonicalHash({
-          type: 'plein/sequence',
-          version: sequenceNode.version,
-          params: cacheParams(snapshot.params, omit?.data ?? []),
-          inputs,
-          model: { ref: model, version: modelVersion, plugin: pluginVersion },
-        })}`,
+        v2InputKey(
+          {
+            type: 'plein/sequence',
+            version: sequenceNode.version,
+            params: cacheParams(snapshot.params, omit?.data ?? []),
+            inputs,
+          },
+          { ref: model, version: modelVersion, plugin: pluginVersion },
+        ),
     )
     if (!matches) continue
     const calls = z.record(z.string(), z.unknown()).safeParse(parse(row.calls))
