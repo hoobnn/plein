@@ -9,6 +9,7 @@ test(
     const sidebar = page.locator('aside[aria-label="侧栏"]')
     await expect(sidebar).toBeVisible()
     const handle = page.getByRole('separator', { name: '调整侧栏宽度' })
+    // Chromium 的边界框包含变换后的浮点像素，持久化偏好为整数。
     const width = async () => (await sidebar.boundingBox())!.width
     const before = await width()
 
@@ -36,13 +37,13 @@ test(
     await page.mouse.move(box2!.x + box2!.width / 2 + 60, y, { steps: 4 })
     await page.keyboard.press('Escape')
     await page.mouse.up()
-    expect(await width()).toBe(widened)
+    expect(await width()).toBeCloseTo(widened, 3)
     expect(await page.evaluate(() => localStorage.getItem('plein:sidebar-width'))).toBe(stored)
 
     // 方向键微调：8px 一步并提交
     await handle.focus()
     await page.keyboard.press('ArrowRight')
-    expect(await width()).toBe(Math.round(widened) + 8)
+    expect(await width()).toBeCloseTo(Math.round(widened) + 8, 3)
     await expect
       .poll(() => page.evaluate(() => localStorage.getItem('plein:sidebar-width')))
       .toBe(String(Math.round(widened) + 8))
@@ -58,7 +59,10 @@ test(
         }),
       }))
       await page.setViewportSize({ width: target, height: 900 })
-      expect(await sample.evaluate((result) => result.width)).toBe(Math.min(target - 12, preferred))
+      expect(await sample.evaluate((result) => result.width)).toBeCloseTo(
+        Math.min(target - 12, preferred),
+        3,
+      )
       await sample.dispose()
     }
 
@@ -68,13 +72,13 @@ test(
     await waitEngine(page)
     await expect
       .poll(() => sidebar.evaluate((panel) => panel.getBoundingClientRect().width))
-      .toBe(308)
+      .toBeCloseTo(308, 3)
     expect(await page.evaluate(() => localStorage.getItem('plein:sidebar-width'))).toBe(
       String(preferred),
     )
     await page.setViewportSize({ width: 1440, height: 900 })
     await expect(sidebar).toBeVisible()
-    await expect.poll(width).toBe(preferred)
+    await expect.poll(width).toBeCloseTo(preferred, 3)
     // 库的起始位置也必须同步，否则重新开始拖动时会跳回窄屏下的宽度。
     const restored = (await handle.boundingBox())!
     const restoredX = restored.x + restored.width / 2
@@ -87,9 +91,9 @@ test(
       .poll(() => page.evaluate(() => localStorage.getItem('plein:sidebar-width')))
       .toBe(String(preferred + 16))
     await handle.dblclick()
-    await expect.poll(width).toBe(before)
+    await expect.poll(width).toBeCloseTo(before, 3)
     expect(await page.evaluate(() => localStorage.getItem('plein:sidebar-width'))).toBe(
-      String(before),
+      String(Math.round(before)),
     )
   },
 )
@@ -137,7 +141,7 @@ test(
       // Esc 取消：恢复拖拽前宽度，不写偏好；之后的移动与抬手不再改宽度
       await touchPage.keyboard.press('Escape')
       await touch('touchEnd')
-      await expect.poll(width).toBe(before)
+      await expect.poll(width).toBeCloseTo(before, 3)
       expect(await touchPage.evaluate(() => localStorage.getItem('plein:sidebar-width'))).toBeNull()
 
       // 同一位置再拖一次并松手：提交偏好
