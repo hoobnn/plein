@@ -5,7 +5,8 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/aiShotAnalysis.fixture.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."
@@ -15,6 +16,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@plein/doc": "workspace:*",
     "typescript": "catalog:"
   }
 }

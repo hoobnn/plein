@@ -14,7 +14,7 @@ import {
 import { strFromU8, unzipSync } from 'fflate'
 import * as Y from 'yjs'
 import { expect, it } from 'vite-plus/test'
-import { solidPng } from '../../../../packages/providers/src/mock/media'
+import { solidPng } from '@plein/providers/testing'
 import { deriveAsset } from '../assets/derive'
 import { hasFfmpeg } from '../assets/media'
 import { createCheckpointService } from '../checkpoints/service'

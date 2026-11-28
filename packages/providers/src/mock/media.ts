@@ -1,4 +1,5 @@
 import { crc32, deflateSync } from 'node:zlib'
+export { MOCK_WEBM_BASE64 } from './video-fixture'
 
 /** 纯色 PNG（RGB），不依赖图像库 */
 export function solidPng(

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { expect, test, type Download } from './fixtures'
-import { sineWav, solidPng } from '../packages/providers/src/mock/media'
+import { sineWav, solidPng } from '@plein/providers/testing'
 import { newProject } from './canvas'
 
 let dir = ''

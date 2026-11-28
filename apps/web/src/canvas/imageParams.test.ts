@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { type ModelSpec, describeNode } from '@plein/plugin-sdk'
 import { imageNode } from '@plein/nodes'
-import { arkProvider, bailianProvider, minimaxProvider } from '../../../../packages/providers/src'
+import { arkProvider, bailianProvider, minimaxProvider } from '@plein/providers'
 import { constrainFields, modelProblem, adaptToModel } from './modelParams'
 import { fieldsOf, type NodeInfo, type Upstream } from './nodes'
 

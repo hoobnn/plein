@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from '@playwright/test'
-import type { TexturePoolStats } from '../../packages/canvas-core/src/textures'
+import type { TexturePoolStats } from '@plein/canvas-core'
 
 export interface MediaStats {
   elements: number

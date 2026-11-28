@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures'
-import type { Catalog } from '../packages/protocol/src/plugins'
+import type { Catalog } from '@plein/protocol'
 import { newProject } from './canvas'
 import { openCanvasSettings } from './settings-ui'
 

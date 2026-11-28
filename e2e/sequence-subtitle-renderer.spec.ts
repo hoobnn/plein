@@ -4,8 +4,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, type Locator, type Page, test } from './fixtures'
 import { centerOf, newProject, zoomTo } from './canvas'
-import { animaticNode, arrangeAnimatic } from '../packages/nodes/src/animatic'
-import { arrangeSequence, sequenceNode, subtitleInputKey } from '../packages/nodes/src/sequence'
+import {
+  animaticNode,
+  arrangeAnimatic,
+  arrangeSequence,
+  sequenceNode,
+  subtitleInputKey,
+} from '@plein/nodes'
 
 const font = readFileSync(
   new URL('../apps/web/node_modules/jassub/dist/default.woff2', import.meta.url),

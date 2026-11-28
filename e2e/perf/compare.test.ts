@@ -4,16 +4,16 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
-import { selectBaseline } from '../../../../e2e/perf/compare'
+import { selectBaseline } from './compare'
 import {
   assertCompletePerfReport,
   EXPECTED_METRIC_KEYS,
   PERF_FORMAT_VERSION,
   type PerfReport,
-} from '../../../../e2e/perf/report'
+} from './report'
 
-const ROOT = resolve(import.meta.dirname, '../../../..')
-const loader = createRequire(join(ROOT, 'apps/server/package.json')).resolve('tsx')
+const ROOT = resolve(import.meta.dirname, '../..')
+const loader = createRequire(import.meta.url).resolve('tsx')
 const temporary: string[] = []
 // git 钩子里跑时会带上外层仓库的 GIT_DIR 等变量，临时仓库不能继承
 for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX'])

@@ -1,4 +1,4 @@
-import type { Project } from '../packages/protocol/src/projects'
+import type { Project } from '@plein/protocol'
 import { expect, test } from './fixtures'
 
 for (const width of [320, 1440]) {

@@ -79,7 +79,11 @@ export default defineConfig({
     ignorePatterns: ['pnpm-lock.yaml', 'apps/server/drizzle/**', '**/dist/**', '**/dist-e2e/**'],
   },
   test: {
-    projects: ['packages/*', 'apps/*'],
+    projects: [
+      'packages/*',
+      'apps/*',
+      { test: { name: 'perf-harness', include: ['e2e/perf/*.test.ts'] } },
+    ],
     coverage: {
       include: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.{ts,tsx}'],
       exclude: [

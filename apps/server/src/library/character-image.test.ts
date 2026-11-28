@@ -13,7 +13,7 @@ import {
 import { Hono } from 'hono'
 import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vite-plus/test'
-import { solidPng } from '../../../../packages/providers/src/mock/media'
+import { solidPng } from '@plein/providers/testing'
 import type { AuthEnv } from '../auth'
 import { insertProject } from '../storage/canvases'
 import { addNode, bootServer, createCanvas, request } from '../testing'

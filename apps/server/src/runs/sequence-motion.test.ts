@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { Readable } from 'node:stream'
-import { MOCK_WEBM_BASE64 } from '../../../../packages/providers/src/mock/video-fixture'
+import { MOCK_WEBM_BASE64 } from '@plein/providers/testing'
 import { connect, createElement, removeEdges, setParam } from '@plein/doc'
 import { addNode, bootServer, createCanvas } from '../testing'
 

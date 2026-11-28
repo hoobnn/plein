@@ -1,9 +1,5 @@
 import { expect, test, type Page } from './fixtures'
-import type {
-  DesktopBridge,
-  DesktopMenuCommand,
-  DesktopUpdateState,
-} from '../packages/protocol/src/desktop'
+import type { DesktopBridge, DesktopMenuCommand, DesktopUpdateState } from '@plein/protocol'
 
 declare global {
   interface Window {

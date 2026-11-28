@@ -3,7 +3,7 @@ import { connect, createElement, setParams } from '@plein/doc'
 import type { AssetRef, ProviderRequest } from '@plein/plugin-sdk'
 import type { JobList, PreparedInput } from '@plein/protocol'
 import { mockProvider } from '@plein/providers'
-import { solidPng } from '../../../../packages/providers/src/mock/media'
+import { solidPng } from '@plein/providers/testing'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { addNode, bootServer, createCanvas, mockSettings, request, until } from '../testing'
 

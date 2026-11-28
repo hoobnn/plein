@@ -2,6 +2,8 @@ packages:
   - "apps/*"
   - "packages/*"
 
+disallowWorkspaceCycles: true
+
 # esbuild 的安装脚本只做二进制自检，平台二进制来自可选依赖，不需要执行
 allowBuilds:
   # TOS SDK 仅用于本地签名，不调用原生 CRC 上传实现
@@ -20,9 +22,12 @@ catalog:
   # 跨包共用的依赖固定单版本：yjs 多实例会破坏 instanceof 判断，zod 供协议与能力层共用
   yjs: ^13.6.33
   zod: 4.6.7
+  "@playwright/test": 1.65.1
+  ws: ^8.23.0
   "@hyperframes/player": 0.9.97
   "@hyperframes/sdk": 0.9.97
   "@types/node": ^26.6.11
+  "@types/ws": ^8.18.2
   fflate: ^0.8.2
   modelbay: 0.6.0
   sharp: ^0.35.5

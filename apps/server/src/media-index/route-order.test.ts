@@ -3,7 +3,7 @@ import { createElement } from '@plein/doc'
 import type { MediaSourcesPage } from '@plein/protocol'
 import { expect, it } from 'vite-plus/test'
 import { bootServer, createCanvas, request, until } from '../testing'
-import { solidPng } from '../../../../packages/providers/src/mock/media'
+import { solidPng } from '@plein/providers/testing'
 
 /**
  * 挂载顺序守护：素材来源路由 /api/assets/:id/sources 必须排在资产文件路由

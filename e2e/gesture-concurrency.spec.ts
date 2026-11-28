@@ -32,8 +32,7 @@ test('同伴移动中止旧拖动预览，松手和重载保留已同步的位�
     const latest = await peer.evaluate((id) => window.__plein.engine.doc.worldRect(id), id)
     const geometry = () =>
       page.evaluate((id) => {
-        const engine = window.__plein
-          .engine as unknown as import('../packages/canvas-core/src/engine').Engine
+        const engine = window.__plein.engine as unknown as import('@plein/canvas-core').Engine
         return { saved: engine.doc.worldRect(id), shown: engine.scene.rect(id) }
       }, id)
     await expect.poll(geometry).toEqual({ saved: latest, shown: latest })

@@ -1,15 +1,8 @@
 import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import type { ProjectPackageManifest } from '../packages/protocol/src/project-package'
+import { strFromU8, unzipSync } from 'fflate'
+import type { ProjectPackageManifest } from '@plein/protocol'
 import { expect, test, type Locator } from './fixtures'
 import { newProject, revealGenerator, waitEngine, waitNode } from './canvas'
-
-const { strFromU8, unzipSync } = createRequire(
-  new URL('../apps/server/package.json', import.meta.url),
-)('fflate') as {
-  strFromU8(data: Uint8Array): string
-  unzipSync(data: Uint8Array): Record<string, Uint8Array>
-}
 
 /** 项目和画布的增删改：画布页改过的东西回到首页能看到（列表数据走查询缓存，改完要失效重拉） */
 test('项目改名、加画布、首页重命名和删除', { tag: '@core' }, async ({ page }) => {

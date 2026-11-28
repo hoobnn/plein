@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { afterEach, expect, test, vi } from 'vite-plus/test'
-import { readOpenSample } from '../../../../e2e/perf/probe'
+import { readOpenSample } from './probe'
 
 afterEach(() => {
   vi.unstubAllGlobals()

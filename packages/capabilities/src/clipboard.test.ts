@@ -24,7 +24,7 @@ import {
 import { describe, expect, it } from 'vite-plus/test'
 import { referenceClipboard } from './clipboard'
 import { expandedNodes } from './story/storyboard'
-import { aiFixture } from '../../nodes/src/aiShotAnalysis.fixture'
+import { aiFixture } from '@plein/nodes/testing'
 
 const source = () => {
   const doc = openDoc()

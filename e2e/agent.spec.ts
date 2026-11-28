@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures'
-import type { AgentSession } from '../packages/protocol/src/agent'
+import type { AgentSession } from '@plein/protocol'
 import { clickElement, elements, newProject, waitEngine, waitNode } from './canvas'
 
 // UI 批准经真实 API 执行，再由同步文档回到画布；纯状态边界留在组件与合同测试。

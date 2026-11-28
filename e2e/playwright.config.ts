@@ -19,6 +19,7 @@ const workers = Number(process.env.PLEIN_E2E_WORKERS ?? defaultWorkers)
 
 export default defineConfig({
   testDir: '.',
+  testMatch: '**/*.spec.ts',
   outputDir: outputPath('main'),
   // 文件之间并行，文件内部保持串行（一条用例走完整条流水线，状态前后相依）
   workers,

@@ -7,7 +7,7 @@ import {
 } from '@plein/protocol'
 import { Hono } from 'hono'
 import { describe, expect, it } from 'vite-plus/test'
-import { solidPng } from '../../../../packages/providers/src/mock/media'
+import { solidPng } from '@plein/providers/testing'
 import type { AuthEnv } from '../auth'
 import { addNode, bootServer, createCanvas } from '../testing'
 import { librarySyncRoutes } from './sync'

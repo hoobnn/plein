@@ -39,7 +39,7 @@
     "semver": "^7.8.6",
     "sharp": "catalog:",
     "undici": "8.13.1",
-    "ws": "^8.23.0",
+    "ws": "catalog:",
     "y-protocols": "^1.0.7",
     "yjs": "catalog:",
     "zod": "catalog:"
@@ -48,11 +48,15 @@
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "catalog:",
     "@types/semver": "^7.8.0",
-    "@types/ws": "^8.18.2",
+    "@types/ws": "catalog:",
     "drizzle-kit": "^0.31.11",
     "tsx": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:",
     "y-websocket": "catalog:"
+  },
+  "exports": {
+    "./config": "./src/config.ts",
+    "./start": "./src/start.ts"
   }
 }

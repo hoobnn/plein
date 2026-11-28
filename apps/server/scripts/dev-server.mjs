@@ -2,4 +2,4 @@
 import { register } from 'tsx/esm/api'
 
 register()
-await import(new URL('../../server/src/main.ts', import.meta.url).href)
+await import('../src/main.ts')

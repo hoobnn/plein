@@ -5,9 +5,9 @@ import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from './fixtures'
-import { loadConfig } from '../apps/server/src/config'
-import { startServer, type RunningServer } from '../apps/server/src/start'
-import type { JobList } from '../packages/protocol/src/runs'
+import { loadConfig } from '@plein/server/config'
+import { startServer, type RunningServer } from '@plein/server/start'
+import type { JobList } from '@plein/protocol'
 import {
   addNode,
   byName,

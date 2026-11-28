@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream'
 import type { Canvas, LibraryItem, ProjectPackageManifest } from '@plein/protocol'
 import { strFromU8, unzipSync } from 'fflate'
-import { solidPng } from '../../../../packages/providers/src/mock/media'
+import { solidPng } from '@plein/providers/testing'
 import { expect, it } from 'vite-plus/test'
 import { addNode, bootServer, createCanvas, request } from '../testing'
 

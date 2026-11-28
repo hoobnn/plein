@@ -1,5 +1,5 @@
 import type { CDPSession, Page } from '@playwright/test'
-import type { Engine } from '../../packages/canvas-core/src/engine'
+import type { Engine } from '@plein/canvas-core'
 import type { MediaStats } from './probe'
 
 interface MemoryWindow {

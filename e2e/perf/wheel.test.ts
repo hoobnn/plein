@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { afterEach, expect, test, vi } from 'vite-plus/test'
-import { dispatchWheel } from '../../../../e2e/perf/wheel'
-import { fitDemoMarkdown } from '../../../../e2e/perf/fixtures'
+import { dispatchWheel } from './wheel'
+import { fitDemoMarkdown } from './fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
 

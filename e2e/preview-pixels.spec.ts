@@ -1,13 +1,10 @@
 import { expect, type Locator, type Page, test } from './fixtures'
-import { createRequire } from 'node:module'
-import type { Engine } from '../packages/canvas-core/src/engine'
+import sharp from 'sharp'
+import type { Engine } from '@plein/canvas-core'
 import { newProject, waitEngine } from './canvas'
 import { article, openCheckpoints, panel } from './checkpoints'
 import { readMediaStats } from './perf/probe'
 
-const sharp = createRequire(new URL('../apps/server/package.json', import.meta.url))(
-  'sharp',
-) as typeof import('../apps/server/node_modules/sharp').default
 type RGB = [number, number, number]
 const colors: Array<{ name: string; rgb: RGB; alpha: number }> = [
   { name: 'pixel-red', rgb: [240, 35, 50], alpha: 1 },

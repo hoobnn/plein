@@ -5,7 +5,7 @@ import type { PreparedInput, NodeRunStarted } from '@plein/protocol'
 import type { CapabilityInput } from '@plein/plugin-sdk'
 import { mockProvider } from '@plein/providers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
-import { solidPng } from '../../../../packages/providers/src/mock/media'
+import { solidPng } from '@plein/providers/testing'
 import { addNode, bootServer, createCanvas, mockSettings, request } from '../testing'
 
 afterEach(() => vi.restoreAllMocks())

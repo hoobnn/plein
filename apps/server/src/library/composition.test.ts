@@ -15,7 +15,7 @@ import {
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import * as Y from 'yjs'
 import { describe, expect, it, onTestFinished } from 'vite-plus/test'
-import { MOCK_WEBM_BASE64 } from '../../../../packages/providers/src/mock/video-fixture'
+import { MOCK_WEBM_BASE64 } from '@plein/providers/testing'
 import type { Server } from '../app'
 import { placeLibraryItem } from '../agent/library'
 import { serverContext } from '../agent/tools'

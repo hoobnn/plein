@@ -99,4 +99,4 @@ Electron 主进程（apps/desktop）
 - 采用 Electron（2026-10-12 确认）。
 - 平台默认 macOS 和 Windows 优先，Linux 只出 AppImage。
 - Docker 继续作为正式部署方式。
-- 开发模式下 utilityProcess 不接受 `--import`，服务端源码通过 `apps/desktop/scripts/dev-server.mjs` 手动注册 tsx 后加载。
+- 开发模式下 utilityProcess 不接受 `--import`，服务端源码通过 `apps/server/scripts/dev-server.mjs` 手动注册 tsx 后加载。

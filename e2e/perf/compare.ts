@@ -109,7 +109,7 @@ async function measureBoth() {
     ])
       delete env[key]
     env.PERF_CHROMIUM = process.env.PERF_CHROMIUM ?? chromium.executablePath()
-    const loader = createRequire(join(HARNESS_ROOT, 'apps/server/package.json')).resolve('tsx')
+    const loader = createRequire(import.meta.url).resolve('tsx')
     for (const [name, target, reportPath] of [
       ['baseline', baselineRoot, baselinePath],
       ['candidate', root, candidatePath],
