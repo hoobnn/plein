@@ -1,14 +1,14 @@
 import { createElement, deleteElements, setParam, type PleinDoc } from '@plein/doc'
 import { node, openDoc } from '@plein/doc/testing'
 import { Shot } from '@plein/nodes'
-import type { Catalog } from '@plein/protocol'
+import type { Catalog } from '@plein/plugin-sdk'
 import { describe, expect, it } from 'vite-plus/test'
 import {
   applyControlDraft,
   buildControlDraft,
   EMPTY_CONTROLS,
   shotControlContext,
-} from './shotControlModel'
+} from './shot-controls'
 
 const catalogOf = (): Catalog => ({
   plugins: [],

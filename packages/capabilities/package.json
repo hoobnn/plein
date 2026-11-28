@@ -5,7 +5,8 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./shot-controls": "./src/story/shot-controls.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."
