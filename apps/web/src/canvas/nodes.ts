@@ -3,6 +3,7 @@ import {
   fieldsOf,
   mentionElements as mentionElementsIn,
   mentionTargetsIn,
+  nodeElementOf,
   type NodeFactory,
 } from '@plein/capabilities'
 import type { Engine } from '@plein/canvas-core'
@@ -16,7 +17,6 @@ import {
   elementPorts,
   type NewElement,
   type Rect,
-  nodeSize,
   parseAspect,
   type Port,
   type PortType,
@@ -59,12 +59,6 @@ export function promptKey(node: NodeInfo): string | undefined {
   return fields.find(([, f]) => f.widget === 'textarea')?.[0]
 }
 
-/** 节点在画布上的初始尺寸：按最终画幅取形状，未传参数时沿用声明默认值。 */
-function defaultSize(node: NodeInfo, params = node.defaults) {
-  const key = aspectKey(node)
-  return nodeSize(node.outputs[0]?.type, key ? parseAspect(params?.[key]) : null)
-}
-
 /**
  * 改画幅时卡片跟着变形：保持长边和中心不动。
  * 用户手动缩放过的大小按其长边换算，不会突然变回默认大小。
@@ -86,24 +80,7 @@ export function applyAspect(engine: Engine, id: string, value: unknown) {
 
 /** 由节点声明和最终参数生成元素，放置前就确定与画幅一致的尺寸。 */
 export function nodeElement(node: NodeInfo, params = node.defaults): Omit<NewElement, 'x' | 'y'> {
-  const port = (p: NodeInfo['inputs'][number]): Port => ({
-    id: p.id,
-    label: p.label,
-    type: p.type,
-    ...(p.multiple ? { multiple: true } : {}),
-    ...(p.required ? { required: true } : {}),
-  })
-  const { w, h } = defaultSize(node, params)
-  return {
-    kind: 'node',
-    nodeType: node.type,
-    nodeVersion: node.version,
-    name: node.title,
-    params,
-    w,
-    h,
-    ports: { inputs: node.inputs.map(port), outputs: node.outputs.map(port) },
-  }
+  return nodeElementOf(node, params, aspectKey(node) ?? null)
 }
 
 type PortFrom = { elementId: string; port: Port; side: 'in' | 'out' }

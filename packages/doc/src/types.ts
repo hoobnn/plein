@@ -1,5 +1,5 @@
 import type { ProductionRecord } from './domain/production'
-import type { CompositionSourceRef } from '@plein/plugin-sdk/ports'
+import type { CompositionSourceRef, PortType } from '@plein/plugin-sdk/ports'
 import type { CreativeReview } from './domain/review-types'
 import type { DeliveryRecord } from './domain/delivery'
 import type { GenerationOrigin, VideoSegment } from './domain/video-segment'
@@ -30,7 +30,7 @@ export const AUTO_SIZE_KINDS: ReadonlySet<ElementKind> = new Set([
 /** 音频素材的固定尺寸：波形条 */
 export const AUDIO_SIZE = { w: 384, h: 96 } as const
 
-export type PortType = 'text' | 'image' | 'video' | 'audio' | 'json' | 'any'
+export type { PortType }
 
 export interface Port {
   id: string

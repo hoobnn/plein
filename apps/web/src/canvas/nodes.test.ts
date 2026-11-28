@@ -83,16 +83,24 @@ const ups = (entries: Record<string, Upstream[]> = {}) => new Map(Object.entries
 const ok = { prompt: '一只猫' }
 
 describe('运行前校验', () => {
-  // 契约：节点转元素有两份实现（capabilities 包的 nodeElementOf 与前端的 nodeElement），
-  // 尺寸算法有意不同，其余字段必须一致 —— 防止两份实现漂移。
-  it('nodeElementOf 与 nodeElement 对同一节点声明除 w/h 外输出相同', () => {
-    for (const node of [image, textCard, character]) {
-      const a = nodeElement(node)
-      const b = nodeElementOf(node as never)
-      const { w: _w, h: _h, ...restA } = a
-      const { w: _wa, h: _hb, ...restB } = b
-      expect(restB).toEqual(restA)
-    }
+  it('界面读取插件声明的画幅字段，能力层缺省使用 aspectRatio', () => {
+    const params = { aspectRatio: '16:9', customAspect: '9:16' }
+    const node = info({
+      defaults: params,
+      paramsSchema: { properties: { customAspect: { type: 'string', enum: ['9:16'] } } },
+      inputs: [{ id: 'prompt', label: '提示词', type: 'text', required: true }],
+    })
+    const ui = nodeElement(node)
+    const capability = nodeElementOf(node)
+    expect(ui).toEqual({ ...capability, w: 225, h: 400 })
+    expect(capability).toMatchObject({
+      w: 400,
+      h: 225,
+      params,
+      ports: { inputs: [{ id: 'prompt', required: true }] },
+    })
+    const noAspect = nodeElement(info({ defaults: params }))
+    expect(noAspect.w).toBe(noAspect.h)
   })
 
   it('纯节点不用校验；没有执行器的节点不能跑', () => {
