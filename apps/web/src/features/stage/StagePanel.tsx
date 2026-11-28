@@ -1,8 +1,6 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
-import type { Engine } from '@plein/canvas-core'
 import { adoptResultManually, currentResult, setParam } from '@plein/doc'
 import {
-  STAGE_TYPE,
   STAGE_BLOCKS,
   STAGE_POSES,
   type StageBlock,
@@ -18,6 +16,7 @@ import {
 } from '@plein/nodes'
 import { useEffect, useRef, useState } from 'react'
 import { assetUrls } from '../../api/client'
+import type { NodeEditorPanelProps } from '../../canvas/NodeEditorHost'
 import { useDocVersion } from '../../canvas/hooks'
 import { importFiles, revealImports } from '../../canvas/import'
 import { useCanvas } from '../../stores/canvas'
@@ -39,15 +38,7 @@ import { continuousGroup, FIGURE_COLORS, isSliderGestureTarget, uid } from './st
 const CAMERA_ID = 'camera'
 
 /** 3D 构图编辑器：左边列对象，中间是取景，右边改选中的对象；截图写成节点的新结果 */
-export function StagePanel({
-  engine,
-  id,
-  onClose,
-}: {
-  engine: Engine
-  id: string
-  onClose(): void
-}) {
+export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelProps) {
   useDocVersion(engine.doc)
   const notify = useCanvas((s) => s.notify)
   const closing = useOverlayClosing()
@@ -58,20 +49,8 @@ export function StagePanel({
   const playingRef = useRef(playing)
   playingRef.current = playing
   const target = useRef(engine.doc.elementMaps.get(id))
-  const isTarget = () =>
-    engine.doc.elementMaps.get(id) === target.current &&
-    target.current?.get('nodeType') === STAGE_TYPE
-  const canWrite = () => {
-    const state = useCanvas.getState()
-    return (
-      !engine.doc.readOnly &&
-      !engine.doc.get(id)?.locked &&
-      !playingRef.current &&
-      isTarget() &&
-      state.engine === engine &&
-      state.stage === id
-    )
-  }
+  const canWrite = () =>
+    !engine.doc.readOnly && !engine.doc.get(id)?.locked && !playingRef.current && isCurrent()
   const el = engine.doc.get(id)
   const readOnly = engine.doc.readOnly || !!el?.locked
   const locked = readOnly || closing || playing
@@ -88,24 +67,18 @@ export function StagePanel({
   const blenderImport = useRef<AbortController | null>(null)
   useEffect(() => {
     const guard = () => {
-      if (
-        engine.doc.readOnly ||
-        engine.doc.get(id)?.locked ||
-        engine.doc.elementMaps.get(id) !== target.current ||
-        target.current?.get('nodeType') !== STAGE_TYPE
-      )
-        blenderImport.current?.abort()
+      const pending = blenderImport.current
+      if (pending && (engine.doc.readOnly || engine.doc.get(id)?.locked || !isCurrent()))
+        pending.abort()
     }
     engine.doc.ydoc.on('afterTransaction', guard)
-    const unsubscribe = useCanvas.subscribe((state) => {
-      if (state.engine !== engine || state.stage !== id) blenderImport.current?.abort()
-    })
+    const unsubscribe = useCanvas.subscribe(guard)
     return () => {
       unsubscribe()
       engine.doc.ydoc.off('afterTransaction', guard)
       blenderImport.current?.abort()
     }
-  }, [engine, id])
+  }, [engine, id, isCurrent])
   const capturing = useRef(false)
   const [preview, setPreview] = useState<'loading' | 'ready' | 'error'>('loading')
   const [previewAttempt, retryPreview] = useState(0)
@@ -410,7 +383,7 @@ export function StagePanel({
           select: false,
         },
       )
-      if (controller.signal.aborted || !isTarget() || !canWrite()) return
+      if (controller.signal.aborted || !canWrite()) return
       if (!result.created.length) {
         notify(`导入失败：${result.skipped[0]?.reason ?? '无法识别该文件'}`)
         return
@@ -431,7 +404,7 @@ export function StagePanel({
     capturing.current = true
     setBusy(true)
     const report = (message: string) => {
-      if (useCanvas.getState().engine === engine && isTarget()) notify(message)
+      if (isCurrent()) notify(message)
     }
     try {
       // PNG 编码是异步的：来源与采用基线在渲染前冻结，不能记录成等待后的新场景。
@@ -484,6 +457,7 @@ export function StagePanel({
           className="ui-btn ui-btn-secondary"
           title="导出当前构图和预演关键帧，使用 Plein Blender 插件导入"
           onClick={() => {
+            if (!isCurrent()) return
             view.current?.finishCamera()
             downloadBlenderStage(el?.name ?? 'Plein 构图', readScene(), timeRef.current)
             notify('已导出 Blender 场景文件；在 Blender 中用 Plein 插件导入')
@@ -509,7 +483,9 @@ export function StagePanel({
           className="ui-btn ui-btn-secondary"
           title="将 Blender 导出的图片或视频添加到画布"
           disabled={locked || busy}
-          onClick={() => blenderFile.current?.click()}
+          onClick={() => {
+            if (canWrite()) blenderFile.current?.click()
+          }}
         >
           {blenderImport.current ? '导入中…' : '导入 Blender 渲染'}
         </button>
