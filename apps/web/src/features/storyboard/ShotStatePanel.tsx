@@ -1,3 +1,4 @@
+import { cloneJson } from '@plein/canonical'
 import type { Engine } from '@plein/canvas-core'
 import {
   appendShotPlan,
@@ -22,7 +23,6 @@ import { shotsOf } from './model'
 import { continuityWriteContext, stateLabels } from './continuityModel'
 
 const button = 'ui-btn ui-btn-secondary'
-const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 export function ShotStatePanel(props: {
   engine: Engine
   canvasId: string
@@ -61,7 +61,7 @@ export function ShotPlanForm({
   const [element] = useState(() => engine.doc.elementMaps.get(boardId))
   const [heads, setHeads] = useState(() => current.heads.map((p) => p.id))
   const [draft, setDraft] = useState<ShotPlanContent>(() =>
-    copy(current.plan?.content ?? emptyShotPlan()),
+    cloneJson(current.plan?.content ?? emptyShotPlan()),
   )
   const [subjectId, setSubjectId] = useState(record.subjects[0]?.id ?? '')
   const [label, setLabel] = useState('')
@@ -93,7 +93,7 @@ export function ShotPlanForm({
   ) => {
     if (!subject) return
     setDraft((old) => {
-      const next = copy(old)
+      const next = cloneJson(old)
       next[phase][subject.id] ??= {}
       if (value === undefined || value === '') delete next[phase][subject.id]![field]
       else Object.assign(next[phase][subject.id]!, { [field]: value })
@@ -105,7 +105,7 @@ export function ShotPlanForm({
       ? continuityWriteContext(engine, canvasId, boardId, isCurrent)
       : undefined
   const load = (plan?: ShotPlanRevision) => {
-    setDraft(copy(plan?.content ?? emptyShotPlan()))
+    setDraft(cloneJson(plan?.content ?? emptyShotPlan()))
     setHeads(current.heads.map((p) => p.id))
     setError('')
   }
@@ -479,7 +479,7 @@ export function ShotPlanForm({
                 onClick={() => {
                   const source = record.plans.find((p) => p.id === inheritPlanId)
                   if (!source) return
-                  const next = copy(draft)
+                  const next = cloneJson(draft)
                   for (const field of inheritFields) delete next.start[subject.id]?.[field]
                   next.inherits = next.inherits
                     .map((r) =>

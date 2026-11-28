@@ -507,6 +507,9 @@ importers:
       '@hyperframes/sdk':
         specifier: 'catalog:'
         version: 0.9.97(@types/node@26.6.11)
+      '@plein/canonical':
+        specifier: workspace:*
+        version: link:../../packages/canonical
       '@plein/canvas-core':
         specifier: workspace:*
         version: link:../../packages/canvas-core
@@ -675,6 +678,9 @@ importers:
 
   packages/doc:
     dependencies:
+      '@plein/canonical':
+        specifier: workspace:*
+        version: link:../canonical
       '@plein/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk

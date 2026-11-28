@@ -1,3 +1,5 @@
+import { isRecord } from './record-value'
+
 /** Original execution identity when known, or a separately labelled local candidate selection. */
 export interface GenerationOrigin {
   canvasId: string
@@ -59,8 +61,6 @@ export interface SequenceInstance {
   transitionDuration?: number
 }
 
-const object = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 const within = (value: unknown, min: number, max = Infinity): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
@@ -69,13 +69,13 @@ const optional = (value: unknown, valid: (v: unknown) => boolean) =>
 
 export function isGenerationOrigin(value: unknown): value is GenerationOrigin {
   return (
-    object(value) &&
+    isRecord(value) &&
     ['canvasId', 'nodeId', 'port', 'resultId', 'runId'].every((key) => text(value[key]))
   )
 }
 
 export function isVideoSegment(value: unknown): value is VideoSegment {
-  if (!object(value) || value.version !== 1 || !text(value.segmentId) || !object(value.asset))
+  if (!isRecord(value) || value.version !== 1 || !text(value.segmentId) || !isRecord(value.asset))
     return false
   if (
     typeof value.asset.assetId !== 'string' ||
@@ -95,7 +95,7 @@ export function isVideoSegment(value: unknown): value is VideoSegment {
 }
 
 export function isSequenceInstance(value: unknown): value is SequenceInstance {
-  if (!object(value)) return false
+  if (!isRecord(value)) return false
   const narrative = value.narrative
   return (
     text(value.clipInstanceId) &&
@@ -122,7 +122,7 @@ export function isSequenceInstance(value: unknown): value is SequenceInstance {
     optional(value.more, (v) => Array.isArray(v) && v.every((item) => typeof item === 'string')) &&
     (value.segment === undefined || (isVideoSegment(value.segment) && value.sound !== 'legacy')) &&
     (narrative === undefined ||
-      (object(narrative) &&
+      (isRecord(narrative) &&
         ['canvasId', 'boardId', 'shotId'].every((key) => text(narrative[key])) &&
         optional(narrative.historical, (v) => typeof v === 'boolean')))
   )

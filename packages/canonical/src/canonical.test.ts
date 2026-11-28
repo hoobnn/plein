@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { stableStringify } from './index'
+import { cloneJson, stableStringify } from './index'
 
 describe('stableStringify', () => {
   it('与键顺序无关', () => {
@@ -19,5 +19,25 @@ describe('stableStringify', () => {
     sparse.length = 1
     expect(stableStringify(sparse)).toBe('[null]')
     expect(stableStringify(sparse)).not.toBe(stableStringify([]))
+  })
+})
+
+describe('cloneJson', () => {
+  it('保持原生 JSON 的字段顺序与空值规则，并隔离嵌套编辑', () => {
+    const list: Array<number | undefined> = [1, undefined]
+    list.length = 3
+    const source = { z: { value: '原始' }, omitted: undefined, a: list }
+    const copy = cloneJson(source)
+    expect(copy).toStrictEqual({ z: { value: '原始' }, a: [1, null, null] })
+    expect(Object.keys(copy)).toEqual(['z', 'a'])
+    copy.z.value = '草稿'
+    copy.a[0] = 2
+    expect(source.z.value).toBe('原始')
+    expect(source.a[0]).toBe(1)
+  })
+
+  it('延续 JSON 对无表示值的异常', () => {
+    expect(() => cloneJson(undefined)).toThrow(SyntaxError)
+    expect(() => cloneJson(1n)).toThrow(TypeError)
   })
 })

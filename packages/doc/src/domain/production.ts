@@ -1,4 +1,6 @@
+import { cloneJson } from '@plein/canonical'
 import * as Y from 'yjs'
+import { freezeRecordValue, isRecord } from './record-value'
 import { assertWritable } from '../commands/write'
 import type { PleinDoc } from '../doc'
 import { newId } from '../ids'
@@ -75,29 +77,19 @@ export interface ProductionRecord {
   continuity?: ContinuityRecord
 }
 
-const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
-function freeze<T>(value: T): T {
-  if (value && typeof value === 'object') {
-    for (const child of Object.values(value)) freeze(child)
-    Object.freeze(value)
-  }
-  return value
-}
-const object = (v: unknown): v is Record<string, unknown> =>
-  !!v && typeof v === 'object' && !Array.isArray(v)
 const scopeValid = (v: unknown): v is ProductionScope =>
-  object(v) &&
+  isRecord(v) &&
   typeof v.canvasId === 'string' &&
   !!v.canvasId &&
   typeof v.boardId === 'string' &&
   !!v.boardId
 const actorValid = (v: unknown): v is ProductionActor =>
-  object(v) &&
+  isRecord(v) &&
   ['ui', 'agent'].includes(v.source as string) &&
   typeof v.userId === 'string' &&
   !!v.userId.trim()
 const eventValid = (v: unknown) =>
-  object(v) &&
+  isRecord(v) &&
   typeof v.id === 'string' &&
   !!v.id &&
   scopeValid(v.scope) &&
@@ -107,14 +99,14 @@ const eventValid = (v: unknown) =>
   (v.historical === undefined || typeof v.historical === 'boolean')
 const confirmationValid = (v: unknown): v is ProductionConfirmation =>
   eventValid(v) &&
-  object(v) &&
-  object(v.actor) &&
+  isRecord(v) &&
+  isRecord(v.actor) &&
   v.actor.source === 'ui' &&
   typeof v.snapshot === 'string' &&
   typeof v.version === 'string'
 const decisionValid = (v: unknown): v is ProductionDecision =>
   eventValid(v) &&
-  object(v) &&
+  isRecord(v) &&
   ['model', 'style', 'other'].includes(v.category as string) &&
   typeof v.subject === 'string' &&
   typeof v.value === 'string' &&
@@ -124,18 +116,18 @@ const ordered = <T extends { at: number; id: string }>(a: T, b: T) =>
 
 /** 子 Map 在创建／迁移时一并建立，首次协作追加也不会竞争替换整份 history。 */
 export function createProductionMap(record?: ProductionRecord): Y.Map<unknown> {
-  const snapshot = record ? clone(record) : undefined
+  const snapshot = record ? cloneJson(record) : undefined
   const map = new Y.Map<unknown>()
   map.set(TARGET_KEY, new Y.Map(Object.entries(snapshot?.target ?? {})))
   map.set(
     'confirmations',
     new Y.Map(
-      (snapshot?.confirmations ?? []).filter(confirmationValid).map((v) => [v.id, clone(v)]),
+      (snapshot?.confirmations ?? []).filter(confirmationValid).map((v) => [v.id, cloneJson(v)]),
     ),
   )
   map.set(
     'decisions',
-    new Y.Map((snapshot?.decisions ?? []).filter(decisionValid).map((v) => [v.id, clone(v)])),
+    new Y.Map((snapshot?.decisions ?? []).filter(decisionValid).map((v) => [v.id, cloneJson(v)])),
   )
   map.set('goals', createProductionGoals(snapshot?.goals))
   map.set('sourceMap', createSourceMap(snapshot?.sourceMap))
@@ -159,8 +151,8 @@ export function readProduction(value: unknown): ProductionRecord | undefined {
   const continuity = readContinuity(value.get('continuity'))
   // Public reads are immutable value snapshots, including unknown JSON fields
   // inside valid history records. Never freeze the actual Y.Map stored objects.
-  return freeze(
-    clone({
+  return freezeRecordValue(
+    cloneJson({
       ...(goals.length ? { goals } : {}),
       ...(sourceMap && (sourceMap.sources.length || sourceMap.proposals.length)
         ? { sourceMap }
@@ -190,7 +182,7 @@ export function productionContentSnapshot(board: CanvasElement | undefined): str
   const shots = board?.params?.shots
   if (board?.nodeType !== 'plein/storyboard' || !Array.isArray(shots) || !shots.length)
     return undefined
-  const ids = shots.map((shot: unknown) => (object(shot) ? shot.id : undefined))
+  const ids = shots.map((shot: unknown) => (isRecord(shot) ? shot.id : undefined))
   if (ids.some((id) => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length)
     return undefined
   const sourceMap = sourceMapContentSnapshot(board.production?.sourceMap)
@@ -206,7 +198,7 @@ export function productionContentSnapshot(board: CanvasElement | undefined): str
         : { shots, sourceMap }
       : { shots, ...(sourceMap === undefined ? {} : { sourceMap }), continuity },
     (_key, value: unknown) =>
-      object(value)
+      isRecord(value)
         ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
         : value,
   )
@@ -269,7 +261,7 @@ export function selectProductionTarget(
     for (const key of ['trialShotId', 'sequenceId'] as const) {
       if (key in target) {
         if (target[key] === undefined) stored.delete(key)
-        else stored.set(key, clone(target[key]))
+        else stored.set(key, cloneJson(target[key]))
       }
     }
   })
@@ -303,7 +295,7 @@ export function confirmProductionContent(
     at: nextEventTime(doc, input.scope.boardId),
   }
   return mutate(doc, input.scope.boardId, (map) =>
-    (map.get('confirmations') as Y.Map<ProductionConfirmation>).set(record.id, clone(record)),
+    (map.get('confirmations') as Y.Map<ProductionConfirmation>).set(record.id, cloneJson(record)),
   )
 }
 export function appendProductionDecision(
@@ -331,7 +323,7 @@ export function appendProductionDecision(
   assertWritable(doc)
   if (!decisionValid(record) || !record.subject || !record.value) return false
   return mutate(doc, input.scope.boardId, (map) =>
-    (map.get('decisions') as Y.Map<ProductionDecision>).set(record.id, clone(record)),
+    (map.get('decisions') as Y.Map<ProductionDecision>).set(record.id, cloneJson(record)),
   )
 }
 
@@ -351,7 +343,7 @@ export function copyProduction(
         ? { sequenceId: ids.get(record.target.sequenceId)! }
         : {}),
     },
-    confirmations: record.confirmations.map((r) => ({ ...clone(r), historical: true })),
-    decisions: record.decisions.map((r) => ({ ...clone(r), historical: true })),
+    confirmations: record.confirmations.map((r) => ({ ...cloneJson(r), historical: true })),
+    decisions: record.decisions.map((r) => ({ ...cloneJson(r), historical: true })),
   }
 }

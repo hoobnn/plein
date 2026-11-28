@@ -1,4 +1,6 @@
+import { cloneJson } from '@plein/canonical'
 import * as Y from 'yjs'
+import { freezeRecordValue, isRecord } from './record-value'
 import { assertWritable } from '../commands/write'
 import type { PleinDoc } from '../doc'
 import { newId } from '../ids'
@@ -44,24 +46,14 @@ export const emptyProductionGoal = (): ProductionGoal => ({
   allowBlack: false,
   requirements: '',
 })
-const object = (v: unknown): v is Record<string, unknown> =>
-  !!v && typeof v === 'object' && !Array.isArray(v)
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
-function freeze<T>(value: T): T {
-  if (value && typeof value === 'object') {
-    for (const child of Object.values(value)) freeze(child)
-    Object.freeze(value)
-  }
-  return value
-}
 const id = (v: unknown): v is string => typeof v === 'string' && !!v.trim()
 const scopeValid = (v: unknown): v is ProductionGoalScope =>
-  object(v) && id(v.canvasId) && id(v.boardId) && (v.sequenceId === undefined || id(v.sequenceId))
+  isRecord(v) && id(v.canvasId) && id(v.boardId) && (v.sequenceId === undefined || id(v.sequenceId))
 export const sameProductionGoalScope = (a: ProductionGoalScope, b: ProductionGoalScope) =>
   a.canvasId === b.canvasId && a.boardId === b.boardId && a.sequenceId === b.sequenceId
 const requirements = ['dialogue', 'originalAudio', 'music', 'sfx', 'subtitles'] as const
 export function isProductionGoal(v: unknown): v is ProductionGoal {
-  if (!object(v)) return false
+  if (!isRecord(v)) return false
   if (v.aspectRatio !== undefined && !['9:16', '16:9'].includes(v.aspectRatio as string))
     return false
   if (v.resolution !== undefined && !['720p', '1080p'].includes(v.resolution as string))
@@ -76,7 +68,7 @@ export function isProductionGoal(v: unknown): v is ProductionGoal {
   )
     return false
   if (v.duration !== undefined) {
-    if (!object(v.duration)) return false
+    if (!isRecord(v.duration)) return false
     const { min, max } = v.duration
     if (
       ![min, max].every(
@@ -110,7 +102,7 @@ export function productionGoalSnapshot(goal: ProductionGoal): string {
 }
 export function isProductionGoalRevision(v: unknown): v is ProductionGoalRevision {
   return (
-    object(v) &&
+    isRecord(v) &&
     id(v.id) &&
     scopeValid(v.scope) &&
     Array.isArray(v.parents) &&
@@ -119,27 +111,28 @@ export function isProductionGoalRevision(v: unknown): v is ProductionGoalRevisio
     new Set(v.parents).size === v.parents.length &&
     isProductionGoal(v.content) &&
     v.snapshot === productionGoalSnapshot(v.content) &&
-    object(v.actor) &&
+    isRecord(v.actor) &&
     ['ui', 'agent'].includes(v.actor.source as string) &&
     id(v.actor.userId) &&
     typeof v.at === 'number' &&
     Number.isFinite(v.at) &&
     (v.historical === undefined || typeof v.historical === 'boolean') &&
-    (v.origin === undefined || (object(v.origin) && id(v.origin.id) && scopeValid(v.origin.scope)))
+    (v.origin === undefined ||
+      (isRecord(v.origin) && id(v.origin.id) && scopeValid(v.origin.scope)))
   )
 }
 export function readProductionGoals(value: unknown): ProductionGoalRevision[] {
-  return freeze(
+  return freezeRecordValue(
     value instanceof Y.Map
       ? [...value.entries()]
           .filter(([key, v]) => isProductionGoalRevision(v) && key === v.id)
-          .map(([, v]) => clone(v as ProductionGoalRevision))
+          .map(([, v]) => cloneJson(v as ProductionGoalRevision))
           .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       : [],
   )
 }
 export function createProductionGoals(goals: ProductionGoalRevision[] = []): Y.Map<unknown> {
-  return new Y.Map(goals.filter(isProductionGoalRevision).map((r) => [r.id, clone(r)]))
+  return new Y.Map(goals.filter(isProductionGoalRevision).map((r) => [r.id, cloneJson(r)]))
 }
 /** 并发完整修订保留为多个 head，不能悄悄拼成从未有人保存过的混合目标。 */
 export function productionGoalHeads(
@@ -199,7 +192,7 @@ export function appendProductionGoal(
     map.set(record.id, record)
   }, doc.origin)
   doc.undo.stopCapturing()
-  return clone(record)
+  return cloneJson(record)
 }
 
 /** 目标是制作要求，不是人工确认；内部身份明确重映射，外部序列只保留历史。 */
@@ -210,7 +203,7 @@ export function copyProductionGoals(
 ): ProductionGoalRevision[] {
   const revisions = new Map(goals.map((r) => [r.id, `goal-${newId('el')}`]))
   return goals.map((r) => ({
-    ...clone(r),
+    ...cloneJson(r),
     id: revisions.get(r.id)!,
     parents: r.parents.map((p) => revisions.get(p) ?? p),
     scope: {
@@ -241,7 +234,7 @@ export function remapProductionGoalScopes(
   if (!changed) return goals
   const revisionIds = new Map(goals.map((r) => [r.id, `goal-${newId('el')}`]))
   return goals.map((r) => ({
-    ...clone(r),
+    ...cloneJson(r),
     id: revisionIds.get(r.id)!,
     parents: r.parents.map((p) => revisionIds.get(p) ?? p),
     scope: {
