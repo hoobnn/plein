@@ -1,5 +1,6 @@
 import { API, CreateLibraryItem, LibraryKind, UpdateLibraryItem } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import type { AuthEnv } from '../auth'
 import { LibrarySourceError, type LibraryStore } from '../library/store'
 import type { DB } from '../storage/db'
@@ -18,7 +19,7 @@ export function libraryRoutes(db: DB, library: LibraryStore) {
     })
     .post(API.library, async (c) => {
       if (c.var.principal.role === 'viewer') return c.json(forbidden, 403)
-      const body = CreateLibraryItem.safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, CreateLibraryItem)
       if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
       const owner = c.var.principal.id
       const { projectId } = body.data
@@ -37,7 +38,7 @@ export function libraryRoutes(db: DB, library: LibraryStore) {
     })
     .patch('/api/library/:id', async (c) => {
       if (c.var.principal.role === 'viewer') return c.json(forbidden, 403)
-      const body = UpdateLibraryItem.safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, UpdateLibraryItem)
       if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
       const owner = c.var.principal.id
       if (!library.get(owner, c.req.param('id'))) return c.json(notFound, 404)

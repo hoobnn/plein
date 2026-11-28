@@ -1,5 +1,6 @@
 import { CheckpointQuery, CreateCheckpoint, RestoreCheckpoint } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import type { AuthEnv } from '../auth'
 import { CheckpointError, type CheckpointService } from './service'
 
@@ -22,7 +23,7 @@ export function checkpointRoutes(service: CheckpointService) {
   app.post('/api/canvases/:id/checkpoints', async (c) => {
     if (c.var.principal.role === 'viewer')
       return c.json({ error: 'forbidden', message: '只读成员不能保存检查点' }, 403)
-    const body = CreateCheckpoint.safeParse(await c.req.json().catch(() => null))
+    const body = await parseJsonBody(c.req, CreateCheckpoint)
     if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
     return c.json(service.create(c.var.principal.id, c.req.param('id'), body.data), 201)
   })
@@ -43,7 +44,7 @@ export function checkpointRoutes(service: CheckpointService) {
   app.post('/api/checkpoints/:id/restore', async (c) => {
     if (c.var.principal.role === 'viewer')
       return c.json({ error: 'forbidden', message: '只读成员不能恢复检查点' }, 403)
-    const body = RestoreCheckpoint.safeParse(await c.req.json().catch(() => ({})))
+    const body = await parseJsonBody(c.req, RestoreCheckpoint, 'invalid-json')
     if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
     return c.json(service.restore(c.var.principal.id, c.req.param('id'), body.data.title), 201)
   })

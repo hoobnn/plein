@@ -1,6 +1,7 @@
 import { upgradeWebSocket } from '@hono/node-server'
 import { SyncCheckRequest } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import * as Y from 'yjs'
 import type { AuthEnv } from '../auth'
 import { ownsCanvas } from '../storage/canvases'
@@ -20,7 +21,7 @@ export function syncRoutes(db: DB, rooms: Rooms) {
         const canvas = c.req.param('canvas')
         if (!ownsCanvas(db, c.var.principal.id, canvas))
           return c.json({ error: 'not_found', message: '画布不存在' }, 404)
-        const body = SyncCheckRequest.safeParse(await c.req.json().catch(() => null))
+        const body = await parseJsonBody(c.req, SyncCheckRequest)
         if (!body.success) return c.json({ error: 'invalid', message: '同步凭据格式无效' }, 400)
         const expected = decodeSyncCredential(body.data.expectSnapshot)
         if (!expected)

@@ -20,7 +20,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { join } from 'node:path'
 import type { AuthEnv } from '../auth'
-import { validationMessage } from '../http/validation'
+import { parseJsonBody, validationMessage } from '../http/validation'
 import type { JobStore } from '../runs/store'
 import { subtitleCredentialUsage } from '../subtitles/journal'
 import type { VoiceStore } from '../voices/store'
@@ -156,7 +156,7 @@ export function pluginRoutes(
       const id = `${c.req.param('vendor')}/${c.req.param('name')}`
       const entry = registry.providers.get(id)
       if (!entry) return c.json(notFound, 404)
-      const body = ProviderConfigUpdate.safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, ProviderConfigUpdate)
       if (!body.success)
         return c.json({ error: 'invalid', message: validationMessage(body.error) }, 400)
       const { settings, secrets, credentials } = body.data
@@ -206,7 +206,7 @@ export function pluginRoutes(
     })
     .put('/api/model-defaults', async (c) => {
       if (c.var.principal.role !== 'owner') return c.json(forbidden, 403)
-      const body = DefaultModelUpdate.safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, DefaultModelUpdate)
       const cap = Capability.safeParse(body.data?.capability)
       if (!body.success || !cap.success)
         return c.json({ error: 'invalid', message: '能力或模型不正确' }, 400)
@@ -233,9 +233,11 @@ export function pluginRoutes(
       const id = `${c.req.param('vendor')}/${c.req.param('name')}`
       const provider = registry.providers.get(id)
       if (!provider) return c.json(notFound, 404)
-      const body = z
-        .object({ credential: z.string().min(1).optional() })
-        .safeParse((await c.req.json().catch(() => ({}))) ?? {})
+      const body = await parseJsonBody(
+        c.req,
+        z.object({ credential: z.string().min(1).optional() }),
+        'invalid-json-or-null',
+      )
       if (!body.success)
         return c.json({ error: 'invalid', message: validationMessage(body.error) }, 400)
       if (body.data.credential && !configs.credential(id, body.data.credential))
@@ -288,7 +290,7 @@ export function localPluginRoutes(ext: ExternalPlugins) {
     })
     .put('/api/plugins/local/:vendor/:name', async (c) => {
       if (c.var.principal.role !== 'owner') return c.json(forbid, 403)
-      const body = LocalPluginUpdate.safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, LocalPluginUpdate)
       if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
       const info = await ext.setEnabled(id(c), body.data.enabled)
       return info ? c.json(info) : c.json(missing, 404)

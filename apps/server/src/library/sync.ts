@@ -28,6 +28,7 @@ import {
   type LibraryUpdates,
 } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import { z } from 'zod'
 import type { AuthEnv } from '../auth'
 import type { AssetStore } from '../assets/store'
@@ -118,7 +119,7 @@ export function librarySyncRoutes(deps: Deps) {
       const owner = c.var.principal.id
       if (c.var.principal.role === 'viewer')
         return c.json({ error: 'forbidden', message: '只读成员不能归档角色图片' }, 403)
-      const parsed = ArchiveCharacterImage.safeParse(await c.req.json().catch(() => null))
+      const parsed = await parseJsonBody(c.req, ArchiveCharacterImage)
       if (!parsed.success)
         return c.json({ error: 'invalid', message: '角色图片归档参数不合法' }, 400)
       if (!listCanvases(deps.db, owner).some((canvas) => canvas.id === parsed.data.canvasId))
@@ -234,7 +235,7 @@ export function librarySyncRoutes(deps: Deps) {
       const owner = c.var.principal.id
       if (c.var.principal.role === 'viewer')
         return c.json({ error: 'forbidden', message: '只读成员不能同步资产' }, 403)
-      const input = ApplyLibraryUpdates.safeParse(await c.req.json().catch(() => null))
+      const input = await parseJsonBody(c.req, ApplyLibraryUpdates)
       if (!input.success) return c.json({ error: 'invalid', message: '同步参数不合法' }, 400)
       const item = deps.library.get(owner, c.req.param('id'))
       if (!item) return c.json({ error: 'not_found', message: '资产不存在' }, 404)

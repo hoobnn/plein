@@ -10,6 +10,7 @@ import {
   type SubtitleFontInfo,
 } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import type { AuthEnv } from '../auth'
 import { collageAssets } from '../assets/collage'
 import { DeriveError, deriveAsset } from '../assets/derive'
@@ -57,7 +58,7 @@ export function mediaRoutes(store: AssetStore) {
         return sendFile(c, font.file, { mime: 'font/otf', immutable: true })
       })
       .post(API.sequenceExport, async (c) => {
-        const parsed = SequenceExportRequest.safeParse(await c.req.json().catch(() => null))
+        const parsed = await parseJsonBody(c.req, SequenceExportRequest)
         if (!parsed.success) return c.json({ error: 'invalid', message: '参数不合法' }, 400)
         const owner = c.var.principal.id
         const spec = parsed.data.spec as ComposeSpec
@@ -99,7 +100,7 @@ export function mediaRoutes(store: AssetStore) {
         }
       })
       .post(API.mediaCollage, async (c) => {
-        const parsed = MediaCollageRequest.safeParse(await c.req.json().catch(() => null))
+        const parsed = await parseJsonBody(c.req, MediaCollageRequest)
         if (!parsed.success)
           return c.json(
             {
@@ -124,8 +125,7 @@ export function mediaRoutes(store: AssetStore) {
       .post(API.mediaDerive, async (c) => {
         if (c.var.principal.role === 'viewer')
           return c.json({ error: 'forbidden', message: '只读账号不能加工素材' }, 403)
-        const body = await c.req.json().catch(() => null)
-        const parsed = MediaDeriveRequest.safeParse(body)
+        const parsed = await parseJsonBody(c.req, MediaDeriveRequest)
         if (!parsed.success)
           return c.json(
             {

@@ -1,5 +1,6 @@
 import { motionAssetSources } from './sources'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import { z } from 'zod'
 import { connect, createElement } from '@plein/doc'
 import { nodeElementOf } from '@plein/capabilities'
@@ -68,7 +69,7 @@ export function motionRoutes(deps: {
       }
     })
     .post('/api/motion/preview', async (c) => {
-      const parsed = PreviewRequest.safeParse(await c.req.json().catch(() => null))
+      const parsed = await parseJsonBody(c.req, PreviewRequest)
       if (!parsed.success)
         return c.json({ error: 'invalid', message: '动态合成预览参数不合法' }, 400)
       try {
@@ -85,7 +86,7 @@ export function motionRoutes(deps: {
       }
     })
     .post('/api/motion/preview/captions', async (c) => {
-      const parsed = CaptionLayerParams.safeParse(await c.req.json().catch(() => null))
+      const parsed = await parseJsonBody(c.req, CaptionLayerParams)
       if (!parsed.success)
         return c.json({ error: 'invalid', message: '动态字幕预览参数不合法' }, 400)
       try {
@@ -112,9 +113,7 @@ export function motionRoutes(deps: {
     .post('/api/motion/source/:id/restore', async (c) => {
       if (c.var.principal.role === 'viewer')
         return c.json({ error: 'forbidden', message: '只读成员不能恢复源工程' }, 403)
-      const body = z
-        .object({ canvasId: z.string().min(1) })
-        .safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, z.object({ canvasId: z.string().min(1) }))
       if (!body.success) return c.json({ error: 'invalid', message: '请指定恢复画布' }, 400)
       const owner = c.var.principal.id
       if (!ownsCanvas(deps.db, owner, body.data.canvasId))

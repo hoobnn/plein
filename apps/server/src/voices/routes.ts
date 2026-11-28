@@ -2,6 +2,7 @@ import { Readable } from 'node:stream'
 import { type AssetRef, type VoiceCreationResult, ProviderError } from '@plein/plugin-sdk'
 import { API, CreateVoice, UpdateVoice, type Voice } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import type { AssetStore } from '../assets/store'
 import type { AuthEnv } from '../auth'
 import { credentialFingerprint as fingerprintOf } from '../plugins/config-store'
@@ -106,7 +107,7 @@ export function voiceRoutes(deps: { voices: VoiceStore; host: PluginHost; assets
     })
     .post(API.voices, async (c) => {
       if (c.var.principal.role === 'viewer') return c.json(forbidden, 403)
-      const body = CreateVoice.safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, CreateVoice)
       if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
       const owner = c.var.principal.id
       const input = body.data
@@ -242,7 +243,7 @@ export function voiceRoutes(deps: { voices: VoiceStore; host: PluginHost; assets
     })
     .patch('/api/voices/:id', async (c) => {
       if (c.var.principal.role === 'viewer') return c.json(forbidden, 403)
-      const body = UpdateVoice.safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, UpdateVoice)
       if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
       const voice = voices.update(c.var.principal.id, c.req.param('id'), body.data)
       return voice ? c.json(withCredentialState(voice)) : c.json(notFound, 404)

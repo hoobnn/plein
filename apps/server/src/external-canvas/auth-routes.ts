@@ -5,6 +5,7 @@ import {
   type ExternalPlatform,
 } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import { z } from 'zod'
 import type { AuthEnv } from '../auth'
 import { ownsCanvas } from '../storage/canvases'
@@ -177,7 +178,7 @@ export function externalAuthRoutes(db: DB, cli: typeof runCli = runCli) {
   )
   for (const action of ['status', 'start', 'finish'] as const) {
     app.post(`${base}/${action}`, async (c) => {
-      const body = ExternalAuthRequest.safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, ExternalAuthRequest)
       if (!body.success) return c.json({ error: 'invalid', message: '请选择有效的即梦平台' }, 400)
       const { provider } = body.data
       const running = active.get(provider)

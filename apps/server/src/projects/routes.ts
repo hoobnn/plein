@@ -1,5 +1,6 @@
 import { API, CreateProject, UpdateProject } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import type { AuthEnv } from '../auth'
 import {
   deleteProject,
@@ -38,7 +39,7 @@ export function projectRoutes(db: DB, rooms: Rooms, preview: Previewer) {
       return c.json(rows.map((r) => ({ ...r, covers: covers(owner, r.id) })))
     })
     .post(API.projects, async (c) => {
-      const body = CreateProject.safeParse((await c.req.json().catch(() => ({}))) ?? {})
+      const body = await parseJsonBody(c.req, CreateProject, 'invalid-json-or-null')
       if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
       const owner = c.var.principal.id
       const id = insertProjectWithCanvas(db, owner, body.data.title)
@@ -56,7 +57,7 @@ export function projectRoutes(db: DB, rooms: Rooms, preview: Previewer) {
       return c.json(listCanvases(db, owner, id))
     })
     .patch('/api/projects/:id', async (c) => {
-      const body = UpdateProject.safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, UpdateProject)
       if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
       const owner = c.var.principal.id
       const id = c.req.param('id')

@@ -5,6 +5,7 @@ import {
   type PluginCapabilityInfo,
 } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import type { AuthEnv } from '../auth'
 import { newId } from '../ids'
 import type { AssetStore } from '../assets/store'
@@ -69,7 +70,7 @@ export function capabilityRoutes(deps: Deps) {
         return c.json({ error: 'forbidden', message: '只读成员不能操作' }, 403)
       if (!ownsCanvas(deps.db, p.id, canvas))
         return c.json({ error: 'not_found', message: '画布不存在' }, 404)
-      const body = CapabilityCall.safeParse(await c.req.json().catch(() => ({})))
+      const body = await parseJsonBody(c.req, CapabilityCall, 'invalid-json')
       if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
       const registry = capabilitiesOf(deps.host)
       // 只开放插件能力：自带能力在浏览器里直接跑

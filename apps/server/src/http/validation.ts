@@ -1,5 +1,15 @@
 import { z } from 'zod'
 
+/** 必需正文解码失败时交给 schema 校验 null。可省略正文的路由单独声明何时用空对象。 */
+export async function parseJsonBody<S extends z.ZodType>(
+  req: { json(): Promise<unknown> },
+  schema: S,
+  emptyObjectFor?: 'invalid-json' | 'invalid-json-or-null',
+): Promise<z.ZodSafeParseResult<z.output<S>>> {
+  const body = await req.json().catch(() => (emptyObjectFor ? {} : null))
+  return schema.safeParse(emptyObjectFor === 'invalid-json-or-null' ? (body ?? {}) : body)
+}
+
 /**
  * 把校验失败写成一句人话：字段名 + 原因。
  *
