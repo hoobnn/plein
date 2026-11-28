@@ -1,3 +1,4 @@
+import { DESKTOP_COOKIE } from '@plein/protocol/local-server'
 import { timingSafeEqual } from 'node:crypto'
 import type { MiddlewareHandler } from 'hono'
 import { getCookie } from 'hono/cookie'
@@ -45,8 +46,6 @@ export function originGuard(opts: {
     await next()
   }
 }
-
-export const DESKTOP_COOKIE = 'plein_desktop'
 
 /**
  * 桌面端令牌校验：桌面端主进程每次启动生成随机令牌，写进自己窗口的 Cookie，

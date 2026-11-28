@@ -1,3 +1,4 @@
+import type { DesktopServerCommand, DesktopServerEvent } from '@plein/protocol/local-server'
 import { randomBytes } from 'node:crypto'
 import { createWriteStream, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,11 +19,6 @@ export interface ServerHandle {
   /** 任务动态 */
   onActivity(fn: (activity: RunActivity) => void): void
 }
-
-type ServerMessage =
-  | { type: 'ready'; port: number; url: string }
-  | { type: 'error'; message: string }
-  | { type: 'activity'; activity: RunActivity }
 
 /**
  * 在 utilityProcess 里启动 apps/server，等它报告实际端口。
@@ -72,7 +68,7 @@ export function startServer(paths: ServerPaths, dataDir: string, port = 0): Prom
 
   const activityListeners: Array<(activity: RunActivity) => void> = []
   return new Promise((resolve, reject) => {
-    child.on('message', (msg: ServerMessage) => {
+    child.on('message', (msg: DesktopServerEvent) => {
       if (msg.type === 'activity') {
         for (const fn of activityListeners) fn(msg.activity)
         return
@@ -84,7 +80,7 @@ export function startServer(paths: ServerPaths, dataDir: string, port = 0): Prom
         token,
         async stop() {
           if (exited) return
-          child.postMessage({ type: 'shutdown' })
+          child.postMessage({ type: 'shutdown' } satisfies DesktopServerCommand)
           const timer = setTimeout(() => child.kill(), 5000)
           await exit
           clearTimeout(timer)

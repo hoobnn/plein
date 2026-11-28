@@ -1,5 +1,6 @@
 /** Installed acceptance app only. Seed through the public Yjs protocol and exercise real UI/export. */
 import { execFileSync } from 'node:child_process'
+import { DESKTOP_COOKIE } from '@plein/protocol/local-server'
 import { WebsocketProvider } from 'y-websocket'
 import WebSocket from 'ws'
 import { strFromU8, unzipSync } from 'fflate'
@@ -111,10 +112,12 @@ try {
   const page = opened.page
   evidenceData.runtime = opened.runtime
   const origin = new URL(page.url()).origin
-  const cookie = await app.evaluate(async ({ session }) =>
-    (await session.defaultSession.cookies.get({ name: 'plein_desktop' }))
-      .map((c) => `${c.name}=${c.value}`)
-      .join('; '),
+  const cookie = await app.evaluate(
+    async ({ session }, name) =>
+      (await session.defaultSession.cookies.get({ name }))
+        .map((c) => `${c.name}=${c.value}`)
+        .join('; '),
+    DESKTOP_COOKIE,
   )
   const api = async (path: string, data?: unknown) => {
     const response =

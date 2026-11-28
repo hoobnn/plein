@@ -1,3 +1,4 @@
+import { DESKTOP_COOKIE } from '@plein/protocol/local-server'
 import { join } from 'node:path'
 import type { DesktopOpenNode } from '@plein/protocol'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell } from 'electron'
@@ -18,7 +19,6 @@ import { setupUpdater } from './updater'
 import { waitForWeb } from './web-ready'
 import { restoreWindowState, trackWindowState } from './window-state'
 
-const DESKTOP_COOKIE = 'plein_desktop'
 /** 服务端意外退出后自动重启；这段时间内又退出就不再重启，提示用户看日志 */
 const RESTART_WINDOW_MS = 60_000
 

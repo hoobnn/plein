@@ -1,6 +1,5 @@
+import { DEFAULT_SERVER_PORT } from '@plein/protocol/local-server'
 import type { ServerPaths } from './paths'
-
-export const DEV_SERVER_PORT = 8787
 
 /** 保留开发覆盖；安装包只使用其已解析的资源，不继承另一构建的路径或开发模式。 */
 export function serverEnvironment(
@@ -22,7 +21,7 @@ export function serverEnvironment(
   const development = !options.packaged && options.development
   Object.assign(env, {
     PLEIN_HOST: '127.0.0.1',
-    PLEIN_PORT: String(development ? DEV_SERVER_PORT : options.port),
+    PLEIN_PORT: String(development ? DEFAULT_SERVER_PORT : options.port),
     PLEIN_AUTH: 'none',
     PLEIN_DATA_DIR: options.dataDir,
     PLEIN_DESKTOP_TOKEN: options.token,

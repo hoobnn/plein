@@ -74,7 +74,6 @@ export function serverPaths(): ServerPaths {
 
 /** 开发模式下窗口加载 Vite 开发服务器，接口经 Vite 代理到固定端口的服务端 */
 export const DEV_WEB_URL = process.env.PLEIN_DESKTOP_WEB_URL ?? 'http://localhost:5173'
-export { DEV_SERVER_PORT } from './server-env'
 
 export function dataDir() {
   return profileDataDir(
