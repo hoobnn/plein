@@ -95,7 +95,8 @@ apps/server            本地服务：Hono（Node）+ SQLite + Yjs 同步 + 资�
 apps/desktop           Electron 外壳，在 utilityProcess 里运行 apps/server
 packages/canvas-core   画布内核：PixiJS v8 + 相机 + 输入
 packages/doc           文档模型：Yjs（Element / Edge / Undo）
-packages/flow          工作流：依赖图、执行顺序、按依赖调度、缓存键
+packages/flow          工作流：依赖图、执行顺序、按依赖调度
+packages/canonical     稳定 JSON 序列化
 packages/nodes         内置节点声明（plein/core）、短剧模板与提示词
 packages/capabilities  画布能力层：界面、⌘K、智能体和对外 MCP 共用
 packages/protocol      前后端共享的接口约定（zod）
