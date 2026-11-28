@@ -1,3 +1,4 @@
+import { DEFAULT_SERVER_PORT } from '@plein/protocol/local-server'
 import { existsSync } from 'node:fs'
 import { delimiter, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -58,7 +59,7 @@ const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const host = env.PLEIN_HOST ?? '127.0.0.1'
-  const port = Number(env.PLEIN_PORT ?? 8787)
+  const port = Number(env.PLEIN_PORT ?? DEFAULT_SERVER_PORT)
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`PLEIN_PORT 必须是 0–65535 的整数（0 表示随机端口），收到 ${env.PLEIN_PORT}`)
   }

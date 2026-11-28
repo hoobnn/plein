@@ -1,9 +1,10 @@
+import type { DesktopServerCommand, DesktopServerEvent } from '@plein/protocol/local-server'
 import { loadConfig } from './config'
 import { startServer } from './start'
 
 /** Electron utilityProcess 里运行时，主进程通过 parentPort 与服务端通信 */
 interface ParentPort {
-  postMessage(message: unknown): void
+  postMessage(message: DesktopServerEvent): void
   on(event: 'message', listener: (e: { data: unknown }) => void): void
 }
 const parentPort = (process as { parentPort?: ParentPort }).parentPort
@@ -39,5 +40,6 @@ async function shutdown(reason: string) {
 process.on('SIGINT', () => shutdown('SIGINT'))
 process.on('SIGTERM', () => shutdown('SIGTERM'))
 parentPort?.on('message', (e) => {
-  if ((e.data as { type?: string } | null)?.type === 'shutdown') void shutdown('退出请求')
+  if ((e.data as Partial<DesktopServerCommand> | null)?.type === 'shutdown')
+    void shutdown('退出请求')
 })
