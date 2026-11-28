@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { CapabilityError } from '@plein/capabilities'
 import { isEditableTarget } from '@plein/canvas-core'
 import type { PluginCapabilityInfo } from '@plein/protocol'
@@ -51,7 +52,7 @@ export function CommandPalette({ canvasId }: { canvasId: string | null }) {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat) return
+      if (e.defaultPrevented || composingKey(e) || e.repeat) return
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
         if (
           document.querySelector(
@@ -209,7 +210,7 @@ function Palette({ canvasId, onClose }: { canvasId: string | null; onClose(): vo
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+    if (composingKey(e.nativeEvent)) {
       e.stopPropagation()
       return
     }

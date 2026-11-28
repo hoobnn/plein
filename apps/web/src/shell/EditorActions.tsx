@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { Menu } from '@base-ui/react/menu'
 import { AnimatePresence } from '../ui/motion'
 import { useEffect, useState } from 'react'
@@ -169,7 +170,7 @@ export function EditorActions({
             onKeyDown={(event) => {
               if (
                 menu.open &&
-                !event.nativeEvent.isComposing &&
+                !composingKey(event.nativeEvent) &&
                 (event.metaKey || event.ctrlKey) &&
                 ['z', 'y'].includes(event.key.toLowerCase())
               ) {

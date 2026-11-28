@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import {
   type ArrangedClip,
   type SequenceParams,
@@ -331,7 +332,7 @@ function SubtitleTimeInput({
         }}
         onBlur={() => setDraft(null)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return
+          if (composingKey(event.nativeEvent)) return
           if (event.key === 'Enter') event.currentTarget.blur()
         }}
       />

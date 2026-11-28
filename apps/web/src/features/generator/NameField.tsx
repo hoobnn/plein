@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { useEffect, useId, useState } from 'react'
 
 /**
@@ -54,7 +55,7 @@ export function NameField({
           }}
           onKeyDown={(e) => {
             // 组字中不提交：回车与 Esc 都交给输入法
-            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+            if (composingKey(e.nativeEvent)) {
               e.stopPropagation()
               return
             }

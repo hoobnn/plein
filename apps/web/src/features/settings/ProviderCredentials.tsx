@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 /** 参与鉴权的密钥：显式必填，或出现在任一组「任选一组」约束里 */
 export function authSecretNames(provider: ProviderInfo): Set<string> {
   const names = new Set<string>()
@@ -104,7 +105,7 @@ function CredentialCard({
     (card.baseline === undefined || credentialCardDirty(card)) &&
     !card.label.trim()
   const enter = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+    if (e.key !== 'Enter' || composingKey(e.nativeEvent)) return
     e.preventDefault()
     onSubmit()
   }

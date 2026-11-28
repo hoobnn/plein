@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { useId, useRef, useState } from 'react'
 
 /** 秒数输入：失焦或回车时写入，清空表示用默认值 */
@@ -72,7 +73,7 @@ export function NumberField(props: {
           }}
           onBlur={(e) => commit(e.currentTarget)}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+            if (composingKey(e.nativeEvent)) return
             if (e.key === 'Enter') e.currentTarget.blur()
           }}
         />

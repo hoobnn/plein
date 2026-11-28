@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { useRef, useState } from 'react'
 
 /**
@@ -49,7 +50,7 @@ export function InlineTitle({
       onBlur={() => finish(editing.draft)}
       onKeyDown={(e) => {
         e.stopPropagation()
-        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+        if (composingKey(e.nativeEvent)) return
         if (e.key === 'Enter') finish(editing.draft)
         if (e.key === 'Escape') finish(null)
       }}

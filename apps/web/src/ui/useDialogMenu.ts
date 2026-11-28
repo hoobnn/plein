@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Menu } from '@base-ui/react/menu'
 import {
   type ComponentProps,
@@ -29,8 +30,7 @@ export function useDialogMenu() {
       if (
         event.defaultPrevented ||
         event.key !== 'Escape' ||
-        event.isComposing ||
-        event.keyCode === 229 ||
+        composingKey(event) ||
         !pending.current ||
         !(event.target instanceof Node) ||
         !trigger.current?.contains(event.target)

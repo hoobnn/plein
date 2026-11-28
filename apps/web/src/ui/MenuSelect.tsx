@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { Menu } from '@base-ui/react/menu'
 import { Icon } from './icons'
 import { useDialogMenu } from './useDialogMenu'
@@ -27,7 +28,7 @@ export function MenuSelect<T extends string>({
         onKeyDown={(event) => {
           if (
             menu.open &&
-            !event.nativeEvent.isComposing &&
+            !composingKey(event.nativeEvent) &&
             (event.metaKey || event.ctrlKey) &&
             ['z', 'y'].includes(event.key.toLowerCase())
           ) {

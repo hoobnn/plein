@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Engine } from '@plein/canvas-core'
 import { adoptResultManually, currentResult, setParam } from '@plein/doc'
 import {
@@ -288,7 +289,7 @@ export function StagePanel({
   // 快捷键只作用于当前构图面板，不能穿透输入框或菜单。
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
   keys.current = (e) => {
-    if (e.defaultPrevented || e.isComposing || e.repeat || !canWrite()) return
+    if (e.defaultPrevented || composingKey(e) || e.repeat || !canWrite()) return
     const target = e.target
     if (!(target instanceof HTMLElement) || !host?.closest('[role="dialog"]')?.contains(target))
       return

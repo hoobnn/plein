@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { type SceneView, sceneViewProblem, renamed } from '@plein/nodes'
 import { useRef, useState } from 'react'
 import type { CanvasMedia } from './canvas'
@@ -153,6 +154,7 @@ function ViewName({
           if (!problem) onChange(draft.trim())
         }}
         onKeyDown={(e) => {
+          if (composingKey(e.nativeEvent)) return
           if (e.key === 'Enter') {
             e.preventDefault()
             if (!problem) {

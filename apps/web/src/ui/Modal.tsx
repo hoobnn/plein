@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { Dialog } from '@base-ui/react/dialog'
 import { m } from 'motion/react'
 import { type ReactNode, useEffect, useRef } from 'react'
@@ -82,7 +83,7 @@ export function Modal({
         )
         if (owner) escapeOwners.current.set(event, owner)
       }
-      if (event.key === 'Escape' && !event.isComposing && hasMenuEscapeLayer())
+      if (event.key === 'Escape' && !composingKey(event) && hasMenuEscapeLayer())
         claimMenuEscape(event)
     }
     window.addEventListener('keydown', capture, true)
@@ -104,8 +105,7 @@ export function Modal({
         if (
           !open &&
           details.reason === 'escape-key' &&
-          (event.defaultPrevented ||
-            (event instanceof KeyboardEvent && (event.isComposing || event.keyCode === 229)))
+          (event.defaultPrevented || (event instanceof KeyboardEvent && composingKey(event)))
         ) {
           details.cancel()
           return
@@ -147,7 +147,7 @@ export function Modal({
               // 按钮上的原生撤销可能重新激活并修改背景中最后编辑过的文本框。
               const target = e.target
               if (
-                !e.nativeEvent.isComposing &&
+                !composingKey(e.nativeEvent) &&
                 (e.metaKey || e.ctrlKey) &&
                 ['z', 'y'].includes(e.key.toLowerCase()) &&
                 target instanceof HTMLElement &&

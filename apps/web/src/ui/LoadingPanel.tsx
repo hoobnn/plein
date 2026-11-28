@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { useEffect, useRef } from 'react'
 
 /** 异步面板的轻量反馈；加载完成后由真实面板接管焦点和交互。 */
@@ -14,13 +15,7 @@ export function LoadingPanel({
   useEffect(() => {
     if (!onClose) return
     const escape = (event: KeyboardEvent) => {
-      if (
-        event.key !== 'Escape' ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.keyCode === 229
-      )
-        return
+      if (event.key !== 'Escape' || event.defaultPrevented || composingKey(event)) return
       // 前台还有对话框或菜单时，让它先处理自己的 Escape。
       if (
         document.querySelector(

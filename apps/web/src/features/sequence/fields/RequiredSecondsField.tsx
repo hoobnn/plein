@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useOverlayClosing } from '../../../ui/motion'
 
@@ -62,7 +63,7 @@ export function RequiredSecondsField({
         }}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+          if (composingKey(e.nativeEvent)) return
           if (e.key === 'Enter') {
             e.preventDefault()
             e.currentTarget.blur()

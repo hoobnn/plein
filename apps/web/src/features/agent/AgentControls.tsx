@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { AgentContext, AgentSettings, CompactAt } from '@plein/protocol'
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
@@ -458,6 +459,7 @@ function CompactTokens({
         onChange={(e) => setDraft(e.target.value.replace(/\D/g, ''))}
         onBlur={commit}
         onKeyDown={(e) => {
+          if (composingKey(e.nativeEvent)) return
           if (e.key === 'Enter') commit()
         }}
       />

@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { EditMask } from '@plein/nodes'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, assetUrls } from '../../api/client'
@@ -313,7 +314,7 @@ export function MaskEditor({
   useEffect(() => {
     if (closing) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229 || e.altKey || !(e.metaKey || e.ctrlKey)) return
+      if (composingKey(e) || e.altKey || !(e.metaKey || e.ctrlKey)) return
       const key = e.key.toLowerCase()
       if (key !== 'z' && key !== 'y') return
       e.preventDefault()

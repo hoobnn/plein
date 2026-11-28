@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Engine } from '@plein/canvas-core'
 import type { Shot } from '@plein/nodes'
 import { useEffect, useRef, useState } from 'react'
@@ -283,7 +284,7 @@ export function SourceMappingPanel({
                 onPointerUp={(e) => captureSelection(e.currentTarget)}
                 onBlur={(e) => captureSelection(e.currentTarget)}
                 onKeyDown={(e) => {
-                  if (e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return
+                  if (e.metaKey || e.ctrlKey || e.altKey || composingKey(e.nativeEvent)) return
                   const target = e.currentTarget
                   const selection = sourceSelectionAfterKey({
                     text: target.value,

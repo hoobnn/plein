@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { useEngineVersion } from '../canvas/hooks'
 import { isEditableTarget, type CanvasMenuEvent, type Engine } from '@plein/canvas-core'
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -288,7 +289,7 @@ function CreateSubmenu({
           }}
           onKeyDown={(event) => {
             event.stopPropagation()
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+            if (composingKey(event.nativeEvent)) return
             if (event.key === 'ArrowLeft' || event.key === 'Escape') {
               event.preventDefault()
               closeSubmenu()

@@ -154,3 +154,32 @@ test(
     }
   },
 )
+
+test('组字时侧栏保持展开，结束后组合键可收起和展开', { tag: '@core' }, async ({ page }) => {
+  await newProject(page)
+  const sidebar = page.locator('aside[aria-label="侧栏"]')
+  await expect(sidebar).toBeVisible()
+  // 窗口级快捷键在输入法返回物理 Backslash 时保留候选操作，普通按键仍可切换。
+  for (const signal of [{ isComposing: true }, { keyCode: 229 }]) {
+    const accepted = await sidebar.evaluate(
+      (panel, signal) =>
+        panel.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Process',
+            code: 'Backslash',
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+            ...signal,
+          }),
+        ),
+      signal,
+    )
+    expect(accepted).toBe(true)
+    await expect(sidebar).toBeVisible()
+  }
+  await page.keyboard.press('Control+Backslash')
+  await expect(sidebar).toBeHidden()
+  await page.keyboard.press('Control+Backslash')
+  await expect(sidebar).toBeVisible()
+})

@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { Dialog } from '@base-ui/react/dialog'
 import { m } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -61,7 +62,7 @@ export function DialogView({
       if (!isCurrent(req.id)) return
       if (e.key === 'Escape') {
         e.stopPropagation()
-        if (e.isComposing || e.keyCode === 229) return
+        if (composingKey(e)) return
         finish(null)
       }
     }

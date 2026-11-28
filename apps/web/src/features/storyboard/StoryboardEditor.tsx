@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Engine } from '@plein/canvas-core'
 import { linkExistingShots, writeStoryboardShots } from '@plein/capabilities'
 import {
@@ -229,7 +230,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
         !e.target.closest('[role="dialog"]')?.classList.contains('storyboard-editor')
       )
         return
-      if (e.isComposing || e.keyCode === 229) {
+      if (composingKey(e)) {
         e.stopPropagation()
         return
       }

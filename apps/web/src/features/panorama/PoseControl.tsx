@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { useEffect, useState } from 'react'
 import { Slider } from '../../ui/Slider'
 
@@ -55,6 +56,7 @@ export function PoseControl({
           }}
           onBlur={commit}
           onKeyDown={(event) => {
+            if (composingKey(event.nativeEvent)) return
             if (event.key === 'Enter') {
               event.preventDefault()
               commit()

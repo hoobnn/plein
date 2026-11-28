@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { useState } from 'react'
 import { Slider as SliderControl } from '../../ui/Slider'
 
@@ -62,7 +63,7 @@ export function NumberField(props: {
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return
+          if (composingKey(e.nativeEvent)) return
           if (e.key === 'Enter') e.currentTarget.blur()
           else if (e.key === 'Escape') {
             e.stopPropagation()

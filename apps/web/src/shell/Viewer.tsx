@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { creativeReviewTarget, currentResult, type NodeResult } from '@plein/doc'
 import {
   useCallback,
@@ -193,14 +194,7 @@ function Review({ viewer }: { viewer: View }) {
             e.currentTarget.focus({ preventScroll: true })
         }}
         onKeyDown={(e) => {
-          if (
-            e.nativeEvent.isComposing ||
-            e.nativeEvent.keyCode === 229 ||
-            e.ctrlKey ||
-            e.metaKey ||
-            e.altKey ||
-            e.shiftKey
-          )
+          if (composingKey(e.nativeEvent) || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)
             return
           const target = e.target as HTMLElement
           if (
@@ -508,7 +502,7 @@ function Review({ viewer }: { viewer: View }) {
               tabIndex={0}
               className="ui-scrollbar max-h-full w-full overflow-auto whitespace-pre-wrap break-words p-6 font-mono text-sm text-white outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+                if (composingKey(e.nativeEvent)) return
                 if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a') {
                   e.preventDefault()
                   e.stopPropagation()

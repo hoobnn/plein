@@ -1,3 +1,4 @@
+import { composingKey } from './keyboard'
 import {
   type CanvasElement,
   connect,
@@ -575,13 +576,7 @@ export function attachInteractions(host: InteractHost) {
     if (e.pointerId === pointer) cancel()
   }
   const onKeyDown = (e: KeyboardEvent) => {
-    if (
-      gesture &&
-      e.key === 'Escape' &&
-      !e.defaultPrevented &&
-      !e.isComposing &&
-      e.keyCode !== 229
-    ) {
+    if (gesture && e.key === 'Escape' && !e.defaultPrevented && !composingKey(e)) {
       e.preventDefault()
       cancel()
     }

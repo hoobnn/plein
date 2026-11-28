@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Engine } from '@plein/canvas-core'
 import { adoptResultManually, type PleinDoc } from '@plein/doc'
 import { STORYBOARD_TYPE } from '@plein/nodes'
@@ -118,8 +119,7 @@ function dismissTasksKey(e: KeyboardEvent) {
   if (
     e.key !== 'Escape' ||
     e.defaultPrevented ||
-    e.isComposing ||
-    e.keyCode === 229 ||
+    composingKey(e) ||
     document.querySelector('[role="dialog"]')
   )
     return false
@@ -973,8 +973,7 @@ export function RecoveryBlock(props: {
           className="flex gap-1"
           onKeyDown={(e) => {
             if (e.defaultPrevented) return
-            imeKey.current =
-              composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229
+            imeKey.current = composing.current || composingKey(e.nativeEvent)
             if (imeKey.current) {
               e.stopPropagation()
               return
@@ -1029,13 +1028,7 @@ export function RecoveryBlock(props: {
           aria-label="重新提交确认"
           className="flex flex-col gap-1 rounded-md bg-hover px-2 py-1.5"
           onKeyDown={(e) => {
-            if (
-              e.key !== 'Escape' ||
-              e.defaultPrevented ||
-              e.nativeEvent.isComposing ||
-              e.keyCode === 229
-            )
-              return
+            if (e.key !== 'Escape' || e.defaultPrevented || composingKey(e.nativeEvent)) return
             e.preventDefault()
             e.stopPropagation()
             if (!busy) cancelConfirm()
