@@ -1,7 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { canonicalHash } from '../hash'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { stableStringify } from '@plein/canonical'
 import { parseModelRef, ProviderError, type TranscriptSegment } from '@plein/plugin-sdk'
 import {
   API,
@@ -23,8 +23,6 @@ import { executionOutcome, type CallRecord } from '../plugins/provider-protocol'
 import type { DB } from '../storage/db'
 import { legacySubtitleRecord } from './legacy'
 import { readRecord, writeRecord } from './journal'
-
-const hash = (value: unknown) => createHash('sha256').update(stableStringify(value)).digest('hex')
 
 /** 音频内容哈希 + 平台插件版本 + 模型合同决定识别缓存；文案修订、混音、再次导出不重提。 */
 export function subtitleRoutes({
@@ -49,7 +47,7 @@ export function subtitleRoutes({
     if (!provider || !spec || !spec.capabilities.includes('audio.transcribe'))
       throw new ProviderError('invalid_input', '所选模型不支持带时间戳的语音识别')
     const location = (ownerId: string) => {
-      const key = hash({
+      const key = canonicalHash({
         ownerId,
         assetId,
         model,
@@ -107,7 +105,7 @@ export function subtitleRoutes({
     return {
       model,
       assetId,
-      expected: hash(record),
+      expected: canonicalHash(record),
       submissionHistory: (stored.audit ?? []).map((event) => ({
         id: event.id,
         at: event.at,
@@ -262,7 +260,7 @@ export function subtitleRoutes({
           if (pending.has(context.key)) return 'busy' as const
           const stored = readRecord(context.file)
           const record = stored?.record
-          if (!stored || !record || hash(record) !== expected) return 'changed' as const
+          if (!stored || !record || canonicalHash(record) !== expected) return 'changed' as const
           const audit = (kind: SubmissionAudit['kind']): SubmissionAudit => ({
             id: randomUUID(),
             at: Date.now(),

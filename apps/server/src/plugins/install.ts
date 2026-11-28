@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { sha256 } from '../hash'
+import { randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import {
   lstat,
@@ -38,7 +39,6 @@ export class PluginInstallError extends Error {
 function invalid(message: string): never {
   throw new PluginInstallError('invalid', message)
 }
-const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 
 /** 安装包只接受普通文件与目录；跨平台路径必须唯一。 */
 function safePath(name: string) {
@@ -360,7 +360,7 @@ export class PluginInstaller {
         const preview: PluginInstallPreview = {
           token: randomUUID(),
           expiresAt: this.now() + TTL,
-          sha256: sha(bytes),
+          sha256: sha256(bytes),
           files: entries.filter((e) => !e.directory).length,
           bytes: entries.reduce((n, e) => n + e.size, 0),
           manifest,
@@ -394,7 +394,8 @@ export class PluginInstaller {
         if (this.closed || item.preview.expiresAt <= this.now())
           throw new PluginInstallError('expired', '预检已过期，请重新选择插件包')
         const { root } = await this.roots()
-        if (sha(await readFile(item.zip)) !== item.preview.sha256) invalid('插件包在预检后发生变化')
+        if (sha256(await readFile(item.zip)) !== item.preview.sha256)
+          invalid('插件包在预检后发生变化')
         this.available(item.preview.manifest.id)
         const unpacked = join(item.dir, 'unpacked')
         await mkdir(unpacked, { mode: 0o700 })
@@ -402,7 +403,7 @@ export class PluginInstaller {
           if (!e.directory) await consume(item.zip, e, join(unpacked, e.relative))
         // mkdir 是 no-replace 占位：已有目录（包括空目录）或符号链接均失败。
         // 扫描器看不到占位目录中的清单，完整包只在 rename 后才出现。
-        target = join(root, `plugin-${sha(Buffer.from(item.preview.manifest.id))}`)
+        target = join(root, `plugin-${sha256(Buffer.from(item.preview.manifest.id))}`)
         await mkdir(target, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
           if (e.code === 'EEXIST')
             throw new PluginInstallError('conflict', '插件安装目录已存在，不会覆盖')

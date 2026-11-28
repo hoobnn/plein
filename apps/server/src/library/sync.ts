@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256 } from '../hash'
 import { existsSync } from 'node:fs'
 import { referenceAssets, referenceMedia, shotAssetMention } from '@plein/capabilities'
 import {
@@ -39,7 +39,7 @@ import { LibrarySourceError, type LibraryStore } from './store'
 import { archiveCharacterImage, CharacterImageConflict } from './character-image'
 import { capturePanoramaView, PanoramaCaptureError } from './panorama'
 
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const hash = (value: unknown) => sha256(JSON.stringify(value))
 const fields: LibrarySyncField[] = [
   'name',
   'description',

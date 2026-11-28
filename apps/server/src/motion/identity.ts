@@ -1,5 +1,5 @@
+import { sha256 } from '../hash'
 import { MOTION_TEMPLATE_VERSION, CAPTION_TEMPLATE_VERSION } from '@plein/nodes'
-import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -47,19 +47,17 @@ export function motionRendererIdentity(
       return { path, missing: true }
     }
   }
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        adapter: 2,
-        templateVersion: MOTION_TEMPLATE_VERSION,
-        captionTemplateVersion: CAPTION_TEMPLATE_VERSION,
-        hyperframes: HYPERFRAMES_VERSION,
-        gsap: GSAP_VERSION,
-        font: `noto-sans-sc@${FONT_VERSION}:400,700`,
-        ffmpeg: file(tools.ffmpeg),
-        ffprobe: file(tools.ffprobe),
-        chrome: file(chrome),
-      }),
-    )
-    .digest('hex')
+  return sha256(
+    JSON.stringify({
+      adapter: 2,
+      templateVersion: MOTION_TEMPLATE_VERSION,
+      captionTemplateVersion: CAPTION_TEMPLATE_VERSION,
+      hyperframes: HYPERFRAMES_VERSION,
+      gsap: GSAP_VERSION,
+      font: `noto-sans-sc@${FONT_VERSION}:400,700`,
+      ffmpeg: file(tools.ffmpeg),
+      ffprobe: file(tools.ffprobe),
+      chrome: file(chrome),
+    }),
+  )
 }

@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto'
+import { canonicalHash } from '../hash'
 import { join } from 'node:path'
-import { stableStringify } from '@plein/canonical'
 import { CapabilityError } from '@plein/capabilities'
 import type { ExternalMcpScope, ExternalMcpStatus } from '@plein/protocol'
 import { z } from 'zod'
@@ -519,9 +518,7 @@ export class ExternalMcp {
 
     if (!client_request_id || effect === 'read') return execute()
     const key = `${scoped.id}:${client_request_id}`
-    const fingerprint = createHash('sha256')
-      .update(stableStringify([name, needsCanvas ? canvasId : null, args]))
-      .digest('hex')
+    const fingerprint = canonicalHash([name, needsCanvas ? canvasId : null, args])
     const hit = this.replays.get(key)
     if (hit && (hit.settledAt === undefined || Date.now() - hit.settledAt < IDEMPOTENCY_TTL_MS)) {
       if (hit.fingerprint !== fingerprint)

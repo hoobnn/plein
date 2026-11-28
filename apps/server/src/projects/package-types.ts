@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import type { NodeRun } from '@plein/doc'
 import type { ProjectImportErrorCode } from '@plein/protocol'
@@ -41,8 +40,6 @@ export class PackageError extends Error {
 }
 
 export class PackageTooLargeError extends Error {}
-
-export const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 
 /** 运行中 / 排队的状态改成已取消的历史记录，不留下进度和阶段 */
 export function settledRun(run: NodeRun, note: string): NodeRun {

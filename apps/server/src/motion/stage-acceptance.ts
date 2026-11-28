@@ -1,5 +1,5 @@
+import { sha256 } from '../hash'
 /** Bundled by stage-acceptance.build.mjs and executed outside the checkout with Electron run-as-node. */
-import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -159,9 +159,7 @@ const summary = {
   tsxAbsent,
   runtimeAssetsStayInsideStage: true,
   worker: 'server/motion/worker.mjs',
-  workerSha256: createHash('sha256')
-    .update(await readFile(worker))
-    .digest('hex'),
+  workerSha256: sha256(await readFile(worker)),
   runtime: result.manifest.runtime,
   duration: probe.format.duration,
   frames: video.nb_frames,

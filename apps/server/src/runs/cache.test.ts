@@ -87,20 +87,11 @@ describe('缓存键与实际生成内容一致', () => {
     setParams(doc, n, { characterAssetTarget: { libraryId: 'role-1', slot: 'full_body' } })
     const runId = server.runs.start(id, n, 'local')
     expect(await server.runs.wait(runId)).toBe('succeeded')
-    const runs = server.runs as unknown as {
-      prepare(...a: unknown[]): Promise<unknown>
-      resolveModel(ref: string): { ref: string; version?: string; plugin?: string }
-      hashKey(...a: unknown[]): string
-    }
-    const el = doc.get(n)!
-    const prepared = await runs.prepare(doc, el, 'local', new AbortController().signal)
-    const m = runs.resolveModel('plein/mock:image')
-    // 升级前的算法：角色图片归档目标还计入键
-    const old =
-      'v2:' +
-      runs.hashKey(el, prepared, [], new Set(['requiredRefs', 'referenceImagePicks', 'usedRefs']), {
-        model: { ref: m.ref, version: m.version, plugin: m.plugin },
-      })
+    expect(server.runs.store.get(runId)?.cache_key).toBe(
+      'v2:a042a35c7916911bcffbc9a44e01f148964fb010c8887a9a342ed6e784e43500',
+    )
+    // 由迁移前的实现对本夹具编码，固定历史值以覆盖编码器与匹配器同时漂移。
+    const old = 'v2:e9bb865367fe3959a69adbb41cb9459b149baf1f7500de0681476c910ff5ed52'
     server.runs.store.update(runId, { cache_key: old })
     const stale = await server.runs.staleNodes(id, 'local')
     expect(stale.stale).not.toContain(n)

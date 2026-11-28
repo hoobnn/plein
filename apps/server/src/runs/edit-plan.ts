@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256 } from '../hash'
 import { expandedNodes, type ShotSource, shotsOf } from '@plein/capabilities'
 import { type CanvasElement, createDoc, type PleinDoc, setParams, SYSTEM_ORIGIN } from '@plein/doc'
 import { SEQUENCE_TYPE } from '@plein/nodes'
@@ -64,11 +64,7 @@ interface Stored {
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
 /** 节点参数的哈希：方案绑定的文档版本 */
-const paramsHash = (el: CanvasElement) =>
-  createHash('sha256')
-    .update(JSON.stringify(el.params ?? {}))
-    .digest('hex')
-    .slice(0, 32)
+const paramsHash = (el: CanvasElement) => sha256(JSON.stringify(el.params ?? {})).slice(0, 32)
 
 const stageOf = (capability: string | undefined): EditStage =>
   capability?.startsWith('image.')

@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { sha256 } from '../hash'
+import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import {
   createDoc,
@@ -40,7 +41,6 @@ import { compositionReferences } from '../media-index/references'
 import { includesSnapshot } from '../sync/snapshot'
 
 const id = (prefix: string) => `${prefix}_${randomBytes(12).toString('base64url')}`
-const sha = (state: Uint8Array) => createHash('sha256').update(state).digest('hex')
 
 export class CheckpointError extends Error {
   constructor(
@@ -171,7 +171,7 @@ export class CheckpointService {
         state,
         history: JSON.stringify(history),
         created_at: Date.now(),
-        content_hash: sha(state),
+        content_hash: sha256(state),
       }
       const refs = checkpointAssetIds(state, (asset) => !!this.deps.assets.get(owner, asset))
       this.store().insert(row, refs.ids, () => this.deps.index.refreshCheckpoint(row.id))

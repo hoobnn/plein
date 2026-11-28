@@ -1,3 +1,4 @@
+import { sha256 } from '../hash'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { copyFile, open, rm } from 'node:fs/promises'
@@ -255,11 +256,7 @@ export function externalMediaRoutes(
             }
             const importedId = (target: string) =>
               'el_external_' +
-              createHash('sha256')
-                .update(
-                  JSON.stringify([canvas, input.provider, target, input.nodeId, input.assetId]),
-                )
-                .digest('hex')
+              sha256(JSON.stringify([canvas, input.provider, target, input.nodeId, input.assetId]))
             const file = join(
               dir,
               { image: 'download.png', audio: 'download.mp3', video: 'download.mp4' }[media.kind],

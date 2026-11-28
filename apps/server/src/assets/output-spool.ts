@@ -1,3 +1,4 @@
+import { sha256 } from '../hash'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, type ReadStream } from 'node:fs'
 import { lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises'
@@ -129,7 +130,7 @@ export class OutputSpool {
     return {
       ...binding,
       id: randomUUID(),
-      sha256: createHash('sha256').update(data).digest('hex'),
+      sha256: sha256(data),
       bytes: data.byteLength,
       state: 'writing',
     }
@@ -159,10 +160,7 @@ export class OutputSpool {
     binding: SpoolBinding,
   ): Promise<OutputSpoolRef> {
     this.assert(ref, binding)
-    if (
-      data.byteLength !== ref.bytes ||
-      createHash('sha256').update(data).digest('hex') !== ref.sha256
-    )
+    if (data.byteLength !== ref.bytes || sha256(data) !== ref.sha256)
       throw new Error('平台输出暂存内容与登记摘要不匹配')
     return this.activity.run(async () => {
       await this.directory()

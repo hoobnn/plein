@@ -1,6 +1,5 @@
+import { canonicalHash } from '../hash'
 import { type CanvasElement, createDoc, currentResult, type PleinDoc } from '@plein/doc'
-import { createHash } from 'node:crypto'
-import { stableStringify } from '@plein/canonical'
 import type {
   BatchDependency,
   BatchItem,
@@ -79,24 +78,20 @@ function readReviewedInput(raw: string): {
 
 /** 只冻结会改变输入的文档事实，排除布局、运行进度、审核及交付意见。 */
 export function batchSourceKey(doc: PleinDoc, el: CanvasElement): string {
-  return createHash('sha256')
-    .update(
-      stableStringify({
-        name: el.name,
-        kind: el.kind,
-        nodeType: el.nodeType,
-        version: el.nodeVersion,
-        params: el.params,
-        assetId: el.assetId,
-        text: el.text,
-        ports: el.ports,
-        edges: [...doc.edges()]
-          .filter((edge) => edge.to[0] === el.id)
-          .map(({ id, from, to, order }) => ({ id, from, to, order }))
-          .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
-      }),
-    )
-    .digest('hex')
+  return canonicalHash({
+    name: el.name,
+    kind: el.kind,
+    nodeType: el.nodeType,
+    version: el.nodeVersion,
+    params: el.params,
+    assetId: el.assetId,
+    text: el.text,
+    ports: el.ports,
+    edges: [...doc.edges()]
+      .filter((edge) => edge.to[0] === el.id)
+      .map(({ id, from, to, order }) => ({ id, from, to, order }))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+  })
 }
 
 export function parseExpect(raw: string | null | undefined): JobExpect | undefined {

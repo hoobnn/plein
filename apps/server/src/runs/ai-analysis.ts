@@ -1,3 +1,4 @@
+import { sha256 } from '../hash'
 import {
   AI_SCENE_TYPE,
   AI_ANALYSIS_LIMITS,
@@ -8,7 +9,6 @@ import {
   ShotAnalysisManifest,
   AiSceneResult,
 } from '@plein/nodes'
-import { createHash } from 'node:crypto'
 import type { PleinDoc } from '@plein/doc'
 import { stableStringify } from '@plein/canonical'
 import { parseModelRef, providerConfigured } from '@plein/plugin-sdk'
@@ -65,7 +65,7 @@ export function aiAnalysisProblem(
       return '本地来源候选缺失或属于历史画布，请从当前拉片清单重新建立分析版本'
     const manifest = report.data
     const scene = manifest.scenes.find((scene) => scene.id === scope.scene.id)
-    const digest = createHash('sha256').update(JSON.stringify(manifest)).digest('hex')
+    const digest = sha256(JSON.stringify(manifest))
     if (
       scope.origin.digest !== digest ||
       !scene ||

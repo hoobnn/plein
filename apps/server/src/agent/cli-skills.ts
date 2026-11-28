@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256 } from '../hash'
 import type { AgentSkill } from '@plein/protocol'
 import { childEnv, explain, JsonLines } from './drivers/util'
 
@@ -65,8 +65,7 @@ export async function codexSkillRpc(
   }
 }
 
-export const codexSkillId = (path: string) =>
-  `codex:${createHash('sha256').update(path).digest('hex').slice(0, 40)}`
+export const codexSkillId = (path: string) => `codex:${sha256(path).slice(0, 40)}`
 
 export async function discoverCodexSkills(
   bin: string,

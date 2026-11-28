@@ -1,5 +1,6 @@
+import { sha256, canonicalHash } from '../hash'
 import { scopedSocket } from './socket'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import {
   type CredentialLost,
   type RemoteModelsStatus,
@@ -549,7 +550,7 @@ export class PluginHost {
     const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
     // 同一个任务里的同一次调用，幂等键不变（重启、重新提交都一样）
     const idempotencyKey = journal?.store.id
-      ? `plein-${createHash('sha256').update(`${journal.store.id}\n${journal.key}`).digest('hex').slice(0, 32)}`
+      ? `plein-${sha256(`${journal.store.id}\n${journal.key}`).slice(0, 32)}`
       : undefined
     const voiceId =
       capability === 'audio.speech' ? (input as CapabilityInput<'audio.speech'>).voice : undefined
@@ -1157,9 +1158,7 @@ export class PluginHost {
     // 同样的调用可能有意发多次（例如一次要多张候选图），按出现次序区分
     const seen = new Map<string, number>()
     const callKey = (capability: string, model: string, input: unknown) => {
-      const hash = createHash('sha256')
-        .update(stableStringify({ capability, model, input }))
-        .digest('hex')
+      const hash = canonicalHash({ capability, model, input })
       const n = seen.get(hash) ?? 0
       seen.set(hash, n + 1)
       return `${hash}#${n}`

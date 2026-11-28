@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256 } from '../hash'
 import { RESULTS_KEY } from '@plein/doc'
 import type {
   Asset,
@@ -40,7 +40,7 @@ export class MediaIndexError extends Error {
   }
 }
 
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const digest = (value: unknown) => sha256(JSON.stringify(value))
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
 const json = (value: string | null | undefined): unknown => {
   try {
