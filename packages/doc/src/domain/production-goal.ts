@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { ReadOnlyDocError } from '../commands'
+import { assertWritable } from '../commands/write'
 import type { PleinDoc } from '../doc'
 import { newId } from '../ids'
 import type { ProductionActor, ProductionScope } from './production'
@@ -163,7 +163,7 @@ export function appendProductionGoal(
     actorSource?: ProductionActor['source']
   },
 ): ProductionGoalRevision | undefined {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   if (!scopeValid(input.scope)) return undefined
   const board = doc.get(input.scope.boardId)
   if (

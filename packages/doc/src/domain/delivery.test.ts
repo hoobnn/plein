@@ -1,8 +1,10 @@
 import * as Y from 'yjs'
 import { describe, expect, it } from 'vite-plus/test'
 import { createDoc } from '../doc'
-import { createElement, ReadOnlyDocError } from '../commands'
-import { editDelivery, isDeliveryRecord, type DeliveryRecord } from './delivery'
+import { createElement } from '../commands'
+import { ReadOnlyDocError } from '../commands/write'
+import { isDeliveryRecord, type DeliveryRecord } from './delivery'
+import { editDelivery } from '../commands/delivery'
 import { node, openDoc } from '../testing'
 
 export const delivery: DeliveryRecord = {

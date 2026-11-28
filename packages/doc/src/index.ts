@@ -1,5 +1,8 @@
 export * from './clipboard'
 export * from './commands'
+export * from './commands/delivery'
+export { ReadOnlyDocError } from './commands/write'
+export * from './domain/result-selection'
 export * from './commands/sequence'
 export {
   compareZ,
@@ -35,7 +38,13 @@ export {
   type ResultRemovalReceipt,
 } from './results'
 export * from './types'
-export * from './domain/delivery'
+export {
+  type DeliveryNote,
+  type DeliveryRecord,
+  type DeliverySource,
+  type DeliverySubtitleEvidence,
+  isDeliveryRecord,
+} from './domain/delivery'
 export * from './domain/reviews'
 export * from './domain/review-types'
 export * from './domain/production'

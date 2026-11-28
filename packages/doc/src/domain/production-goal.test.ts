@@ -1,6 +1,7 @@
 import * as Y from 'yjs'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
-import { createElement, deleteElements, ReadOnlyDocError, updateElement } from '../commands'
+import { createElement, deleteElements, updateElement } from '../commands'
+import { ReadOnlyDocError } from '../commands/write'
 import { exportElements, importElements } from '../clipboard'
 import { createDoc, type PleinDoc } from '../doc'
 import { SCHEMA_VERSION } from '../migrate'

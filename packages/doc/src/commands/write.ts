@@ -11,8 +11,12 @@ export class ReadOnlyDocError extends Error {
   }
 }
 
-export function write<T>(doc: PleinDoc, fn: () => T): T {
+export function assertWritable(doc: PleinDoc) {
   if (doc.readOnly) throw new ReadOnlyDocError()
+}
+
+export function write<T>(doc: PleinDoc, fn: () => T): T {
+  assertWritable(doc)
   let out!: T
   doc.ydoc.transact(() => {
     out = fn()

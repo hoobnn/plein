@@ -11,11 +11,12 @@ export default defineConfig({
     '*.md': 'markdownlint --fix',
   },
   lint: {
-    plugins: ['typescript', 'react', 'jsx-a11y', 'unicorn', 'oxc'],
+    plugins: ['import', 'typescript', 'react', 'jsx-a11y', 'unicorn', 'oxc'],
     jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
     categories: { correctness: 'error' },
     rules: {
       'vite-plus/prefer-vite-plus-imports': 'error',
+      'import/no-cycle': 'error',
       // 沿用 Biome recommended 里我们实际依赖的规则
       'typescript/no-explicit-any': 'error',
       'react/no-danger': 'error',

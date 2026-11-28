@@ -1,13 +1,7 @@
 import * as Y from 'yjs'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
-import {
-  adoptResult,
-  connect,
-  createElement,
-  ReadOnlyDocError,
-  setParam,
-  setResults,
-} from '../commands'
+import { adoptResult, connect, createElement, setParam, setResults } from '../commands'
+import { ReadOnlyDocError } from '../commands/write'
 import { openDoc, node } from '../testing'
 import { createDoc, type PleinDoc } from '../doc'
 import { exportElements, importElements } from '../clipboard'

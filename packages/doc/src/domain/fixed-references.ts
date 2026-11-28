@@ -1,7 +1,7 @@
 import type { CanvasElement, NodeResult } from '../types'
 import { isGenerationOrigin, type GenerationOrigin, type VideoSegment } from './video-segment'
 import { sequenceInstancesOf } from './sequence-instances'
-import { relatedResult } from './related-result'
+import { relatedResult } from './result-selection'
 
 /**
  * 固定剪辑对某个节点的引用。

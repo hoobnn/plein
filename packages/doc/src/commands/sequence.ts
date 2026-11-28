@@ -1,6 +1,7 @@
 import { newId } from '../ids'
 import type { PleinDoc } from '../doc'
-import { createElement, currentResult, setParams, updateElement } from '../commands'
+import { createElement, setParams, updateElement } from '../commands'
+import { currentResult } from '../domain/result-selection'
 import { write } from './write'
 import {
   materializeSequenceV1,

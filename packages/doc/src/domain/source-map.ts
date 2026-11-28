@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
-import { ReadOnlyDocError, currentResult } from '../commands'
+import { assertWritable } from '../commands/write'
+import { currentResult } from './result-selection'
 import type { PleinDoc } from '../doc'
 import { newId } from '../ids'
 import { inputEdges } from '../inputs'
@@ -179,7 +180,7 @@ function mutate(
   boardId: string,
   fn: (part: (key: Part) => Y.Map<unknown>) => void,
 ): boolean {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   if (doc.get(boardId)?.nodeType !== 'plein/storyboard') return false
   const production = doc.elementMaps.get(boardId)?.get('production')
   const map = production instanceof Y.Map ? production.get('sourceMap') : undefined
@@ -234,7 +235,7 @@ export function captureSourceSnapshot(
     expectedResultId?: string
   },
 ): string | undefined {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   if (!input.canvasId) return undefined
   const live = listSourceInputs(doc, boardId).find(
     (v) => v.elementId === input.elementId && v.port === input.port,
@@ -332,7 +333,7 @@ export function addSourceUnit(
     kind: SourceUnit['kind']
   },
 ): string | undefined {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   const snapshot = sourceMapOf(doc, boardId).snapshots.find((s) => s.id === input.snapshotId)
   if (
     !snapshot ||
@@ -351,7 +352,7 @@ export function addSourceUnit(
     : undefined
 }
 export function markSourceRead(doc: PleinDoc, boardId: string, snapshotId: string): boolean {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   if (!sourceMapOf(doc, boardId).snapshots.some((s) => s.id === snapshotId)) return false
   return mutate(doc, boardId, (part) => part('reads').set(snapshotId, true))
 }
@@ -361,7 +362,7 @@ export function setUnitDisposition(
   unitId: string,
   disposition: SourceUnit['disposition'],
 ): boolean {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   const unit = sourceMapOf(doc, boardId).units.find((u) => u.id === unitId)
   if (!unit || !['in_scope', 'out_of_scope'].includes(disposition)) return false
   return mutate(doc, boardId, (part) => part('units').set(unitId, { ...unit, disposition }))
@@ -402,7 +403,7 @@ export function setSourceLink(
     treatment: SourceLink['treatment']
   },
 ): string | undefined {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   const record = sourceMapOf(doc, boardId)
   const unit = record.units.find((u) => u.id === input.unitId)
   const target = targetSnapshot(doc, boardId, input.shotId, input.dialogueId)
@@ -437,7 +438,7 @@ export function addAdaptationProposal(
   shotIds: string[],
   note: string,
 ): string | undefined {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   if (!note.trim() || shotIds.some((id) => targetSnapshot(doc, boardId, id) === undefined))
     return undefined
   const id = `proposal-${newId('el')}`

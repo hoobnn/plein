@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { ReadOnlyDocError } from '../commands'
+import { assertWritable } from '../commands/write'
 import type { PleinDoc } from '../doc'
 import { newId } from '../ids'
 import { creativeReviewTarget } from './reviews'
@@ -307,7 +307,7 @@ function mutate(
   boardId: string,
   fn: (part: (key: Part) => Y.Map<unknown>) => void,
 ): boolean {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   if (doc.get(boardId)?.nodeType !== 'plein/storyboard') return false
   const production = doc.elementMaps.get(boardId)?.get('production')
   const map = production instanceof Y.Map ? production.get('continuity') : undefined
@@ -334,7 +334,7 @@ export function registerContinuitySubject(
     binding?: ContinuitySubject['binding']
   },
 ): string | undefined {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   const subject: ContinuitySubject = {
     id: `subject-${newId('el')}`,
     kind: input.kind,
@@ -386,7 +386,7 @@ export function appendShotPlan(
     userId: string
   },
 ): ShotPlanRevision | undefined {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   const record = continuityOf(doc, input.scope.boardId)
   const heads = shotPlanHeads(record, input.shotId)
     .map((p) => p.id)
@@ -454,7 +454,7 @@ export function updateShotIntent(
     userId: string
   },
 ): ShotPlanRevision | undefined {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   const current = currentShotPlan(continuityOf(doc, input.scope.boardId), input.shotId)
   if (current.state === 'conflict') return undefined
   return appendShotPlan(doc, {
@@ -556,7 +556,7 @@ export function recordContinuityObservation(
   doc: PleinDoc,
   input: Omit<ContinuityObservation, 'id' | 'at' | 'historical' | 'originNodeId'>,
 ): string | undefined {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   if (!scope(input.scope)) return undefined
   const node = input.nodeId ? doc.get(input.nodeId) : undefined
   const source = node?.params?.source

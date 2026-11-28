@@ -1,5 +1,5 @@
 import * as Y from 'yjs'
-import { ReadOnlyDocError } from '../commands'
+import { assertWritable } from '../commands/write'
 import type { PleinDoc } from '../doc'
 import { newId } from '../ids'
 import type { CanvasElement } from '../types'
@@ -242,7 +242,7 @@ export function currentProductionDecisions(
 }
 
 function mutate(doc: PleinDoc, boardId: string, fn: (map: Y.Map<unknown>) => void): boolean {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   if (doc.get(boardId)?.nodeType !== 'plein/storyboard') return false
   const map = productionMapOf(doc, boardId)
   if (
@@ -287,7 +287,7 @@ export function confirmProductionContent(
   doc: PleinDoc,
   input: { scope: ProductionScope; expectedSnapshot: string; version: string; userId: string },
 ): boolean {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   if (
     !scopeValid(input.scope) ||
     !input.userId.trim() ||
@@ -328,7 +328,7 @@ export function appendProductionDecision(
     actor: { userId: input.userId, source: input.actorSource ?? 'ui' },
     at: nextEventTime(doc, input.scope.boardId),
   }
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   if (!decisionValid(record) || !record.subject || !record.value) return false
   return mutate(doc, input.scope.boardId, (map) =>
     (map.get('decisions') as Y.Map<ProductionDecision>).set(record.id, clone(record)),

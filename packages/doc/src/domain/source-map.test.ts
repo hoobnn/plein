@@ -1,13 +1,7 @@
 import * as Y from 'yjs'
 import { describe, expect, it } from 'vite-plus/test'
-import {
-  connect,
-  createElement,
-  deleteElements,
-  ReadOnlyDocError,
-  setParam,
-  setText,
-} from '../commands'
+import { connect, createElement, deleteElements, setParam, setText } from '../commands'
+import { ReadOnlyDocError } from '../commands/write'
 import { openDoc, node } from '../testing'
 import { createDoc } from '../doc'
 import {
