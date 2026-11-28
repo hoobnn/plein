@@ -66,6 +66,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (auth !== 'none' && auth !== 'password') {
     throw new Error(`PLEIN_AUTH 只能是 none 或 password，收到 ${auth}`)
   }
+  const maxUpload = Number(env.PLEIN_MAX_UPLOAD_MB ?? 2048) * 1024 * 1024
+  const maxJobs = Math.max(1, Number(env.PLEIN_MAX_JOBS ?? 4) || 4)
+  if (!Number.isFinite(maxUpload)) throw new Error('PLEIN_MAX_UPLOAD_MB 必须能换算为有限的字节数')
+  if (!Number.isFinite(maxJobs)) throw new Error('PLEIN_MAX_JOBS 必须是有限的任务上限')
   const webDist = resolve(env.PLEIN_WEB_DIST ?? resolve(repoRoot, 'apps/web/dist'))
   return {
     host,
@@ -74,13 +78,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     auth,
     publicUrl: env.PLEIN_PUBLIC_URL || undefined,
     webDist: existsSync(resolve(webDist, 'index.html')) ? webDist : null,
-    maxUpload: Number(env.PLEIN_MAX_UPLOAD_MB ?? 2048) * 1024 * 1024,
+    maxUpload,
     allowedHosts: (env.PLEIN_ALLOWED_HOSTS ?? '')
       .split(',')
       .map((h) => h.trim())
       .filter(Boolean),
     mockProvider: env.PLEIN_MOCK_PROVIDER === '1',
-    maxJobs: Math.max(1, Number(env.PLEIN_MAX_JOBS ?? 4) || 4),
+    maxJobs,
     ffmpegPath: env.PLEIN_FFMPEG_PATH || 'ffmpeg',
     ffprobePath: env.PLEIN_FFPROBE_PATH || 'ffprobe',
     subtitleFont: env.PLEIN_SUBTITLE_FONT || undefined,

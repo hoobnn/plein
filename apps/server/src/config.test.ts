@@ -19,6 +19,24 @@ describe('loadConfig', () => {
     expect(loadConfig({ PLEIN_AGENT: '0' }).agent).toBe(false)
   })
 
+  it('把有限的上传和任务上限交给存储与队列，保留已有默认和单位', () => {
+    expect(loadConfig({})).toMatchObject({ maxUpload: 2048 * 1024 * 1024, maxJobs: 4 })
+    expect(loadConfig({ PLEIN_MAX_UPLOAD_MB: '0.25', PLEIN_MAX_JOBS: '2' })).toMatchObject({
+      maxUpload: 262144,
+      maxJobs: 2,
+    })
+    expect(loadConfig({ PLEIN_MAX_UPLOAD_MB: '0', PLEIN_MAX_JOBS: '0' })).toMatchObject({
+      maxUpload: 0,
+      maxJobs: 4,
+    })
+    expect(loadConfig({ PLEIN_MAX_JOBS: '-2' }).maxJobs).toBe(1)
+    expect(loadConfig({ PLEIN_MAX_JOBS: 'invalid' }).maxJobs).toBe(4)
+    for (const value of ['NaN', 'Infinity', '1e308']) {
+      expect(() => loadConfig({ PLEIN_MAX_UPLOAD_MB: value })).toThrow(/PLEIN_MAX_UPLOAD_MB/)
+    }
+    expect(() => loadConfig({ PLEIN_MAX_JOBS: 'Infinity' })).toThrow(/PLEIN_MAX_JOBS/)
+  })
+
   it('端口或认证方式不合法时启动失败', () => {
     expect(() => loadConfig({ PLEIN_PORT: 'abc' })).toThrow(/PLEIN_PORT/)
     expect(() => loadConfig({ PLEIN_PORT: '70000' })).toThrow(/PLEIN_PORT/)
