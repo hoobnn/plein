@@ -10,7 +10,11 @@ import {
 } from '@plein/doc'
 import type { Canvas, PreparedInput } from '@plein/protocol'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
+import { hasFfmpeg } from '../assets/media'
 import { addNode, mockSettings, startTestServer, until } from '../testing'
+import { sequenceSegmentFixture } from './sequence-segment-fixture'
+
+const mediaAvailable = await hasFfmpeg()
 
 /** 等节点的运行状态满足条件 */
 const waitFor = (doc: PleinDoc, id: string, done: (s?: string) => boolean) =>
@@ -328,6 +332,59 @@ describe('节点运行接口', () => {
       held: 'adopted_during_run',
     })
   })
+
+  it.skipIf(!mediaAvailable).each(['用户取消', '服务退出'] as const)(
+    '已取回结果的最后媒体核查期间%s',
+    async (mode) => {
+      const f = await sequenceSegmentFixture()
+      const runs = f.server.runs
+      const node = addNode(f.doc, 'plein/llm', { params: { prompt: '已批准的生成' } })
+      const verify = f.server.plugins.verifyAsset.bind(f.server.plugins)
+      let reads = 0
+      const probe = vi
+        .spyOn(f.server.plugins, 'verifyAsset')
+        .mockImplementation(async (ownerId, assetId) => {
+          const asset = await verify(ownerId, assetId)
+          // 第一次在提交前，第二次已取得平台结果，正在决定能否自动采用。
+          if (assetId === f.asset.id && ++reads === 2) {
+            if (mode === '用户取消') runs.cancel(f.id, node, runId)
+            else runs.close()
+          }
+          return asset
+        })
+      const runId = runs.start(f.id, node, 'local', undefined, {
+        sequenceScope: {
+          canvasId: f.id,
+          boardId: f.board,
+          sequenceId: f.sequence,
+          shotIds: [f.shots[0]!.id],
+          clipInstanceIds: ['fixed-0'],
+        },
+      })
+      try {
+        const status = await runs.wait(runId)
+        const el = f.doc.get(node)!
+        const job = runs.list(f.id).jobs.find((item) => item.id === runId)
+        expect(reads).toBe(2)
+        expect(el.results).toHaveLength(1)
+        if (mode === '用户取消') {
+          expect(status).toBe('canceled')
+          expect(currentResult(el)).toBeUndefined()
+          expect(job).toMatchObject({
+            canceledBy: 'user',
+            recovery: { state: 'stored', held: 'canceled', resultIds: [el.results![0]!.id] },
+          })
+        } else {
+          expect(status).toBe('succeeded')
+          expect(currentResult(el)?.runId).toBe(runId)
+          expect(job?.recovery).toMatchObject({ state: 'adopted' })
+        }
+      } finally {
+        probe.mockRestore()
+      }
+    },
+    30_000,
+  )
 
   it('已有采用项时单节点重跑只进候选，不替用户更换当前结果', async () => {
     const { canvas, doc } = await newCanvas()
