@@ -1,4 +1,5 @@
-import { createElements, ReadOnlyDocError, topLevel } from './commands'
+import { createElements, topLevel } from './commands'
+import { assertWritable } from './commands/write'
 import { compareZ, type PleinDoc } from './doc'
 import { copyProduction } from './domain/production'
 import { copySequenceParams, materializeSequenceV1 } from './domain/sequence-instances'
@@ -65,7 +66,7 @@ export function importElements(
   data: ClipboardData,
   opts: ImportOptions = {},
 ): string[] {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   const { dx = 0, dy = 0 } = opts
   const parent = opts.parentId ? doc.worldRect(opts.parentId) : undefined
   const parentId = parent ? opts.parentId! : null

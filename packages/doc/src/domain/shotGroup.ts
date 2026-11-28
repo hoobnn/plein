@@ -1,4 +1,5 @@
-import { elementMedia, setParam, updateElements } from '../commands'
+import { elementMedia } from './result-selection'
+import { setParam, updateElements } from '../commands'
 import type { PleinDoc } from '../doc'
 import type { CanvasElement } from '../types'
 

@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
-import { currentResult, primaryResult, ReadOnlyDocError } from '../commands'
+import { currentResult, primaryResult } from './result-selection'
+import { assertWritable } from '../commands/write'
 import type { PleinDoc } from '../doc'
 import {
   creativeReviewKey,
@@ -43,7 +44,7 @@ export function recordCreativeReview(
   id: string,
   input: Pick<CreativeReview, 'target' | 'status'> & Partial<Pick<CreativeReview, 'tags' | 'note'>>,
 ): boolean {
-  if (doc.readOnly) throw new ReadOnlyDocError()
+  assertWritable(doc)
   const el = doc.get(id)
   const port =
     el?.kind === 'node'

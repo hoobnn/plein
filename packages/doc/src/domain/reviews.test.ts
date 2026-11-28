@@ -1,15 +1,9 @@
 import * as Y from 'yjs'
 import { describe, expect, it } from 'vite-plus/test'
-import {
-  addResults,
-  adoptResult,
-  createElement,
-  resultHistory,
-  setParam,
-  updateElement,
-} from '../commands'
+import { addResults, adoptResult, createElement, setParam, updateElement } from '../commands'
+import { resultHistory } from './result-selection'
 import { duplicateElements } from '../clipboard'
-import { ReadOnlyDocError } from '../commands'
+import { ReadOnlyDocError } from '../commands/write'
 import { creativeReviewTarget, getCreativeReview, recordCreativeReview } from './reviews'
 import { box, node, openDoc } from '../testing'
 import { SCHEMA_VERSION } from '../migrate'
