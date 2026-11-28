@@ -24,7 +24,7 @@ import * as Y from 'yjs'
 import { NodeRunError } from '../plugins/provider-protocol'
 import { batchSourceKey, type JobExpect } from './batch'
 import { mentionEdges } from './mentions'
-import type { NodeRuns, VerifiedSequenceMedia } from './runs'
+import type { NodeRuns } from './runs'
 import { runGraph, executionEdges } from './graph'
 
 const TTL = 10 * 60_000
@@ -181,7 +181,8 @@ export class StoryboardBatches {
               sequenceId: request.sequenceId,
             }),
           )
-      const checkedMedia: VerifiedSequenceMedia = new Map()
+      const signal = new AbortController().signal
+      const media = this.runs.sequenceMedia(ownerId, signal)
       const selectedAudio: NonNullable<StoryboardBatchRow['mapping']>['audioSources'] = []
       const add = (el: CanvasElement, shotId?: string, prerequisite = false) => {
         if (rows.some((row) => row.nodeId === el.id)) return
@@ -240,13 +241,10 @@ export class StoryboardBatches {
           const fixed = mapping.instances.filter((row) => row.segment)
           if (fixed.length && mapping.sequenceId) {
             try {
-              await this.runs.verifySequenceAssets(
+              await media.verifyFixedClips(
                 doc,
                 mapping.sequenceId,
-                ownerId,
-                new AbortController().signal,
                 new Set(mapping.instances.map((row) => row.clipInstanceId)),
-                checkedMedia,
               )
             } catch (error) {
               mappedRow('blocked', `固定素材核查失败：${(error as Error).message}`)
@@ -266,14 +264,11 @@ export class StoryboardBatches {
                   .filter((node) => sourceOf(node)?.role === 'speech')
                   .map((node) => node.id),
               )
-              const refs = await this.runs.verifySequenceAudio(
+              const refs = await media.verifyDialogue(
                 doc,
                 mapping.sequenceId,
                 voiceSources,
-                ownerId,
-                new AbortController().signal,
                 pending,
-                checkedMedia,
               )
               selectedAudio.push(...refs)
               if (details) details.audioSources = refs
@@ -379,7 +374,6 @@ export class StoryboardBatches {
           )
           .jobs.map((job) => [job.nodeId, job]),
       )
-      const signal = new AbortController().signal
       for (const row of rows) {
         if (!row.nodeId) continue
         const el = doc.get(row.nodeId)!

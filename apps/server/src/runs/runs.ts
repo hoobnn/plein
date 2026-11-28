@@ -20,13 +20,7 @@ import {
   AI_ANALYSIS_LIMITS,
   MOTION_TYPE,
   SEQUENCE_TYPE,
-  sequenceNode,
-  corePlugin,
 } from '@plein/nodes'
-import { withMediaAbort } from '../assets/media'
-import type { AssetRef, MediaInfo } from '@plein/plugin-sdk'
-import type { StoryboardAudioSource } from '@plein/protocol'
-import { shotSegmentMapping } from '@plein/capabilities'
 import { aiAnalysisProblem, aiAnalysisUnit } from './ai-analysis'
 import { speechDirection, speechVoice } from '../executors/audio'
 import { modelOptionsProblem } from './model-options'
@@ -45,13 +39,10 @@ import {
   type PleinDoc,
   setParams,
   SYSTEM_ORIGIN,
-  isSequenceInstance,
   isGenerationOrigin,
-  videoSegmentConflict,
   writeRun,
 } from '@plein/doc'
 import { FlowGraph, runDag, type StepOutcome } from '@plein/flow'
-import { stableStringify } from '@plein/canonical'
 import * as Y from 'yjs'
 import {
   executionOf,
@@ -123,6 +114,7 @@ import { continuationInputs } from './continuation-inputs'
 import { decodeSyncCredential, includesSnapshot } from '../sync/snapshot'
 import { referencePreview, type ReferencePreview } from './reference-preview'
 import { mediaRequirementIssues } from './media-requirements'
+import { SequenceMediaChecks } from './sequence-media'
 import { type BatchItemRow, type GroupRow, type JobRow, type JobStatus, JobStore } from './store'
 import {
   type BatchHost,
@@ -156,7 +148,6 @@ const IMAGE_OPERATION_LABELS: Record<string, string> = {
   outpaint: '扩图',
   cutout: '主体抠图（透明图层）',
 }
-export type VerifiedSequenceMedia = Map<string, Promise<{ kind: string; info: MediaInfo }>>
 
 /** 进度写回文档的最小间隔，避免高频同步 */
 const PROGRESS_INTERVAL_MS = 500
@@ -265,199 +256,8 @@ export class NodeRuns implements BatchHost {
   private concurrency: number
   private retryDelays: number[]
 
-  private async verifySequenceMedia(
-    ownerId: string,
-    ref: AssetRef,
-    signal: AbortSignal,
-    cache: VerifiedSequenceMedia,
-  ) {
-    const key = JSON.stringify([ownerId, ref.assetId])
-    if (!cache.has(key))
-      cache.set(
-        key,
-        (async () => {
-          signal.throwIfAborted()
-          const asset = await this.host.verifyAsset(ownerId, ref.assetId)
-          const services = this.host.services(corePlugin.manifest, { ownerId, signal })
-          const info = await withMediaAbort(signal, () => services.media.probe(ref))
-          signal.throwIfAborted()
-          return { kind: asset.kind, info }
-        })(),
-      )
-    return cache.get(key)!
-  }
-
-  async verifySequenceAudio(
-    doc: PleinDoc,
-    sequenceId: string,
-    sources: ReadonlySet<string>,
-    ownerId: string,
-    signal: AbortSignal,
-    allowPending: ReadonlySet<string> = new Set(),
-    cache: VerifiedSequenceMedia = new Map(),
-  ): Promise<StoryboardAudioSource[]> {
-    const refs: StoryboardAudioSource[] = []
-    for (const source of sources) {
-      const edges = inputEdges(doc, sequenceId, 'dialogue').filter(
-        (edge) => edge.from[0] === source,
-      )
-      if (edges.length !== 1)
-        throw new NodeRunError('invalid_input', `配音 ${source} 的端口未明确连接或有歧义`)
-      const node = doc.get(source),
-        port = edges[0]!.from[1]
-      const result = node?.kind === 'node' ? currentResult(node, port) : undefined
-      const assetId =
-        node?.kind === 'audio'
-          ? node.assetId
-          : result?.value.type === 'audio'
-            ? result.value.assetId
-            : undefined
-      if (!assetId) {
-        if (allowPending.has(source)) continue
-        throw new NodeRunError('invalid_input', `配音 ${source} 尚无所选端口的音频素材`)
-      }
-      const { info, kind } = await this.verifySequenceMedia(
-        ownerId,
-        { assetId, kind: 'audio' },
-        signal,
-        cache,
-      )
-      if (kind !== 'audio' || !info.hasAudio || !info.duration || !Number.isFinite(info.duration))
-        throw new NodeRunError('invalid_input', `配音 ${source} 不是有效音轨`)
-      const latest = doc.get(source)
-      const latestResult = latest?.kind === 'node' ? currentResult(latest, port) : undefined
-      const latestAsset =
-        latest?.kind === 'audio'
-          ? latest.assetId
-          : latestResult?.value.type === 'audio'
-            ? latestResult.value.assetId
-            : undefined
-      if (
-        latestAsset !== assetId ||
-        latestResult?.id !== result?.id ||
-        latestResult?.runId !== result?.runId
-      )
-        throw new NodeRunError('invalid_input', '配音读取期间来源已变化，请重新检查')
-      refs.push({
-        source,
-        port,
-        assetId,
-        ...(result ? { resultId: result.id, runId: result.runId } : {}),
-      })
-    }
-    return refs
-  }
-
-  private async sequenceScopeProblem(
-    doc: PleinDoc,
-    a: Pick<ActiveJob, 'canvasId' | 'ownerId'>,
-    scope: NonNullable<JobExpect['sequenceScope']>,
-    signal: AbortSignal,
-  ) {
-    const maps = scope.shotIds.map((shotId) => shotSegmentMapping(doc, { ...scope, shotId }))
-    if (
-      scope.canvasId !== a.canvasId ||
-      maps.some((map) => map.problem || map.sequenceId !== scope.sequenceId) ||
-      stableStringify(
-        [...new Set(maps.flatMap((map) => map.instances.map((row) => row.clipInstanceId)))].sort(),
-      ) !== stableStringify([...scope.clipInstanceIds].sort())
-    )
-      return '批准的序列映射范围已变化，请重新检查'
-    try {
-      const checked: VerifiedSequenceMedia = new Map()
-      await this.verifySequenceAssets(
-        doc,
-        scope.sequenceId,
-        a.ownerId,
-        signal,
-        new Set(scope.clipInstanceIds),
-        checked,
-      )
-      if (scope.audioSources?.length) {
-        const actual = await this.verifySequenceAudio(
-          doc,
-          scope.sequenceId,
-          new Set(scope.audioSources.map((ref) => ref.source)),
-          a.ownerId,
-          signal,
-          new Set(),
-          checked,
-        )
-        const order = (refs: StoryboardAudioSource[]) =>
-          [...refs].sort((a, b) => a.source.localeCompare(b.source))
-        if (stableStringify(order(actual)) !== stableStringify(order(scope.audioSources)))
-          return '批准的精确配音候选已变化'
-      }
-    } catch (error) {
-      if (signal.aborted) throw error
-      return `批准的固定文件已变化或不可读：${(error as Error).message}`
-    }
-    signal.throwIfAborted()
-    const latest = scope.shotIds.map((shotId) => shotSegmentMapping(doc, { ...scope, shotId }))
-    if (
-      latest.some((map) => map.problem || map.sequenceId !== scope.sequenceId) ||
-      stableStringify(
-        [
-          ...new Set(latest.flatMap((map) => map.instances.map((row) => row.clipInstanceId))),
-        ].sort(),
-      ) !== stableStringify([...scope.clipInstanceIds].sort())
-    )
-      return '素材读取期间序列映射已变化'
-    return undefined
-  }
-
-  /** Owned, intact fixed files only; metadata existence alone is not a reusable clip. */
-  async verifySequenceAssets(
-    doc: PleinDoc,
-    sequenceId: string,
-    ownerId: string,
-    signal: AbortSignal,
-    clipInstanceIds?: ReadonlySet<string>,
-    checked: VerifiedSequenceMedia = new Map(),
-  ) {
-    const sequence = doc.get(sequenceId)
-    if (sequence?.nodeType !== SEQUENCE_TYPE || sequence.params?.instanceVersion !== 2) return []
-    const parsed = sequenceNode.params.safeParse(sequence.params)
-    if (!parsed.success || !parsed.data.clips.every(isSequenceInstance))
-      throw new NodeRunError('invalid_input', '序列实例损坏，请先修复')
-    const files = new Map<string, MediaInfo>()
-    for (const row of parsed.data.clips) {
-      if (clipInstanceIds && !clipInstanceIds.has(row.clipInstanceId!)) continue
-      if (!row.segment) continue
-      if (row.sound === 'legacy')
-        throw new NodeRunError('invalid_input', '固定段必须明确选择原生声、配音或混合路线')
-      if (videoSegmentConflict(doc.elements(), row.segment))
-        throw new NodeRunError('invalid_input', '同一固定段存在文件或出处冲突')
-      const ref = row.segment.asset
-      if (!files.has(ref.assetId)) {
-        const { kind, info } = await this.verifySequenceMedia(ownerId, ref, signal, checked)
-        if (kind !== 'video') throw new NodeRunError('invalid_input', '固定段不是视频文件')
-        if (!info.hasVideo || !info.duration || !Number.isFinite(info.duration))
-          throw new NodeRunError('invalid_input', '固定段缺少有效视频时长')
-        if (
-          !info.videoDuration ||
-          !Number.isFinite(info.videoDuration) ||
-          Math.abs(info.duration - info.videoDuration) > 1 / 30 + 0.001
-        )
-          throw new NodeRunError(
-            'invalid_input',
-            '固定段容器时长不能证明视频覆盖，请先拆分或重核实际视频时长',
-          )
-        files.set(ref.assetId, info)
-      }
-      const duration = files.get(ref.assetId)!.videoDuration!
-      if (
-        Math.abs(row.segment.duration - duration) > 1 / 30 + 0.001 ||
-        row.in >= duration ||
-        (row.out !== undefined && (row.out <= row.in || row.out > duration + 0.001))
-      )
-        throw new NodeRunError(
-          'invalid_input',
-          `剪辑实例 ${row.clipInstanceId} 的固定时长或源区间无效`,
-        )
-    }
-    signal.throwIfAborted()
-    return [...files].map(([assetId, info]) => ({ assetId, ...info }))
+  sequenceMedia(ownerId: string, signal: AbortSignal) {
+    return new SequenceMediaChecks(this.host, ownerId, signal)
   }
 
   constructor(
@@ -1988,7 +1788,11 @@ export class NodeRuns implements BatchHost {
         )
         if (reason) throw reviewError(reason)
         if (expect.sequenceScope) {
-          const problem = await this.sequenceScopeProblem(doc, a, expect.sequenceScope, signal)
+          const problem = await this.sequenceMedia(a.ownerId, signal).scopeProblem(
+            doc,
+            a.canvasId,
+            expect.sequenceScope,
+          )
           if (problem) throw reviewError(problem)
           signal.throwIfAborted()
           const changed = planChange(
@@ -2148,7 +1952,10 @@ export class NodeRuns implements BatchHost {
     // 常规媒体重跑本来就会停在候选，但「运行期间人工改过」是更具体的原因，
     // 要如实报告给恢复流程，不能被笼统的 candidate_only 盖掉。
     const now = doc.get(el.id)
-    if (
+    // 媒体复查与运行取消独立，复查期间取消也只能存候选；正常退出仍可收好已取回的结果。
+    if (signal.aborted && signal.reason !== SHUTDOWN) {
+      held = 'canceled'
+    } else if (
       (!held || held === 'candidate_only') &&
       adoptionChanged(parseAdoption(row?.adoption), {
         result: now ? (currentResult(now)?.id ?? null) : null,
@@ -2205,22 +2012,24 @@ export class NodeRuns implements BatchHost {
     if (!inputHash) return undefined
     try {
       const expect = parseExpect(this.store.get(a.id)?.expect)
-      if (
-        expect?.sequenceScope &&
-        ((await this.sequenceScopeProblem(
+      const checkSignal = new AbortController().signal
+      if (expect?.sequenceScope) {
+        const problem = await this.sequenceMedia(a.ownerId, checkSignal).scopeProblem(
           doc,
-          a,
+          a.canvasId,
           expect.sequenceScope,
-          new AbortController().signal,
-        )) ||
+        )
+        if (
+          problem ||
           planChange(
             expect,
             { inputHash, planHash: this.planKey(now) },
             { doc, groupId: a.groupId, store: this.store },
-          ))
-      )
-        return 'input_changed'
-      const p = await this.prepare(doc, now, a.ownerId, new AbortController().signal, a.canvasId)
+          )
+        )
+          return 'input_changed'
+      }
+      const p = await this.prepare(doc, now, a.ownerId, checkSignal, a.canvasId)
       return this.cacheFor(now, p).key() === inputHash ? undefined : 'input_changed'
     } catch {
       return 'input_changed'
@@ -2848,12 +2657,7 @@ export class NodeRuns implements BatchHost {
       target?.nodeType === SEQUENCE_TYPE &&
       (target.nodeVersion ?? 1) >= 2 &&
       target.params?.instanceVersion === 2
-    if (exactSequence) {
-      const parsed = sequenceNode.params.safeParse(target.params)
-      if (!parsed.success || !parsed.data.clips.every(isSequenceInstance))
-        throw new NodeRunError('invalid_input', '序列实例损坏，请先修复')
-      await this.verifySequenceAssets(doc, nodeId, ownerId, signal)
-    }
+    if (exactSequence) await this.sequenceMedia(ownerId, signal).verifyFixedClips(doc, nodeId)
     const edges = inputEdges(doc, nodeId).filter((edge) => sequenceEdgeAllowed(doc, edge))
     const inputs: Record<string, PortValue[]> = {}
     for (const edge of edges) {

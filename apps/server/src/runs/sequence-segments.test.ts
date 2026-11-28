@@ -9,6 +9,7 @@ import {
   createElement,
   currentResult,
   deleteElements,
+  removeEdges,
   setParam,
   updateElement,
   type SequenceInstance,
@@ -21,6 +22,29 @@ import { runGraph } from './graph'
 import { batchItem, expectOf } from './batch'
 import type { BatchItemRow } from './store'
 import { ProviderError } from '@plein/plugin-sdk'
+
+async function audioAsset(
+  f: Awaited<ReturnType<typeof sequenceSegmentFixture>>,
+  frequency: number,
+) {
+  const file = join(tempDir(), `${frequency}.wav`)
+  execFileSync(ffmpegBin(), [
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    `sine=frequency=${frequency}:sample_rate=48000:duration=8`,
+    '-c:a',
+    'pcm_s16le',
+    file,
+  ])
+  return f.server.assets.ingest('local', createReadStream(file), {
+    mime: 'audio/wav',
+    name: `${frequency}.wav`,
+  })
+}
 
 const available = await hasFfmpeg()
 afterEach(() => vi.restoreAllMocks())
@@ -40,15 +64,57 @@ describe.skipIf(!available)('P11固定段与批准序列范围', () => {
     for (const { clips, reason } of cases) {
       setParam(f.doc, f.sequence, 'clips', clips)
       await expect(
-        f.server.runs.verifySequenceAssets(
-          f.doc,
-          f.sequence,
-          'local',
-          new AbortController().signal,
-        ),
+        f.server.runs
+          .sequenceMedia('local', new AbortController().signal)
+          .verifyFixedClips(f.doc, f.sequence),
       ).rejects.toThrow(reason)
     }
     expect(submit).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it('同一轮并发核验共享原件一次，新一轮重新核查归属且独立取消', async () => {
+    const f = await sequenceSegmentFixture()
+    const verify = vi.spyOn(f.server.plugins, 'verifyAsset')
+    const controller = new AbortController()
+    const first = f.server.runs.sequenceMedia('local', controller.signal)
+    const clip0 = new Set(['fixed-0']),
+      clip1 = new Set(['fixed-1'])
+    await Promise.all([
+      first.verifyFixedClips(f.doc, f.sequence, clip0),
+      first.verifyFixedClips(f.doc, f.sequence, clip1),
+    ])
+    expect(verify.mock.calls).toEqual([['local', f.asset.id]])
+    controller.abort(new Error('结束本轮核查'))
+    await expect(first.verifyFixedClips(f.doc, f.sequence, clip0)).rejects.toBe(
+      controller.signal.reason,
+    )
+    const other = f.server.runs.sequenceMedia('other', new AbortController().signal)
+    await expect(other.verifyFixedClips(f.doc, f.sequence, clip0)).rejects.toThrow('不属于当前用户')
+    const next = f.server.runs.sequenceMedia('local', new AbortController().signal)
+    await next.verifyFixedClips(f.doc, f.sequence, clip0)
+    expect(verify.mock.calls).toEqual([
+      ['local', f.asset.id],
+      ['other', f.asset.id],
+      ['local', f.asset.id],
+    ])
+  }, 30_000)
+
+  it('核验原件期间移动镜头映射，会要求重新审查已批准的范围', async () => {
+    const f = await sequenceSegmentFixture()
+    const media = f.server.runs.sequenceMedia('local', new AbortController().signal)
+    const fixed = media.verifyFixedClips(f.doc, f.sequence, new Set(['fixed-0']))
+    const checking = media.scopeProblem(f.doc, f.id, {
+      canvasId: f.id,
+      boardId: f.board,
+      sequenceId: f.sequence,
+      shotIds: [f.shots[0]!.id],
+      clipInstanceIds: ['fixed-0'],
+    })
+    setParam(f.doc, f.sequence, 'clips', [f.fixed(1)])
+    await Promise.all([
+      expect(fixed).rejects.toThrow('素材读取期间固定段已变化'),
+      expect(checking).resolves.toBe('素材读取期间序列映射已变化'),
+    ])
   }, 30_000)
 
   it('第二shot没有独立video仍复用，native不认领旧配音；显式重拍只列真实users并阻塞', async () => {
@@ -137,30 +203,87 @@ describe.skipIf(!available)('P11固定段与批准序列范围', () => {
     expect(submit).not.toHaveBeenCalled()
   }, 30_000)
 
+  it.each(['同文件换候选', '断开第一条连线', '重连第一条同端口', '同 ID 换固定段区间'] as const)(
+    '核查第二条配音期间%s，批准范围失效',
+    async (change) => {
+      const f = await sequenceSegmentFixture()
+      const assets = await Promise.all([audioAsset(f, 440), audioAsset(f, 660)])
+      const sources = [f.node(0, 'speech')!, f.node(1, 'speech')!]
+      const candidate = (index: number, revision: string) => {
+        const result = {
+          id: `result-${index}-${revision}`,
+          runId: `run-${index}-${revision}`,
+          port: 'audio',
+          value: { type: 'audio' as const, assetId: assets[index]!.id },
+          at: 1,
+        }
+        addResults(f.doc, sources[index]!, [result])
+        return {
+          source: sources[index]!,
+          port: result.port,
+          assetId: result.value.assetId,
+          resultId: result.id,
+          runId: result.runId,
+        }
+      }
+      const edges = sources.map((source) =>
+        connect(f.doc, [source, 'audio'], [f.sequence, 'dialogue'])!,
+      )
+      const selected = { ...f.fixed(0), sound: 'voice', dialogue: sources[0], more: [sources[1]] }
+      setParam(f.doc, f.sequence, 'clips', [selected])
+      const scope = {
+        canvasId: f.id,
+        boardId: f.board,
+        sequenceId: f.sequence,
+        shotIds: [f.shots[0]!.id],
+        clipInstanceIds: [selected.clipInstanceId],
+        audioSources: [candidate(0, 'A'), candidate(1, 'A')],
+      }
+      const verify = f.server.plugins.verifyAsset.bind(f.server.plugins)
+      vi.spyOn(f.server.plugins, 'verifyAsset').mockImplementation((owner, asset) => {
+        if (asset === assets[1]!.id) {
+          if (change === '同文件换候选') candidate(0, 'B')
+          if (change === '断开第一条连线' || change === '重连第一条同端口') {
+            removeEdges(f.doc, [edges[0]!.id])
+            if (change === '重连第一条同端口')
+              connect(f.doc, [sources[0]!, 'audio'], [f.sequence, 'dialogue'])
+          }
+          if (change === '同 ID 换固定段区间')
+            setParam(f.doc, f.sequence, 'clips', [{ ...selected, out: 1 }])
+        }
+        return verify(owner, asset)
+      })
+      const checks = f.server.runs.sequenceMedia('local', new AbortController().signal)
+      await expect(checks.scopeProblem(f.doc, f.id, scope)).resolves.toMatch(/已变化/)
+    },
+    30_000,
+  )
+
+  it('预检仅跳过明确允许且仍待生成的配音，读取期间新出现的候选须再核验', async () => {
+    const f = await sequenceSegmentFixture()
+    const asset = await audioAsset(f, 440)
+    const ready = f.node(0, 'speech')!
+    const pending = f.node(1, 'speech')!
+    const sources = new Set([pending, ready])
+    for (const source of sources) connect(f.doc, [source, 'audio'], [f.sequence, 'dialogue'])
+    const result = { port: 'audio', at: 1, value: { type: 'audio' as const, assetId: asset.id } }
+    addResults(f.doc, ready, [{ ...result, id: 'ready-result', runId: 'ready-run' }])
+    const media = f.server.runs.sequenceMedia('local', new AbortController().signal)
+    await expect(media.verifyDialogue(f.doc, f.sequence, sources)).rejects.toThrow(
+      '尚无所选端口的音频素材',
+    )
+    const allowed = new Set([pending])
+    const refs = await media.verifyDialogue(f.doc, f.sequence, sources, allowed)
+    expect(refs.map((ref) => ref.source)).toEqual([ready])
+    const next = f.server.runs.sequenceMedia('local', new AbortController().signal)
+    const checking = next.verifyDialogue(f.doc, f.sequence, sources, allowed)
+    addResults(f.doc, pending, [{ ...result, id: 'new-result', runId: 'new-run' }])
+    await expect(checking).rejects.toThrow('配音读取期间来源已变化')
+  }, 30_000)
+
   it('明确外部配音零生成复用，非主音频候选在排队间变更也需要重新审查', async () => {
     const f = await sequenceSegmentFixture()
-    const assets = []
-    for (const frequency of [440, 660]) {
-      const file = join(tempDir(), `${frequency}.wav`)
-      execFileSync(ffmpegBin(), [
-        '-v',
-        'error',
-        '-y',
-        '-f',
-        'lavfi',
-        '-i',
-        `sine=frequency=${frequency}:sample_rate=48000:duration=8`,
-        '-c:a',
-        'pcm_s16le',
-        file,
-      ])
-      assets.push(
-        await f.server.assets.ingest('local', createReadStream(file), {
-          mime: 'audio/wav',
-          name: `${frequency}.wav`,
-        }),
-      )
-    }
+    const assets = await Promise.all([audioAsset(f, 440), audioAsset(f, 660)])
     const audio = createElement(f.doc, {
       kind: 'node',
       nodeType: 'controlled/audio-source',
@@ -196,8 +319,13 @@ describe.skipIf(!available)('P11固定段与批准序列范围', () => {
           value: { type: 'audio', assetId },
         },
       ])
-    candidate('A', assets[0]!.id)
+    candidate('before-read', assets[0]!.id)
     connect(f.doc, [audio, 'audio'], [f.sequence, 'dialogue'])
+    const checking = f.server.runs
+      .sequenceMedia('local', new AbortController().signal)
+      .verifyDialogue(f.doc, f.sequence, new Set([audio]))
+    candidate('A', assets[0]!.id)
+    await expect(checking).rejects.toThrow('配音读取期间来源已变化')
     const rows = structuredClone(f.doc.get(f.sequence)!.params!.clips as SequenceInstance[])
     setParam(
       f.doc,
