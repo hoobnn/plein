@@ -7,7 +7,7 @@ import {
   buildControlDraft,
   EMPTY_CONTROLS,
   shotControlContext,
-} from '../../../web/src/features/storyboard/shotControlModel'
+} from '@plein/capabilities/shot-controls'
 import { addNode, bootServer, createCanvas, mockModel, mockSettings } from '../testing'
 
 it('控制草稿和显式同步零提交，手动运行的实际mock Provider输入保持模型并匹配建议', async () => {

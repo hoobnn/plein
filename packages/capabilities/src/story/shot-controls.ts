@@ -1,8 +1,7 @@
-import { expandedNodes, shotsOf, type ShotSource } from '@plein/capabilities'
+import { expandedNodes, shotsOf, type ShotSource } from './storyboard'
 import { currentResult, inputEdges, setParam, type PleinDoc } from '@plein/doc'
 import { type Shot, SHOT_SIZES } from '@plein/nodes'
-import type { ModelInfo } from '@plein/plugin-sdk'
-import type { Catalog } from '@plein/protocol'
+import type { Catalog, ModelInfo } from '@plein/plugin-sdk'
 
 export type ControlRole = 'image' | 'video'
 export type ControlField = 'imagePrompt' | 'motionPrompt' | 'lighting' | 'shotSize'

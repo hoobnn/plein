@@ -1,13 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
-import { EXTERNAL_MCP_SCOPES, type ExternalMcpScope, type ExternalMcpStatus } from '@plein/protocol'
+import {
+  EXTERNAL_MCP_SCOPES,
+  mcpClientConfig,
+  type McpClient,
+  type ExternalMcpScope,
+  type ExternalMcpStatus,
+} from '@plein/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import { queryClient, queryKeys } from '../../api/query'
 import { Icon } from '../../ui/icons'
 import { Segmented } from '../../ui/Segmented'
-import { type Client, snippet } from './externalMcpConfig'
 
-const CLIENTS: Array<{ value: Client; label: string }> = [
+const CLIENTS: Array<{ value: McpClient; label: string }> = [
   { value: 'claude-code', label: 'Claude Code' },
   { value: 'json', label: 'Cursor 等' },
   { value: 'claude-desktop', label: 'Claude Desktop' },
@@ -29,7 +34,7 @@ export function ExternalMcp() {
     refetch,
   } = useQuery({ queryKey: queryKeys.mcpExternal, queryFn: api.externalMcp })
   const [token, setToken] = useState<string | null>(null)
-  const [client, setClient] = useState<Client>('claude-code')
+  const [client, setClient] = useState<McpClient>('claude-code')
   const [busy, setBusy] = useState(false)
   const [copiedText, setCopiedText] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -104,7 +109,7 @@ export function ExternalMcp() {
   const toggleScope = (scope: ExternalMcpScope) =>
     setScopes((cur) => (cur.includes(scope) ? cur.filter((s) => s !== scope) : [...cur, scope]))
   const tokens = status?.tokens ?? []
-  const text = token ? snippet(client, url, token) : ''
+  const text = token ? mcpClientConfig(client, url, token) : ''
   const copied = copiedText === text
   const copy = async () => {
     setError(null)

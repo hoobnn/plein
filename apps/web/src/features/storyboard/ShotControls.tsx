@@ -17,7 +17,7 @@ import {
   type ControlField,
   type ControlRole,
   type ShotControls as Controls,
-} from './shotControlModel'
+} from '@plein/capabilities/shot-controls'
 
 const labels: Record<ControlField, string> = {
   imagePrompt: '分镜图提示词',
