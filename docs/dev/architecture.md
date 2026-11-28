@@ -49,14 +49,11 @@ flowchart TB
   core["canvas-core"]
   desktop["apps/desktop"] -->|子进程运行| server
   desktop --> protocol
-  web --> capabilities & core & protocol
-  server --> capabilities & providers & protocol & flow
-  capabilities --> nodes & doc
-  providers --> sdk
-  protocol --> sdk
-  nodes --> sdk
+  web --> capabilities & core & protocol & doc & nodes & sdk
+  server --> capabilities & providers & protocol & flow & doc & nodes & sdk & canonical
+  capabilities --> nodes & doc & sdk
+  providers & protocol & nodes & doc --> sdk
   core --> doc
-  capabilities --> sdk
 ```
 
 | 包                      | 职责                                                                                            |
@@ -64,13 +61,16 @@ flowchart TB
 | `packages/plugin-sdk`   | 插件公开 API：清单、节点、Provider、执行器、能力的类型与注册方式                                |
 | `packages/doc`          | Yjs 文档模型与命令式 API                                                                        |
 | `packages/canvas-core`  | 画布渲染与交互内核                                                                              |
-| `packages/flow`         | 依赖图、调度、缓存键                                                                            |
+| `packages/canonical`    | 稳定 JSON 编码，供服务端的缓存键与内容摘要使用                                                  |
+| `packages/flow`         | 依赖图、拓扑分层与调度                                                                          |
 | `packages/nodes`        | 内置节点声明与短剧领域约定（模板、资产库分类、角色档案、分镜、序列），纯数据 + 纯函数，不碰 Yjs |
 | `packages/capabilities` | 对文档的操作（能力），界面、⌘K、内置智能体、对外 MCP 和插件共用                                 |
 | `packages/protocol`     | 前后端接口约定：路径与请求 / 响应 schema，按领域分文件                                          |
 | `packages/providers`    | 模型平台适配器，只在服务端使用                                                                  |
 
 依赖只能自上而下，下层包不反向引用上层；`apps/*` 之间不互相 import，桌面端通过子进程和 `protocol` 里的类型与服务端、前端交互。两个应用内部的目录约定见 [CONTRIBUTING](../../CONTRIBUTING.md#代码结构)。
+
+当前分层的状态所有权、兼容约束及实施记录见[架构治理进度](../plan/architecture-governance.md)。下文总体架构图中的独立 Worker、Postgres、对象存储属于长期规划。
 
 ## 架构原则
 
