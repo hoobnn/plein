@@ -24,7 +24,8 @@ import * as Y from 'yjs'
 import { NodeRunError } from '../plugins/provider-protocol'
 import { batchSourceKey, type JobExpect } from './batch'
 import { mentionEdges } from './mentions'
-import { type NodeRuns, type VerifiedSequenceMedia, runGraph, executionEdges } from './runs'
+import type { NodeRuns, VerifiedSequenceMedia } from './runs'
+import { runGraph, executionEdges } from './graph'
 
 const TTL = 10 * 60_000
 const sourceOf = (el: CanvasElement) => el.params?.source as ShotSource | undefined

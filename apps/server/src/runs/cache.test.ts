@@ -1,7 +1,7 @@
 import { connect, createElement, setParams } from '@plein/doc'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { addNode, bootServer, createCanvas, mockSettings } from '../testing'
-import { cacheParams } from './runs'
+import { cacheParams } from './cache-key'
 
 afterEach(() => {
   vi.restoreAllMocks()

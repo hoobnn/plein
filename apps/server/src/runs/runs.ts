@@ -1,3 +1,4 @@
+import { cacheParams, runCache } from './cache-key'
 import { canonicalHash } from '../hash'
 import {
   imageModelProblem,
@@ -109,8 +110,6 @@ import {
 } from './reference-tokens'
 import { executionEdges, runGraph, sequenceEdgeAllowed, toPortValue, toResultValue } from './graph'
 
-// 依赖图与冻结参数在各自模块里实现，这里转出去给兄弟模块用
-export { executionEdges, runGraph }
 import {
   executionOrigin,
   newSubmission,
@@ -229,9 +228,6 @@ interface Origin {
   resultId: string
   runId: string
 }
-
-/** 缓存键的算法版本；算法变了递增，旧键由 legacyCacheKey 兼容比对 */
-const CACHE_KEY_VERSION = 'v2:'
 
 /** 检查一个节点得到的东西：实际输入摘要、收集到的输入值与迁移后的参数 */
 export interface Inspection {
@@ -790,7 +786,7 @@ export class NodeRuns implements BatchHost {
   /** 节点自身参数与实际模型的哈希（不含输入）：上游还没出结果时据此判断计划有没有变 */
   planKey(el: CanvasElement): string {
     const def = el.nodeType ? this.host.registry.latestNode(el.nodeType)?.def : undefined
-    return this.cacheKey(el, { def, params: el.params, inputs: {} }, [])
+    return this.cacheFor(el, { def, params: el.params, inputs: {} }).key()
   }
 
   /** 批次快照：整组运行启动时定下的目标、阶段、批准的输入与结局 */
@@ -921,7 +917,7 @@ export class NodeRuns implements BatchHost {
           : []),
       ]),
       blocked,
-      inputHash: this.cacheKey(el, p, []),
+      inputHash: this.cacheFor(el, p).key(),
     }
   }
 
@@ -2165,7 +2161,7 @@ export class NodeRuns implements BatchHost {
     if (held === 'node_deleted') {
       // 节点没了：产物只留在执行记录里
       const assets = results.flatMap((r) => ('assetId' in r.value ? [r.value.assetId] : []))
-      this.store.update(a.id, { cache_key: this.cacheKey(el, prepared, []) })
+      this.store.update(a.id, { cache_key: this.cacheFor(el, prepared).key() })
       return { state: 'stored', held, assets }
     }
     addResults(doc, el.id, results, { adopt: !held, canvasId: a.canvasId })
@@ -2183,7 +2179,7 @@ export class NodeRuns implements BatchHost {
     if (patch) setParams(doc, el.id, patch)
     const omit = patch ? Object.keys(patch) : []
     this.store.update(a.id, {
-      cache_key: this.cacheKey(el, prepared, omit),
+      cache_key: this.cacheFor(el, prepared).key(omit),
       cache_omit: omit.length ? JSON.stringify(omit) : null,
     })
     return held ? { state: 'stored', held, resultIds } : { state: 'adopted', resultIds }
@@ -2225,7 +2221,7 @@ export class NodeRuns implements BatchHost {
       )
         return 'input_changed'
       const p = await this.prepare(doc, now, a.ownerId, new AbortController().signal, a.canvasId)
-      return this.cacheKey(now, p, []) === inputHash ? undefined : 'input_changed'
+      return this.cacheFor(now, p).key() === inputHash ? undefined : 'input_changed'
     } catch {
       return 'input_changed'
     }
@@ -2796,105 +2792,28 @@ export class NodeRuns implements BatchHost {
     }
   }
 
-  /**
-   * 缓存键：节点类型与版本、所选模型及其版本、平台插件版本、
-   * 有效参数（迁移到最新版本后）和输入内容的哈希，带算法版本前缀
-   */
-  private cacheKey(el: CanvasElement, p: Prepared, omit: string[]) {
-    return (
-      CACHE_KEY_VERSION +
-      this.hashKey(el, p, omit, NOT_CONTENT, this.cacheExtra(el, p), this.contentParams(el, p))
-    )
-  }
-
-  /** 缓存键里除参数以外的部分：所选模型与版本、平台插件版本、渲染器身份 */
-  private cacheExtra(el: CanvasElement, p: Prepared) {
-    const model = this.resolveModel(this.latestParams(el, p)?.model)
-    return {
+  private cacheFor(el: CanvasElement, prepared: Prepared) {
+    const params = this.latestParams(el, prepared) ?? {}
+    const model = this.resolveModel(params.model)
+    return runCache({
+      type: el.nodeType,
+      version: prepared.def?.version ?? el.nodeVersion,
+      params,
+      inputs: prepared.inputs,
+      video: prepared.def?.capability === 'video.generate' || el.nodeType === 'plein/video',
       model: model ? { ref: model.ref, version: model.version, plugin: model.plugin } : null,
-      ...(this.isAnimatedRenderer(el, p)
-        ? { renderer: this.host.compositionRendererIdentity() }
-        : {}),
-    }
+      renderer: () => this.host.compositionRendererIdentity(),
+    })
   }
 
-  /** 序列的字幕按动画渲染时，渲染器不同内容也不同，算进缓存键 */
-  private isAnimatedRenderer(el: CanvasElement, p: Prepared) {
-    return (
-      el.nodeType === MOTION_TYPE ||
-      (el.nodeType === 'plein/sequence' && this.latestParams(el, p)?.subtitleRender === 'animated')
-    )
-  }
-
-  /**
-   * 计入缓存键的参数：视频节点按平台实际收到的值算，
-   * 被自动控制项覆盖过的键（画幅、时长等）用覆盖后的值，
-   * 改这些设置不影响生成内容，不必重跑
-   */
-  private contentParams(el: CanvasElement, p: Prepared, params = this.latestParams(el, p) ?? {}) {
-    const isVideo = p.def?.capability === 'video.generate' || el.nodeType === 'plein/video'
-    if (!isVideo) return params
-    return { ...params, ...videoTaskOverrides(params) }
-  }
-
-  /**
-   * 某次任务的缓存键是否和现在的输入对得上。以前模型留空时按「自动选中的模型」算键，
-   * 模型参数后来补成了同一个模型的，按留空的参数再算一次也认
-   */
   private keyMatches(
     el: CanvasElement,
-    p: Prepared,
+    prepared: Prepared,
     job: Pick<JobRow, 'cache_key' | 'cache_omit'>,
-  ): boolean {
+  ) {
     if (!job.cache_key) return false
     const omit = job.cache_omit ? (JSON.parse(job.cache_omit) as string[]) : []
-    if (!job.cache_key.startsWith(CACHE_KEY_VERSION))
-      return this.legacyCacheKey(el, p, omit) === job.cache_key
-    if (this.cacheKey(el, p, omit) === job.cache_key) return true
-    const params = this.latestParams(el, p)
-    const model = this.resolveModel(params?.model)
-    if (!model) return false
-    const extra = { model: { ref: model.ref, version: model.version, plugin: model.plugin } }
-    const auto = { ...params, model: '' }
-    if (CACHE_KEY_VERSION + this.hashKey(el, p, omit, NOT_CONTENT, extra, auto) === job.cache_key)
-      return true
-    // 升级前的算法：characterAssetTarget 计入键、视频节点也不套用自动控制项覆盖
-    return this.previousCacheKey(el, p, omit).includes(job.cache_key)
-  }
-
-  /**
-   * 升级前的缓存键：characterAssetTarget 还计入键，视频节点也不套用自动控制项覆盖。
-   * 只用来认升级前的旧任务，避免升级后所有旧结果都被判过期
-   */
-  private previousCacheKey(el: CanvasElement, p: Prepared, omit: string[]) {
-    const params = this.latestParams(el, p)
-    const model = this.resolveModel(params?.model)
-    const keys = [
-      // 升级前 cacheKey 的算法
-      CACHE_KEY_VERSION +
-        this.hashKey(el, p, omit, PREV_NOT_CONTENT, this.cacheExtra(el, p), params ?? {}),
-    ]
-    if (model)
-      // 升级前「模型留空」的回退算法
-      keys.push(
-        CACHE_KEY_VERSION +
-          this.hashKey(
-            el,
-            p,
-            omit,
-            PREV_NOT_CONTENT,
-            {
-              model: { ref: model.ref, version: model.version, plugin: model.plugin },
-            },
-            { ...params, model: '' },
-          ),
-      )
-    return keys
-  }
-
-  /** 加前缀之前的缓存键：不含实际模型与插件版本，usedRefs 计入；只用来认旧任务的结果 */
-  private legacyCacheKey(el: CanvasElement, p: Prepared, omit: string[]) {
-    return this.hashKey(el, p, omit, LEGACY_NOT_CONTENT, {})
+    return this.cacheFor(el, prepared).matches(job.cache_key, omit)
   }
 
   private latestParams(el: CanvasElement, p: Prepared) {
@@ -2905,24 +2824,6 @@ export class NodeRuns implements BatchHost {
     } catch {
       return p.params
     }
-  }
-
-  private hashKey(
-    el: CanvasElement,
-    p: Prepared,
-    omit: string[],
-    notContent: ReadonlySet<string>,
-    extra: Record<string, unknown>,
-    params = this.latestParams(el, p) ?? {},
-  ) {
-    const kept = cacheParams(params, omit, notContent)
-    return canonicalHash({
-      type: el.nodeType,
-      version: p.def?.version ?? el.nodeVersion,
-      params: kept,
-      inputs: contentInputs(p.inputs, el.nodeType === SEQUENCE_TYPE),
-      ...extra,
-    })
   }
 
   /**
@@ -3160,92 +3061,4 @@ function jobInfo(j: JobRow): JobInfo {
       ...(e.previousAt !== undefined ? { previousAt: e.previousAt } : {}),
     })),
   }
-}
-
-/**
- * 计入缓存键的参数：
- * - 运行结果写回的参数（omit）不算；
- * - 模型专属参数只算所选模型那份，别的模型的设置改了不影响；
- * - 后加参数取中性值（分辨率留空、语速 1 倍、专属参数为空）时不算：加之前生成的结果不必因此重跑。
- */
-const NEUTRAL: Record<string, unknown> = { resolution: '', speed: 1 }
-/**
- * 不影响送进模型内容的设置：必需参考只决定怎么取舍，usedRefs 是取舍结果的描述，
- * 两者的效果都已经体现在实际输入里。角色图片归档目标只决定结果存到角色库的哪个槽位，
- * 不影响生成内容，也不算进键
- */
-const NOT_CONTENT: ReadonlySet<string> = new Set([
-  'requiredRefs',
-  'referenceImagePicks',
-  'usedRefs',
-  'continuesFrom',
-  'shotPresets',
-  'characterAssetTarget',
-])
-/** 升级前的算法：角色图片归档目标还计入键。只用来认升级前的旧任务 */
-const PREV_NOT_CONTENT: ReadonlySet<string> = new Set([
-  'requiredRefs',
-  'referenceImagePicks',
-  'usedRefs',
-  'continuesFrom',
-  'shotPresets',
-])
-const LEGACY_NOT_CONTENT: ReadonlySet<string> = new Set([
-  'requiredRefs',
-  'referenceImagePicks',
-  'continuesFrom',
-  'shotPresets',
-])
-
-/**
- * 缓存键里的实际输入内容。固定溯源字段（输出口、连线、候选、运行、来源画布等）
- * 只说明值从哪来，不算内容；序列按来源元素对应镜头和叠加设置，换同资产副本也要
- * 重新验证绑定，所以序列保留 source，其它节点连 source 一起不算内容。旧字幕任务
- * 重算历史键时也用这一份投影，避免两处规则走偏。
- */
-export function contentInputs(
-  inputs: Record<string, readonly unknown[]>,
-  sequence: boolean,
-): Record<string, Record<string, unknown>[]> {
-  return Object.fromEntries(
-    Object.entries(inputs).map(([port, values]) => [
-      port,
-      values.map((value) => contentInputValue(value, sequence)),
-    ]),
-  )
-}
-
-function contentInputValue(value: unknown, sequence: boolean): Record<string, unknown> {
-  const {
-    source,
-    sourcePort: _p,
-    edgeId: _e,
-    resultId: _r,
-    runId: _run,
-    originCanvasId: _canvas,
-    originNodeId: _node,
-    sourceCanvasId: _selection,
-    generationOrigin: _generation,
-    ...content
-  } = value as Record<string, unknown> & { originCanvasId?: string; originNodeId?: string }
-  return sequence ? { source, ...content } : content
-}
-
-export function cacheParams(
-  params: Record<string, unknown>,
-  omit: string[] = [],
-  notContent: ReadonlySet<string> = NOT_CONTENT,
-) {
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(params)) {
-    if (omit.includes(k) || notContent.has(k)) continue
-    if (k in NEUTRAL && NEUTRAL[k] === v) continue
-    if (k === 'options' && v && typeof v === 'object' && typeof params.model === 'string') {
-      const own = (v as Record<string, Record<string, unknown> | undefined>)[params.model]
-      if (own && Object.keys(own).length) out[k] = own
-      continue
-    }
-    out[k] = v
-  }
-  return out
 }

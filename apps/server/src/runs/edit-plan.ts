@@ -23,7 +23,8 @@ import { type PluginHost } from '../plugins/host'
 import { NodeRunError } from '../plugins/provider-protocol'
 import type { DB } from '../storage/db'
 import { ImpactAnalyzer } from './impact'
-import { type NodeRuns, runGraph } from './runs'
+import type { NodeRuns } from './runs'
+import { runGraph } from './graph'
 
 /**
  * 修改方案：智能体（内置、本机 CLI、对外 MCP 同一份）改已有镜头前先出方案，用户按范围批准后才执行。

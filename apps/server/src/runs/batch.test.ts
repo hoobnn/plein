@@ -14,7 +14,8 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { Server } from '../app'
 import { addCharacter, addNode, bootServer, createCanvas, mockSettings, until } from '../testing'
 import { snapshotBatch } from './batch'
-import { type NodeRuns, runGraph } from './runs'
+import type { NodeRuns } from './runs'
+import { runGraph } from './graph'
 
 afterEach(() => vi.restoreAllMocks())
 
