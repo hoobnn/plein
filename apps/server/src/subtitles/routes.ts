@@ -14,6 +14,7 @@ import {
   type SubmissionAudit,
 } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import { firstOwnerId, type AuthEnv } from '../auth'
 import { adoptLocalCallOutputs } from '../assets/output-spool'
 import type { AssetStore } from '../assets/store'
@@ -247,7 +248,7 @@ export function subtitleRoutes({
       const owner = c.var.principal.id
       if (c.var.principal.role === 'viewer')
         return c.json({ error: 'forbidden', message: '只读成员不能恢复识别任务' }, 403)
-      const body = SubtitleRecoverRequest.safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, SubtitleRecoverRequest)
       if (!body.success) return c.json({ error: 'invalid', message: '恢复参数不合法' }, 400)
       const { model, assetId, expected, operation, confirmedNotAccepted } = body.data
       if (assets.get(owner, assetId)?.kind !== 'audio')
@@ -365,7 +366,7 @@ export function subtitleRoutes({
       const p = c.var.principal
       if (p.role === 'viewer')
         return c.json({ error: 'forbidden', message: '只读成员不能识别字幕' }, 403)
-      const body = SubtitleRecognizeRequest.safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, SubtitleRecognizeRequest)
       if (!body.success) return c.json({ error: 'invalid', message: '识别参数不合法' }, 400)
       const ids = [...new Set(body.data.assetIds)]
       if (ids.some((id) => assets.get(p.id, id)?.kind !== 'audio'))

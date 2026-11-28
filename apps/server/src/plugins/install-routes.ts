@@ -1,6 +1,7 @@
 import { PLUGIN_INSTALL_MAX_UPLOAD, PluginInstallToken } from '@plein/protocol'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { parseJsonBody } from '../http/validation'
 import type { AuthEnv } from '../auth'
 import { PluginInstallError, type PluginInstaller } from './install'
 
@@ -46,7 +47,7 @@ export function pluginInstallRoutes(service: PluginInstaller | null) {
     )
   })
   app.post('/api/plugins/install/confirm', async (c) => {
-    const token = PluginInstallToken.safeParse(await c.req.json().catch(() => null))
+    const token = await parseJsonBody(c.req, PluginInstallToken)
     if (!token.success) return c.json({ error: 'invalid', message: '预检令牌不合法' }, 400)
     return c.json(await service!.install(token.data.token, c.var.principal.id), 201)
   })

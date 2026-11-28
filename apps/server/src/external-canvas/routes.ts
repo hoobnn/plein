@@ -7,6 +7,7 @@ import {
   SyncCredential,
 } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import * as Y from 'yjs'
 import { z } from 'zod'
 import type { AuthEnv } from '../auth'
@@ -49,12 +50,12 @@ export function externalCanvasRoutes(db: DB, rooms: Rooms, projectQueue: Project
   })
   app.get(`${base}/targets`, (c) => c.json(svc.targets(c.req.param('canvas'))))
   app.post(`${base}/spaces`, async (c) => {
-    const input = ExternalSpacesRequest.safeParse(await c.req.json().catch(() => null))
+    const input = await parseJsonBody(c.req, ExternalSpacesRequest)
     if (!input.success) return c.json({ error: 'invalid', message: '空间查询参数无效' }, 400)
     return c.json(await svc.spaces(input.data.provider))
   })
   app.post(`${base}/projects`, async (c) => {
-    const input = ExternalProjectsRequest.safeParse(await c.req.json().catch(() => null))
+    const input = await parseJsonBody(c.req, ExternalProjectsRequest)
     if (!input.success)
       return c.json({ error: 'invalid', message: '项目查询参数无效，请重新选择空间' }, 400)
     return c.json(await svc.projects(input.data.provider, input.data.space))

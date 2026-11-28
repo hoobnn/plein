@@ -10,6 +10,7 @@ import {
 } from '@plein/protocol'
 import { Hono, type Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
+import { parseJsonBody } from '../http/validation'
 import type { AuthEnv } from '../auth'
 import { ownsCanvas } from '../storage/canvases'
 import { NodeRunError } from '../plugins/provider-protocol'
@@ -87,7 +88,7 @@ export function agentRoutes(
         if (p.role === 'viewer') return c.json(forbidden, 403)
         const agent = AgentKind.safeParse(c.req.param('agent'))
         if (!agent.success) return c.json({ error: 'not_found', message: '没有这个智能体' }, 404)
-        const body = ToggleAgentSkill.safeParse(await c.req.json().catch(() => null))
+        const body = await parseJsonBody(c.req, ToggleAgentSkill)
         if (!body.success) return c.json({ error: 'invalid_input', message: '参数不对' }, 400)
         try {
           return c.json(
@@ -120,7 +121,7 @@ export function agentRoutes(
         if (p.role === 'viewer') return c.json(forbidden, 403)
         const canvas = c.req.param('canvas')
         if (!ownsCanvas(db, p.id, canvas)) return c.json(notFound, 404)
-        const body = CreateAgentSession.safeParse(await c.req.json().catch(() => null))
+        const body = await parseJsonBody(c.req, CreateAgentSession)
         if (!body.success) return c.json({ error: 'invalid_input', message: '参数不对' }, 400)
         try {
           await agents.validateSettings(body.data.agent, body.data.settings ?? {})
@@ -137,7 +138,7 @@ export function agentRoutes(
       .patch('/api/agent/sessions/:id', async (c) => {
         const p = c.var.principal
         if (p.role === 'viewer') return c.json(forbidden, 403)
-        const body = UpdateAgentSession.safeParse(await c.req.json().catch(() => null))
+        const body = await parseJsonBody(c.req, UpdateAgentSession)
         if (!body.success) return c.json({ error: 'invalid_input', message: '参数不对' }, 400)
         try {
           return c.json(await agents.update(c.req.param('id'), p.id, body.data))
@@ -164,7 +165,7 @@ export function agentRoutes(
       .post('/api/agent/sessions/:id/messages', async (c) => {
         const p = c.var.principal
         if (p.role === 'viewer') return c.json(forbidden, 403)
-        const body = SendAgentMessage.safeParse(await c.req.json().catch(() => null))
+        const body = await parseJsonBody(c.req, SendAgentMessage)
         if (!body.success) return c.json({ error: 'invalid_input', message: '消息不能为空' }, 400)
         try {
           checkSynced(c.req.param('id'), p.id, body.data.expectSnapshot)
@@ -194,7 +195,7 @@ export function agentRoutes(
       .post('/api/agent/sessions/:id/approvals/:approval', async (c) => {
         const p = c.var.principal
         if (p.role === 'viewer') return c.json(forbidden, 403)
-        const body = DecideAgentApproval.safeParse(await c.req.json().catch(() => null))
+        const body = await parseJsonBody(c.req, DecideAgentApproval)
         if (!body.success) return c.json({ error: 'invalid_input', message: '参数不对' }, 400)
         try {
           const { allow, scope, only, skip } = body.data
@@ -218,7 +219,7 @@ export function agentRoutes(
       .post('/api/agent/sessions/:id/approvals/:approval/plan', async (c) => {
         const p = c.var.principal
         if (p.role === 'viewer') return c.json(forbidden, 403)
-        const body = ReviseEditPlan.safeParse(await c.req.json().catch(() => null))
+        const body = await parseJsonBody(c.req, ReviseEditPlan)
         if (!body.success) return c.json({ error: 'invalid_input', message: '参数不对' }, 400)
         try {
           const plan = await agents.revisePlan(

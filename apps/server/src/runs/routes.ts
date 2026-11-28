@@ -19,6 +19,7 @@ import {
   type StaleNodes,
 } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import type { AuthEnv } from '../auth'
 import { ownsCanvas } from '../storage/canvases'
 
@@ -51,7 +52,7 @@ export function runRoutes(db: DB, runs: NodeRuns) {
         const { canvas, node } = c.req.param()
         const p = c.var.principal
         if (!ownsCanvas(db, p.id, canvas)) return c.json(notFound, 404)
-        const body = StoryboardBatchRequest.safeParse(await c.req.json().catch(() => null))
+        const body = await parseJsonBody(c.req, StoryboardBatchRequest)
         if (!body.success) return c.json({ error: 'invalid', message: '清单参数不合法' }, 400)
         try {
           return c.json(await storyBatches.preview(canvas, node, p.id, body.data))
@@ -65,7 +66,7 @@ export function runRoutes(db: DB, runs: NodeRuns) {
         const p = c.var.principal
         if (p.role === 'viewer') return c.json(forbidden, 403)
         if (!ownsCanvas(db, p.id, canvas)) return c.json(notFound, 404)
-        const body = CommitStoryboardBatch.safeParse(await c.req.json().catch(() => null))
+        const body = await parseJsonBody(c.req, CommitStoryboardBatch)
         if (!body.success) return c.json({ error: 'invalid', message: '清单确认参数不合法' }, 400)
         try {
           const result = await storyBatches.commit(
@@ -145,7 +146,7 @@ export function runRoutes(db: DB, runs: NodeRuns) {
       .post('/api/canvases/:canvas/nodes/:node/input', async (c) => {
         const { canvas, node } = c.req.param()
         if (!ownsCanvas(db, c.var.principal.id, canvas)) return c.json(notFound, 404)
-        const body = NodeInputOptions.safeParse((await c.req.json().catch(() => ({}))) ?? {})
+        const body = await parseJsonBody(c.req, NodeInputOptions, 'invalid-json-or-null')
         if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
         try {
           return c.json(
@@ -188,7 +189,7 @@ export function runRoutes(db: DB, runs: NodeRuns) {
         const p = c.var.principal
         if (p.role === 'viewer') return c.json(forbidden, 403)
         if (!ownsCanvas(db, p.id, canvas)) return c.json(notFound, 404)
-        const body = FlowRunOptions.safeParse(await c.req.json().catch(() => ({})))
+        const body = await parseJsonBody(c.req, FlowRunOptions, 'invalid-json')
         if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
         try {
           return c.json(runs.runFlow(canvas, node, p.id, body.data), 202)
@@ -202,7 +203,7 @@ export function runRoutes(db: DB, runs: NodeRuns) {
         const p = c.var.principal
         if (p.role === 'viewer') return c.json(forbidden, 403)
         if (!ownsCanvas(db, p.id, canvas)) return c.json(notFound, 404)
-        const body = BatchRunOptions.safeParse(await c.req.json().catch(() => ({})))
+        const body = await parseJsonBody(c.req, BatchRunOptions, 'invalid-json')
         if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
         try {
           return c.json(
@@ -229,7 +230,7 @@ export function runRoutes(db: DB, runs: NodeRuns) {
         const p = c.var.principal
         if (p.role === 'viewer') return c.json(forbidden, 403)
         if (!ownsCanvas(db, p.id, canvas)) return c.json(notFound, 404)
-        const body = KeepResults.safeParse(await c.req.json().catch(() => ({})))
+        const body = await parseJsonBody(c.req, KeepResults, 'invalid-json')
         if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
         try {
           const r = await impact.keep(canvas, p.id, body.data)
@@ -262,7 +263,7 @@ export function runRoutes(db: DB, runs: NodeRuns) {
         const p = c.var.principal
         if (p.role === 'viewer') return c.json(forbidden, 403)
         if (!ownsCanvas(db, p.id, canvas)) return c.json(notFound, 404)
-        const body = ImpactRunOptions.safeParse(await c.req.json().catch(() => ({})))
+        const body = await parseJsonBody(c.req, ImpactRunOptions, 'invalid-json')
         if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
         try {
           return c.json(runs.runImpact(canvas, p.id, body.data), 202)
@@ -288,7 +289,7 @@ export function runRoutes(db: DB, runs: NodeRuns) {
       .post('/api/canvases/:canvas/jobs/latest', async (c) => {
         const canvas = c.req.param('canvas')
         if (!ownsCanvas(db, c.var.principal.id, canvas)) return c.json(notFound, 404)
-        const body = LatestNodeJobsOptions.safeParse(await c.req.json().catch(() => null))
+        const body = await parseJsonBody(c.req, LatestNodeJobsOptions)
         if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
         return c.json(runs.latestForNodes(canvas, body.data.nodes))
       })
@@ -297,7 +298,7 @@ export function runRoutes(db: DB, runs: NodeRuns) {
         const p = c.var.principal
         if (p.role === 'viewer') return c.json(forbidden, 403)
         if (!ownsCanvas(db, p.id, canvas)) return c.json(notFound, 404)
-        const body = RecoverJobOptions.safeParse(await c.req.json().catch(() => ({})))
+        const body = await parseJsonBody(c.req, RecoverJobOptions, 'invalid-json')
         if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
         try {
           const r = runs.recoverJob(canvas, job, p.id, body.data)
@@ -314,7 +315,7 @@ export function runRoutes(db: DB, runs: NodeRuns) {
         const p = c.var.principal
         if (p.role === 'viewer') return c.json(forbidden, 403)
         if (!ownsCanvas(db, p.id, canvas)) return c.json(notFound, 404)
-        const body = GroupRunOptions.safeParse(await c.req.json().catch(() => ({})))
+        const body = await parseJsonBody(c.req, GroupRunOptions, 'invalid-json')
         if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
         try {
           return c.json(runs.runGroup(canvas, frame, p.id, body.data), 202)

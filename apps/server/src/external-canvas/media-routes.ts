@@ -13,6 +13,7 @@ import {
   type RemoteMedia,
 } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import { z } from 'zod'
 import type { AuthEnv } from '../auth'
 import { probeImage, probeMedia } from '../assets/media'
@@ -144,8 +145,9 @@ export function externalMediaRoutes(
     return c.json({ error: stale ? 'changed' : 'external_media_error', message }, stale ? 409 : 422)
   })
   app.post(`${base}/list`, async (c) => {
-    const ref = ExternalTarget.extend({ includeTarget: z.boolean().optional() }).safeParse(
-      await c.req.json().catch(() => null),
+    const ref = await parseJsonBody(
+      c.req,
+      ExternalTarget.extend({ includeTarget: z.boolean().optional() }),
     )
     if (!ref.success) return c.json({ error: 'invalid', message: '项目 ID 无效' }, 400)
     const provider = providers[ref.data.provider]
@@ -158,7 +160,7 @@ export function externalMediaRoutes(
     return c.json(ref.data.includeTarget ? result : result.items)
   })
   app.post(`${base}/publish`, async (c) => {
-    const req = ExternalMediaPublish.safeParse(await c.req.json().catch(() => null))
+    const req = await parseJsonBody(c.req, ExternalMediaPublish)
     if (!req.success)
       return c.json({ error: 'invalid', message: '请选择要导出的 Plein 素材。' }, 400)
     const ref = canonicalTarget(req.data)
@@ -203,8 +205,9 @@ export function externalMediaRoutes(
   })
   for (const op of ['import', 'replace'] as const)
     app.post(`${base}/${op}`, async (c) => {
-      const parsed = (op === 'import' ? ExternalMediaImport : ExternalMediaReplace).safeParse(
-        await c.req.json().catch(() => null),
+      const parsed = await parseJsonBody(
+        c.req,
+        op === 'import' ? ExternalMediaImport : ExternalMediaReplace,
       )
       if (!parsed.success) return c.json({ error: 'invalid', message: '素材选择无效' }, 400)
       const input = { ...parsed.data, ...canonicalTarget(parsed.data) }

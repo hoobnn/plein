@@ -1,5 +1,6 @@
 import { API, CreateCanvas, DuplicateCanvas, UpdateCanvas } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import type { AuthEnv } from '../auth'
 import type { MediaIndex } from '../media-index/service'
 import { CanvasOpError, duplicateCanvas, moveCanvasTo } from './duplicate'
@@ -29,7 +30,7 @@ export function canvasRoutes(db: DB, rooms: Rooms, preview: Previewer, mediaInde
       return c.json(listCanvases(db, owner, projectId).map((cv) => preview(owner, cv)))
     })
     .post(API.canvases, async (c) => {
-      const body = CreateCanvas.safeParse((await c.req.json().catch(() => ({}))) ?? {})
+      const body = await parseJsonBody(c.req, CreateCanvas, 'invalid-json-or-null')
       if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
       const owner = c.var.principal.id
       let projectId = body.data.projectId
@@ -45,7 +46,7 @@ export function canvasRoutes(db: DB, rooms: Rooms, preview: Previewer, mediaInde
       return row ? c.json(toCanvas(row)) : c.json(notFound, 404)
     })
     .patch('/api/canvases/:id', async (c) => {
-      const body = UpdateCanvas.safeParse(await c.req.json().catch(() => null))
+      const body = await parseJsonBody(c.req, UpdateCanvas)
       if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
       const id = c.req.param('id')
       const owner = c.var.principal.id
@@ -62,7 +63,7 @@ export function canvasRoutes(db: DB, rooms: Rooms, preview: Previewer, mediaInde
       return c.json(toCanvas(get(owner, id)!))
     })
     .post('/api/canvases/:id/duplicate', async (c) => {
-      const body = DuplicateCanvas.safeParse((await c.req.json().catch(() => ({}))) ?? {})
+      const body = await parseJsonBody(c.req, DuplicateCanvas, 'invalid-json-or-null')
       if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
       try {
         return c.json(duplicateCanvas(ops, c.var.principal.id, c.req.param('id'), body.data), 201)

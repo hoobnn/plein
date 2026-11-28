@@ -5,6 +5,7 @@ import {
   IssueExternalMcpToken,
 } from '@plein/protocol'
 import { Hono } from 'hono'
+import { parseJsonBody } from '../http/validation'
 import type { AuthEnv } from '../auth'
 import type { ExternalMcp } from './external'
 
@@ -24,7 +25,7 @@ export function mcpRoutes(external: ExternalMcp | null) {
       .get('/api/mcp/external', (c) => c.json(external.status() satisfies ExternalMcpStatus))
       // 新增一枚令牌（带名称与权限范围），已有令牌不受影响
       .post('/api/mcp/external', async (c) => {
-        const body = IssueExternalMcpToken.safeParse(await c.req.json().catch(() => ({})))
+        const body = await parseJsonBody(c.req, IssueExternalMcpToken, 'invalid-json')
         if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
         return c.json(external.issue(c.var.principal.id, body.data) satisfies ExternalMcpToken, 201)
       })
