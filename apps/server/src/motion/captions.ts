@@ -1,3 +1,4 @@
+import { cloneJson } from '@plein/canonical'
 import { sha256 } from '../hash'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -59,7 +60,7 @@ function describe(
   const files = Object.entries(entries)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([path, data]) => ({ path, sha256: sha256(data), bytes: data.byteLength }))
-  const frozen = JSON.parse(JSON.stringify(params)) as CaptionLayerParams
+  const frozen = cloneJson(params)
   return {
     schema: 'plein.caption-source.v1',
     templateVersion: CAPTION_TEMPLATE_VERSION,

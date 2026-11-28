@@ -1,3 +1,4 @@
+import { cloneJson } from '@plein/canonical'
 import {
   appendProductionGoal,
   emptyProductionGoal,
@@ -36,7 +37,7 @@ export function ProductionGoalEditor({
   const patch = (value: Partial<ProductionGoal>) =>
     setDraft((current) => current && { ...current, ...value })
   const edit = (content = heads.length === 1 ? heads[0]!.content : emptyProductionGoal()) => {
-    setDraft(JSON.parse(JSON.stringify(content)) as ProductionGoal)
+    setDraft(cloneJson(content))
     setExpectedHeads(heads.map((r) => r.id))
   }
   const number = (key: 'min' | 'max', value: string) =>

@@ -49,10 +49,11 @@ flowchart TB
   core["canvas-core"]
   desktop["apps/desktop"] -->|子进程运行| server
   desktop --> protocol
-  web --> capabilities & core & protocol & doc & nodes & sdk
+  web --> capabilities & core & protocol & doc & nodes & sdk & canonical
   server --> capabilities & providers & protocol & flow & doc & nodes & sdk & canonical
   capabilities --> nodes & doc & sdk
   providers & protocol & nodes & doc --> sdk
+  doc --> canonical
   core --> doc
 ```
 
@@ -61,7 +62,7 @@ flowchart TB
 | `packages/plugin-sdk`   | 插件公开 API：清单、节点、Provider、执行器、能力的类型与注册方式                                |
 | `packages/doc`          | Yjs 文档模型与命令式 API                                                                        |
 | `packages/canvas-core`  | 画布渲染与交互内核                                                                              |
-| `packages/canonical`    | 稳定 JSON 编码，供服务端的缓存键与内容摘要使用                                                  |
+| `packages/canonical`    | 稳定 JSON 编码及原生 JSON 副本，供内容摘要、文档记录和编辑草稿使用                              |
 | `packages/flow`         | 依赖图、拓扑分层与调度                                                                          |
 | `packages/nodes`        | 内置节点声明与短剧领域约定（模板、资产库分类、角色档案、分镜、序列），纯数据 + 纯函数，不碰 Yjs |
 | `packages/capabilities` | 对文档的操作（能力），界面、⌘K、内置智能体、对外 MCP 和插件共用                                 |

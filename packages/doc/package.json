@@ -12,6 +12,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@plein/canonical": "workspace:*",
     "fractional-indexing": "^4.0.0",
     "yjs": "catalog:",
     "@plein/plugin-sdk": "workspace:*"

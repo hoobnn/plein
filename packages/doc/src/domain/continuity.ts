@@ -1,4 +1,6 @@
+import { cloneJson } from '@plein/canonical'
 import * as Y from 'yjs'
+import { isRecord } from './record-value'
 import { assertWritable } from '../commands/write'
 import type { PleinDoc } from '../doc'
 import { newId } from '../ids'
@@ -94,45 +96,42 @@ export interface ContinuityRecord {
   plans: ShotPlanRevision[]
   observations: ContinuityObservation[]
 }
-const object = (v: unknown): v is Record<string, unknown> =>
-  !!v && typeof v === 'object' && !Array.isArray(v)
 const str = (v: unknown): v is string => typeof v === 'string' && !!v.trim()
 const assetId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)
-const scope = (v: unknown): v is ProductionScope => object(v) && str(v.canvasId) && str(v.boardId)
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+const scope = (v: unknown): v is ProductionScope => isRecord(v) && str(v.canvasId) && str(v.boardId)
 const ordered = <T extends { id: string; at: number }>(a: T, b: T) =>
   a.at - b.at || a.id.localeCompare(b.id)
 const equal = (a: unknown, b: unknown): boolean => {
   if (a === b) return true
-  if (!object(a) || !object(b)) return JSON.stringify(a) === JSON.stringify(b)
+  if (!isRecord(a) || !isRecord(b)) return JSON.stringify(a) === JSON.stringify(b)
   const ka = Object.keys(a).sort(),
     kb = Object.keys(b).sort()
   return JSON.stringify(ka) === JSON.stringify(kb) && ka.every((key) => equal(a[key], b[key]))
 }
 const targetValid = (v: unknown): v is CreativeReviewTarget =>
-  object(v) &&
+  isRecord(v) &&
   ['image', 'video', 'audio'].includes(v.kind as string) &&
   assetId(v.assetId) &&
   (v.resultId === undefined || str(v.resultId))
 const holder = (v: unknown) =>
-  object(v) && str(v.subjectId) && ['left', 'right', 'both'].includes(v.hand as string)
+  isRecord(v) && str(v.subjectId) && ['left', 'right', 'both'].includes(v.hand as string)
 const entityStateValid = (v: unknown): v is EntityState =>
-  object(v) &&
+  isRecord(v) &&
   Object.entries(v).every(
     ([key, value]) =>
       STATE_FIELDS.includes(key as StateField) &&
       (key === 'holder' ? holder(value) : typeof value === 'string' && value.length <= 2000),
   )
-const stateMapValid = (v: unknown) => object(v) && Object.values(v).every(entityStateValid)
+const stateMapValid = (v: unknown) => isRecord(v) && Object.values(v).every(entityStateValid)
 const contentValid = (v: unknown): v is ShotPlanContent =>
-  object(v) &&
+  isRecord(v) &&
   (v.intent === undefined || (typeof v.intent === 'string' && v.intent.length <= 2000)) &&
   stateMapValid(v.start) &&
   stateMapValid(v.end) &&
   Array.isArray(v.inherits) &&
   v.inherits.every(
     (r) =>
-      object(r) &&
+      isRecord(r) &&
       str(r.fromShotId) &&
       str(r.planRevisionId) &&
       str(r.subjectId) &&
@@ -142,20 +141,20 @@ const contentValid = (v: unknown): v is ShotPlanContent =>
       r.fields.every((f) => STATE_FIELDS.includes(f)),
   ) &&
   (v.reset === undefined ||
-    (object(v.reset) &&
+    (isRecord(v.reset) &&
       ['time_jump', 'new_scene', 'flashback'].includes(v.reset.kind as string) &&
       str(v.reset.reason) &&
       !v.inherits.length))
 const subjectValid = (v: unknown): v is ContinuitySubject =>
-  object(v) &&
+  isRecord(v) &&
   str(v.id) &&
   ['character', 'scene', 'prop'].includes(v.kind as string) &&
   str(v.label) &&
   scope(v.originAtCapture) &&
   (v.binding === null ||
-    (object(v.binding) && (str(v.binding.elementId) || str(v.binding.libraryId))))
+    (isRecord(v.binding) && (str(v.binding.elementId) || str(v.binding.libraryId))))
 const planValid = (v: unknown): v is ShotPlanRevision =>
-  object(v) &&
+  isRecord(v) &&
   str(v.id) &&
   str(v.shotId) &&
   Array.isArray(v.parents) &&
@@ -166,7 +165,7 @@ const planValid = (v: unknown): v is ShotPlanRevision =>
   scope(v.originAtCapture)
 function evidenceValid(v: unknown, kind: CreativeReviewTarget['kind']): v is ObservationEvidence {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !Array.isArray(v.aspects) ||
     !v.aspects.length ||
     new Set(v.aspects).size !== v.aspects.length
@@ -180,7 +179,7 @@ function evidenceValid(v: unknown, kind: CreativeReviewTarget['kind']): v is Obs
       v.aspects[0] === 'visual' &&
       (v.position === 'start' ||
         v.position === 'end' ||
-        (object(v.position) &&
+        (isRecord(v.position) &&
           typeof v.position.at === 'number' &&
           Number.isFinite(v.position.at) &&
           v.position.at >= 0))
@@ -196,7 +195,7 @@ function evidenceValid(v: unknown, kind: CreativeReviewTarget['kind']): v is Obs
     v.end > v.start &&
     v.end <= v.duration &&
     v.declared === true &&
-    object(v.playback) &&
+    isRecord(v.playback) &&
     v.playback.completed === true &&
     typeof v.playback.audible === 'boolean' &&
     v.aspects.every((a) => ['visual', 'motion', 'sound'].includes(a)) &&
@@ -205,7 +204,7 @@ function evidenceValid(v: unknown, kind: CreativeReviewTarget['kind']): v is Obs
   )
 }
 const observedValid = (v: unknown, field: string): v is ObservedValue =>
-  object(v) &&
+  isRecord(v) &&
   (v.certainty === 'unknown'
     ? !('value' in v) && typeof v.note === 'string'
     : ['observed', 'inferred'].includes(v.certainty as string) &&
@@ -222,7 +221,7 @@ function knownObservedStates(
         if (field !== 'holder' || value?.certainty === 'unknown') return true
         const held = value?.value
         return (
-          object(held) &&
+          isRecord(held) &&
           record.subjects.some((s) => s.id === id && s.kind === 'prop') &&
           record.subjects.some((s) => s.id === held.subjectId && s.kind === 'character')
         )
@@ -230,7 +229,7 @@ function knownObservedStates(
   )
 }
 const observationValid = (v: unknown): v is ContinuityObservation =>
-  object(v) &&
+  isRecord(v) &&
   str(v.id) &&
   scope(v.scope) &&
   str(v.shotId) &&
@@ -241,16 +240,16 @@ const observationValid = (v: unknown): v is ContinuityObservation =>
   (v.port === undefined || str(v.port)) &&
   targetValid(v.target) &&
   evidenceValid(v.evidence, v.target.kind) &&
-  object(v.states) &&
+  isRecord(v.states) &&
   Object.values(v.states).every(
     (state) =>
-      object(state) &&
+      isRecord(state) &&
       Object.entries(state).every(
         ([field, value]) =>
           STATE_FIELDS.includes(field as StateField) && observedValid(value, field),
       ),
   ) &&
-  object(v.origin) &&
+  isRecord(v.origin) &&
   ((v.origin.kind === 'manual' && str(v.origin.userId)) ||
     (v.origin.kind === 'tool' &&
       str(v.origin.nodeId) &&
@@ -277,7 +276,7 @@ export function createContinuityMap(record?: ContinuityRecord): Y.Map<unknown> {
       new Y.Map(
         (record?.[key] ?? [])
           .filter(valid[key] as (v: unknown) => boolean)
-          .map((v) => [v.id, clone(v)]),
+          .map((v) => [v.id, cloneJson(v)]),
       ),
     )
   return map
@@ -290,7 +289,7 @@ export function readContinuity(value: unknown): ContinuityRecord | undefined {
     if (part instanceof Y.Map)
       (out[key] as unknown[]) = [...part.values()]
         .filter(valid[key] as (v: unknown) => boolean)
-        .map(clone)
+        .map(cloneJson)
         .sort((a, b) => (a as { id: string }).id.localeCompare((b as { id: string }).id))
   }
   return out
@@ -323,7 +322,7 @@ function mutate(
 }
 function hasShot(doc: PleinDoc, boardId: string, shotId: string): boolean {
   const shots = doc.get(boardId)?.params?.shots
-  return Array.isArray(shots) && shots.some((shot: unknown) => object(shot) && shot.id === shotId)
+  return Array.isArray(shots) && shots.some((shot: unknown) => isRecord(shot) && shot.id === shotId)
 }
 export function registerContinuitySubject(
   doc: PleinDoc,
@@ -339,7 +338,7 @@ export function registerContinuitySubject(
     id: `subject-${newId('el')}`,
     kind: input.kind,
     label: input.label.trim().slice(0, 120),
-    binding: input.binding ? clone(input.binding) : null,
+    binding: input.binding ? cloneJson(input.binding) : null,
     originAtCapture: { ...input.scope },
   }
   if (!subjectValid(subject) || (subject.binding?.elementId && !doc.get(subject.binding.elementId)))
@@ -427,9 +426,9 @@ export function appendShotPlan(
       linked.add(key)
     }
   }
-  const content = clone(input.content)
+  const content = cloneJson(input.content)
   const previous = heads.length === 1 ? record.plans.find((p) => p.id === heads[0]) : undefined
-  if (previous && equal(previous.content, content)) return clone(previous)
+  if (previous && equal(previous.content, content)) return cloneJson(previous)
   const revision: ShotPlanRevision = {
     id: `plan-${newId('el')}`,
     shotId: input.shotId,
@@ -440,7 +439,7 @@ export function appendShotPlan(
     originAtCapture: { ...input.scope },
   }
   return mutate(doc, input.scope.boardId, (part) => part('plans').set(revision.id, revision))
-    ? clone(revision)
+    ? cloneJson(revision)
     : undefined
 }
 /** P07 修改镜头目的时保留全部起止状态，迟到编辑不能覆盖另一端的修订。 */
@@ -463,8 +462,8 @@ export function updateShotIntent(
   })
 }
 export function resolvedShotState(record: ContinuityRecord, plan: ShotPlanRevision) {
-  const start = clone(plan.content.start),
-    end = clone(plan.content.end)
+  const start = cloneJson(plan.content.start),
+    end = cloneJson(plan.content.end)
   const missing: StateInheritance[] = []
   for (const ref of plan.content.inherits) {
     const from = record.plans.find(
@@ -477,7 +476,7 @@ export function resolvedShotState(record: ContinuityRecord, plan: ShotPlanRevisi
         continue
       }
       start[ref.subjectId] ??= {}
-      Object.assign(start[ref.subjectId]!, { [field]: clone(value) })
+      Object.assign(start[ref.subjectId]!, { [field]: cloneJson(value) })
     }
   }
   return { start, end, missing }
@@ -523,7 +522,7 @@ export function continuityDependencies(
           ),
         })
       return {
-        ...clone(ref),
+        ...cloneJson(ref),
         toShotId: shotId,
         toPlanRevisionId: plan.id,
         changedFields,
@@ -565,7 +564,7 @@ export function recordContinuityObservation(
     !scope(input.scope) ||
     !hasShot(doc, input.scope.boardId, input.shotId) ||
     !node ||
-    !object(source) ||
+    !isRecord(source) ||
     source.storyboard !== input.scope.boardId ||
     source.shot !== input.shotId ||
     !sameCreativeReviewTarget(creativeReviewTarget(node, input.port), input.target) ||
@@ -581,7 +580,7 @@ export function recordContinuityObservation(
   )
     return undefined
   const observation: ContinuityObservation = {
-    ...clone(input),
+    ...cloneJson(input),
     originNodeId: node.id,
     id: `observation-${newId('el')}`,
     at: Date.now(),
@@ -611,7 +610,7 @@ export function currentContinuityObservations(
         o.scope.boardId === scopeValue.boardId &&
         o.shotId === shotId &&
         (!phase || o.phase === phase) &&
-        object(source) &&
+        isRecord(source) &&
         source.storyboard === scopeValue.boardId &&
         source.shot === shotId &&
         knownObservedStates(record, o.states) &&
@@ -678,7 +677,7 @@ export function copyContinuity(
     ]),
   )
   const state = (value: EntityState): EntityState => ({
-    ...clone(value),
+    ...cloneJson(value),
     ...(value.holder
       ? {
           holder: {
@@ -695,7 +694,7 @@ export function copyContinuity(
   return {
     subjects: record.subjects
       .map((s) => ({
-        ...clone(s),
+        ...cloneJson(s),
         id: ids.get(s.id)!,
         binding: s.binding
           ? {
@@ -713,22 +712,22 @@ export function copyContinuity(
         binding: s.binding && Object.keys(s.binding).length ? s.binding : null,
       })),
     plans: record.plans.map((p) => ({
-      ...clone(p),
+      ...cloneJson(p),
       id: ids.get(p.id)!,
       parents: p.parents.map((id) => ids.get(id) ?? id),
       content: {
-        ...clone(p.content),
+        ...cloneJson(p.content),
         start: states(p.content.start),
         end: states(p.content.end),
         inherits: p.content.inherits.map((r) => ({
-          ...clone(r),
+          ...cloneJson(r),
           planRevisionId: ids.get(r.planRevisionId) ?? r.planRevisionId,
           subjectId: ids.get(r.subjectId) ?? r.subjectId,
         })),
       },
     })),
     observations: record.observations.map((o) => ({
-      ...clone(o),
+      ...cloneJson(o),
       id: ids.get(o.id)!,
       nodeId: o.nodeId ? (elementIds.get(o.nodeId) ?? null) : null,
       basisPlanRevisionId: o.basisPlanRevisionId
@@ -741,7 +740,7 @@ export function copyContinuity(
           Object.fromEntries(
             Object.entries(fields).map(([key, value]) => [
               key,
-              key === 'holder' && value?.certainty !== 'unknown' && value && object(value.value)
+              key === 'holder' && value?.certainty !== 'unknown' && value && isRecord(value.value)
                 ? {
                     ...value,
                     value: {
@@ -749,7 +748,7 @@ export function copyContinuity(
                       subjectId: ids.get(value.value.subjectId as string) ?? value.value.subjectId,
                     },
                   }
-                : clone(value),
+                : cloneJson(value),
             ]),
           ),
         ]),

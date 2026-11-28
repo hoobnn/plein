@@ -19,6 +19,7 @@
     "@dnd-kit/sortable": "10.0.0",
     "@hyperframes/player": "catalog:",
     "@hyperframes/sdk": "catalog:",
+    "@plein/canonical": "workspace:*",
     "@plein/canvas-core": "workspace:*",
     "@plein/capabilities": "workspace:*",
     "@plein/doc": "workspace:*",

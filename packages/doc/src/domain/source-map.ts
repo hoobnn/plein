@@ -1,4 +1,6 @@
+import { cloneJson } from '@plein/canonical'
 import * as Y from 'yjs'
+import { isRecord } from './record-value'
 import { assertWritable } from '../commands/write'
 import { currentResult } from './result-selection'
 import type { PleinDoc } from '../doc'
@@ -66,32 +68,29 @@ export interface SourceInput {
 }
 const keys = ['sources', 'snapshots', 'units', 'links', 'proposals', 'reads'] as const
 type Part = (typeof keys)[number]
-const object = (v: unknown): v is Record<string, unknown> =>
-  !!v && typeof v === 'object' && !Array.isArray(v)
 const string = (v: unknown): v is string => typeof v === 'string'
 const idValid = (v: unknown): v is string => string(v) && !!v
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 const valid: Record<Part, (v: unknown) => boolean> = {
   sources: (v) =>
-    object(v) &&
+    isRecord(v) &&
     idValid(v.id) &&
     idValid(v.activeSnapshotId) &&
     (v.binding === null ||
-      (object(v.binding) && idValid(v.binding.elementId) && idValid(v.binding.port))),
+      (isRecord(v.binding) && idValid(v.binding.elementId) && idValid(v.binding.port))),
   snapshots: (v) =>
-    object(v) &&
+    isRecord(v) &&
     idValid(v.id) &&
     idValid(v.sourceId) &&
     string(v.name) &&
     string(v.text) &&
     Number.isFinite(v.capturedAt) &&
-    object(v.originAtCapture) &&
+    isRecord(v.originAtCapture) &&
     idValid(v.originAtCapture.canvasId) &&
     idValid(v.originAtCapture.elementId) &&
     idValid(v.originAtCapture.port) &&
     (v.originAtCapture.resultId === undefined || idValid(v.originAtCapture.resultId)),
   units: (v) =>
-    object(v) &&
+    isRecord(v) &&
     idValid(v.id) &&
     idValid(v.snapshotId) &&
     Number.isInteger(v.start) &&
@@ -102,7 +101,7 @@ const valid: Record<Part, (v: unknown) => boolean> = {
     ['in_scope', 'out_of_scope'].includes(v.disposition as string) &&
     string(v.note),
   links: (v) =>
-    object(v) &&
+    isRecord(v) &&
     idValid(v.id) &&
     idValid(v.unitId) &&
     idValid(v.shotId) &&
@@ -110,7 +109,7 @@ const valid: Record<Part, (v: unknown) => boolean> = {
     ['retain', 'compress', 'merge'].includes(v.treatment as string) &&
     string(v.targetSnapshot),
   proposals: (v) =>
-    object(v) &&
+    isRecord(v) &&
     idValid(v.id) &&
     Array.isArray(v.shotIds) &&
     v.shotIds.every(idValid) &&
@@ -132,7 +131,7 @@ export function createSourceMap(record?: SourceMapRecord): Y.Map<unknown> {
     const entries: [string, unknown][] =
       key === 'reads'
         ? (record?.readSnapshotIds ?? []).map((id) => [id, true])
-        : (record?.[key] ?? []).filter(valid[key]).map((v) => [v.id, clone(v)])
+        : (record?.[key] ?? []).filter(valid[key]).map((v) => [v.id, cloneJson(v)])
     map.set(key, new Y.Map(entries))
   }
   return map
@@ -151,7 +150,7 @@ export function readSourceMap(value: unknown): SourceMapRecord | undefined {
     else
       (out[key] as unknown[]) = [...part.values()]
         .filter(valid[key])
-        .map(clone)
+        .map(cloneJson)
         .sort((a, b) => (a as { id: string }).id.localeCompare((b as { id: string }).id))
   }
   // 文件中的不完整/越界标注不能变成有原文依据的映射。
@@ -375,13 +374,13 @@ function targetSnapshot(
 ): string | undefined {
   const shots = doc.get(boardId)?.params?.shots
   if (!Array.isArray(shots)) return undefined
-  const shot: unknown = shots.find((s: unknown) => object(s) && s.id === shotId)
-  if (!object(shot)) return undefined
+  const shot: unknown = shots.find((s: unknown) => isRecord(s) && s.id === shotId)
+  if (!isRecord(shot)) return undefined
   if (dialogueId) {
     const line: unknown =
       Array.isArray(shot.dialogue) &&
-      shot.dialogue.find((d: unknown) => object(d) && d.id === dialogueId)
-    return object(line) ? JSON.stringify([line.id, line.character, line.line]) : undefined
+      shot.dialogue.find((d: unknown) => isRecord(d) && d.id === dialogueId)
+    return isRecord(line) ? JSON.stringify([line.id, line.character, line.line]) : undefined
   }
   return JSON.stringify([shot.description ?? '', shot.dialogue ?? []])
 }
@@ -485,7 +484,7 @@ export function copySourceMap(
           : null,
     })),
     snapshots: record.snapshots.map((s) => ({
-      ...clone(s),
+      ...cloneJson(s),
       id: ids.get(s.id)!,
       sourceId: ids.get(s.sourceId)!,
     })),
@@ -499,7 +498,7 @@ export function copySourceMap(
       id: JSON.stringify([ids.get(l.unitId), l.shotId, l.dialogueId ?? null]),
       unitId: ids.get(l.unitId)!,
     })),
-    proposals: record.proposals.map((p) => ({ ...clone(p), id: ids.get(p.id)! })),
+    proposals: record.proposals.map((p) => ({ ...cloneJson(p), id: ids.get(p.id)! })),
     readSnapshotIds: [],
   }
 }

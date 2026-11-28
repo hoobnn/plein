@@ -1,3 +1,4 @@
+import { cloneJson } from '@plein/canonical'
 import { sha256 } from '../hash'
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -214,7 +215,7 @@ export async function renderMotion(
   const files = Object.entries(entries)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([path, data]) => ({ path, sha256: sha256(data), bytes: data.byteLength }))
-  const frozen = JSON.parse(JSON.stringify(params)) as MotionParams
+  const frozen = cloneJson(params)
   const identity = sha256(
     JSON.stringify({
       engine: HYPERFRAMES_VERSION,
