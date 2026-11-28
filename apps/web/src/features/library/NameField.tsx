@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { type CharacterProfile, nameProblem } from '@plein/nodes'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
@@ -52,7 +53,7 @@ export function NameField({
       }}
       onBlur={commit}
       onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing || e.keyCode === 229) {
+        if (composingKey(e.nativeEvent)) {
           e.stopPropagation()
           return
         }

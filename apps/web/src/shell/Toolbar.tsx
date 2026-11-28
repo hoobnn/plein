@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { useEngineVersion } from '../canvas/hooks'
 import type { Engine, Tool } from '@plein/canvas-core'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -263,7 +264,7 @@ function ZoomMenu({ engine, zoom }: { engine: Engine; zoom: number }) {
                   // Esc 交给弹层关闭，其余按键不让画布快捷键响应
                   if (e.key === 'Escape') return
                   e.stopPropagation()
-                  if (e.key !== 'Enter') return
+                  if (e.key !== 'Enter' || composingKey(e.nativeEvent)) return
                   const n = Number(draft)
                   if (n > 0) engine.zoomTo(n / 100)
                   close()

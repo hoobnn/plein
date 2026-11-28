@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Engine } from '@plein/canvas-core'
 import { type CanvasElement } from '@plein/doc'
 import {
@@ -16,7 +17,6 @@ import { Modal, ModalHeader } from '../../ui/Modal'
 import { AnimatePresence } from '../../ui/motion'
 import { assetUrls } from '../../api/client'
 import { Icon } from '../../ui/icons'
-import { composingKey } from './composingKey'
 import { MentionTextarea, revealMentionCaret } from '../../ui/MentionTextarea'
 import { Popover } from '../../ui/Popover'
 import { findNode, mentionTargets, targetImages, upstreams } from '../../canvas/nodes'

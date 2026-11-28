@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { type CharacterProfile, nameProblem } from '@plein/nodes'
 import { useId, useLayoutEffect, useState } from 'react'
 import { Icon, type IconName } from '../../ui/icons'
@@ -108,7 +109,7 @@ export function PresetChips({
               setProblem(undefined)
             }}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.keyCode === 229) {
+              if (composingKey(e.nativeEvent)) {
                 e.stopPropagation()
                 return
               }
@@ -178,7 +179,7 @@ export function AddMenu({
       data-side="below"
       data-library-escape={open ? '' : undefined}
       onKeyDown={(e) => {
-        if (!open || e.nativeEvent.isComposing || e.keyCode === 229) return
+        if (!open || composingKey(e.nativeEvent)) return
         if (e.key === 'Escape') {
           e.preventDefault()
           e.stopPropagation()

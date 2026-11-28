@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Cue } from '@plein/nodes'
 import { type ComposeTransition, overlapping } from '@plein/plugin-sdk'
 import {
@@ -896,7 +897,7 @@ function ClipTrack({
                   e.ctrlKey ||
                   e.metaKey ||
                   e.shiftKey ||
-                  e.nativeEvent.isComposing ||
+                  composingKey(e.nativeEvent) ||
                   closing
                 )
                   return

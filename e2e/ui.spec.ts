@@ -15,6 +15,31 @@ import {
 
 // DOM 状态由相邻组件测试覆盖；此处只保留实际布局、命中、原生输入和编辑器集成。
 test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
+  test('缩放输入法先处理候选键，普通 Escape 再关浮层', async ({ page }) => {
+    await newProject(page)
+    await page.getByRole('button', { name: '缩放选项' }).click()
+    const input = page.getByRole('textbox', { name: '缩放百分比' })
+    await expect(input).toBeFocused()
+    for (const key of ['Enter', 'Escape']) {
+      const accepted = await input.evaluate(
+        (field, key) =>
+          field.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key,
+              keyCode: 229,
+              bubbles: true,
+              cancelable: true,
+            }),
+          ),
+        key,
+      )
+      expect(accepted).toBe(true)
+      await expect(input).toBeFocused()
+    }
+    await input.press('Escape')
+    await expect(input).toBeHidden()
+  })
+
   test('320px 顶栏工具可达，面板关闭后能继续切换视图', async ({ page }) => {
     await newProject(page)
     const canvasId = decodeURIComponent(page.url().split('#/c/')[1]!)

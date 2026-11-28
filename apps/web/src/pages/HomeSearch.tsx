@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { useRef } from 'react'
 import { Icon } from '../ui/icons'
 
@@ -26,13 +27,7 @@ export function HomeSearch({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
-          if (
-            event.key !== 'Escape' ||
-            !value ||
-            event.nativeEvent.isComposing ||
-            event.keyCode === 229
-          )
-            return
+          if (event.key !== 'Escape' || !value || composingKey(event.nativeEvent)) return
           event.preventDefault()
           event.stopPropagation()
           onChange('')

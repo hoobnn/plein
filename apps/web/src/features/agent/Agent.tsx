@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type {
   AgentAccess,
   AgentApprovalMode,
@@ -279,7 +280,7 @@ export function AgentDock() {
   useEffect(() => {
     if (!open) return
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return
+      if (e.defaultPrevented || composingKey(e)) return
       if (e.key === 'Escape' && !document.querySelector('[role=dialog]')) {
         e.preventDefault()
         close()
@@ -378,7 +379,7 @@ function AgentPanel({
     <m.aside
       aria-label="助手"
       onKeyDown={(e) => {
-        if (e.defaultPrevented || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+        if (e.defaultPrevented || composingKey(e.nativeEvent)) return
         if (e.key === 'Escape' && !document.querySelector('[role=dialog]')) {
           e.preventDefault()
           e.stopPropagation()
@@ -1262,7 +1263,7 @@ function Composer({ canvasId, running }: { canvasId: string; running: boolean })
             setText(e.target.value)
           }}
           onKeyDown={(e) => {
-            if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+            if (composing.current || composingKey(e.nativeEvent)) {
               // 保留输入法默认行为，阻止画布快捷键把输入框失焦。
               e.stopPropagation()
               return

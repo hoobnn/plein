@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { Select as Base } from '@base-ui/react/select'
 import { type ReactNode, useRef } from 'react'
 import { flushSync } from 'react-dom'
@@ -81,8 +82,7 @@ export function Select({
           if (
             !menu ||
             menu.hasAttribute('data-closed') ||
-            e.nativeEvent.isComposing ||
-            e.keyCode === 229 ||
+            composingKey(e.nativeEvent) ||
             e.metaKey ||
             e.ctrlKey ||
             e.altKey

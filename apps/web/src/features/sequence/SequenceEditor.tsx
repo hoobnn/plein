@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Engine } from '@plein/canvas-core'
 import {
   type CanvasElement,
@@ -592,7 +593,7 @@ function Editor({
     )
       return
     // 输入法候选键不交给字段提交、关闭或播放快捷键；保留浏览器默认组词行为。
-    if (e.isComposing || e.keyCode === 229) {
+    if (composingKey(e)) {
       e.stopPropagation()
       return
     }

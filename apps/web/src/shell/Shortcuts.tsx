@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { isEditableTarget } from '@plein/canvas-core'
 import { Fragment, useEffect } from 'react'
 import { useCanvas } from '../stores/canvas'
@@ -60,8 +61,7 @@ export function Shortcuts() {
     const key = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented ||
-        e.isComposing ||
-        e.keyCode === 229 ||
+        composingKey(e) ||
         e.repeat ||
         e.ctrlKey ||
         e.metaKey ||

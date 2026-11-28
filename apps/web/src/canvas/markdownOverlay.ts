@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { defaultKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { EditorState } from '@codemirror/state'
@@ -130,15 +131,6 @@ export function createMarkdownEditor(options: {
   }
 }
 
-/** 组字中的 Escape 不退出编辑：浏览器会同时给出 isComposing 与 keyCode 229 两种信号。 */
-export function composingBlocksEscape(input: {
-  isComposing: boolean
-  keyCode: number
-  composing: boolean
-}): boolean {
-  return input.isComposing || input.keyCode === 229 || input.composing
-}
-
 /**
  * 编辑窗口的 Esc 退出。
  * 组字期间只吞掉按键，不退出编辑；组字结束后同一个 Esc 正常退出。
@@ -161,9 +153,7 @@ export function attachEditorEscape(node: HTMLElement, onExit: () => void): void 
   )
   node.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return
-    if (
-      composingBlocksEscape({ isComposing: event.isComposing, keyCode: event.keyCode, composing })
-    ) {
+    if (composing || composingKey(event)) {
       event.stopPropagation()
       return
     }
@@ -288,7 +278,7 @@ export function attachPreviewInteractions(node: HTMLElement, host: HTMLElement):
       ctrlKey: event.ctrlKey,
       altKey: event.altKey,
       shiftKey: event.shiftKey,
-      composing: event.isComposing || event.keyCode === 229,
+      composing: composingKey(event),
       selectionInside,
     })
     if (action === 'select-all') {

@@ -6,6 +6,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./keyboard": "./src/keyboard.ts",
     "./theme": "./src/theme.ts"
   },
   "scripts": {

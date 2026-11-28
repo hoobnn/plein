@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 /**
  * 由 JSON Schema（zod.toJSONSchema 生成，含 meta 提示）自动生成的表单。
  * 插件不写 UI：平台设置、以后的节点参数都用它渲染。
@@ -405,6 +406,7 @@ function NumberControl({
       }}
       onBlur={(e) => commit(e.currentTarget)}
       onKeyDown={(e) => {
+        if (composingKey(e.nativeEvent)) return
         if (e.key === 'Enter') e.currentTarget.blur()
       }}
     />

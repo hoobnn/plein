@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { SequenceOverlay } from '@plein/nodes'
 import { useEffect, useState } from 'react'
 import { Select } from '../../ui/Select'
@@ -241,7 +242,7 @@ function NumberField({
           setDraft(null)
         }}
         onKeyDown={(event) => {
-          if (!event.nativeEvent.isComposing && event.key === 'Enter') event.currentTarget.blur()
+          if (!composingKey(event.nativeEvent) && event.key === 'Enter') event.currentTarget.blur()
         }}
       />
     </label>

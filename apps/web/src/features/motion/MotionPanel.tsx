@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Composition } from '@hyperframes/sdk'
 import type { Engine } from '@plein/canvas-core'
 import {
@@ -285,7 +286,7 @@ function Editor({
     const key = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
-        event.isComposing ||
+        composingKey(event) ||
         event.altKey ||
         !(event.metaKey || event.ctrlKey)
       )
@@ -835,7 +836,7 @@ function Field({
     onKeyDown: (event: ReactKeyboardEvent) => {
       if (
         event.isDefaultPrevented() ||
-        event.nativeEvent.isComposing ||
+        composingKey(event.nativeEvent) ||
         event.altKey ||
         !(event.metaKey || event.ctrlKey)
       )

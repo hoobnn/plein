@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Engine } from '@plein/canvas-core'
 import { type CanvasElement } from '@plein/doc'
 import { LIBRARY_KINDS, libraryKindOfNode } from '@plein/nodes'
@@ -220,7 +221,7 @@ function ResizeHandle({
   const onDragBlur = useCallback(() => endDragRef.current(false), [])
   const onDragKey = useCallback(
     (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229 || e.key !== 'Escape' || !controller.active) return
+      if (composingKey(e) || e.key !== 'Escape' || !controller.active) return
       e.preventDefault()
       e.stopPropagation()
       endDragRef.current(false)
@@ -302,7 +303,7 @@ function ResizeHandle({
     const el = separatorRef.current
     if (!el) return
     const onKeydown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return
+      if (e.defaultPrevented || composingKey(e)) return
       const key = e.key
       if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return
       e.preventDefault()
@@ -415,7 +416,7 @@ function Layers({ engine }: { engine: Engine }) {
   // 第一次 Esc 只清空查询（输入了半天别一按就全丢），清空后再按才收起搜索。
   const searchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     e.stopPropagation()
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if (composingKey(e.nativeEvent)) return
     if (e.key !== 'Escape') return
     e.preventDefault()
     if (query) setQuery('')
@@ -828,7 +829,7 @@ const LayerRow = memo(function LayerRow({
       onFocus={() => actions.focus(el.id)}
       onKeyDown={(e) => {
         if (renaming) return
-        if (e.nativeEvent.isComposing || e.keyCode === 229) {
+        if (composingKey(e.nativeEvent)) {
           e.preventDefault()
           e.stopPropagation()
           return

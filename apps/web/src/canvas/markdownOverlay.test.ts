@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { createElement } from '@plein/doc'
 import { openDoc } from '@plein/doc/testing'
-import {
-  composingBlocksEscape,
-  createMarkdownTarget,
-  previewKeyAction,
-  previewWheelDecision,
-} from './markdownOverlay'
+import { createMarkdownTarget, previewKeyAction, previewWheelDecision } from './markdownOverlay'
 
 /** 打开一份文档并放入一张便签，返回便签 id。 */
 function note() {
@@ -185,14 +180,5 @@ describe('预览区快捷键', () => {
     expect(
       previewKeyAction({ ...base, key: 'Escape', selectionInside: true, composing: true }),
     ).toBe('none')
-  })
-})
-
-describe('组字中的 Escape', () => {
-  it('浏览器给出任一信号都不退出编辑', () => {
-    expect(composingBlocksEscape({ isComposing: true, keyCode: 27, composing: false })).toBe(true)
-    expect(composingBlocksEscape({ isComposing: false, keyCode: 229, composing: false })).toBe(true)
-    expect(composingBlocksEscape({ isComposing: false, keyCode: 27, composing: true })).toBe(true)
-    expect(composingBlocksEscape({ isComposing: false, keyCode: 27, composing: false })).toBe(false)
   })
 })

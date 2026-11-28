@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import {
   type AgentItem,
   type ApplyEditPlan,
@@ -314,11 +315,7 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
                           }}
                           onChange={(e) => setEditing({ ...editing, draft: e.target.value })}
                           onKeyDown={(e) => {
-                            if (
-                              composing.current ||
-                              e.nativeEvent.isComposing ||
-                              e.nativeEvent.keyCode === 229
-                            ) {
+                            if (composing.current || composingKey(e.nativeEvent)) {
                               e.stopPropagation()
                               return
                             }

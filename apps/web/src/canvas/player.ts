@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { iconElement, type IconName } from '../ui/icons'
 
 /** 播放中鼠标不动多久后收起控制条 */
@@ -300,15 +301,7 @@ export function createPlayer(
     if (!media.paused && !scrubbing && !controlFocused()) node.classList.add('is-idle')
   })
   node.addEventListener('keydown', (e) => {
-    if (
-      e.defaultPrevented ||
-      e.isComposing ||
-      e.keyCode === 229 ||
-      e.ctrlKey ||
-      e.metaKey ||
-      e.altKey
-    )
-      return
+    if (e.defaultPrevented || composingKey(e) || e.ctrlKey || e.metaKey || e.altKey) return
     const k = e.key.toLowerCase()
     // 空格交给当前按钮的原生激活行为，不能误触发播放器的播放快捷键。
     if (k === ' ' && (e.target as Element).closest('button')) return

@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import type { ClipboardData, NewElement } from '@plein/doc'
 import type { Engine, PortRef } from '@plein/canvas-core'
 import { m } from 'motion/react'
@@ -355,7 +356,7 @@ export function AddMenu({
             setActive(0)
           }}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+            if (composingKey(e.nativeEvent)) return
             if (e.key === 'ArrowDown') {
               e.preventDefault()
               setActive((a) => Math.max(0, Math.min(items.length - 1, a + 1)))

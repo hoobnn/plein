@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { composingKey } from './composingKey'
+import { composingKey } from './keyboard'
 
 describe('组字中的按键判断', () => {
   it('组字中（isComposing）不算普通按键', () => {

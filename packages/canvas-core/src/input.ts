@@ -1,3 +1,4 @@
+import { composingKey } from './keyboard'
 import type { Camera } from './camera'
 import { attachTouchNavigation } from './touch'
 
@@ -205,8 +206,7 @@ export function attachInput(
       e.code === 'Space' &&
       !e.repeat &&
       !e.defaultPrevented &&
-      !e.isComposing &&
-      e.keyCode !== 229 &&
+      !composingKey(e) &&
       !e.ctrlKey &&
       !e.metaKey &&
       !e.altKey &&

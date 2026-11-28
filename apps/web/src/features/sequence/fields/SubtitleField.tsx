@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { useId, useRef, useState } from 'react'
 
 /** 字幕：留空用对白的台词；失焦时写入 */
@@ -37,7 +38,7 @@ export function SubtitleField(props: {
         }}
         onBlur={() => commit()}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+          if (composingKey(e.nativeEvent)) return
           if (e.key === 'Enter') e.currentTarget.blur()
         }}
       />

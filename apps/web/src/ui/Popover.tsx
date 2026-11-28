@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { Popover as Base } from '@base-ui/react/popover'
 import { m, type HTMLMotionProps } from 'motion/react'
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
@@ -58,7 +59,12 @@ export function Popover({
         onOpenChange={(open, details) => {
           if (open) return
           // AnimatePresence 保留内容期间，Base UI 不再消费第二次关闭请求。
-          if (closing) {
+          if (
+            closing ||
+            (details.reason === 'escape-key' &&
+              details.event instanceof KeyboardEvent &&
+              composingKey(details.event))
+          ) {
             details.cancel()
             return
           }

@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import { useQuery } from '@tanstack/react-query'
 import {
   useCallback,
@@ -339,6 +340,7 @@ function SidebarToggle({
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
+        composingKey(e) ||
         (e.code !== 'Backslash' && e.key !== '\\') ||
         !(e.metaKey || e.ctrlKey) ||
         e.shiftKey ||

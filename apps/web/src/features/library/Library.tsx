@@ -1,3 +1,4 @@
+import { composingKey } from '@plein/canvas-core/keyboard'
 import {
   LIBRARY_KINDS,
   libraryKind,
@@ -193,7 +194,7 @@ function Panel({ kind: kindId }: { kind: LibraryKind }) {
         !e.target.closest('[role="dialog"]')?.classList.contains('lib-dialog')
       )
         return
-      if (e.key === 'Escape' && (e.isComposing || e.keyCode === 229)) {
+      if (e.key === 'Escape' && composingKey(e)) {
         e.stopPropagation()
         return
       }
