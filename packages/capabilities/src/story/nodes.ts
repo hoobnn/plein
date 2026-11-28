@@ -16,6 +16,7 @@ export type NodeFactory = (type: string) => Omit<NewElement, 'x' | 'y'> | undefi
 export function nodeElementOf(
   desc: NodeDescriptor,
   params: Record<string, unknown> = desc.defaults,
+  aspectField: string | null = 'aspectRatio',
 ): Omit<NewElement, 'x' | 'y'> {
   const port = (p: NodeDescriptor['inputs'][number]): Port => ({
     id: p.id,
@@ -31,7 +32,7 @@ export function nodeElementOf(
     name: desc.title,
     params,
     ports: { inputs: desc.inputs.map(port), outputs: desc.outputs.map(port) },
-    ...nodeSize(desc.outputs[0]?.type, parseAspect(params.aspectRatio)),
+    ...nodeSize(desc.outputs[0]?.type, aspectField ? parseAspect(params?.[aspectField]) : null),
   }
 }
 
