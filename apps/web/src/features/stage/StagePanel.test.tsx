@@ -84,9 +84,10 @@ function setup({ editor = false, scene = defaultStageScene() } = {}) {
   const engine = { doc } as Engine
   useCanvas.setState({ engine, stage: id })
   const onClose = vi.fn()
-  const rendered = renderApp(
-    <>{editor ? <StageEditor /> : <StagePanel engine={engine} id={id} onClose={onClose} />}</>,
-  )
+  const isCurrent = () =>
+    useCanvas.getState().engine === engine && useCanvas.getState().stage === id
+  const panel = { engine, id, onClose, isCurrent }
+  const rendered = renderApp(<>{editor ? <StageEditor /> : <StagePanel {...panel} />}</>)
   const read = () => stageSceneOf(doc.get(id)?.params)
   const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
   const change = (fn: () => void) =>
@@ -94,7 +95,7 @@ function setup({ editor = false, scene = defaultStageScene() } = {}) {
       fn()
       doc.flush()
     })
-  return { ...rendered, doc, engine, id, read, button, change, onClose }
+  return { ...rendered, doc, engine, id, read, button, change, onClose, isCurrent }
 }
 function uploads() {
   let count = 0
@@ -222,6 +223,21 @@ it('人物上限禁用添加，删除后重用空位而不重复名字和站位'
   expect(figures).toHaveLength(12)
   expect(new Set(figures.map((f) => f.name)).size).toBe(12)
   expect(new Set(figures.map((f) => `${f.x},${f.z}`)).size).toBe(12)
+})
+
+it('同一构图重新打开后，已释放的视口不能覆盖新会话的位置', async () => {
+  const { user, id, read } = setup({ editor: true })
+  await screen.findByRole('button', { name: '截图' })
+  const old = viewport.events!
+  await user.click(screen.getByRole('button', { name: '关闭' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  act(() => useCanvas.getState().openStage(id))
+  await waitFor(() => expect(viewport.events).not.toBe(old))
+  act(() => viewport.events!.onMove('fig-1', { x: 2, z: 2, facing: 0 }))
+  const edited = read()
+  expect(edited.figures[0]!.x).toBe(2)
+  act(() => old.onMove('fig-1', { x: 9, z: 9, facing: 0 }))
+  expect(read()).toEqual(edited)
 })
 
 it('菜单内删除和撤销不穿透，取消后恢复焦点并可键盘选场景件', async () => {
@@ -487,14 +503,14 @@ it('候选采用不改变编辑场景，来源缺失只能采用，孤立来源�
 })
 
 it('上层面板出现会收起构图菜单，Escape 只交给上层且不改变场景', async () => {
-  const { user, read, engine, id, rerender, onClose, button } = setup()
+  const { user, read, engine, id, rerender, onClose, isCurrent, button } = setup()
   const before = read()
   await user.click(button('添加场景件'))
   await screen.findByRole('menu', { name: '添加场景件' })
   const closeTop = vi.fn()
   rerender(
     <>
-      <StagePanel engine={engine} id={id} onClose={onClose} />
+      <StagePanel engine={engine} id={id} onClose={onClose} isCurrent={isCurrent} />
       <Modal label="上层面板" top onClose={closeTop}>
         <button type="button">上层操作</button>
       </Modal>

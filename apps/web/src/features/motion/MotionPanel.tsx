@@ -8,6 +8,7 @@ import {
   setParamEntry,
   setParams,
   type NodeResult,
+  type NodeRun,
 } from '@plein/doc'
 import {
   applyMotionEdit,
@@ -23,12 +24,14 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import { assetUrls } from '../../api/client'
+import type { NodeEditorPanelProps } from '../../canvas/NodeEditorHost'
 import { useEngineVersion } from '../../canvas/hooks'
 import { upstreams } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
@@ -52,11 +55,13 @@ const FieldLock = createContext(false)
 const FieldHistory = createContext<((direction: 'undo' | 'redo') => void) | null>(null)
 
 interface FrozenSource {
-  resultId: string
+  result: NodeResult
   params: MotionParams
   inputs: MotionInputs
-  manifestAssetId: string
 }
+
+const activeRunId = (run?: NodeRun) =>
+  run?.status === 'running' || run?.status === 'queued' ? run.id : undefined
 
 // 原生颜色控件只接受六位色值；源参数保留合法的短色值或透明度。
 const colorInput = (value: string) =>
@@ -79,15 +84,8 @@ function readInputs(engine: Engine, id: string): MotionInputs {
   }
 }
 
-export function MotionPanel({
-  engine,
-  id,
-  onClose,
-}: {
-  engine: Engine
-  id: string
-  onClose(): void
-}) {
+export function MotionPanel(props: NodeEditorPanelProps) {
+  const { engine, id, onClose, isCurrent } = props
   useEngineVersion(engine)
   // 删除或撤销创建时，引擎状态可能先于外层文档订阅刷新。
   if (engine.doc.get(id)?.nodeType !== MOTION_TYPE) return null
@@ -103,7 +101,12 @@ export function MotionPanel({
             className="ui-btn self-start"
             disabled={engine.doc.readOnly}
             onClick={() => {
-              if (engine.doc.readOnly || engine.doc.get(id)?.nodeType !== MOTION_TYPE) return
+              if (
+                engine.doc.readOnly ||
+                !isCurrent() ||
+                MotionParams.safeParse(engine.doc.get(id)?.params ?? {}).success
+              )
+                return
               writeMotionEdit(engine.doc, id, () =>
                 setParams(engine.doc, id, MotionParams.parse({})),
               )
@@ -114,51 +117,50 @@ export function MotionPanel({
         </div>
       </Modal>
     )
-  return <Editor engine={engine} id={id} onClose={onClose} params={parsed.data} />
+  return <Editor {...props} params={parsed.data} />
 }
 
 function Editor({
   engine,
   id,
   onClose,
+  isCurrent,
   params,
-}: {
-  engine: Engine
-  id: string
-  onClose(): void
-  params: MotionParams
-}) {
+}: NodeEditorPanelProps & { params: MotionParams }) {
   const closing = useOverlayClosing()
   const readOnly = engine.doc.readOnly
   const locked = readOnly || closing
-  const target = useRef(engine.doc.elementMaps.get(id))
   const [selected, setSelected] = useState<MotionElementId>('hf-title')
   const [document, setDocument] = useState<Composition | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [frozen, setFrozen] = useState<FrozenSource | null>(null)
   const [sourceLoading, setSourceLoading] = useState(false)
   const sourceRequest = useRef<AbortController | null>(null)
+  const mounted = useRef(true)
   const mutations = useRef(new Map<string, number>())
   const canvasId = useCanvas((s) => s.canvasId)
   const submitting = useRunRequests((s) => s.pending.has(runRequestKey(canvasId, id)))
   const stale = useStale((s) => s.nodes.get(id))
   const el = engine.doc.get(id)!
-  const active = el.run?.status === 'running' || el.run?.status === 'queued'
-  const canceling = useCancelRequests((s) =>
-    s.pending.has(cancelRequestKey(canvasId, id, el.run?.id)),
-  )
+  const runId = activeRunId(el.run)
+  const canceling = useCancelRequests((s) => s.pending.has(cancelRequestKey(canvasId, id, runId)))
   const adopted = currentResult(el)
   const inputs = readInputs(engine, id)
   const results = (el.results ?? []).filter((r) => r.value.type === 'video')
-  const canWrite = () => {
-    const current = useCanvas.getState()
+  const canView = () => mounted.current && !closing && isCurrent()
+  const canWrite = () => !engine.doc.readOnly && canView()
+  const canViewResult = (result: NodeResult) => {
+    if (!canView() || result.value.type !== 'video') return false
+    const latest = engine.doc.get(id)?.results?.find((item) => item.id === result.id)
     return (
-      !engine.doc.readOnly &&
-      !closing &&
-      current.engine === engine &&
-      current.motion === id &&
-      engine.doc.elementMaps.get(id) === target.current &&
-      target.current?.get('nodeType') === MOTION_TYPE
+      latest?.value.type === 'video' &&
+      latest.runId === result.runId &&
+      latest.port === result.port &&
+      latest.value.assetId === result.value.assetId &&
+      latest.value.compositionSource?.manifestAssetId ===
+        result.value.compositionSource?.manifestAssetId &&
+      latest.value.compositionSource?.bundleAssetId ===
+        result.value.compositionSource?.bundleAssetId
     )
   }
   const read = () => MotionParams.parse(engine.doc.get(id)?.params ?? {})
@@ -185,7 +187,13 @@ function Editor({
     // SDK 会话始终由当前文档重建，history:false；不回放远端更新为本地写入。
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
-  useEffect(() => () => sourceRequest.current?.abort(), [])
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      sourceRequest.current?.abort()
+    }
+  }, [])
   useEffect(() => {
     if (closing) sourceRequest.current?.abort()
   }, [closing])
@@ -221,8 +229,8 @@ function Editor({
       const operation = build(before)
       applyMotionEdit(before, operation)
       sdk = await openMotionDocument(before)
-      editMotionDocument(sdk, operation)
       if (!canWrite() || mutations.current.get(scope) !== sequence) return
+      editMotionDocument(sdk, operation)
       const latest = read()
       if (latest.template !== before.template) throw new Error('模板已更换，请重新编辑这个字段')
       const next = applyMotionEdit(latest, build(latest))
@@ -307,7 +315,12 @@ function Editor({
     return () => window.removeEventListener('keydown', key, true)
   }, [])
   const loadSource = async (result: NodeResult) => {
-    if (!('compositionSource' in result.value) || !result.value.compositionSource) return
+    if (
+      !canViewResult(result) ||
+      !('compositionSource' in result.value) ||
+      !result.value.compositionSource
+    )
+      return
     sourceRequest.current?.abort()
     const abort = new AbortController()
     sourceRequest.current = abort
@@ -315,21 +328,24 @@ function Editor({
     try {
       const manifestAssetId = result.value.compositionSource.manifestAssetId
       const source = await loadMotionSource(manifestAssetId, abort.signal)
-      if (abort.signal.aborted || !canView()) return
-      setFrozen({ resultId: result.id, ...source, manifestAssetId })
+      if (abort.signal.aborted || !canViewResult(result)) return
+      setFrozen({ result, ...source })
       setError(null)
     } catch (cause) {
-      if (!abort.signal.aborted && canView()) setError(errorText(cause))
+      if (!abort.signal.aborted && canViewResult(result)) setError(errorText(cause))
     } finally {
       if (!abort.signal.aborted && canView()) setSourceLoading(false)
     }
   }
-  const canView = () => {
-    const state = useCanvas.getState()
-    return state.engine === engine && state.motion === id && !closing
-  }
   const restoreSource = () => {
-    if (!canWrite() || !frozen || !canvasId || sourceLoading) return
+    if (
+      engine.doc.readOnly ||
+      !frozen ||
+      !canvasId ||
+      sourceLoading ||
+      !canViewResult(frozen.result)
+    )
+      return
     try {
       copyMotionSource(engine, id, frozen)
     } catch (cause) {
@@ -352,7 +368,7 @@ function Editor({
       : shown.template === 'video-title' && !shownInputs.video
         ? '视频标题包装需要从画布连入视频'
         : null
-  const status = active
+  const status = runId
     ? (el.run?.message ?? '渲染中…')
     : el.run?.status === 'failed'
       ? (el.run.error ?? '渲染失败')
@@ -389,12 +405,15 @@ function Editor({
         >
           <Icon name="redo" />
         </button>
-        {active ? (
+        {runId ? (
           <button
             type="button"
             className="ui-btn"
             disabled={locked || canceling}
-            onClick={() => void cancelNode(id, el.run?.id)}
+            onClick={() => {
+              if (canWrite() && activeRunId(engine.doc.get(id)?.run) === runId)
+                void cancelNode(id, runId)
+            }}
           >
             {canceling ? '正在停止…' : '取消渲染'}
           </button>
@@ -404,7 +423,7 @@ function Editor({
             className="ui-btn ui-btn-primary"
             disabled={controlsLocked || submitting || !!missingInput || !canvasId}
             onClick={() => {
-              if (canWrite()) void runNode(id)
+              if (canWrite() && !activeRunId(engine.doc.get(id)?.run)) void runNode(id)
             }}
           >
             {submitting ? '正在提交…' : '渲染为候选'}
@@ -430,7 +449,7 @@ function Editor({
           <button
             type="button"
             className="ui-btn"
-            disabled={locked || sourceLoading}
+            disabled={locked || sourceLoading || !canViewResult(frozen.result)}
             title="用此版本的参数与原素材创建独立节点"
             onClick={restoreSource}
           >
@@ -733,14 +752,15 @@ function Editor({
                           <button
                             type="button"
                             className="ui-btn ui-btn-quiet"
-                            onClick={() =>
-                              useCanvas.getState().view({
-                                kind: 'result',
-                                nodeId: id,
-                                resultId: result.id,
-                                name: el.name ?? '动态合成候选',
-                              })
-                            }
+                            onClick={() => {
+                              if (canViewResult(result))
+                                useCanvas.getState().view({
+                                  kind: 'result',
+                                  nodeId: id,
+                                  resultId: result.id,
+                                  name: el.name ?? '动态合成候选',
+                                })
+                            }}
                           >
                             回看
                           </button>
@@ -749,7 +769,7 @@ function Editor({
                             className="ui-btn ui-btn-quiet"
                             disabled={locked || adopted?.id === result.id}
                             onClick={() => {
-                              if (canWrite())
+                              if (!engine.doc.readOnly && canViewResult(result))
                                 writeMotionEdit(engine.doc, id, () =>
                                   adoptResultManually(engine.doc, id, result.id),
                                 )
@@ -771,6 +791,9 @@ function Editor({
                             <a
                               className="ui-btn ui-btn-quiet"
                               href={`${assetUrls.original(result.value.compositionSource.bundleAssetId)}?download=1`}
+                              onClick={(event) => {
+                                if (!canViewResult(result)) event.preventDefault()
+                              }}
                               download
                             >
                               下载源工程
