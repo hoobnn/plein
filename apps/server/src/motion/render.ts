@@ -2,7 +2,7 @@ import { cloneJson } from '@plein/canonical'
 import { sha256 } from '../hash'
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
-import { zipSync } from 'fflate'
+import { describeSourceFiles, type SourceFile, zipSourceProject } from './source-archive'
 import {
   motionHtml,
   motionSize,
@@ -56,7 +56,7 @@ export interface MotionManifest {
   dimensions: { width: number; height: number }
   durationFrames: number
   renderIdentity: string
-  files: { path: string; sha256: string; bytes: number }[]
+  files: SourceFile[]
   runtime: { encoder: string; ffmpegVersion: string; ffprobeVersion: string }
 }
 export interface MotionRenderResult {
@@ -212,9 +212,7 @@ export async function renderMotion(
       2,
     ) + '\n',
   )
-  const files = Object.entries(entries)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, data]) => ({ path, sha256: sha256(data), bytes: data.byteLength }))
+  const files = describeSourceFiles(entries)
   const frozen = cloneJson(params)
   const identity = sha256(
     JSON.stringify({
@@ -243,15 +241,7 @@ export async function renderMotion(
       ffprobeVersion: runtime.ffprobeVersion,
     },
   }
-  entries['manifest.json'] = encoder.encode(JSON.stringify(manifest, null, 2) + '\n')
-  const sourceZip = zipSync(
-    Object.fromEntries(
-      Object.entries(entries).map(([path, data]) => [
-        path,
-        [data, { level: 0, mtime: new Date('1980-01-01T00:00:00Z') }],
-      ]),
-    ),
-  )
+  const sourceZip = zipSourceProject(entries, manifest)
   options.progress?.({
     stage: 'complete',
     percent: 100,

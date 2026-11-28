@@ -2,7 +2,7 @@ import { cloneJson } from '@plein/canonical'
 import { sha256 } from '../hash'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
-import { zipSync } from 'fflate'
+import { describeSourceFiles, type SourceFile, zipSourceProject } from './source-archive'
 import {
   CAPTION_TEMPLATE_VERSION,
   CaptionLayerParams,
@@ -26,7 +26,7 @@ export interface CaptionSourceManifest {
   dimensions: { width: number; height: number }
   durationFrames: number
   renderIdentity: string
-  files: { path: string; sha256: string; bytes: number }[]
+  files: SourceFile[]
   runtime?: { encoder: string; ffmpegVersion: string; ffprobeVersion: string }
 }
 export interface CaptionRenderResult {
@@ -38,28 +38,13 @@ export interface CaptionRenderResult {
   warnings: unknown[]
 }
 const utf8 = new TextEncoder()
-function archive(entries: Record<string, Uint8Array>, manifest: CaptionSourceManifest) {
-  return zipSync(
-    Object.fromEntries(
-      Object.entries({
-        ...entries,
-        'manifest.json': utf8.encode(JSON.stringify(manifest, null, 2) + '\n'),
-      }).map(([path, data]) => [
-        path,
-        [data, { level: 0, mtime: new Date('1980-01-01T00:00:00Z') }],
-      ]),
-    ),
-  )
-}
 function describe(
   params: CaptionLayerParams,
   entries: Record<string, Uint8Array>,
   renderer?: string,
   runtime?: CaptionSourceManifest['runtime'],
 ): CaptionSourceManifest {
-  const files = Object.entries(entries)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, data]) => ({ path, sha256: sha256(data), bytes: data.byteLength }))
+  const files = describeSourceFiles(entries)
   const frozen = cloneJson(params)
   return {
     schema: 'plein.caption-source.v1',
@@ -133,7 +118,7 @@ async function buildSource(
 /** Build an editable offline source archive without starting a browser or encoder. */
 export async function captionSourceArchive(params: CaptionLayerParams): Promise<Uint8Array> {
   const source = await buildSource(params)
-  return archive(source.entries, describe(source.params, source.entries))
+  return zipSourceProject(source.entries, describe(source.params, source.entries))
 }
 
 /** Trusted cue timings only. No transcription, speech synthesis or inferred word timestamps. */
@@ -189,7 +174,7 @@ export async function renderCaptionLayer(
   return {
     outputPath,
     mime: 'video/webm',
-    sourceZip: archive(entries, manifest),
+    sourceZip: zipSourceProject(entries, manifest),
     manifest,
     identity: manifest.renderIdentity,
     warnings: rendered.warnings,
