@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto'
-import { stableStringify } from '@plein/canonical'
+import { canonicalHash } from '../hash'
 import { sequenceNode } from '@plein/nodes'
 import { ProviderError } from '@plein/plugin-sdk'
 import { z } from 'zod'
@@ -34,7 +33,6 @@ const parse = (raw: string | null): unknown => {
     return undefined
   }
 }
-const hash = (value: unknown) => createHash('sha256').update(stableStringify(value)).digest('hex')
 
 /**
  * 只读旧序列任务。v2 输入哈希必须按当前模型/Provider插件版本精确重算一致。
@@ -82,7 +80,7 @@ export function legacySubtitleRecord(
     const matches = inputEncodings.some(
       (inputs) =>
         snapshot.inputHash ===
-        `v2:${hash({
+        `v2:${canonicalHash({
           type: 'plein/sequence',
           version: sequenceNode.version,
           params: cacheParams(snapshot.params, omit?.data ?? []),
@@ -95,7 +93,7 @@ export function legacySubtitleRecord(
     if (!calls.success) continue
     for (const value of snapshot.inputs.dialogue ?? []) {
       if (value.type !== 'audio' || value.assetId !== assetId) continue
-      const prefix = `${hash({
+      const prefix = `${canonicalHash({
         capability: 'audio.transcribe',
         model,
         input: { audio: { assetId, kind: 'audio', mime: value.mime } },

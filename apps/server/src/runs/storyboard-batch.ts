@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { canonicalHash } from '../hash'
+import { randomUUID } from 'node:crypto'
 import {
   activeShotNodes,
   expandedNodes,
@@ -9,7 +10,6 @@ import {
 } from '@plein/capabilities'
 import { createDoc, currentResult, type CanvasElement, type PleinDoc } from '@plein/doc'
 import { FlowGraph, topoLayers } from '@plein/flow'
-import { stableStringify } from '@plein/canonical'
 import { STORYBOARD_TYPE } from '@plein/nodes'
 import {
   type BatchDependency,
@@ -27,14 +27,13 @@ import { mentionEdges } from './mentions'
 import { type NodeRuns, type VerifiedSequenceMedia, runGraph, executionEdges } from './runs'
 
 const TTL = 10 * 60_000
-const digest = (value: unknown) => createHash('sha256').update(stableStringify(value)).digest('hex')
 const sourceOf = (el: CanvasElement) => el.params?.source as ShotSource | undefined
 const assertWritable = (doc: PleinDoc) => {
   if (doc.readOnly)
     throw new NodeRunError('invalid_input', '文档版本高于当前客户端，只能只读打开，不能生成')
 }
 const revision = (doc: PleinDoc) =>
-  digest(
+  canonicalHash(
     [...doc.elements()]
       .map((el) => ({
         id: el.id,
@@ -597,7 +596,7 @@ export class StoryboardBatches {
       assertWritable(live)
       if (revision(live) !== before)
         throw new NodeRunError('busy', '清单准备期间内容或任务已变化，请重新检查')
-      const signature = digest({
+      const signature = canonicalHash({
         request,
         scope: plan.scope,
         rows: rows.map(({ input, ...row }) => ({

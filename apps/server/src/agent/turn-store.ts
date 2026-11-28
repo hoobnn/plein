@@ -1,5 +1,5 @@
+import { sha256 } from '../hash'
 import { and, desc, eq, gt, inArray } from 'drizzle-orm'
-import { createHash } from 'node:crypto'
 import type { ChatMessage } from '@plein/plugin-sdk'
 import type { AgentTurnSummary } from '@plein/protocol'
 import type { DB } from '../storage/db'
@@ -7,7 +7,7 @@ import { agentTurns } from '../storage/schema'
 import { emptyFacts, type TurnExecution, type TurnFacts } from './execution'
 
 const historicalCallId = (turn: string, id: string) =>
-  `call_${createHash('sha256').update(`${turn}\0${id}`).digest('hex').slice(0, 32)}`
+  `call_${sha256(`${turn}\0${id}`).slice(0, 32)}`
 
 /** 模型历史最多带几轮；更早的轮次由自动压缩并入摘要 */
 export const HISTORY_TURNS = 32

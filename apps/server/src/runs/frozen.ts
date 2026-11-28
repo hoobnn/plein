@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto'
-import { stableStringify } from '@plein/canonical'
+import { canonicalHash } from '../hash'
 import { isGenerationOrigin, type GenerationOrigin } from '@plein/doc'
 import type { PortValue } from '@plein/plugin-sdk'
 import type { DeliveryOrigins } from '../executors/delivery'
@@ -41,8 +40,6 @@ export interface OutputEvidence {
   }>
 }
 
-export const fingerprint = (value: unknown) =>
-  createHash('sha256').update(stableStringify(value)).digest('hex')
 const proofHash = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 const proofText = (value: unknown): value is string => typeof value === 'string' && value.length > 0
@@ -61,7 +58,7 @@ export function outputEvidence(value: unknown): value is OutputEvidence {
       !!call &&
       proofHash(call.inputFingerprint) &&
       proofHash(publication.callIdentity) &&
-      fingerprint(call) === publication.callIdentity &&
+      canonicalHash(call) === publication.callIdentity &&
       (call.kind === 'local'
         ? executionOrigin(call.execution)
         : call.kind === 'provider' &&
@@ -88,7 +85,7 @@ export function outputCall(
   frozen: Frozen,
   local: boolean,
 ): OutputCall | undefined {
-  const inputFingerprint = fingerprint({
+  const inputFingerprint = canonicalHash({
     nodeVersion: frozen.nodeVersion,
     params: frozen.params,
     inputs: frozen.inputs,

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256 } from '../src/hash'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -17,7 +17,7 @@ const migrations = journal.entries.map((e) => {
     tag: e.tag,
     when: e.when,
     // 与 drizzle-orm 自带迁移器相同：整份 SQL 的 sha256
-    hash: createHash('sha256').update(sql).digest('hex'),
+    hash: sha256(sql),
     statements: sql
       .split('--> statement-breakpoint')
       .map((s) => s.trim())

@@ -1,5 +1,5 @@
+import { sha256 } from '../hash'
 import { localCard } from './elements'
-import { createHash } from 'node:crypto'
 import type {
   ExternalAction,
   ExternalContent,
@@ -122,26 +122,24 @@ export function makePlan(
     const localId = element?.id ?? link?.localId ?? null
     const remoteId = item?.id ?? link?.remoteId ?? null
     const rowId = localId ? 'local/' + localId : 'remote/' + remoteId
-    const revision = createHash('sha256')
-      .update(
-        JSON.stringify([
-          canvasId,
-          ref.provider,
-          ref.target,
-          rowId,
-          remoteId,
-          state,
-          local,
-          remote,
-          state === 'synced' ? null : link?.baseline,
-          link?.operationId,
-          actions,
-          item?.kind,
-          item?.referenceRevision ?? item?.references,
-          card?.kind,
-        ]),
-      )
-      .digest('hex')
+    const revision = sha256(
+      JSON.stringify([
+        canvasId,
+        ref.provider,
+        ref.target,
+        rowId,
+        remoteId,
+        state,
+        local,
+        remote,
+        state === 'synced' ? null : link?.baseline,
+        link?.operationId,
+        actions,
+        item?.kind,
+        item?.referenceRevision ?? item?.references,
+        card?.kind,
+      ]),
+    )
     rows.push({
       rowId,
       revision,

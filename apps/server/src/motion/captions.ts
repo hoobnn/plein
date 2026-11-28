@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256 } from '../hash'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { zipSync } from 'fflate'
@@ -37,7 +37,6 @@ export interface CaptionRenderResult {
   warnings: unknown[]
 }
 const utf8 = new TextEncoder()
-const sha = (data: Uint8Array | string) => createHash('sha256').update(data).digest('hex')
 function archive(entries: Record<string, Uint8Array>, manifest: CaptionSourceManifest) {
   return zipSync(
     Object.fromEntries(
@@ -59,7 +58,7 @@ function describe(
 ): CaptionSourceManifest {
   const files = Object.entries(entries)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, data]) => ({ path, sha256: sha(data), bytes: data.byteLength }))
+    .map(([path, data]) => ({ path, sha256: sha256(data), bytes: data.byteLength }))
   const frozen = JSON.parse(JSON.stringify(params)) as CaptionLayerParams
   return {
     schema: 'plein.caption-source.v1',
@@ -70,7 +69,7 @@ function describe(
     dimensions: { width: params.width, height: params.height },
     durationFrames: captionDurationFrames(params),
     files,
-    renderIdentity: sha(
+    renderIdentity: sha256(
       JSON.stringify({
         adapter: 2,
         templateVersion: CAPTION_TEMPLATE_VERSION,

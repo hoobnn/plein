@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { sha256 } from '../hash'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -14,7 +15,7 @@ export function credentialFingerprint(secrets: Record<string, string>): string {
       .sort()
       .map((key) => [key, secrets[key]]),
   )
-  return createHash('sha256').update(JSON.stringify(sorted)).digest('hex').slice(0, 16)
+  return sha256(JSON.stringify(sorted)).slice(0, 16)
 }
 
 /** 一个平台的配置：开关、非敏感设置、密钥组（明文存在仅本用户可读的文件里，不进文档和日志） */

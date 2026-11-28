@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { sha256 } from '../hash'
+import { randomUUID } from 'node:crypto'
 import {
   closeSync,
   constants,
@@ -144,11 +145,7 @@ export class SkillError extends Error {
 export class SkillPreferences {
   constructor(private dataDir: string) {}
   file(owner: string) {
-    return join(
-      this.dataDir,
-      'agent-skills',
-      `${createHash('sha256').update(owner).digest('hex')}.json`,
-    )
+    return join(this.dataDir, 'agent-skills', `${sha256(owner)}.json`)
   }
   read(owner: string): Record<string, boolean> {
     let text: string

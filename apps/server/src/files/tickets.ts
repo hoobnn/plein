@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { sha256 } from '../hash'
+import { randomBytes } from 'node:crypto'
 
 /**
  * 文件票据：外部 AI 不带桌面 Cookie，也不能把长期令牌塞进下载链接，
@@ -45,8 +46,6 @@ export interface TicketOptions {
   /** 每个用户同时有效的上传票据上限 */
   maxOutstanding?: number
 }
-
-const digest = (ticket: string) => createHash('sha256').update(ticket).digest('hex')
 
 export class FileTickets {
   private uploads = new Map<string, Entry<UploadGrant>>()
@@ -107,13 +106,13 @@ export class FileTickets {
     if (n >= this.maxOutstanding) throw new TicketError('未使用的上传票据太多，先用掉或等它们过期')
     const ticket = randomBytes(32).toString('base64url')
     const expires = this.now() + this.uploadTtl
-    this.uploads.set(digest(ticket), { grant, expires })
+    this.uploads.set(sha256(ticket), { grant, expires })
     return { ticket, url: this.uploadUrl(ticket), expires }
   }
 
   /** 取走上传票据：一次性，取走即作废；不存在、过期或已用过返回 null */
   takeUpload(ticket: string): UploadGrant | null {
-    const key = digest(ticket)
+    const key = sha256(ticket)
     const entry = this.uploads.get(key)
     if (!entry) return null
     this.uploads.delete(key)
@@ -132,13 +131,13 @@ export class FileTickets {
     if (n >= this.maxOutstanding * 8) throw new TicketError('有效的下载票据太多，稍后再试')
     const ticket = randomBytes(32).toString('base64url')
     const expires = this.now() + this.downloadTtl
-    this.downloads.set(digest(ticket), { grant: { ownerId, target }, expires })
+    this.downloads.set(sha256(ticket), { grant: { ownerId, target }, expires })
     return { ticket, url: this.downloadUrl(ticket), expires }
   }
 
   /** 读取下载票据：过期前可重复读取；不存在或过期返回 null */
   getDownload(ticket: string): DownloadGrant | null {
-    const key = digest(ticket)
+    const key = sha256(ticket)
     const entry = this.downloads.get(key)
     if (!entry) return null
     if (entry.expires <= this.now()) {

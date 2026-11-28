@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256 } from '../hash'
 import { CapabilityError } from '@plein/capabilities'
 import type { PreparedInput } from '@plein/protocol'
 import { z } from 'zod'
@@ -43,7 +43,7 @@ function preview(value: unknown, fieldPath: string): unknown {
 /** 只展示有界目录或原文分页；准备时间变化不影响续读，实际输入变化必须重新开始。 */
 export function preparedInputPage(input: PreparedInput, a: z.output<typeof InspectNodeInput>) {
   const { preparedAt: _preparedAt, ...stable } = input
-  const version = createHash('sha256').update(JSON.stringify(stable)).digest('hex')
+  const version = sha256(JSON.stringify(stable))
   if ((a.offset > 0 || a.text_offset > 0) && !a.expected_version)
     throw new CapabilityError('expected_version_required: 续读必须携带第一页的 expected_version')
   if (a.expected_version && version !== a.expected_version)

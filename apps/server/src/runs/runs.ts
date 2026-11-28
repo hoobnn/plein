@@ -1,3 +1,4 @@
+import { canonicalHash } from '../hash'
 import {
   imageModelProblem,
   imageProcessProblem,
@@ -31,7 +32,6 @@ import { modelOptionsProblem } from './model-options'
 import { appendDeliveryRecord, freezeDeliveryOrigins } from '../executors/delivery'
 import { structuredOutputProblem } from '../executors/core'
 import { newId } from '../ids'
-import { createHash } from 'node:crypto'
 import {
   addResults,
   adoptResult,
@@ -113,7 +113,6 @@ import { executionEdges, runGraph, sequenceEdgeAllowed, toPortValue, toResultVal
 export { executionEdges, runGraph }
 import {
   executionOrigin,
-  fingerprint,
   newSubmission,
   outputCall,
   outputEvidence,
@@ -2080,7 +2079,7 @@ export class NodeRuns implements BatchHost {
     const evidence = outputEvidence(frozen.outputEvidence) ? frozen.outputEvidence : undefined
     const after = this.store.get(a.id)
     const call = outputCall(after, frozen, frozenLocalJob)
-    const callIdentity = call && fingerprint(call)
+    const callIdentity = call && canonicalHash(call)
     const publication = evidence?.publications.find(
       (publication) => publication.callIdentity === callIdentity,
     )
@@ -2094,7 +2093,7 @@ export class NodeRuns implements BatchHost {
     const results: NodeResult[] = Object.entries(outputs).flatMap(([port, values]) =>
       values.map((v, ordinal) => {
         const id = newId('res')
-        const payloadHash = fingerprint(v)
+        const payloadHash = canonicalHash(v)
         const known = publication?.outputs.find(
           (proof) =>
             proof.port === port && proof.ordinal === ordinal && proof.payloadHash === payloadHash,
@@ -2917,17 +2916,13 @@ export class NodeRuns implements BatchHost {
     params = this.latestParams(el, p) ?? {},
   ) {
     const kept = cacheParams(params, omit, notContent)
-    return createHash('sha256')
-      .update(
-        stableStringify({
-          type: el.nodeType,
-          version: p.def?.version ?? el.nodeVersion,
-          params: kept,
-          inputs: contentInputs(p.inputs, el.nodeType === SEQUENCE_TYPE),
-          ...extra,
-        }),
-      )
-      .digest('hex')
+    return canonicalHash({
+      type: el.nodeType,
+      version: p.def?.version ?? el.nodeVersion,
+      params: kept,
+      inputs: contentInputs(p.inputs, el.nodeType === SEQUENCE_TYPE),
+      ...extra,
+    })
   }
 
   /**

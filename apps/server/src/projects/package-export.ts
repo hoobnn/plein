@@ -1,3 +1,4 @@
+import { sha256 } from '../hash'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { once } from 'node:events'
@@ -60,7 +61,6 @@ import {
   PackageTooLargeError,
   pathScrubber,
   settledRun,
-  sha,
   type PackageDeps,
 } from './package-types'
 import { PackageStore } from './package-store'
@@ -260,7 +260,7 @@ async function planExport(
         title: row.title,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
-        file: { path, sha256: sha(data), size: data.byteLength },
+        file: { path, sha256: sha256(data), size: data.byteLength },
       })
     } finally {
       doc.destroy()
@@ -313,7 +313,7 @@ async function planExport(
       sourceCanvasTitle: checkpoint.source_canvas_title,
       name: checkpoint.name,
       createdAt: checkpoint.created_at,
-      file: { path, sha256: sha(data), size: data.byteLength },
+      file: { path, sha256: sha256(data), size: data.byteLength },
     })
   }
 
@@ -430,7 +430,7 @@ async function planExport(
     })
     const data = strToU8(JSON.stringify(list))
     blobs.set(HISTORY, data)
-    history = { path: HISTORY, sha256: sha(data), size: data.byteLength }
+    history = { path: HISTORY, sha256: sha256(data), size: data.byteLength }
   }
 
   const manifest: ProjectPackageManifest = {

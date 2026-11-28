@@ -725,28 +725,8 @@ describe('实际输入预览', () => {
     expect(await server.runs.wait(runId)).toBe('succeeded')
     await until(() => !server.runs.isRunning(id, n))
     // 模拟升级前：模型留空，服务端自动选了 mock 图片，任务按留空的参数记缓存键
-    const runs = server.runs as unknown as {
-      prepare(...a: unknown[]): Promise<unknown>
-      latestParams(...a: unknown[]): Record<string, unknown>
-      resolveModel(ref: string): { ref: string; version?: string; plugin?: string }
-      hashKey(...a: unknown[]): string
-    }
-    const prepared = await runs.prepare(doc, doc.get(n)!, 'local', new AbortController().signal)
-    const params = runs.latestParams(doc.get(n)!, prepared)
-    const m = runs.resolveModel('plein/mock:image')
-    // 升级前还不存在角色选图字段，历史缓存键不包含这个中性默认值。
-    const legacyParams = { ...params }
-    delete legacyParams.referenceImagePicks
-    const old =
-      'v2:' +
-      runs.hashKey(
-        doc.get(n)!,
-        prepared,
-        [],
-        new Set(['requiredRefs', 'usedRefs']),
-        { model: { ref: m.ref, version: m.version, plugin: m.plugin } },
-        { ...legacyParams, model: '' },
-      )
+    // 由迁移前的实现对本夹具编码，固定历史值以覆盖编码器与匹配器同时漂移。
+    const old = 'v2:6d25033095c3a0a05671b0eb6bc5b5ab246a66d1796371eb523fdba5b219146a'
     server.runs.store.update(runId, { cache_key: old })
     setParams(doc, n, { model: '' })
     // 房间卸载后重新打开，留空的模型补成默认模型
@@ -767,13 +747,8 @@ describe('实际输入预览', () => {
     const stale = async () => (await server.runs.staleNodes(id, 'local')).stale
     expect(await stale()).not.toContain(n)
     // 换成旧算法算出的键，模拟升级前的任务记录
-    const runs = server.runs as unknown as {
-      prepare(...a: unknown[]): Promise<unknown>
-      legacyCacheKey(...a: unknown[]): string
-    }
-    const prepared = await runs.prepare(doc, doc.get(n)!, 'local', new AbortController().signal)
-    const legacy = runs.legacyCacheKey(doc.get(n)!, prepared, [])
-    expect(legacy).not.toMatch(/^v2:/)
+    // 由迁移前的实现对本夹具编码，固定历史值以覆盖编码器与匹配器同时漂移。
+    const legacy = '988dab692bc8799eec7090c323beacdf0135a87b4399e439e39eb536c7e99f81'
     server.runs.store.update(runId, { cache_key: legacy })
     expect(await stale()).not.toContain(n)
     setParams(doc, n, { prompt: '天台，夜' })

@@ -1,3 +1,4 @@
+import { sha256 } from '../hash'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
@@ -36,7 +37,6 @@ import {
   MANIFEST_LIMIT,
   PACKAGE_LIMIT,
   PackageError,
-  sha,
   type PackageDeps,
 } from './package-types'
 import { PackageStore } from './package-store'
@@ -567,7 +567,7 @@ async function commitImportActive(
           state,
           history: JSON.stringify(history),
           created_at: checkpoint.createdAt,
-          content_hash: sha(state),
+          content_hash: sha256(state),
         })
         const refs = checkpointAssetIds(state, (asset) => !!store.get(owner, asset))
         db.insertCheckpointAssets(checkpointId, owner, refs.ids)

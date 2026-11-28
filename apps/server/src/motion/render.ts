@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { sha256 } from '../hash'
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { zipSync } from 'fflate'
@@ -66,7 +66,6 @@ export interface MotionRenderResult {
   identity: string
   warnings: unknown[]
 }
-const sha = (data: Uint8Array | string) => createHash('sha256').update(data).digest('hex')
 const SOURCE_LIMIT = 256 * 1024 * 1024
 const encoder = new TextEncoder()
 
@@ -172,7 +171,7 @@ export async function renderMotion(
       assetId: input.assetId,
       mime: input.mime,
       path,
-      sha256: sha(data),
+      sha256: sha256(data),
       bytes: data.byteLength,
     }
   }
@@ -214,9 +213,9 @@ export async function renderMotion(
   )
   const files = Object.entries(entries)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, data]) => ({ path, sha256: sha(data), bytes: data.byteLength }))
+    .map(([path, data]) => ({ path, sha256: sha256(data), bytes: data.byteLength }))
   const frozen = JSON.parse(JSON.stringify(params)) as MotionParams
-  const identity = sha(
+  const identity = sha256(
     JSON.stringify({
       engine: HYPERFRAMES_VERSION,
       renderer: motionRendererIdentity(options, options.chromePath),
