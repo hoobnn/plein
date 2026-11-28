@@ -12,8 +12,7 @@ plein 是一块“可执行的画布”：同一个 Yjs 文档里既放图片、
 
 本文是 12 到 18 个月的方向性规划，具体实现以各阶段设计评审为准。当前版本面向本地自部署，对后端与存储做了收窄；功能排期见[功能规划](../plan/feature-plan.md)。
 
-代码结构层面的现状体检与尚未实施的结构调整，见[代码结构与架构评审](architecture-review.md)与
-[架构调整方案](../plan/architecture-refactor-plan.md)。
+当前依赖见下文的[包与依赖](#包与依赖)，按业务定位所有方、兼容约束与验证入口见[治理台账](../plan/architecture-governance.md)。此前的评审和备选方案分别保存在[11 月 2 日架构评审](architecture-review.md)和[架构调整方案](../plan/architecture-refactor-plan.md)。
 
 ## 现状
 
@@ -122,11 +121,11 @@ flowchart TB
   media --> s3
 ```
 
-新增两个包：`packages/flow`（工作流引擎）和 `packages/protocol`（前后端共享的接口 schema）。
+图中的工作流引擎对应已落地的 `packages/flow`，共享接口由 `packages/protocol` 拥有。下文的云存储与独立 Worker 描述远期部署形态。
 
 ## 文档模型（packages/doc）
 
-最紧迫的改动：元素从“整对象存入 `Y.Map`”改为“每个元素一个嵌套 `Y.Map`”，否则一人拖位置、一人改参数时后写者会整个覆盖前者。
+每个元素使用独立的嵌套 `Y.Map`。这样两名协作者可以分别修改位置和参数。下面保留初期模型草图；当前根 Map、文档版本和运行状态写入分别见 `packages/doc/src/doc.ts`、`migrate.ts` 和服务端的 `writeRun` 调用。
 
 ```text
 Y.Doc
@@ -216,7 +215,7 @@ canvas-core 演进为场景引擎：从 doc 得到世界状态，维护场景图
 
 **安全**：sync 层校验只读/可编辑；Markdown 做 HTML 消毒、外链图片经代理；密钥只在 ai-worker 解密；LLM 输出只作数据，不直接驱动画布操作；配额按用户和供应商记账。
 
-**运维**：OpenTelemetry 追踪每个 run 的延迟、成本、失败；提供 Docker Compose（web + 服务 + Postgres + MinIO）自托管。
+**可观测性与自托管**。当前任务状态与调用历史保存在 SQLite，外部 MCP 留有按大小轮换的审计记录。本仓库的 `compose.yaml` 启动一个服务并挂载本地数据卷。OpenTelemetry 全链路追踪、Postgres 和对象存储属于远期部署方案。
 
 ## 路线图
 
