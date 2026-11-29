@@ -1,6 +1,69 @@
 import { expect, test } from './fixtures'
 import { newProject, waitEngine } from './canvas'
 
+test('同步方向限定写入目标，相关素材可用键盘全选并显示部分选中', async ({ page }) => {
+  await newProject(page)
+  await page.setViewportSize({ width: 1440, height: 820 })
+  const ref = { provider: 'jimeng-canvas', target: '757b9115-a5b4-4ef3-8743-abfc13866bdd' }
+  const row = {
+    rowId: 'local/a',
+    revision: 'a'.repeat(64),
+    kind: 'text',
+    state: 'conflict',
+    localId: 'a',
+    remoteId: 'b',
+    local: { title: '本机标题', text: '本机台词' },
+    remote: { title: '旧标题', text: '即梦台词' },
+    changes: { title: 'local', text: 'conflict' },
+    actions: ['resolve', 'merge-pull', 'merge-push', 'pull', 'push'],
+  }
+  const writes: unknown[] = []
+  await page.route('**/external/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/preview')) return route.fulfill({ json: { ...ref, rows: [row] } })
+    if (path.endsWith('/media/list'))
+      return route.fulfill({
+        json: ['镜头一', '镜头二'].map((title, index) => ({
+          nodeId: 'b',
+          assetId: String(index),
+          title,
+          kind: 'image',
+        })),
+      })
+    if (path.endsWith('/apply')) {
+      writes.push(route.request().postDataJSON())
+      return route.fulfill({ status: 204 })
+    }
+    return route.fulfill({ json: [] })
+  })
+  await page.getByRole('button', { name: '即梦同步' }).click()
+  const panel = page.getByRole('dialog', { name: '即梦画布同步' })
+  await panel.getByLabel('即梦项目链接或 ID').fill(ref.target)
+  await panel.getByRole('button', { name: '读取差异' }).click()
+  await panel.getByRole('combobox', { name: '同步方向' }).click()
+  await page.getByRole('option', { name: '即梦 → Plein' }).click()
+  const result = panel.getByRole('region', { name: '合并结果预览' })
+  await expect(result).toContainText('本机标题')
+  await expect(result).toContainText('即梦台词')
+  await expect(panel.getByRole('button', { name: '导出 Plein 素材' })).toHaveCount(0)
+  await panel.getByRole('button', { name: '选择相关素材' }).click()
+  const all = panel.getByRole('checkbox', { name: '全选相关素材（2）' })
+  await all.focus()
+  await page.keyboard.press('Space')
+  await expect(panel.getByRole('button', { name: '导入所选素材（2）' })).toBeEnabled()
+  await panel.getByRole('checkbox', { name: /镜头一/ }).uncheck()
+  await expect(all).toHaveJSProperty('indeterminate', true)
+  await panel.getByRole('button', { name: '合并到 Plein' }).click()
+  await expect(panel.getByText('已完成「合并到 Plein」')).toBeVisible()
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatchObject({
+    ...ref,
+    rowId: row.rowId,
+    revision: row.revision,
+    action: 'merge-pull',
+  })
+})
+
 test(
   '即梦同步在宽屏与窄屏都可逐项比对，切换目标立即撤下旧操作',
   { tag: '@core' },

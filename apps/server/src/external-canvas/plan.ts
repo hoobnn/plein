@@ -1,11 +1,14 @@
 import { sha256 } from '../hash'
 import { localCard } from './elements'
-import type {
-  ExternalAction,
-  ExternalContent,
-  ExternalRow,
-  ExternalState,
-  ExternalTarget,
+import {
+  directionalMerge,
+  externalFields,
+  type ExternalAction,
+  type ExternalChanges,
+  type ExternalContent,
+  type ExternalRow,
+  type ExternalState,
+  type ExternalTarget,
 } from '@plein/protocol'
 import type { CanvasElement } from '@plein/doc'
 import type { RemoteItem } from './provider'
@@ -16,27 +19,28 @@ const samePosition = (a: ExternalContent['position'], b: ExternalContent['positi
 export const same = (a: ExternalContent, b: ExternalContent) =>
   a.title === b.title && a.text === b.text && samePosition(a.position, b.position)
 
-function mergeFields(base: ExternalContent, local: ExternalContent, remote: ExternalContent) {
-  for (const field of ['title', 'text'] as const) {
-    if (
-      local[field] !== base[field] &&
-      remote[field] !== base[field] &&
-      remote[field] !== local[field]
-    )
-      return
+function changedFields(base: ExternalContent, local: ExternalContent, remote: ExternalContent) {
+  const changes: ExternalChanges = {}
+  for (const field of externalFields) {
+    // Position is a single drag, including when each side changed a different axis.
+    const equal = (a: ExternalContent, b: ExternalContent) =>
+      field === 'position' ? samePosition(a.position, b.position) : a[field] === b[field]
+    if (!equal(local, remote))
+      changes[field] = equal(local, base) ? 'remote' : equal(remote, base) ? 'local' : 'conflict'
   }
-  // A drag is one change. Combining x from one drag with y from another invents a position.
-  const moved = !samePosition(base.position, local.position)
-  if (
-    moved &&
-    !samePosition(base.position, remote.position) &&
-    !samePosition(local.position, remote.position)
-  )
-    return
-  const position = moved ? local.position : remote.position
+  return changes
+}
+
+/** Fields where the two sides independently converged have a new common ancestor. */
+export function commonFields(
+  base: ExternalContent,
+  local: ExternalContent,
+  remote: ExternalContent,
+) {
+  const position = samePosition(local.position, remote.position) ? local.position : base.position
   return {
-    title: local.title === base.title ? remote.title : local.title,
-    text: local.text === base.text ? remote.text : local.text,
+    title: local.title === remote.title ? local.title : base.title,
+    text: local.text === remote.text ? local.text : base.text,
     ...(position ? { position } : {}),
   }
 }
@@ -90,14 +94,33 @@ export function makePlan(
       : null
     if (!position && link?.baseline.position)
       link = { ...link, baseline: { title: link.baseline.title, text: link.baseline.text } }
+    if (link && local && remote)
+      link = { ...link, baseline: commonFields(link.baseline, local, remote) }
     let state = status(local, remote, link)
+    const changes =
+      link && local && remote && state !== 'synced'
+        ? changedFields(link.baseline, local, remote)
+        : undefined
     const merged =
-      state === 'conflict' && link && local && remote && item?.editable && !element?.locked
-        ? mergeFields(link.baseline, local, remote)
+      state === 'conflict' &&
+      changes &&
+      local &&
+      remote &&
+      item?.editable &&
+      !element?.locked &&
+      !Object.values(changes).includes('conflict')
+        ? directionalMerge(local, remote, changes, 'pull')
         : undefined
     if (merged) state = 'mergeable'
     const actions: ExternalAction[] = []
     if (merged) actions.push('merge')
+    if (state === 'conflict' && item?.editable && !element?.locked) actions.push('resolve')
+    if ((state === 'conflict' || state === 'mergeable') && changes && local && remote) {
+      if (!element?.locked && !same(local, directionalMerge(local, remote, changes, 'pull')))
+        actions.push('merge-pull')
+      if (item?.editable && !same(remote, directionalMerge(local, remote, changes, 'push')))
+        actions.push('merge-push')
+    }
     if (
       item &&
       !element?.locked &&
@@ -113,7 +136,8 @@ export function makePlan(
       actions.push('pull')
     if (
       local &&
-      ((item?.editable && ['local-changed', 'mergeable', 'conflict'].includes(state)) ||
+      ((item?.editable &&
+        ['local-changed', 'remote-changed', 'mergeable', 'conflict'].includes(state)) ||
         (state === 'local-only' && card && createKinds.includes(card.kind)))
     )
       actions.push('push')
@@ -151,6 +175,7 @@ export function makePlan(
       local,
       remote,
       ...(merged ? { merged } : {}),
+      ...(changes ? { changes } : {}),
       actions,
     })
   }

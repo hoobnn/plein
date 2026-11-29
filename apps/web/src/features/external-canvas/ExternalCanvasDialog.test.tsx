@@ -209,15 +209,127 @@ it('在多份即梦素材中显式选定版本，再用所选本地素材替换�
   const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
   await user.type(screen.getByLabelText('即梦项目链接或 ID'), target)
   await user.click(screen.getByRole('button', { name: '读取差异' }))
-  const remote = await screen.findByRole('combobox', { name: '即梦候选素材' })
-  expect(screen.queryByRole('button', { name: '将此素材导入 Plein' })).toBeNull()
-  await user.click(remote)
-  expect(screen.queryByRole('option', { name: /别的镜头/ })).toBeNull()
-  await user.click(await screen.findByRole('option', { name: '第二版 · v2' }))
+  const second = await screen.findByRole('checkbox', { name: '第二版 · v2' })
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: '导入所选素材（0）' }).disabled,
+  ).toBe(true)
+  expect(screen.queryByRole('checkbox', { name: /别的镜头/ })).toBeNull()
+  await user.click(second)
   await user.click(screen.getByRole('button', { name: '选择 Plein 素材替换' }))
   await user.click(await screen.findByRole('combobox', { name: 'Plein 素材' }))
   await user.click(await screen.findByRole('option', { name: /定稿/ }))
   await user.click(screen.getByRole('button', { name: '替换即梦当前素材' }))
   expect(await screen.findByText('已替换即梦素材')).toBeTruthy()
   expect(calls).toEqual([{ ...ref, assetId: 'v2', nodeId: 'two', localAssetId: localId }])
+})
+
+it('直接一键导入整张画布，分批导入 201 个新增节点及其素材，跳过冲突节点', async () => {
+  const added: string[][] = []
+  const assets: unknown[] = []
+  const rows = Array.from({ length: 201 }, (_, i) => ({
+    ...conflict,
+    state: 'remote-only',
+    rowId: 'remote/' + i,
+    remoteId: String(i),
+    local: null,
+    localId: null,
+    actions: ['pull'],
+  }))
+  const media = [
+    { nodeId: '0', assetId: 'v1', kind: 'image', title: '第一张' },
+    { nodeId: '1', assetId: 'v1', kind: 'image', title: '第二张' },
+  ]
+  mockFetch(async (req) => {
+    const path = new URL(req.url).pathname
+    if (path.endsWith('/targets')) return Response.json([])
+    if (path.endsWith('/preview'))
+      return Response.json({ ...ref, rows: added.length ? [] : [conflict, ...rows] })
+    if (path.endsWith('/pull-new')) {
+      const body = await req.json()
+      added.push(body.rows.map((r: ExternalRow) => r.rowId))
+      return Response.json({ imported: body.rows.length })
+    }
+    if (path.endsWith('/media/list')) return Response.json(media)
+    if (path.endsWith('/media/import')) {
+      assets.push(await req.json())
+      return Response.json({}, { status: 201 })
+    }
+    throw new Error('意外写入 ' + path)
+  })
+  const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
+  await user.type(screen.getByLabelText('即梦项目链接或 ID'), target)
+  await user.click(screen.getByRole('button', { name: '一键导入画布' }))
+  expect(await screen.findByText('已导入 201 个新增节点、2 份素材')).toBeTruthy()
+  expect(added.map((batch) => batch.length)).toEqual([200, 1])
+  expect(added.flat()).toEqual(rows.map((r) => r.rowId))
+  expect(assets).toEqual(media.map(({ nodeId, assetId }) => ({ ...ref, nodeId, assetId })))
+})
+
+it('一键导入重新读取预览后的新增节点，并在同一旧项目 ID 切换空间时停止写入', async () => {
+  const incoming = { ...conflict, state: 'remote-only', rowId: 'remote/new', actions: ['pull'] }
+  let previews = 0
+  let space = 'team-one'
+  const writes: unknown[] = []
+  mockFetch(async (req) => {
+    const path = new URL(req.url).pathname
+    if (path.endsWith('/targets')) return Response.json([])
+    if (path.endsWith('/preview'))
+      return Response.json({
+        ...ref,
+        resolvedTarget: space + '/' + target,
+        rows: ++previews === 1 ? [] : [incoming],
+      })
+    if (path.endsWith('/pull-new')) {
+      writes.push(await req.json())
+      return Response.json({ imported: 1 })
+    }
+    if (path.endsWith('/media/list')) return Response.json([])
+  })
+  const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
+  await user.type(screen.getByLabelText('即梦项目链接或 ID'), target)
+  await user.click(screen.getByRole('button', { name: '读取差异' }))
+  await screen.findByText('两边尚无可同步的节点')
+  await user.click(screen.getByRole('button', { name: '一键导入画布' }))
+  await screen.findByText('已导入 1 个新增节点、0 份素材')
+  expect(writes).toEqual([
+    { ...ref, expectTarget: space + '/' + target, rows: [{ rowId: incoming.rowId, revision }] },
+  ])
+  space = 'team-two'
+  await user.click(screen.getByRole('button', { name: '一键导入画布' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('项目或空间已切换')
+  expect(writes).toHaveLength(1)
+})
+
+it('相关资产按节点和版本全选，可取消一份；中途失败显示已经确认的数量', async () => {
+  const items = ['a', 'b', 'c'].map((nodeId) => ({
+    nodeId,
+    assetId: 'v1',
+    kind: 'image',
+    title: nodeId,
+  }))
+  const copied: string[] = []
+  mockFetch(async (req) => {
+    const path = new URL(req.url).pathname
+    if (path.endsWith('/targets')) return Response.json([])
+    if (path.endsWith('/preview')) return Response.json({ ...ref, rows: [conflict] })
+    if (path.endsWith('/media/list')) return Response.json(items)
+    if (path.endsWith('/media/import')) {
+      const { nodeId } = await req.json()
+      if (nodeId === 'c')
+        return Response.json({ error: 'changed', message: '素材已变化' }, { status: 409 })
+      copied.push(nodeId)
+      return Response.json({}, { status: 201 })
+    }
+  })
+  const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
+  await user.type(screen.getByLabelText('即梦项目链接或 ID'), target)
+  await user.click(screen.getByRole('button', { name: '读取差异' }))
+  await user.click(await screen.findByRole('button', { name: '选择相关素材' }))
+  const all = await screen.findByRole<HTMLInputElement>('checkbox', { name: '全选相关素材（3）' })
+  await user.click(all)
+  await user.click(screen.getByRole('checkbox', { name: 'b · v1 · b' }))
+  expect(all.indeterminate).toBe(true)
+  await user.click(screen.getByRole('button', { name: '导入所选素材（2）' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('已确认导入 0 个节点、1 份素材')
+  expect(copied).toEqual(['a'])
 })

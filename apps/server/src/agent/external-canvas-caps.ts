@@ -211,6 +211,7 @@ const readRow = cap({
       localId: row.localId,
       remoteId: row.remoteId,
       actions: row.actions,
+      changes: row.changes,
     }
     if (a.side === 'references')
       return { ...base, ...page(row.references ?? [], { offset: a.offset, limit: 20 }) }
@@ -250,6 +251,9 @@ const actionLabel = {
   pull: '将即梦版本写入 Plein',
   push: '将 Plein 版本写入即梦草稿',
   merge: '把合并结果写入两端',
+  resolve: '将逐字段选定的合并结果写入两端',
+  'merge-pull': '按字段合并到 Plein，同字段冲突采用即梦值',
+  'merge-push': '按字段合并到即梦，同字段冲突采用 Plein 值',
   unlink: '解除两端卡片的关联',
   reconcile: '将待核对的创建记录关联到指定即梦卡片',
 } satisfies Record<ExternalRow['actions'][number], string>
@@ -264,10 +268,10 @@ const apply = cap({
   effects: ['edit', 'destructive'],
   confirmEdits: true,
   description:
-    '逐卡执行其预览 actions 中的一项。提交相同目标、rowId、revision；reconcile 另传用户核实的 remoteId。pull/push 采用一侧内容，merge 写入双方，unlink 只清除关联。创建结果待核对时先重新预览，不重复创建。',
+    '逐卡执行预览中的动作。提交相同目标、rowId、revision。pull/push 采用一侧完整版本，merge 合并到双方。resolve 为 changes 标记 conflict 的每个字段传 resolutions（local 或 remote），写入双方。merge-pull/merge-push 仅合并到目标侧，同字段冲突采用来源侧的值。unlink 解除关联，reconcile 另传已核实的 remoteId。',
   input: ExternalApply.extend({ resolvedTarget }),
   approval: (a, ctx) => ({
-    reason: `${actionLabel[a.action]}。Plein 画布 ${ctx.env.canvasId}，即梦项目 ${a.resolvedTarget ?? a.target}，卡片 ${a.rowId}${a.action === 'reconcile' ? ' → ' + (a.remoteId ?? '未选择') : ''}`,
+    reason: `${actionLabel[a.action]}。Plein 画布 ${ctx.env.canvasId}，即梦项目 ${a.resolvedTarget ?? a.target}，卡片 ${a.rowId}${a.action === 'reconcile' ? ' → ' + (a.remoteId ?? '未选择') : ''}${a.action === 'resolve' ? '，字段来源 ' + JSON.stringify(a.resolutions ?? {}) : ''}`,
     ids: [],
   }),
   run: (ctx, a) => call(ctx, 'apply', applyBody(a)),

@@ -5,115 +5,143 @@ import { json, request } from '../../api/http'
 import { mediaApi } from '../media-library/client'
 import { Select } from '../../ui/Select'
 
-export async function transferMedia(
-  canvasId: string,
-  ref: ExternalTarget,
-  media: RemoteMedia,
-  localAssetId?: string,
-) {
-  return request(
-    externalMediaPath(canvasId, localAssetId ? 'replace' : 'import'),
-    json('POST', { ...ref, nodeId: media.nodeId, assetId: media.assetId, localAssetId }),
-  )
-}
+import { listMedia } from './import-selection'
+
+const mediaKey = (item: RemoteMedia) => JSON.stringify([item.nodeId, item.assetId])
 
 export function MediaTransfer({
   canvasId,
   target,
   nodeId,
   busy,
-  onTransfer,
+  direction,
+  onImport,
+  onReplace,
 }: {
   canvasId: string
   target: ExternalTarget
-  nodeId: string
+  nodeId?: string
   busy: boolean
-  onTransfer(media: RemoteMedia, localAssetId?: string): void
+  direction: 'both' | 'pull' | 'push'
+  onImport(items: RemoteMedia[]): void
+  onReplace?(media: RemoteMedia, localAssetId: string): void
 }) {
-  const [chosen, setChosen] = useState('')
-  const [picking, setPicking] = useState(false)
+  const [checked, setChecked] = useState<Set<string>>(() => new Set())
+  const [replacing, setReplacing] = useState('')
   const media = useQuery({
     queryKey: ['external-media', canvasId, target.provider, target.target],
-    queryFn: ({ signal }) =>
-      request<RemoteMedia[]>(externalMediaPath(canvasId, 'list'), {
-        ...json('POST', { provider: target.provider, target: target.target }),
-        signal,
-      }),
+    queryFn: ({ signal }) => listMedia(canvasId, target, signal),
     retry: false,
     refetchOnWindowFocus: false,
   })
-  const candidates = media.data?.filter((m) => m.nodeId === nodeId) ?? []
-  const item =
-    candidates.length === 1 ? candidates[0] : candidates.find((m) => m.assetId === chosen)
+  const candidates = (media.data ?? []).filter(
+    (m) => (!nodeId || nodeId === m.nodeId) && (direction !== 'push' || m.replaceable),
+  )
+  const selected =
+    candidates.length === 1 ? candidates : candidates.filter((m) => checked.has(mediaKey(m)))
+  const item = selected.length === 1 ? selected[0] : undefined
+  const locked = busy || media.isFetching
   if (media.isError)
     return (
-      <p className="mt-3 text-xs text-ink-muted">
+      <p role="alert" className="mt-3 text-xs text-ink-muted">
         即梦素材暂时无法读取。{' '}
         <button type="button" onClick={() => void media.refetch()} className="ui-btn ui-btn-xs">
           重试
         </button>
       </p>
     )
-  if (!candidates.length) return null
+  if (!candidates.length)
+    return nodeId ? null : (
+      <p role="status" className="text-xs text-ink-muted">
+        {media.isFetching ? '正在读取相关素材…' : '没有可导入的相关素材'}
+      </p>
+    )
+  const all = selected.length === candidates.length
+  const label = nodeId ? '即梦媒体素材' : '项目相关素材'
   return (
-    <section className="mt-5 space-y-2 border-t border-line pt-3" aria-label="即梦媒体素材">
-      <h4 className="text-sm font-medium">即梦媒体素材</h4>
+    <fieldset className="mt-3 min-w-0 space-y-2 border-t border-line pt-2" disabled={locked}>
+      <legend className="text-sm font-medium">{label}</legend>
       {candidates.length > 1 ? (
-        <Select
-          value={chosen}
-          aria-label="即梦候选素材"
-          disabled={busy}
-          className="max-w-full"
-          onChange={(value) => {
-            setChosen(value)
-            setPicking(false)
-          }}
-          options={[
-            { value: '', label: `选择素材（${candidates.length} 个候选）` },
-            ...candidates.map((m) => ({
-              value: m.assetId,
-              label: `${m.title || m.kind} · ${m.assetId}`,
-            })),
-          ]}
-        />
+        <>
+          {direction !== 'push' && (
+            <label className="flex min-h-12 cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="accent-accent"
+                checked={all}
+                ref={(input) => {
+                  if (input) input.indeterminate = selected.length > 0 && !all
+                }}
+                onChange={() => setChecked(all ? new Set() : new Set(candidates.map(mediaKey)))}
+              />
+              全选{nodeId ? '本节点素材' : '相关素材'}（{candidates.length}）
+            </label>
+          )}
+          <div className="ui-scrollbar max-h-48 overflow-auto">
+            {candidates.map((m) => {
+              const key = mediaKey(m)
+              return (
+                <label
+                  key={key}
+                  className="flex min-h-12 cursor-pointer items-center gap-2 text-sm wrap-anywhere"
+                >
+                  <input
+                    type={direction === 'push' ? 'radio' : 'checkbox'}
+                    name={direction === 'push' ? 'replaceVersion' : undefined}
+                    className="accent-accent"
+                    checked={checked.has(key)}
+                    onChange={() => {
+                      const next = direction === 'push' ? new Set<string>() : new Set(checked)
+                      if (next.has(key)) next.delete(key)
+                      else next.add(key)
+                      setChecked(next)
+                      setReplacing('')
+                    }}
+                  />
+                  {m.title || m.kind} · {m.assetId}
+                  {!nodeId && ' · ' + m.nodeId}
+                </label>
+              )
+            })}
+          </div>
+        </>
       ) : (
         <p className="text-xs text-ink-muted wrap-anywhere">
           {item?.title} · {item?.assetId}
         </p>
       )}
-      {item && (
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
+        {direction !== 'push' && (
           <button
             type="button"
             className="ui-btn ui-btn-secondary ui-btn-sm"
-            disabled={busy || media.isFetching}
-            onClick={() => onTransfer(item)}
+            disabled={locked || !selected.length}
+            onClick={() => onImport(selected)}
           >
-            将此素材导入 Plein
+            {candidates.length === 1 ? '将此素材导入 Plein' : `导入所选素材（${selected.length}）`}
           </button>
-          {item.replaceable && (
-            <button
-              type="button"
-              disabled={busy || media.isFetching}
-              className="ui-btn ui-btn-secondary ui-btn-sm"
-              onClick={() => setPicking(!picking)}
-              aria-expanded={picking}
-            >
-              选择 Plein 素材替换
-            </button>
-          )}
-        </div>
-      )}
-      {item?.replaceable && picking && (
+        )}
+        {direction !== 'pull' && onReplace && item?.replaceable && (
+          <button
+            type="button"
+            className="ui-btn ui-btn-secondary ui-btn-sm"
+            aria-expanded={replacing === mediaKey(item)}
+            onClick={() => setReplacing(replacing === mediaKey(item) ? '' : mediaKey(item))}
+          >
+            选择 Plein 素材替换
+          </button>
+        )}
+      </div>
+      {direction !== 'pull' && onReplace && item?.replaceable && replacing === mediaKey(item) && (
         <LocalAssetPicker
-          key={item.assetId}
+          key={replacing}
           kind={item.kind}
-          busy={busy || media.isFetching}
+          busy={locked}
           action="替换即梦当前素材"
-          onSave={(id) => onTransfer(item, id)}
+          onSave={(id) => onReplace(item, id)}
         />
       )}
-    </section>
+    </fieldset>
   )
 }
 

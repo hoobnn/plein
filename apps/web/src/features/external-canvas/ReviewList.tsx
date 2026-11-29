@@ -17,7 +17,8 @@ export function reviewRows(rows: ExternalRow[], scope: ReviewScope, search: stri
   })
 }
 
-const canImport = (row: ExternalRow) => row.state === 'remote-only' && row.actions.includes('pull')
+export const canImport = (row: ExternalRow) =>
+  row.state === 'remote-only' && row.actions.includes('pull')
 const title = (row: ExternalRow) => row.local?.title || row.remote?.title || '无标题'
 
 export function ReviewList({
@@ -41,7 +42,7 @@ export function ReviewList({
   onFilter(value: string): void
   onScope(value: ReviewScope): void
   onSelect(id: string): void
-  onImport(rows: ExternalRow[]): void
+  onImport?: (rows: ExternalRow[]) => void
   busy: boolean
   children: ReactNode
 }) {
@@ -104,7 +105,7 @@ export function ReviewList({
           />
         </search>
       )}
-      {(importable.length > 0 || picked.size > 0) && (
+      {onImport && (importable.length > 0 || picked.size > 0) && (
         <div className="flex flex-wrap items-center gap-2 px-4 py-2 sm:px-5">
           {importable.length > 0 && (
             <button
@@ -160,7 +161,7 @@ export function ReviewList({
         >
           {visible.map((item) => (
             <div key={item.rowId} className="flex items-center">
-              {canImport(item) && (
+              {onImport && canImport(item) && (
                 <label className="grid min-h-12 min-w-11 cursor-pointer place-items-center">
                   <span className="sr-only">选择导入「{title(item)}」</span>
                   <input
