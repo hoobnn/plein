@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   type ExternalAction,
+  type ExternalApply,
   type ExternalPlatform,
   type ExternalPreview,
   type ExternalRow,
@@ -9,10 +10,11 @@ import {
   ExternalTarget,
 } from '@plein/protocol'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { MediaTransfer, transferMedia, PublishMedia, publishMedia } from './MediaTransfer'
+import { MediaTransfer, PublishMedia, publishMedia } from './MediaTransfer'
 import { actionLabel, RowDetails, type ReviewScope, type SourceNavigation } from './NodeComparison'
-import { ReviewList, reviewRows } from './ReviewList'
-import { ExternalWatchControl } from './ExternalWatch'
+import { ReviewList, reviewRows, canImport } from './ReviewList'
+import { ExternalWatchControl, useSyncDirection, type SyncDirection } from './ExternalWatch'
+import { importSelection, mediaTarget, transferMedia, writeTarget } from './import-selection'
 import { ExternalSignIn } from './ExternalSignIn'
 import { NovelSpacePicker } from './NovelSpacePicker'
 import { api } from '../../api/client'
@@ -49,6 +51,8 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [showAssets, setShowAssets] = useState(false)
+  const { direction, changeDirection } = useSyncDirection(canvasId, { provider, target })
   const active = useRef<AbortController | null>(null)
   const closing = useOverlayClosing()
   const cache = useQueryClient()
@@ -110,6 +114,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
   }
   function changeTarget(id: string, platform = provider) {
     setNavigation(null)
+    setShowAssets(false)
     setDestination({ provider: platform, target: id })
     setScope('all')
     setPreview(null)
@@ -121,7 +126,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
 
   async function run(
     label: string,
-    task: (signal: AbortSignal) => Promise<void>,
+    task: (signal: AbortSignal) => Promise<unknown>,
     retry: 'spaces' | 'projects' | 'preview' = 'preview',
   ) {
     if (closing || active.current) return
@@ -149,15 +154,18 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
     ref: ExternalTarget,
     signal: AbortSignal,
     focusRow?: Pick<ExternalRow, 'localId' | 'remoteId'>,
+    expectedTarget?: string,
   ) {
     setNavigation(null)
     // Invalidate the previous revision before fetching. A failed refresh must not leave old actions enabled.
     setPreview(null)
     const next = await api.externalCanvasPreview(canvasId, ref, signal)
     signal.throwIfAborted()
+    if (expectedTarget && mediaTarget(next).target !== expectedTarget)
+      throw new Error('即梦项目或空间已切换，请重新读取差异后再导入')
     // A new preview can contain another selected resource even if the card text is unchanged.
     void cache.invalidateQueries({
-      queryKey: ['external-media', canvasId, ref.provider, next.target],
+      queryKey: ['external-media', canvasId, ref.provider, mediaTarget(next).target],
       exact: true,
       refetchType: 'none',
     })
@@ -184,6 +192,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
       // Keep the verified project in this open dialog when storage is unavailable.
     }
     setMessage(next.rows.length ? `共 ${next.rows.length} 个节点` : '两边尚无可同步的节点')
+    return next
   }
   async function refreshAfter(
     ref: ExternalTarget,
@@ -205,41 +214,65 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
     }
     setMessage(receipt)
   }
-  function apply(entry: ExternalRow, action: ExternalAction, remoteId?: string) {
+  function apply(
+    entry: ExternalRow,
+    action: ExternalAction,
+    options?: Pick<ExternalApply, 'remoteId' | 'resolutions'>,
+  ) {
     if (!preview) return
     const ref = { provider: preview.provider, target: preview.target }
     void run('正在更新…', async (signal) => {
       setPreview(null)
       await api.externalCanvasApply(canvasId, {
-        ...ref,
+        ...writeTarget(preview),
         rowId: entry.rowId,
         revision: entry.revision,
         action,
-        remoteId,
+        ...options,
       })
       await refreshAfter(ref, signal, `已完成「${actionLabel(entry, action)}」`)
     })
   }
-  function importNew(newRows: ExternalRow[]) {
-    if (!preview || !newRows.length) return
-    const ref = { provider: preview.provider, target: preview.target }
-    void run('正在导入新增节点…', async (signal) => {
+  function importFromProject(rows: ExternalRow[] | 'all', media: RemoteMedia[] | 'all') {
+    if (direction === 'push' || !target.trim()) return
+    void run('正在读取即梦项目…', async (signal) => {
+      const snapshot =
+        rows === 'all' || !preview
+          ? await read(
+              { provider, target: target.trim() },
+              signal,
+              undefined,
+              preview ? mediaTarget(preview).target : undefined,
+            )
+          : preview
+      const newRows = rows === 'all' ? snapshot.rows.filter(canImport) : rows
       setPreview(null)
-      const result = await api.externalCanvasPullNew(canvasId, {
-        ...ref,
-        rows: newRows.map(({ rowId, revision }) => ({ rowId, revision })),
-      })
+      const result = await importSelection(canvasId, snapshot, newRows, media, signal, setMessage)
       const focus = newRows.find((item) => item.rowId === row?.rowId) ?? newRows[0]
-      await refreshAfter(ref, signal, `已导入 ${result.imported} 个即梦节点`, focus)
+      const receipt =
+        media === 'all'
+          ? `已导入 ${result.nodes} 个新增节点、${result.assets} 份素材`
+          : media.length
+            ? `已将 ${result.assets} 份素材导入 Plein`
+            : `已导入 ${result.nodes} 个即梦节点`
+      await refreshAfter(
+        { provider: snapshot.provider, target: snapshot.target },
+        signal,
+        result.reused ? `${receipt}，复用 ${result.reused} 份已有素材` : receipt,
+        focus,
+      )
     })
   }
-  function transfer(media: RemoteMedia, localAssetId?: string) {
-    if (!preview || media.nodeId !== row?.remoteId) return
-    const ref = { provider: preview.provider, target: preview.target }
-    void run(localAssetId ? '正在替换即梦素材…' : '正在导入即梦素材…', async (signal) => {
+  function replace(media: RemoteMedia, localAssetId: string) {
+    if (direction === 'pull' || !preview || media.nodeId !== row?.remoteId) return
+    void run('正在替换即梦素材…', async (signal) => {
       setPreview(null)
-      await transferMedia(canvasId, ref, media, localAssetId)
-      await refreshAfter(ref, signal, localAssetId ? '已替换即梦素材' : '已将素材导入 Plein')
+      await transferMedia(canvasId, mediaTarget(preview), media, localAssetId)
+      await refreshAfter(
+        { provider: preview.provider, target: preview.target },
+        signal,
+        '已替换即梦素材',
+      )
     })
   }
   function listSpaces() {
@@ -339,6 +372,17 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
             >
               读取差异
             </button>
+            {direction !== 'push' && (
+              <button
+                type="button"
+                className="ui-btn ui-btn-secondary"
+                disabled={busy || !target.trim()}
+                onClick={() => importFromProject('all', 'all')}
+                title="将整个项目的新增节点和可用媒体素材导入 Plein"
+              >
+                一键导入画布
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {preview && (
@@ -412,11 +456,53 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
               />
             )}
           </div>
+          {preview && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor={fieldId + '-direction'} className="text-xs text-ink-muted">
+                同步方向
+              </label>
+              <Select
+                id={fieldId + '-direction'}
+                aria-label="同步方向"
+                value={direction}
+                disabled={busy}
+                options={[
+                  { value: 'both', label: '双向同步' },
+                  { value: 'pull', label: '即梦 → Plein' },
+                  { value: 'push', label: 'Plein → 即梦' },
+                ]}
+                onChange={(value) => changeDirection(value as SyncDirection)}
+              />
+              {direction !== 'push' && (
+                <button
+                  type="button"
+                  className="ui-btn ui-btn-quiet ui-btn-sm"
+                  aria-expanded={showAssets}
+                  disabled={busy}
+                  onClick={() => setShowAssets(!showAssets)}
+                >
+                  选择相关素材
+                </button>
+              )}
+            </div>
+          )}
+          {preview && showAssets && direction !== 'push' && (
+            <MediaTransfer
+              key={mediaTarget(preview).target}
+              canvasId={canvasId}
+              target={mediaTarget(preview)}
+              busy={busy}
+              direction="pull"
+              onImport={(items) => importFromProject([], items)}
+            />
+          )}
           <ExternalWatchControl
             canvasId={canvasId}
+            direction={direction}
+            resolvedTarget={preview?.resolvedTarget}
             target={preview ? { provider: preview.provider, target: preview.target } : undefined}
           />
-          {preview?.provider === 'jimeng-canvas' && (
+          {preview?.provider === 'jimeng-canvas' && direction !== 'pull' && (
             <PublishMedia
               busy={busy}
               onPublish={(localAssetId) => {
@@ -434,7 +520,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
           )}
           {!preview && !busy && !error && (
             <p className="text-xs text-ink-muted">
-              选择项目后，可比较两边的节点，导入新内容或传递修改。
+              一键导入会添加新增节点和全部可用素材。已关联节点的修改可在差异列表中处理。
             </p>
           )}
           <p role="status" className="text-xs text-ink-muted empty:hidden">
@@ -484,12 +570,13 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
               setNavigation(null)
               setSelected(id)
             }}
-            onImport={importNew}
+            onImport={direction === 'push' ? undefined : (rows) => importFromProject(rows, [])}
           >
             {row && (
               <RowDetails
                 key={row.rowId + row.revision}
                 row={row}
+                direction={direction}
                 rows={preview.rows}
                 busy={busy}
                 onApply={apply}
@@ -508,15 +595,21 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
                   onClose()
                 }}
               >
-                {row.remoteId && row.remote && row.kind !== 'text' && (
-                  <MediaTransfer
-                    canvasId={canvasId}
-                    target={preview}
-                    nodeId={row.remoteId}
-                    busy={busy}
-                    onTransfer={transfer}
-                  />
-                )}
+                {(!showAssets || direction === 'push') &&
+                  row.remoteId &&
+                  row.remote &&
+                  row.kind !== 'text' && (
+                    <MediaTransfer
+                      key={direction}
+                      canvasId={canvasId}
+                      target={mediaTarget(preview)}
+                      nodeId={row.remoteId}
+                      busy={busy}
+                      direction={direction}
+                      onImport={(items) => importFromProject([], items)}
+                      onReplace={replace}
+                    />
+                  )}
               </RowDetails>
             )}
           </ReviewList>

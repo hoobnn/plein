@@ -1,5 +1,5 @@
 import { createElement, deleteElements, setText, updateElement } from '@plein/doc'
-import { API } from '@plein/protocol'
+import { API, type ExternalAction } from '@plein/protocol'
 import { expect, it } from 'vite-plus/test'
 import { bootServer, createCanvas, request } from '../testing'
 import type { CanvasProvider, RemoteItem } from './provider'
@@ -89,6 +89,118 @@ it('两侧分别改正文、标题或位置时可合并，拖动冲突按整个�
   const [overlap] = await preview()
   expect(overlap?.state).toBe('conflict')
   expect(overlap?.actions).not.toContain('merge')
+})
+
+it.each(['pull', 'push'] as const)(
+  '单向合并 %s 只写目标，保留不同字段并以来源解决同字段冲突',
+  async (direction) => {
+    const { id, doc, svc, preview, card } = await fixture()
+    card.fields.position = { x: 0, y: 0 }
+    async function apply(action: ExternalAction) {
+      const [row] = await preview()
+      return svc.run(id, ref, { ...ref, rowId: row!.rowId, revision: row!.revision, action })
+    }
+    await apply('pull')
+    const localId = (await preview())[0]!.localId!
+    updateElement(doc, localId, { name: '本机标题', x: 20, y: 0 })
+    card.fields = { ...card.fields, text: '即梦正文', position: { x: 0, y: 15 } }
+    const [before] = await preview()
+    expect(before?.changes).toEqual({ title: 'local', text: 'remote', position: 'conflict' })
+    const source = structuredClone(direction === 'pull' ? before!.remote : before!.local)
+    await apply(direction === 'pull' ? 'merge-pull' : 'merge-push')
+    const [after] = await preview()
+    expect(direction === 'pull' ? after?.remote : after?.local).toEqual(source)
+    expect(direction === 'pull' ? after?.local : after?.remote).toEqual({
+      title: '本机标题',
+      text: '即梦正文',
+      position: source!.position,
+    })
+    expect(after?.state).toBe(direction === 'pull' ? 'local-changed' : 'remote-changed')
+    await expect(
+      svc.run(id, ref, {
+        ...ref,
+        rowId: before!.rowId,
+        revision: before!.revision,
+        action: 'merge-pull',
+      }),
+    ).rejects.toThrow('变化')
+    await apply(direction === 'pull' ? 'push' : 'pull')
+    expect((await preview())[0]?.state).toBe('synced')
+  },
+)
+
+it('只读即梦节点可单向合并到本机，锁定 Plein 节点后仅允许写回可编辑的即梦节点', async () => {
+  const { id, doc, svc, preview, card } = await fixture()
+  const [initial] = await preview()
+  await svc.run(id, ref, {
+    ...ref,
+    rowId: initial!.rowId,
+    revision: initial!.revision,
+    action: 'pull',
+  })
+  const local = (await preview())[0]!.localId!
+  setText(doc, local, '本机修改')
+  card.fields.title = '远端标题'
+  card.editable = false
+  expect((await preview())[0]!.actions).toContain('merge-pull')
+  expect((await preview())[0]!.actions).not.toContain('merge-push')
+  card.editable = true
+  updateElement(doc, local, { locked: true })
+  expect((await preview())[0]!.actions).toEqual(['merge-push', 'push', 'unlink'])
+})
+
+it('两端改为同名后推进该字段的基线，另一字段仍按实际修改方向传递', async () => {
+  const { id, doc, svc, preview, card } = await fixture()
+  const [first] = await preview()
+  const apply = (row: NonNullable<typeof first>, action: ExternalAction) =>
+    svc.run(id, ref, { ...ref, rowId: row.rowId, revision: row.revision, action })
+  await apply(first!, 'pull')
+  const local = (await preview())[0]!.localId!
+  updateElement(doc, local, { name: '双方新标题' })
+  setText(doc, local, '本机新正文')
+  card.fields.title = '双方新标题'
+  expect((await preview())[0]?.state).toBe('local-changed')
+  card.fields.title = '即梦第二次改名'
+  const [separate] = await preview()
+  expect(separate).toMatchObject({
+    state: 'mergeable',
+    changes: { title: 'remote', text: 'local' },
+  })
+  await apply(separate!, 'merge-pull')
+  expect(doc.get(local)).toMatchObject({ name: card.fields.title, text: '本机新正文' })
+  expect((await preview())[0]?.state).toBe('local-changed')
+})
+
+it('双向合并只接受完整的逐字段冲突选择，两个目标采用同一份预览', async () => {
+  const { id, doc, svc, preview, card } = await fixture()
+  card.fields.position = { x: 0, y: 0 }
+  const [first] = await preview()
+  await svc.run(id, ref, { ...ref, rowId: first!.rowId, revision: first!.revision, action: 'pull' })
+  const local = (await preview())[0]!.localId!
+  updateElement(doc, local, { name: '本机标题', x: 42 })
+  setText(doc, local, '本机正文')
+  card.fields = { ...card.fields, title: '即梦标题', text: '即梦正文' }
+  const [row] = await preview()
+  const intent = { ...ref, rowId: row!.rowId, revision: row!.revision, action: 'resolve' as const }
+  expect(row!.actions).toContain('resolve')
+  await expect(svc.run(id, ref, { ...intent, resolutions: { title: 'local' } })).rejects.toThrow(
+    '每个冲突字段',
+  )
+  await expect(
+    svc.run(id, ref, {
+      ...intent,
+      resolutions: { title: 'local', text: 'remote', position: 'remote' },
+    }),
+  ).rejects.toThrow('每个冲突字段')
+  expect(card.fields.title).toBe('即梦标题')
+  expect(doc.get(local)?.text).toBe('本机正文')
+  await svc.run(id, ref, { ...intent, resolutions: { title: 'local', text: 'remote' } })
+  expect(card.fields).toEqual({ title: '本机标题', text: '即梦正文', position: { x: 42, y: 0 } })
+  expect((await preview())[0]).toMatchObject({
+    state: 'synced',
+    local: card.fields,
+    remote: card.fields,
+  })
 })
 
 it('合并时远端保存期间的本地编辑不会被覆盖', async () => {

@@ -1,5 +1,16 @@
-import type { ExternalAction, ExternalContent, ExternalRow, ExternalState } from '@plein/protocol'
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  directionalMerge,
+  externalFields,
+  resolveConflicts,
+  type ExternalAction,
+  type ExternalApply,
+  type ExternalContent,
+  type ExternalRow,
+  type ExternalState,
+  type FieldSources,
+} from '@plein/protocol'
+import type { SyncDirection } from './ExternalWatch'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Select } from '../../ui/Select'
 
 export const states: Record<ExternalState, string> = {
@@ -101,6 +112,11 @@ function Content({
 
 export function actionLabel(row: ExternalRow, action: ExternalAction) {
   if (action === 'merge') return '合并两端改动'
+  if (action === 'resolve') return '将所选结果写入两端'
+  if (action === 'merge-pull') return '合并到 Plein'
+  if (action === 'merge-push') return '合并到即梦'
+  if (action === 'pull' && row.state === 'local-changed') return '用即梦版本覆盖 Plein 改动'
+  if (action === 'push' && row.state === 'remote-changed') return '用 Plein 版本覆盖即梦改动'
   if (action === 'pull') return row.local ? '用即梦版本更新 Plein' : '导入 Plein'
   if (action === 'push') return row.remote ? '用 Plein 版本更新即梦' : '在即梦创建'
   if (action === 'reconcile') return '关联已核对的节点'
@@ -129,9 +145,11 @@ export function RowDetails({
   onBack,
   onLocate,
   navigation,
+  direction = 'both',
   children,
 }: {
   children?: ReactNode
+  direction?: SyncDirection
   navigation: SourceNavigation | null
   onSource(source: ExternalRow, key: string, candidate: string): void
   onBack(): void
@@ -139,9 +157,31 @@ export function RowDetails({
   row: ExternalRow
   rows: ExternalRow[]
   busy: boolean
-  onApply(row: ExternalRow, action: ExternalAction, remoteId?: string): void
+  onApply(
+    row: ExternalRow,
+    action: ExternalAction,
+    options?: Pick<ExternalApply, 'remoteId' | 'resolutions'>,
+  ): void
 }) {
   const [candidate, setCandidate] = useState(navigation?.candidate ?? '')
+  const [resolutions, setResolutions] = useState<FieldSources>({})
+  const groupId = useId()
+  const mergeAction = direction === 'pull' ? 'merge-pull' : 'merge-push'
+  const actions = row.actions.filter((action) => {
+    if (direction === 'both') return action !== 'merge-pull' && action !== 'merge-push'
+    return row.actions.includes(mergeAction) ? action === mergeAction : action === direction
+  })
+  let merged: ExternalContent | undefined
+  if (actions.includes('resolve')) merged = resolveConflicts(row, resolutions)
+  else if (actions.includes('merge')) merged = row.merged
+  else if (
+    direction !== 'both' &&
+    row.local &&
+    row.remote &&
+    row.changes &&
+    actions.includes(mergeAction)
+  )
+    merged = directionalMerge(row.local, row.remote, row.changes, direction)
   const [showFull, setShowFull] = useState(false)
   const detail = useRef<HTMLElement>(null)
   const previous = navigation?.trail.at(-1)
@@ -224,9 +264,51 @@ export function RowDetails({
           id={match?.remoteId ?? row.remoteId}
         />
       </div>
-      {row.state === 'mergeable' && row.merged && (
+      {row.changes && (
+        <ul className="mt-3 flex flex-wrap gap-3 text-xs text-ink-muted" aria-label="字段改动来源">
+          {externalFields.map((key) => {
+            const change = row.changes?.[key]
+            if (!change) return null
+            const label = { title: '标题', text: '正文', position: '位置' }[key]
+            if (change === 'conflict' && actions.includes('resolve'))
+              return (
+                <li key={key}>
+                  <fieldset disabled={busy}>
+                    <legend className="font-medium text-ink">{label}冲突，选择来源</legend>
+                    <div className="flex gap-3">
+                      {(['local', 'remote'] as const).map((side) => (
+                        <label
+                          key={side}
+                          className="flex min-h-12 cursor-pointer items-center gap-1.5"
+                        >
+                          <input
+                            type="radio"
+                            name={groupId + key}
+                            className="accent-accent"
+                            checked={resolutions[key] === side}
+                            onChange={() =>
+                              setResolutions((current) => ({ ...current, [key]: side }))
+                            }
+                          />
+                          {side === 'local' ? 'Plein' : '即梦'}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                </li>
+              )
+            return (
+              <li key={key}>
+                {label} ·{' '}
+                {{ local: 'Plein 修改', remote: '即梦修改', conflict: '两端冲突' }[change]}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {merged && (
         <div className="mt-3">
-          <Content label="合并结果预览" id={null} value={row.merged} />
+          <Content label="合并结果预览" id={null} value={merged} />
         </div>
       )}
       {references.length > 0 && (
@@ -262,7 +344,7 @@ export function RowDetails({
           </ol>
         </section>
       )}
-      {row.state === 'pending' && (
+      {row.state === 'pending' && direction === 'both' && (
         <div className="mt-4 space-y-2">
           <p className="text-sm text-ink-muted">
             先在即梦画布核对创建结果。若已创建，请按节点 ID 选择对应项；确认没有副本后可解除记录。
@@ -287,21 +369,41 @@ export function RowDetails({
       )}
       {(row.state === 'mergeable' || row.state === 'conflict') && (
         <p className="mt-4 text-xs text-ink-muted">
-          {row.state === 'mergeable' && '合并会把预览结果写入两边。'}
-          选用一侧版本会覆盖另一侧对应字段的改动。
+          {direction === 'both' ? (
+            <>
+              {row.state === 'mergeable' && '合并会把预览结果写入两边。'}
+              选用一侧完整版本会覆盖另一侧。选择单向同步可仅合并到目标画布。
+            </>
+          ) : merged ? (
+            `仅写入${direction === 'pull' ? ' Plein' : '即梦'}，保留目标端独有的改动。同字段冲突采用${direction === 'pull' ? '即梦' : ' Plein'}版本。`
+          ) : (
+            '此方向按可用操作传递修改。'
+          )}
         </p>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
-        {row.actions.map((action) => (
+        {actions.map((action) => (
           <button
             key={action}
             type="button"
             disabled={
-              busy || (action === 'reconcile' && !match) || (action === 'merge' && !row.merged)
+              busy ||
+              (action === 'reconcile' && !match) ||
+              ((action === 'merge' || action === 'resolve') && !merged)
             }
             title={action === 'unlink' ? '保留两边节点，移除同步关系' : undefined}
-            className={`ui-btn ui-btn-sm ${action === 'merge' ? 'ui-btn-primary' : action === 'unlink' ? 'ui-btn-quiet' : 'ui-btn-secondary'}`}
-            onClick={() => onApply(row, action, action === 'reconcile' ? candidate : undefined)}
+            className={`ui-btn ui-btn-sm ${action === 'merge' || action === 'resolve' ? 'ui-btn-primary' : action === 'unlink' ? 'ui-btn-quiet' : 'ui-btn-secondary'}`}
+            onClick={() =>
+              onApply(
+                row,
+                action,
+                action === 'reconcile'
+                  ? { remoteId: candidate }
+                  : action === 'resolve'
+                    ? { resolutions }
+                    : undefined,
+              )
+            }
           >
             {actionLabel(row, action)}
           </button>

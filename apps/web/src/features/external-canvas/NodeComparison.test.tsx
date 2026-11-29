@@ -26,6 +26,48 @@ async function openPreview() {
   return user
 }
 
+it('单向同步预览分别保留两侧独有字段，写入方向和所见版本一致', async () => {
+  const row: ExternalRow = {
+    ...source,
+    state: 'conflict',
+    local: { title: '本机标题', text: '本机正文', position: { x: 0, y: 0 } },
+    remote: { title: '旧标题', text: '即梦正文', position: { x: 5, y: 6 } },
+    changes: { title: 'local', text: 'conflict', position: 'remote' },
+    actions: ['pull', 'push', 'merge-pull', 'merge-push', 'unlink'],
+  }
+  let applied
+  mockFetch(async (req) => {
+    const path = new URL(req.url).pathname
+    if (path.endsWith('/targets')) return Response.json([])
+    if (path.endsWith('/preview')) return Response.json({ ...ref, rows: [row] })
+    if (path.endsWith('/apply')) {
+      applied = await req.json()
+      return new Response(null, { status: 204 })
+    }
+  })
+  const user = await openPreview()
+  for (const [direction, body] of [
+    ['Plein → 即梦', '本机正文'],
+    ['即梦 → Plein', '即梦正文'],
+  ]) {
+    await user.click(screen.getByRole('combobox', { name: '同步方向' }))
+    await user.click(await screen.findByRole('option', { name: direction }))
+    const result = within(screen.getByRole('region', { name: '合并结果预览' }))
+    expect(result.getByText('本机标题')).toBeTruthy()
+    expect(result.getByText(body!)).toBeTruthy()
+    expect(result.getByText('坐标 5, 6')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '用 Plein 版本更新即梦' })).toBeNull()
+  }
+  await user.click(screen.getByRole('button', { name: '合并到 Plein' }))
+  expect(await screen.findByText('已完成「合并到 Plein」')).toBeTruthy()
+  expect(applied).toEqual({
+    ...ref,
+    rowId: row.rowId,
+    revision: row.revision,
+    action: 'merge-pull',
+  })
+})
+
 it('从受筛选分镜定位真实来源，返回时恢复原搜索及焦点；同名与外部引用不能误配', async () => {
   const shot: ExternalRow = {
     ...source,
@@ -72,6 +114,52 @@ it('从受筛选分镜定位真实来源，返回时恢复原搜索及焦点；�
   await user.click(within(detail).getByRole('button', { name: '返回「夜街分镜」' }))
   expect(search.value).toBe('夜街')
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '查看来源「开场」' }))
+})
+
+it('双向冲突须逐字段选择来源，预览完成后才能提交对应版本', async () => {
+  const row: ExternalRow = {
+    ...source,
+    state: 'conflict',
+    actions: ['resolve', 'pull', 'push'],
+    local: { title: '本机标题', text: '本机正文' },
+    remote: { title: '即梦标题', text: '即梦正文' },
+    changes: { title: 'conflict', text: 'conflict' },
+  }
+  let write
+  mockFetch(async (req) => {
+    const path = new URL(req.url).pathname
+    if (path.endsWith('/targets')) return Response.json([])
+    if (path.endsWith('/preview')) return Response.json({ ...ref, rows: [row] })
+    if (path.endsWith('/apply')) {
+      write = await req.json()
+      return new Response(null, { status: 204 })
+    }
+  })
+  const user = await openPreview()
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: '将所选结果写入两端' })
+  await user.click(
+    within(screen.getByRole('group', { name: '标题冲突，选择来源' })).getByRole('radio', {
+      name: 'Plein',
+    }),
+  )
+  expect(save.disabled).toBe(true)
+  await user.click(
+    within(screen.getByRole('group', { name: '正文冲突，选择来源' })).getByRole('radio', {
+      name: '即梦',
+    }),
+  )
+  const result = within(screen.getByRole('region', { name: '合并结果预览' }))
+  expect(result.getByText('本机标题')).toBeTruthy()
+  expect(result.getByText('即梦正文')).toBeTruthy()
+  await user.click(save)
+  expect(await screen.findByText('已完成「将所选结果写入两端」')).toBeTruthy()
+  expect(write).toEqual({
+    ...ref,
+    rowId: row.rowId,
+    revision: row.revision,
+    action: 'resolve',
+    resolutions: { title: 'local', text: 'remote' },
+  })
 })
 
 it('合并前呈现服务端核算的标题、正文及位置，执行仅提交所见修订', async () => {

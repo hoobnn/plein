@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { directionalMerge, resolveConflicts } from '@plein/protocol'
 import type {
   ExternalApply,
   ExternalPlatform,
@@ -11,7 +12,7 @@ import type { Rooms } from '../sync/rooms'
 import { pullRows } from './pull'
 import { canonicalTarget } from './targets'
 import { ProjectQueue } from './project-queue'
-import { makePlan, same } from './plan'
+import { commonFields, makePlan, same } from './plan'
 import type { CanvasProvider } from './provider'
 import { linkStore } from './store'
 
@@ -47,7 +48,9 @@ export function externalService(
       const location = { ...ref, ...(target !== ref.target ? { resolvedTarget: target } : {}) }
       const links = store.list(ref)
       const selectedLink =
-        apply && 'action' in apply && ['pull', 'push', 'merge'].includes(apply.action)
+        apply &&
+        'action' in apply &&
+        ['pull', 'push', 'merge', 'resolve', 'merge-pull', 'merge-push'].includes(apply.action)
           ? links.find((link) => 'local/' + link.localId === apply.rowId)
           : undefined
       const items =
@@ -88,12 +91,13 @@ export function externalService(
         )
       })
       const linkByLocal = new Map(links.map((l) => [l.localId, l]))
-      // When the two sides independently converged this is their new common ancestor.
-      for (const row of rows) {
-        if (row.state !== 'synced' || !row.local) continue
-        const link = linkByLocal.get(row.localId!)!
-        if (maintainBindings && !same(link.baseline, row.local))
-          store.save({ ...link, baseline: row.local })
+      if (maintainBindings) {
+        for (const row of rows) {
+          const link = linkByLocal.get(row.localId!)
+          if (!link || !row.local || !row.remote) continue
+          const baseline = commonFields(link.baseline, row.local, row.remote)
+          if (!same(link.baseline, baseline)) store.updateBaseline(ref, link.localId, baseline)
+        }
       }
       if (!apply) return { ...location, rows }
       if ('rows' in apply) {
@@ -138,15 +142,35 @@ export function externalService(
       } else if (apply.action === 'pull' && item && row.remote) {
         changed.localId = pullRows(db, rooms, canvasId, ref, [row])[0]!.localId
       } else if (
-        apply.action === 'merge' &&
+        (apply.action === 'merge-pull' || apply.action === 'merge-push') &&
+        link &&
+        item &&
+        row.local &&
+        row.remote &&
+        row.changes
+      ) {
+        const pull = apply.action === 'merge-pull'
+        const fields = directionalMerge(row.local, row.remote, row.changes, pull ? 'pull' : 'push')
+        // The destination keeps its own unique changes. Record the source as the common
+        // baseline, so those retained fields still show up for the opposite direction.
+        if (pull)
+          pullRows(db, rooms, canvasId, ref, [{ ...row, remote: fields, baseline: row.remote }])
+        else {
+          await provider.update(target, item, fields)
+          if (!rooms.wasDropped(canvasId)) store.updateBaseline(ref, link.localId, row.local)
+        }
+      } else if (
+        (apply.action === 'merge' || apply.action === 'resolve') &&
         item &&
         link &&
-        row.merged &&
         row.local &&
         row.remote
       ) {
-        if (!same(row.remote, row.merged)) {
-          await provider.update(target, item, row.merged)
+        const merged =
+          apply.action === 'merge' ? row.merged : resolveConflicts(row, apply.resolutions)
+        if (!merged) throw new SyncConflict('请为预览中的每个冲突字段选择来源')
+        if (!same(row.remote, merged)) {
+          await provider.update(target, item, merged)
           // The editor can keep receiving Yjs changes while the remote save is in flight.
           // Leave the common ancestor intact if a newer local edit now needs review.
           if (rooms.wasDropped(canvasId)) throw stale()
@@ -158,8 +182,8 @@ export function externalService(
           if (fresh?.revision !== row.revision)
             throw new SyncConflict('即梦已保存合并内容。Plein 在保存期间有新改动，请刷新后核对。')
         }
-        if (same(row.local, row.merged)) store.updateBaseline(ref, link.localId, row.merged)
-        else pullRows(db, rooms, canvasId, ref, [{ ...row, remote: row.merged }])
+        if (same(row.local, merged)) store.updateBaseline(ref, link.localId, merged)
+        else pullRows(db, rooms, canvasId, ref, [{ ...row, remote: merged }])
       } else if (apply.action === 'push' && row.local && row.localId) {
         const fields = row.local
         if (item && link) {

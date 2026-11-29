@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createElements, updateElement } from '@plein/doc'
-import type { ExternalRow, ExternalTarget } from '@plein/protocol'
+import type { ExternalContent, ExternalRow, ExternalTarget } from '@plein/protocol'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
 import { importCard, localCard, writeCardText } from './elements'
@@ -12,7 +12,7 @@ export function pullRows(
   rooms: Rooms,
   canvasId: string,
   ref: ExternalTarget,
-  rows: ExternalRow[],
+  rows: (ExternalRow & { baseline?: ExternalContent })[],
 ) {
   const saved = rooms.withDoc(canvasId, (doc) => {
     const changes = rows.map((row) => {
@@ -25,6 +25,7 @@ export function pullRows(
         localId,
         remoteId: row.remoteId,
         fields: row.remote,
+        baseline: row.baseline ?? row.remote,
         kind: row.kind,
         current,
         isNew: !row.localId,
@@ -71,7 +72,7 @@ export function pullRows(
   })
   if (!rooms.get(canvasId).persistNow()) throw new Error('Plein 画布尚未写入数据库，请刷新后核对')
   const store = linkStore(db, canvasId)
-  for (const { isNew, localId, fields } of saved)
-    if (!isNew) store.updateBaseline(ref, localId, fields)
+  for (const { isNew, localId, baseline } of saved)
+    if (!isNew) store.updateBaseline(ref, localId, baseline)
   return saved.map(({ localId, remoteId }, i) => ({ rowId: rows[i]!.rowId, localId, remoteId }))
 }

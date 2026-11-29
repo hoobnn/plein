@@ -39,6 +39,16 @@ it('编辑时只同步可写的单侧改动，冲突、未绑定节点和已删�
       ['2', 'push'],
       ['3', 'pull'],
     ])
+    for (const direction of ['pull', 'push'] as const) {
+      apply.mockClear()
+      expect(
+        await syncLinked({ target, canvasId: 'canvas', direction }, new AbortController().signal),
+      ).toEqual({
+        attention: 4,
+        applied: 1,
+      })
+      expect(apply.mock.calls.map(([, r]) => r.action)).toEqual([direction])
+    }
   } finally {
     preview.mockRestore()
     apply.mockRestore()

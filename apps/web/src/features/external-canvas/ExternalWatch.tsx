@@ -1,13 +1,16 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import type { ExternalTarget } from '@plein/protocol'
 import { api } from '../../api/client'
 import { useCanvas } from '../../stores/canvas'
 import { Switch } from '../../ui/Switch'
 
+export type SyncDirection = 'both' | 'pull' | 'push'
 interface Watch {
   canvasId: string
   target: ExternalTarget
+  direction?: SyncDirection
+  expectTarget?: string
 }
 
 const useWatch = create<{ active: Watch | null; message: string }>(() => ({
@@ -15,10 +18,27 @@ const useWatch = create<{ active: Watch | null; message: string }>(() => ({
   message: '',
 }))
 
+export function useSyncDirection(canvasId: string, target: ExternalTarget) {
+  const [choice, setChoice] = useState<SyncDirection>('both')
+  const active = useWatch((s) => s.active)
+  const watching =
+    active?.canvasId === canvasId &&
+    active.target.provider === target.provider &&
+    active.target.target === target.target
+  const direction = watching ? (active.direction ?? 'both') : choice
+  function changeDirection(next: SyncDirection) {
+    setChoice(next)
+    if (watching) useWatch.setState({ active: { ...active, direction: next }, message: '' })
+  }
+  return { direction, changeDirection }
+}
+
 /** Send the revision shown by the preview. Every write rechecks both sides at the normal apply endpoint. */
 export async function syncLinked(watch: Watch, signal: AbortSignal) {
   const { canvasId, target } = watch
   const preview = await api.externalCanvasPreview(canvasId, target, signal)
+  if (watch.expectTarget && (preview.resolvedTarget ?? preview.target) !== watch.expectTarget)
+    throw new Error('即梦项目或空间已变更，请重新读取并选择同步目标。')
   let applied = 0
   let attention = 0
   for (const row of preview.rows) {
@@ -27,12 +47,16 @@ export async function syncLinked(watch: Watch, signal: AbortSignal) {
       continue
     const action =
       row.state === 'remote-changed' ? 'pull' : row.state === 'local-changed' ? 'push' : null
+    if (action && watch.direction && watch.direction !== 'both' && watch.direction !== action)
+      continue
     if (!action || !row.actions.includes(action)) {
       attention++
       continue
     }
     await api.externalCanvasApply(canvasId, {
-      ...target,
+      provider: preview.provider,
+      target: preview.target,
+      ...(preview.resolvedTarget && { expectTarget: preview.resolvedTarget }),
       action,
       rowId: row.rowId,
       revision: row.revision,
@@ -97,9 +121,13 @@ export function ExternalWatcher({ canvasId }: { canvasId: string }) {
 export function ExternalWatchControl({
   canvasId,
   target,
+  direction,
+  resolvedTarget,
 }: {
   canvasId: string
   target?: ExternalTarget
+  direction: SyncDirection
+  resolvedTarget?: string
 }) {
   const { active, message } = useWatch()
   const watching = active?.canvasId === canvasId ? active : null
@@ -114,7 +142,7 @@ export function ExternalWatchControl({
       <div>
         <p className="text-sm font-medium">编辑时同步已关联节点</p>
         <p className="text-xs text-ink-muted">
-          每 30 秒检查一次。仅传递单侧修改，冲突留待核对。离开此画布即停止。
+          每 30 秒按所选方向传递单侧修改，冲突留待核对。离开此画布即停止。
         </p>
         {watching && (
           <p className="mt-1 text-xs text-ink-muted wrap-anywhere">
@@ -136,7 +164,12 @@ export function ExternalWatchControl({
         label="编辑时同步已关联节点"
         checked={enabled}
         onChange={(next) =>
-          useWatch.setState({ active: next ? { canvasId, target: shown } : null, message: '' })
+          useWatch.setState({
+            active: next
+              ? { canvasId, target: shown, direction, expectTarget: resolvedTarget ?? shown.target }
+              : null,
+            message: '',
+          })
         }
       />
     </div>
