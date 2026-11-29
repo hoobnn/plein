@@ -12,8 +12,8 @@ export interface ServerHandle {
   url: string
   /** 本次启动的令牌，写进窗口 Cookie 后才能访问服务端 */
   token: string
-  /** 通知服务端保存并退出，超时后强制结束 */
-  stop(): Promise<void>
+  /** 迁移前等待维护和数据库关闭完成，普通退出沿用超时保护。 */
+  stop(waitForWrites?: boolean): Promise<void>
   /** 服务端意外退出时回调 */
   onExit(fn: (code: number) => void): void
   /** 任务动态 */
@@ -24,13 +24,19 @@ export interface ServerHandle {
  * 在 utilityProcess 里启动 apps/server，等它报告实际端口。
  * port 为 0 时由系统分配；开发模式固定用 Vite 代理的端口。
  */
-export function startServer(paths: ServerPaths, dataDir: string, port = 0): Promise<ServerHandle> {
+export function startServer(
+  paths: ServerPaths,
+  dataDir: string,
+  port = 0,
+  dataId?: string,
+): Promise<ServerHandle> {
   const token = randomBytes(32).toString('hex')
   const env = serverEnvironment(paths, {
     packaged: app.isPackaged,
     development: isDev,
     port,
     dataDir,
+    dataId,
     token,
     inherited: process.env,
   })
@@ -78,10 +84,10 @@ export function startServer(paths: ServerPaths, dataDir: string, port = 0): Prom
       resolve({
         url: msg.url,
         token,
-        async stop() {
+        async stop(waitForWrites = false) {
           if (exited) return
           child.postMessage({ type: 'shutdown' } satisfies DesktopServerCommand)
-          const timer = setTimeout(() => child.kill(), 5000)
+          const timer = waitForWrites ? undefined : setTimeout(() => child.kill(), 5000)
           await exit
           clearTimeout(timer)
         },

@@ -134,8 +134,10 @@ export class MaintenanceService {
           await rm(join(path, entry.name), { recursive: true, force: true })
       }
     }
+    let settingsLoaded = false
     try {
       this.state = State.parse(await jsonFile(join(this.root, 'state.json')))
+      settingsLoaded = true
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
         this.state.lastError = '维护设置读取失败，已使用默认设置；请重新保存。'
@@ -143,6 +145,14 @@ export class MaintenanceService {
     // 中断的回收操作先恢复，防止数据库或文档指向已移动的文件。
     for (const trash of await this.trashManifests())
       if (trash.state === 'pending') await this.restoreTrashFiles(trash)
+    // A settings save may have committed just before the process stopped pruning.
+    if (settingsLoaded) {
+      try {
+        await this.pruneBackups()
+      } catch (error) {
+        this.state.lastError = `备份清理失败：${(error as Error).message}`
+      }
+    }
     if (this.state.settings.autoBackup && this.state.nextBackupAt == null)
       this.state.nextBackupAt = this.now() + this.state.settings.intervalHours * 3_600_000
     await this.saveState()
@@ -187,12 +197,34 @@ export class MaintenanceService {
       if (!entry.isDirectory() || !IDS.test(entry.name)) continue
       const dir = join(this.root, 'backups', entry.name)
       try {
-        list.push(backupInfo(dir, await backupManifest(dir)))
+        const manifest = await backupManifest(dir)
+        if (manifest.id !== entry.name) throw new Error('备份编号与目录不符')
+        list.push(backupInfo(dir, manifest))
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }
     }
     return list.sort((a, b) => b.createdAt - a.createdAt)
+  }
+
+  private async pruneBackups(newest?: string) {
+    const backups = await this.backupList()
+    const limit = this.state.settings.keepBackups
+    if (backups.length <= limit) return
+    const pending = await readPendingRestore(this.deps.dataDir)
+    const keep = new Set<string>()
+    if (newest) keep.add(newest)
+    if (pending) {
+      keep.add(pending.backupId)
+      keep.add(pending.preRestoreBackupId)
+    }
+    for (const backup of backups) {
+      if (keep.size < limit) keep.add(backup.id)
+      if (keep.has(backup.id)) continue
+      const purging = join(this.root, 'backups', `.purging-${backup.id}`)
+      await rename(backup.path, purging)
+      await rm(purging, { recursive: true, force: true })
+    }
   }
   private async trashManifests(): Promise<Trash[]> {
     const list: Trash[] = []
@@ -256,12 +288,16 @@ export class MaintenanceService {
 
   async settings(input: MaintenanceSettings) {
     await this.perform('settings', async () => {
-      this.state.settings = MaintenanceSettings.parse(input)
-      this.state.nextBackupAt = this.state.settings.autoBackup
-        ? this.now() + this.state.settings.intervalHours * 3_600_000
-        : null
-      await this.saveState()
+      const settings = MaintenanceSettings.parse(input)
+      const nextState = {
+        ...this.state,
+        settings,
+        nextBackupAt: settings.autoBackup ? this.now() + settings.intervalHours * 3_600_000 : null,
+      }
+      await atomicJson(join(this.root, 'state.json'), nextState)
+      this.state = nextState
       this.plans.clear()
+      await this.pruneBackups()
     })
     return this.status()
   }
@@ -283,10 +319,7 @@ export class MaintenanceService {
           : null
         await this.saveState()
         // 成功后才轮换，失败不触碰已有备份。
-        for (const old of (await this.backupList())
-          .filter((entry) => entry.id !== backup.id)
-          .slice(this.state.settings.keepBackups - 1))
-          await rm(old.path, { recursive: true, force: true })
+        await this.pruneBackups(backup.id)
         return backup
       } catch (error) {
         this.state.lastError = (error as Error).message
@@ -387,7 +420,10 @@ export class MaintenanceService {
   }
 
   async cancelRestore() {
-    await this.perform('restore', () => clearPendingRestore(this.deps.dataDir))
+    await this.perform('restore', async () => {
+      await clearPendingRestore(this.deps.dataDir)
+      await this.pruneBackups()
+    })
   }
 
   /** 既包含库内写入，也包含50ms缓冲中的Yjs编辑和删除集。 */

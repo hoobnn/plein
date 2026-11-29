@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { DATA_DIRECTORY_MARKER } from '@plein/protocol/local-server'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vite-plus/test'
@@ -7,6 +8,32 @@ import { bootServer, request } from '../testing'
 import { applyPendingRestore, clearPendingRestore, readPendingRestore } from './pending-restore'
 
 describe('应用内恢复', () => {
+  it('自定义盘缺失或被换盘时拒绝建空库，已移走旧库的中断恢复仍可完成', async () => {
+    const f = await bootServer()
+    const { dataDir } = f
+    const diskId = 'test-volume'
+    await writeFile(join(dataDir, DATA_DIRECTORY_MARKER), diskId)
+    const backup = await f.server.maintenance!.backup()
+    const { requestedAt } = await f.server.maintenance!.scheduleRestore(backup.id)
+    await f.close()
+    const old = join(dataDir, 'maintenance', 'replaced', String(requestedAt))
+    await mkdir(old, { recursive: true })
+    const path = join(dataDir, 'plein.db')
+    await rename(path, join(old, 'plein.db'))
+    await expect(
+      bootServer({ dataDir, config: { desktopDataId: 'wrong-volume' } }),
+    ).rejects.toThrow('连接')
+    expect(existsSync(path)).toBe(false)
+    const restored = await bootServer({ dataDir, config: { desktopDataId: diskId } })
+    expect((await restored.server.maintenance!.status()).pendingRestore).toBeNull()
+    await restored.close()
+    await rm(path)
+    await expect(bootServer({ dataDir, config: { desktopDataId: diskId } })).rejects.toThrow(
+      '缺少数据库',
+    )
+    expect(existsSync(path)).toBe(false)
+  })
+
   it('登记恢复时先备份当前数据，运行中的数据不动，启动前换入并保留旧数据', async () => {
     const f = await bootServer()
     const { dataDir } = f

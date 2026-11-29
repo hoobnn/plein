@@ -105,12 +105,22 @@ export const DEFAULT_UPDATE_PREFERENCES: DesktopUpdatePreferences = {
   intervalHours: 6,
 }
 
+export interface DesktopDataDirectory {
+  path: string
+  pending: string | null
+  fixedReason?: string
+}
+
 export interface DesktopBridge {
   platform: string
   onMenuCommand(listener: (command: DesktopMenuCommand) => void): () => void
   nativeEdit(command: DesktopEditCommand): Promise<void>
   /** 在系统文件管理器里打开数据目录 */
   openDataDir(): Promise<void>
+  getDataDirectory(): Promise<DesktopDataDirectory>
+  chooseDataDirectory(): Promise<DesktopDataDirectory>
+  cancelDataMigration(): Promise<DesktopDataDirectory>
+  restartForDataMigration(): Promise<void>
   /** 点击系统通知后要定位的节点 */
   onOpenNode(listener: (target: DesktopOpenNode) => void): () => void
   /** 下载（另存为）结束 */

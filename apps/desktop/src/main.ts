@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { DesktopOpenNode } from '@plein/protocol'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell } from 'electron'
 import { Activity } from './activity'
+import { DataDirectories } from './data-directory'
 import { handleDownloads, showSavedFile } from './downloads'
 import { installMenu } from './menu'
 import { appIconPath, DEV_WEB_URL, dataDir, isDev, serverPaths } from './paths'
@@ -25,7 +26,10 @@ const RESTART_WINDOW_MS = 60_000
 let server: ServerHandle | null = null
 let window: BrowserWindow | null = null
 let quitting = false
+let stopped = false
+let migrationScheduled = false
 let lastCrash = 0
+let directories: DataDirectories
 let updateInstallationConfirmed = () => false
 
 const activity = new Activity(() => window, openNode)
@@ -147,8 +151,65 @@ async function boot() {
       : null,
     identity.productName,
   )
-  // 更新操作只接受当前主页面；页面重载或窗口重建后先读取主进程快照。
-  const updateHandlers: Record<string, (...args: unknown[]) => unknown> = {
+  directories = new DataDirectories(
+    app.getPath('userData'),
+    dataDir(),
+    profile === 'acceptance'
+      ? '验收版使用独立数据目录'
+      : process.env.PLEIN_DATA_DIR
+        ? '当前目录由 PLEIN_DATA_DIR 指定'
+        : undefined,
+  )
+  let choosing = false
+  const handlers: Record<string, (...args: unknown[]) => unknown> = {
+    'plein:data-directory': () => directories.status(),
+    'plein:open-data-dir': async () => {
+      const err = await shell.openPath((await directories.current()).path)
+      if (err) throw new Error(err)
+    },
+    'plein:choose-data-directory': async () => {
+      if (choosing || confirming || quitting || !window) throw new Error('数据目录操作进行中')
+      choosing = true
+      try {
+        const current = await directories.status()
+        if (current.fixedReason || current.pending) return current
+        const picked = await dialog.showSaveDialog(window, {
+          title: '创建新的 Plein 数据目录',
+          message: '选择磁盘并为新数据文件夹命名。',
+          defaultPath: 'Plein Data',
+          nameFieldLabel: '数据文件夹名称',
+          buttonLabel: '选择此位置',
+          properties: ['createDirectory'],
+        })
+        if (picked.canceled || !picked.filePath) return current
+        const next = await directories.schedule(picked.filePath)
+        migrationScheduled = true
+        return next
+      } finally {
+        choosing = false
+      }
+    },
+    'plein:cancel-data-migration': async () => {
+      if (confirming || quitting || choosing) throw new Error('数据目录操作进行中')
+      choosing = true
+      try {
+        const next = await directories.cancel()
+        migrationScheduled = false
+        return next
+      } finally {
+        choosing = false
+      }
+    },
+    'plein:restart-for-data-migration': async () => {
+      if (confirming || quitting || choosing || !server || !migrationScheduled) return
+      confirming = true
+      try {
+        if (activity.pending && !(await confirmQuit(activity.pending, '重启并迁移'))) return
+        await stop(true)
+      } finally {
+        confirming = false
+      }
+    },
     'plein:update-state': () => updater.getState(),
     'plein:update-check': () => updater.checkForUpdates(),
     'plein:update-download': () => updater.download(),
@@ -156,18 +217,17 @@ async function boot() {
     'plein:update-preferences': () => updater.getPreferences(),
     'plein:update-set-preferences': (preferences) => updater.setPreferences(preferences),
   }
-  for (const [channel, handle] of Object.entries(updateHandlers)) {
+  for (const [channel, handle] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, ...args) => {
       if (
         !window ||
         event.sender !== window.webContents ||
         event.senderFrame !== window.webContents.mainFrame
       )
-        throw new Error('更新操作仅限当前主窗口')
+        throw new Error('桌面操作仅限当前主窗口')
       return handle(...args)
     })
   }
-  const dir = dataDir()
   ipcMain.handle('plein:native-edit', (event, action: unknown) => {
     if (
       !window ||
@@ -176,10 +236,6 @@ async function boot() {
     )
       return
     if (action === 'undo' || action === 'redo' || action === 'selectAll') event.sender[action]()
-  })
-  ipcMain.handle('plein:open-data-dir', async () => {
-    const err = await shell.openPath(dir)
-    if (err) throw new Error(err)
   })
   ipcMain.on('plein:open-node-ready', (event) => {
     if (!window || event.sender !== window.webContents) return
@@ -192,12 +248,52 @@ async function boot() {
   handleDownloads(session.defaultSession, () => window)
 
   try {
+    if ((await directories.status()).pending) await migrateBeforeStartup()
     await launchServer()
   } catch (err) {
     await fatal('Plein 无法启动', (err as Error).message)
     return
   }
   window = createWindow(pageUrl())
+}
+
+async function migrateBeforeStartup() {
+  const progress = new BrowserWindow({
+    title: '迁移 Plein 数据',
+    width: 440,
+    height: 150,
+    resizable: false,
+    minimizable: false,
+    closable: false,
+    autoHideMenuBar: true,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  })
+  try {
+    const notice = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><body style="padding:12px 18px;font:15px system-ui"><strong>正在复制并校验数据…</strong><p>完成后将自动打开画布。原目录会保留。</p></body></html>`
+    await progress.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(notice))
+    progress.setProgressBar(2)
+    for (;;) {
+      try {
+        await directories.migrate()
+        return
+      } catch (error) {
+        const { response } = await dialog.showMessageBox(progress, {
+          type: 'error',
+          message: '数据目录迁移未完成',
+          detail: (error as Error).message,
+          buttons: ['重试', '取消迁移并使用原目录'],
+          defaultId: 0,
+          cancelId: 1,
+        })
+        if (response === 1) {
+          await directories.cancel()
+          return
+        }
+      }
+    }
+  } finally {
+    progress.destroy()
+  }
 }
 
 const pageUrl = () => (isDev ? DEV_WEB_URL : server!.url)
@@ -209,11 +305,11 @@ const pageUrl = () => (isDev ? DEV_WEB_URL : server!.url)
 async function launchServer() {
   const preferred = readPrefs().port ?? 0
   const paths = serverPaths()
-  const dir = dataDir()
-  server = await startServer(paths, dir, preferred).catch((err: Error) => {
+  const dir = await directories.current()
+  server = await startServer(paths, dir.path, preferred, dir.id).catch((err: Error) => {
     if (!preferred || isDev) throw err
     console.warn(`端口 ${preferred} 不可用，改用随机端口：${err.message}`)
-    return startServer(paths, dir, 0)
+    return startServer(paths, dir.path, 0, dir.id)
   })
   const port = Number(new URL(server.url).port)
   if (!isDev && port !== preferred) writePrefs({ port })
@@ -270,31 +366,37 @@ if (primaryInstance) void app.whenReady().then(boot)
 app.on('activate', showWindow)
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
+  if (process.platform !== 'darwin' && server) app.quit()
 })
 
 let confirming = false
 
 // 退出前：有任务时先确认，再等服务端保存文档、关闭数据库
 app.on('before-quit', (e) => {
-  if (quitting || !server) return
+  if (stopped || !server) return
   e.preventDefault()
-  if (confirming) return
+  if (quitting || confirming) return
   if (activity.pending && !updateInstallationConfirmed()) {
     confirming = true
     void confirmQuit(activity.pending, '退出').then((ok) => {
       confirming = false
-      if (ok) stop()
+      if (ok) void stop()
     })
     return
   }
-  stop()
+  void stop()
 })
 
-function stop() {
+async function stop(relaunch = false) {
   quitting = true
   activity.reset()
-  void server!.stop().finally(() => app.quit())
+  try {
+    await server!.stop(migrationScheduled)
+    if (relaunch) app.relaunch()
+  } finally {
+    stopped = true
+    app.quit()
+  }
 }
 
 /** 原生 quitAndInstall 会先销毁窗口，任务确认必须发生在调用它之前。 */
@@ -309,7 +411,7 @@ async function confirmUpdateInstall() {
   }
 }
 
-async function confirmQuit(pending: number, action: '退出' | '重启并安装') {
+async function confirmQuit(pending: number, action: '退出' | '重启并安装' | '重启并迁移') {
   const parent = window && !window.isDestroyed() ? window : undefined
   const options = {
     type: 'question' as const,

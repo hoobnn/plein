@@ -214,7 +214,7 @@ export function DataMaintenance() {
             />
           </div>
           <p className="ui-note text-ink-muted">
-            备份含全部项目、素材、历史、平台密钥和本机插件，仅保存在本机。服务运行期间按间隔执行；关闭后会在下次启动补做已到期的备份。
+            备份含项目、素材、历史、平台密钥和本机插件。保存保留份数后会立即清理较旧的备份。待恢复的备份及恢复前快照会暂时保留。
           </p>
           <div className="grid grid-cols-2 gap-3">
             {numberFields.map(([key, title, minimum, maximum]) => {

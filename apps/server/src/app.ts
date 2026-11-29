@@ -1,6 +1,7 @@
 import { externalAuthRoutes } from './external-canvas/auth-routes'
 import { externalMediaRoutes } from './external-canvas/media-routes'
 import { ProjectQueue } from './external-canvas/project-queue'
+import { DATA_DIRECTORY_MARKER } from '@plein/protocol/local-server'
 import { externalCanvasRoutes } from './external-canvas/routes'
 import { MotionPreviews } from './motion/preview'
 import { motionRoutes } from './motion/routes'
@@ -87,8 +88,13 @@ export async function createServer(config: Config): Promise<Server> {
   setMediaTools({ ffmpeg: config.ffmpegPath, ffprobe: config.ffprobePath })
   setSubtitleFont(config.subtitleFont)
   // 上次登记的应用内恢复要在打开数据库之前完成替换
+  if (config.desktopDataId) {
+    const id = await readFile(join(config.dataDir, DATA_DIRECTORY_MARKER), 'utf8').catch(() => null)
+    if (id !== config.desktopDataId)
+      throw new Error(`请连接已配置的 Plein 数据磁盘：${config.dataDir}`)
+  }
   await applyPendingRestore(config.dataDir)
-  const db = openDb(config.dataDir)
+  const db = openDb(config.dataDir, !!config.desktopDataId)
   const secrets = loadSecrets(config.dataDir)
   let mediaIndex: MediaIndex | undefined
   const rooms = new Rooms(sqliteDocStore(db, (id) => mediaIndex?.refreshPersistedCanvas(id)))
