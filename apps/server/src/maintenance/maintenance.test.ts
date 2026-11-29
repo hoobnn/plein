@@ -98,6 +98,46 @@ async function fixture() {
 }
 
 describe('本机数据维护', () => {
+  it('关闭自动备份也会在保存 7 → 3 时立即删除最旧四份，保留下来的备份可恢复', async () => {
+    const f = await fixture()
+    const backups = []
+    for (let i = 0; i < 7; i++) {
+      f.advance(1000)
+      backups.push(await f.service.backup())
+    }
+    const saved = await f.service.settings(
+      MaintenanceSettings.parse({ keepBackups: 3, autoBackup: false }),
+    )
+    expect(saved.backups.map((b) => b.id)).toEqual(
+      backups
+        .slice(4)
+        .reverse()
+        .map((b) => b.id),
+    )
+    expect(backups.slice(0, 4).every((b) => !existsSync(b.path))).toBe(true)
+    expect((await f.service.restoreCopy(backups[4]!.id)).missingAssets).toEqual([])
+    await f.service.close()
+    expect((await (await f.start()).status()).backups).toEqual(saved.backups)
+  })
+
+  it('收紧保留份数和继续备份时都保护待恢复来源与恢复前快照', async () => {
+    const f = await fixture()
+    const source = await f.service.backup()
+    f.advance(1000)
+    const { preRestoreBackupId } = await f.service.scheduleRestore(source.id)
+    const saved = await f.service.settings(MaintenanceSettings.parse({ keepBackups: 1 }))
+    expect(saved.backups.map((b) => b.id)).toEqual([preRestoreBackupId, source.id])
+    f.advance(1000)
+    const fresh = await f.service.backup()
+    expect((await f.service.status()).backups.map((b) => b.id)).toEqual([
+      fresh.id,
+      preRestoreBackupId,
+      source.id,
+    ])
+    await f.service.cancelRestore()
+    expect((await f.service.status()).backups.map((b) => b.id)).toEqual([fresh.id])
+  })
+
   it('在线备份包含WAL和未落盘画布，恢复到新目录后数据库和素材均可读取，权限仅本用户', async () => {
     const f = await fixture(),
       asset = await f.asset(),

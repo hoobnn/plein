@@ -9,6 +9,7 @@ export function serverEnvironment(
     development: boolean
     port: number
     dataDir: string
+    dataId?: string
     token: string
     inherited: NodeJS.ProcessEnv
   },
@@ -26,6 +27,8 @@ export function serverEnvironment(
     PLEIN_DATA_DIR: options.dataDir,
     PLEIN_DESKTOP_TOKEN: options.token,
   })
+  if (options.dataId) env.PLEIN_DESKTOP_DATA_ID = options.dataId
+  else delete env.PLEIN_DESKTOP_DATA_ID
   if (options.packaged) {
     delete env.PLEIN_DESKTOP_DEV
     delete env.PLEIN_DESKTOP_WEB_URL

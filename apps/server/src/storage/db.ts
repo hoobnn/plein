@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { type BetterSQLite3Database, drizzle } from 'drizzle-orm/better-sqlite3'
@@ -12,9 +12,13 @@ type Tx = Parameters<Parameters<DB['transaction']>[0]>[0]
 /** 既能在事务外也能在事务里调用的函数用它 */
 export type Conn = DB | Tx
 
-export function openDb(dataDir: string): DB {
-  mkdirSync(dataDir, { recursive: true })
-  return wrapDb(new Database(join(dataDir, 'plein.db')))
+export function openDb(dataDir: string, fileMustExist = false): DB {
+  const path = join(dataDir, 'plein.db')
+  if (fileMustExist) {
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isFile())
+      throw new Error(`已配置的数据目录缺少数据库：${path}`)
+  } else mkdirSync(dataDir, { recursive: true })
+  return wrapDb(new Database(path, { fileMustExist }))
 }
 
 /** 给现成的连接（测试里的内存库）设好 pragma、跑迁移，包成 Drizzle 实例 */

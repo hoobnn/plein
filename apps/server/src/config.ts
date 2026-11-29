@@ -10,6 +10,8 @@ export interface Config {
   port: number
   /** 数据目录：SQLite、资产、导出、日志、密钥 */
   dataDir: string
+  /** 桌面端选定磁盘的标识，启动时必须在该盘已有数据库上工作。 */
+  desktopDataId?: string
   /** none：直接放行（只适合本机）；password：要求登录 */
   auth: AuthMode
   /** 对外访问地址（反向代理后），用于生成回调链接；不填按请求推断 */
@@ -76,6 +78,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host,
     port,
     dataDir: resolve(env.PLEIN_DATA_DIR ?? resolve(repoRoot, 'data')),
+    desktopDataId: env.PLEIN_DESKTOP_TOKEN ? env.PLEIN_DESKTOP_DATA_ID : undefined,
     auth,
     publicUrl: env.PLEIN_PUBLIC_URL || undefined,
     webDist: existsSync(resolve(webDist, 'index.html')) ? webDist : null,

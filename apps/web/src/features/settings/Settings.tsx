@@ -1,4 +1,5 @@
 import { DataMaintenance } from './DataMaintenance'
+import { DataDirectorySettings } from './DataDirectorySettings'
 import { ProviderSettings } from './ProviderSettings'
 import { Group } from './SettingsGroup'
 import { useQuery } from '@tanstack/react-query'
@@ -225,21 +226,13 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
                 </ul>
               </Group>
             )}
-            {current.id === 'data' && <DataMaintenance />}
-            {current.id === 'updates' && <UpdateContent />}
-            {current.id === 'data' && desktop && (
-              <Group title="数据目录" hint="画布、素材和平台密钥都保存在本机的数据目录里">
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => void desktop?.openDataDir()}
-                    className="ui-btn ui-btn-secondary"
-                  >
-                    打开数据目录
-                  </button>
-                </div>
-              </Group>
+            {current.id === 'data' && (
+              <>
+                {desktop && <DataDirectorySettings desktop={desktop} />}
+                <DataMaintenance />
+              </>
             )}
+            {current.id === 'updates' && <UpdateContent />}
           </SlideSwap>
         </div>
       </div>
