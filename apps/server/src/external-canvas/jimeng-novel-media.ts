@@ -66,9 +66,11 @@ async function selectedMedia(
   target: string,
   cards: NovelCard[],
   team?: string,
+  checkReplace = true,
 ): Promise<RemoteMedia[]> {
   const projectId = parseNovelTarget(target).projectId
   const writableSpace =
+    checkReplace &&
     !!team &&
     cards.some((n) => n.selectedAssetId && mediaKind.safeParse(n.type).success) &&
     (await projectsInSpace(team).then(
@@ -100,6 +102,16 @@ export const jimengNovelMedia: ExternalMediaProvider = {
   async readMedia(target, id) {
     const { card, team } = await readNovelCard(target, id)
     return selectedMedia(target, [card], team)
+  },
+  async readImportMedia(target, ids) {
+    const wanted = new Set(ids)
+    const { cards } = await listCards(target)
+    return selectedMedia(
+      target,
+      cards.filter((card) => wanted.has(card.nodeId)),
+      undefined,
+      false,
+    )
   },
   async download(target, media, destination) {
     if (!isAbsolute(destination)) throw new Error('需要服务端临时文件的绝对路径')

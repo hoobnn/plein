@@ -19,6 +19,7 @@ export const readableRef = z.object({
   kind: z.string(),
   id: z.string().optional(),
   title: z.string().optional(),
+  type: z.string().nullish().catch(undefined),
 })
 const nodeSchema = z.object({
   subjectBindings: z
@@ -36,7 +37,7 @@ const nodeSchema = z.object({
       clipsTruncated: z.boolean().optional(),
     })
     .optional(),
-  parentNodeId: z.string().optional(),
+  parentNodeId: z.string().nullish(),
   resources: z
     .array(
       z.object({
@@ -47,7 +48,13 @@ const nodeSchema = z.object({
       }),
     )
     .optional(),
-  layout: positionSchema.optional(),
+  layout: positionSchema
+    .extend({
+      width: z.number().positive().optional().catch(undefined),
+      height: z.number().positive().optional().catch(undefined),
+      zIndex: z.number().finite().optional().catch(undefined),
+    })
+    .nullish(),
   projectId: z.string().optional(),
   nodeId,
   type: z.string().min(1),
@@ -60,7 +67,7 @@ const showSchema = z.object({
   projectId: z.string().optional(),
   draftVersion: revision,
   nodes: z.array(
-    z.object({ nodeId: nodeId.optional(), result: z.string(), node: nodeSchema.optional() }),
+    z.object({ nodeId: nodeId.nullish(), result: z.string(), node: nodeSchema.nullish() }),
   ),
 })
 export const mutationSchema = z.object({ node: nodeSchema })
@@ -84,7 +91,12 @@ export function checkProject(actual: string | undefined, expected: string) {
   }
 }
 
-export async function readNodes(target: string, ids: string[], version?: number) {
+export async function readNodes(
+  target: string,
+  ids: string[],
+  version?: number,
+  allowMissing = false,
+) {
   const detail = showSchema.parse(
     await call([
       'node',
@@ -97,8 +109,16 @@ export async function readNodes(target: string, ids: string[], version?: number)
   checkProject(detail.projectId, target)
   if (version !== undefined && detail.draftVersion !== version) throw changed()
   const wanted = new Set(ids)
-  const nodes = detail.nodes.map((row) => {
+  const nodes = detail.nodes.flatMap((row) => {
     const node = row.node
+    if (
+      allowMissing &&
+      row.result.toUpperCase() === 'NOT_FOUND' &&
+      !node &&
+      row.nodeId &&
+      wanted.delete(row.nodeId)
+    )
+      return []
     if (
       row.result.toUpperCase() !== 'FOUND' ||
       !node ||
@@ -107,7 +127,7 @@ export async function readNodes(target: string, ids: string[], version?: number)
     )
       throw changed()
     checkProject(node.projectId, target)
-    return node
+    return [node]
   })
   if (wanted.size) throw changed()
   return nodes
@@ -140,6 +160,14 @@ export async function projects() {
   }
 }
 
+async function readTogether<T>(reads: Promise<T>[]) {
+  const settled = await Promise.allSettled(reads)
+  return settled.map((result) => {
+    if (result.status === 'rejected') throw result.reason
+    return result.value
+  })
+}
+
 async function listNodeIndex(target: string) {
   checkTarget(target)
   // Public 1.0.2 uses 'find', while 1.5.0 uses 'ls'. Discover the installed
@@ -147,11 +175,8 @@ async function listNodeIndex(target: string) {
   const help = await runCli(binary, ['node', '--help'])
   const verb = help.match(/^\s+(ls|find)\s+/m)?.[1]
   if (!verb) throw new Error('当前 dreamina-canvas 缺少节点列表命令，请升级官方 CLI。')
-  let version: number | undefined
-  let total: number | undefined
-  const ids = new Set<string>()
-  for (;;) {
-    const offset = ids.size
+  const pageSize = 50
+  const readPage = async (offset: number) => {
     if (offset > 1000) throw new Error('此画布超过即梦 CLI 可完整读取的分页范围。')
     const page = pageSchema.parse(
       await call([
@@ -160,29 +185,48 @@ async function listNodeIndex(target: string) {
         '--project-id',
         target,
         '--limit',
-        '50',
+        String(pageSize),
         '--offset',
         String(offset),
       ]),
     )
     checkProject(page.projectId, target)
-    if (
-      (version !== undefined && version !== page.draftVersion) ||
-      (total !== undefined && total !== page.total) ||
-      page.offset !== offset
-    )
+    if (page.offset !== offset) throw changed()
+    return page
+  }
+  const first = await readPage(0)
+  const { draftVersion: version, total } = first
+  const ids = new Set<string>()
+  function consume(page: typeof first) {
+    if (page.draftVersion !== version || page.total !== total || page.offset !== ids.size)
       throw changed()
-    version = page.draftVersion
-    total = page.total
     for (const row of page.items) {
       if (ids.has(row.nodeId)) throw changed()
       ids.add(row.nodeId)
     }
-    if (!page.hasMore) {
-      if (ids.size !== total) throw changed()
-      break
+    if (page.hasMore ? !page.items.length || ids.size >= total : ids.size !== total) throw changed()
+  }
+  consume(first)
+  let last = first
+  // Full pages have known offsets. A short page still follows the CLI's
+  // documented actual-length cursor, so no nodes are skipped.
+  while (last.hasMore) {
+    const start = ids.size
+    if (last.items.length !== pageSize) {
+      last = await readPage(start)
+      consume(last)
+      continue
     }
-    if (!page.items.length || ids.size >= total) throw changed()
+    const offsets = Array.from({ length: 4 }, (_, index) => start + index * pageSize).filter(
+      (offset) => offset < total && offset <= 1000,
+    )
+    if (!offsets.length) throw new Error('此画布超过即梦 CLI 可完整读取的分页范围。')
+    const pages = await readTogether(offsets.map(readPage))
+    for (const page of pages) {
+      if (!last.hasMore || page.offset !== ids.size) break
+      consume(page)
+      last = page
+    }
   }
   return { ids, version }
 }
@@ -197,8 +241,11 @@ export async function listNodes(target: string): Promise<DraftNode[]> {
   const { ids, version } = await listNodeIndex(target)
   const ordered = [...ids]
   const nodes: DraftNode[] = []
-  for (let i = 0; i < ordered.length; i += 20) {
-    nodes.push(...(await readNodes(target, ordered.slice(i, i + 20), version)))
+  for (let i = 0; i < ordered.length; i += 80) {
+    const batch = Array.from({ length: 4 }, (_, index) => i + index * 20)
+      .filter((start) => start < ordered.length)
+      .map((start) => readNodes(target, ordered.slice(start, start + 20), version))
+    for (const group of await readTogether(batch)) nodes.push(...group)
   }
   return nodes
 }

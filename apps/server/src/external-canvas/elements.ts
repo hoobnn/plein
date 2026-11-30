@@ -1,16 +1,17 @@
 import { nodeElementOf } from '@plein/capabilities'
 import { setParam, setText, type CanvasElement, type NewElement, type PleinDoc } from '@plein/doc'
-import { characterNode, imageNode, sceneNode, videoNode } from '@plein/nodes'
+import { characterNode, imageNode, musicNode, sceneNode, speechNode, videoNode } from '@plein/nodes'
 import { describeNode } from '@plein/plugin-sdk'
-import type { SyncFields } from './provider'
+import type { RemoteItem, SyncFields } from './provider'
 
-// Audio prompts may represent speech, music or effects. Preserve their text until that distinction is known.
 const native = [
   { kind: 'role', field: 'description', node: characterNode },
   { kind: 'scene', field: 'description', node: sceneNode },
   { kind: 'image', field: 'prompt', node: imageNode },
   { kind: 'video', field: 'prompt', node: videoNode },
-].map(({ kind, field, node }) => ({ kind, field, desc: describeNode(node, 'plein/core') }))
+  { kind: 'audio', audioMode: 'tts', field: 'text', node: speechNode },
+  { kind: 'audio', audioMode: 'music', field: 'prompt', node: musicNode },
+].map(({ node, ...rule }) => ({ ...rule, desc: describeNode(node, 'plein/core') }))
 
 export function localCard(el: CanvasElement) {
   if (el.kind === 'markdown') return { kind: 'text', text: el.text ?? '' }
@@ -23,8 +24,12 @@ export function localCard(el: CanvasElement) {
   return { kind: def?.kind ?? 'text', field, text: text ?? '' }
 }
 
-export function importCard(kind: string, fields: SyncFields): Omit<NewElement, 'x' | 'y'> {
-  const rule = native.find((n) => n.kind === kind)
+export function importCard(
+  kind: string,
+  fields: SyncFields,
+  audioMode?: RemoteItem['audioMode'],
+): Omit<NewElement, 'x' | 'y'> {
+  const rule = native.find((n) => n.kind === kind && n.audioMode === audioMode)
   if (!rule) return { kind: 'markdown', name: fields.title, text: fields.text, w: 384, h: 180 }
   return {
     ...nodeElementOf(rule.desc, { ...rule.desc.defaults, [rule.field]: fields.text }),

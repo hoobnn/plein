@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { ExternalSpaceId } from '@plein/protocol'
 import { parseNovelTarget } from './targets'
 import { runCli } from './cli'
-import type { CanvasProvider, RemoteItem } from './provider'
+import type { CanvasProvider, RemoteGroup, RemoteItem } from './provider'
 
 export const nodeId = z
   .string()
@@ -26,6 +26,9 @@ const envelope = z.object({
     .optional(),
   error: z.object({ code: z.string().optional() }).nullish(),
 })
+const coordinate = z.number().finite()
+const dimension = coordinate.positive()
+const position = z.object({ x: coordinate, y: coordinate })
 const card = z.object({
   nodeId,
   type: z.string().min(1),
@@ -34,12 +37,18 @@ const card = z.object({
   status: z.string().nullish(),
   selectedAssetId: z.string().nullish(),
   config: z.object({
+    position: position.nullish(),
+    size: z.object({ width: dimension, height: dimension }).nullish().catch(undefined),
     name: z.string().nullish(),
     viewName: z.string().nullish(),
     description: z.string().nullish(),
     text: z.string().nullish(),
     generation: z
-      .object({ prompt: z.string().nullish(), references: z.array(z.unknown()).nullish() })
+      .object({
+        prompt: z.string().nullish(),
+        references: z.array(z.unknown()).nullish(),
+        mode: z.string().nullish(),
+      })
       .nullish(),
   }),
 })
@@ -113,12 +122,15 @@ export function toItem(n: z.infer<typeof card>): RemoteItem {
     : n.type === 'text'
       ? config.text
       : config.generation?.prompt
+  const mode = config.generation?.mode
   return {
     id: n.nodeId,
     ...(n.key?.match(/^plein\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i)
       ? { operationId: n.key.slice(6).toLowerCase() }
       : {}),
     kind: n.type,
+    ...(n.type === 'audio' && (mode === 'tts' || mode === 'music') ? { audioMode: mode } : {}),
+    ...(config.position ? { layout: { ...config.position, ...config.size } } : {}),
     fields: { title, text: text ?? '' },
     editable: (description || n.type === 'text' || media.has(n.type)) && n.status !== 'running',
   }
@@ -254,6 +266,7 @@ function referenceIdentity(ref: unknown) {
 // References drive generation. A stale or manually drawn visual edge does not establish a binding.
 function projectCards(cards: z.infer<typeof card>[]): RemoteItem[] {
   const keys = new Map<string, string | null>()
+  const ids = new Set(cards.map((card) => card.nodeId))
   for (const n of cards) {
     if (n.key) keys.set(n.key, keys.has(n.key) ? null : n.nodeId)
   }
@@ -279,9 +292,11 @@ function projectCards(cards: z.infer<typeof card>[]): RemoteItem[] {
           : r.usage == null
             ? 'reference'
             : 'unknown'
-      const sourceId =
-        typeof r.ref === 'string' && r.ref.startsWith('node:')
-          ? keys.get(r.ref.slice(5))
+      const identity = typeof r.ref === 'string' && r.ref.startsWith('node:') ? r.ref.slice(5) : ''
+      const sourceId = keys.has(identity)
+        ? keys.get(identity)
+        : ids.has(identity)
+          ? identity
           : undefined
       return { label, usage, ...(sourceId ? { sourceId } : {}) }
     })
@@ -314,12 +329,43 @@ async function read(target: string, id: string): Promise<RemoteItem> {
   return projectCards([(await readNovelCard(target, id)).card])[0]!
 }
 
+async function importGroups(target: string): Promise<RemoteGroup[]> {
+  const group = z.object({
+    groupId: nodeId,
+    name: z.string(),
+    members: nodeId.array(),
+  })
+  const rect = z.object({ x: coordinate, y: coordinate, w: dimension, h: dimension })
+  const overview = z.object({
+    groups: group.array(),
+    document: z.object({ nodes: z.record(z.string(), z.unknown()) }),
+  })
+  const { groups, document } = overview.parse(await command(target, ['canvas', 'get']))
+  return groups.map(({ groupId, name, members }) => {
+    const bounds = rect.safeParse(document.nodes[groupId])
+    return {
+      id: groupId,
+      title: name,
+      members,
+      ...(bounds.success && {
+        layout: {
+          x: bounds.data.x,
+          y: bounds.data.y,
+          width: bounds.data.w,
+          height: bounds.data.h,
+        },
+      }),
+    }
+  })
+}
+
 export const jimengNovel: CanvasProvider = {
   resolveTarget: resolveNovelTarget,
   spaces: novelSpaces,
   projects: novelProjects,
   read,
   list: async (target) => projectCards((await listCards(target)).cards),
+  importGroups,
   createKinds: ['text', 'role', 'scene', 'image', 'video'],
 
   async update(target, item, fields) {

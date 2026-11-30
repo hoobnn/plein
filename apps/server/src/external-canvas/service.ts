@@ -53,10 +53,25 @@ export function externalService(
         ['pull', 'push', 'merge', 'resolve', 'merge-pull', 'merge-push'].includes(apply.action)
           ? links.find((link) => 'local/' + link.localId === apply.rowId)
           : undefined
+      const restoring =
+        selectedLink &&
+        apply &&
+        'action' in apply &&
+        apply.action === 'pull' &&
+        !rooms.withDoc(canvasId, (doc) => doc.has(selectedLink.localId))
+      const readOne = selectedLink?.remoteId && provider.read && !restoring
       const items =
-        selectedLink?.remoteId && provider.read
+        readOne && selectedLink?.remoteId && provider.read
           ? [await provider.read(target, selectedLink.remoteId)]
           : await provider.list(target)
+      const groups =
+        apply &&
+        !readOne &&
+        items.some((item) => item.layout) &&
+        provider.importGroups &&
+        ('rows' in apply || apply.action === 'pull')
+          ? await provider.importGroups(target, items)
+          : []
       if (rooms.wasDropped(canvasId)) throw new SyncConflict('Plein 画布已删除')
       const byId = new Map(items.map((item) => [item.id, item]))
       const operations = new Map(items.filter((i) => i.operationId).map((i) => [i.operationId, i]))
@@ -115,7 +130,7 @@ export function externalService(
           return row
         })
         if (new Set(selected.map((row) => row.rowId)).size !== selected.length) throw stale()
-        const applied = pullRows(db, rooms, canvasId, ref, selected)
+        const applied = pullRows(db, rooms, canvasId, ref, selected, items, groups)
         return { ...location, rows: [], applied }
       }
       const row = rows.find((r) => r.rowId === apply.rowId)
@@ -140,7 +155,7 @@ export function externalService(
         store.save({ ...link, remoteId: match.id })
         changed.remoteId = match.id
       } else if (apply.action === 'pull' && item && row.remote) {
-        changed.localId = pullRows(db, rooms, canvasId, ref, [row])[0]!.localId
+        changed.localId = pullRows(db, rooms, canvasId, ref, [row], items, groups)[0]!.localId
       } else if (
         (apply.action === 'merge-pull' || apply.action === 'merge-push') &&
         link &&

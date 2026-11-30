@@ -140,6 +140,10 @@ export const jimengCanvasMedia: ExternalMediaProvider = {
     checkTarget(target)
     return mediaChoices(await readNodes(target, [id]))
   },
+  async readImportMedia(target, ids) {
+    checkTarget(target)
+    return mediaChoices(await readNodes(target, ids, undefined, true))
+  },
   async download(target, media, destination) {
     checkTarget(target)
     const id = resourceId.parse(media.assetId)

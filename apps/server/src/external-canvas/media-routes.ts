@@ -3,9 +3,12 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { copyFile, open, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createElement } from '@plein/doc'
+import { createElement, setResults, type PleinDoc } from '@plein/doc'
 import {
   ExternalMediaImport,
+  ExternalMediaImportBatch,
+  type ExternalMediaBatchReceipt,
+  type ExternalTarget as Target,
   ExternalMediaReplace,
   ExternalMediaPublish,
   ExternalTarget,
@@ -27,6 +30,7 @@ import { ProjectQueue } from './project-queue'
 import { jimengCanvasMedia } from './jimeng-canvas-media'
 import { jimengNovelMedia } from './jimeng-novel-media'
 import type { ExternalMediaProvider } from './media-provider'
+import { linkStore } from './store'
 
 class SelectionChanged extends Error {}
 const stale = () => new SelectionChanged('所选素材已变更，请重新载入版本列表。')
@@ -117,6 +121,119 @@ async function localSource(
   await copyFile(path, source, constants.COPYFILE_EXCL)
   return { path: source, kind: local.kind, title: local.name }
 }
+type StoredAsset = Awaited<ReturnType<AssetStore['ingest']>>
+type MediaIdentity = Pick<RemoteMedia, 'nodeId' | 'assetId'>
+const mediaKey = (media: MediaIdentity) => JSON.stringify([media.nodeId, media.assetId])
+
+function mediaElementId(canvas: string, ref: Target, media: MediaIdentity) {
+  return (
+    'el_external_' +
+    sha256(JSON.stringify([canvas, ref.provider, ref.target, media.nodeId, media.assetId]))
+  )
+}
+
+function mediaLocation(
+  doc: PleinDoc,
+  canvas: string,
+  ref: Target,
+  target: string,
+  media: RemoteMedia,
+  sourceId?: string,
+) {
+  const id = mediaElementId(canvas, { ...ref, target }, media)
+  const existing = doc.get(id) ?? doc.get(mediaElementId(canvas, ref, media))
+  const source = sourceId ? doc.get(sourceId) : undefined
+  const port = !existing && source && source.kind === 'node' ? source.ports?.outputs[0] : undefined
+  const carrier = port?.type === media.kind ? source : undefined
+  const result = carrier?.results?.find((result) => result.id === id)
+  const assetId =
+    existing?.kind === media.kind
+      ? existing.assetId
+      : result?.value.type === media.kind
+        ? result.value.assetId
+        : undefined
+  return { id, existing, carrier, source, port, assetId }
+}
+
+async function ingestMedia(
+  assets: AssetStore,
+  owner: string,
+  file: string,
+  mime: string,
+  media: RemoteMedia,
+) {
+  const fd = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  try {
+    const asset = await assets.ingest(owner, fd.createReadStream({ autoClose: false }), {
+      mime,
+      name: media.title || '画布素材',
+    })
+    if (asset.kind !== media.kind) throw new Error('已有素材与所选媒体类型不一致。')
+    return asset
+  } finally {
+    await fd.close()
+  }
+}
+
+function placeMedia(
+  doc: PleinDoc,
+  canvas: string,
+  ref: Target,
+  target: string,
+  media: RemoteMedia,
+  asset: StoredAsset,
+  sourceId?: string,
+) {
+  const { id, existing, carrier, source, port, assetId } = mediaLocation(
+    doc,
+    canvas,
+    ref,
+    target,
+    media,
+    sourceId,
+  )
+  if (existing || assetId) {
+    if (assetId !== asset.id) throw new SelectionChanged('已导入的元素使用了不同素材，请核对原件。')
+    return { elementId: existing?.id ?? carrier!.id, assetId: asset.id, created: false }
+  }
+  if (carrier && port) {
+    if (carrier.locked) throw new SelectionChanged('Plein 来源节点已锁定。')
+    const results = carrier.results ?? []
+    setResults(doc, carrier.id, [
+      ...results,
+      {
+        id,
+        port: port.id,
+        runId: id,
+        at: Date.now(),
+        value: { type: media.kind, assetId: asset.id, mime: asset.mime },
+      },
+    ])
+    return { elementId: carrier.id, assetId: asset.id, created: true }
+  }
+  const parentId = source?.parentId ?? null
+  const x = doc.children(parentId).reduce((max, el) => Math.max(max, el.x + el.w + 32), 0)
+  createElement(doc, {
+    id,
+    kind: media.kind,
+    x,
+    y: source?.y ?? 0,
+    w: 320,
+    h:
+      asset.width && asset.height
+        ? Math.max(1, Math.round((320 * asset.height) / asset.width))
+        : media.kind === 'audio'
+          ? 80
+          : 180,
+    assetId: asset.id,
+    name: media.title,
+    parentId,
+  })
+  return { elementId: id, assetId: asset.id, created: true }
+}
+
+const mediaExtension = { image: 'png', audio: 'mp3', video: 'mp4' } as const
+
 export function externalMediaRoutes(
   db: DB,
   rooms: Rooms,
@@ -203,6 +320,137 @@ export function externalMediaRoutes(
       })
     })
   })
+  function sourceLinks(canvas: string, ref: Target, target: string) {
+    const store = linkStore(db, canvas)
+    const links = new Map<string, string>()
+    for (const link of store.list(ref)) if (link.remoteId) links.set(link.remoteId, link.localId)
+    if (target !== ref.target)
+      for (const link of store.list({ ...ref, target }))
+        if (link.remoteId) links.set(link.remoteId, link.localId)
+    return links
+  }
+
+  function assertWritable(owner: string, canvas: string) {
+    if (!ownsCanvas(db, owner, canvas) || rooms.wasDropped(canvas))
+      throw new SelectionChanged('Plein 画布已移除。')
+    if (rooms.withDoc(canvas, (doc) => doc.readOnly)) throw new SelectionChanged('当前画布只读。')
+  }
+
+  app.post(`${base}/import-batch`, async (c) => {
+    const parsed = await parseJsonBody(c.req, ExternalMediaImportBatch)
+    if (!parsed.success) return c.json({ error: 'invalid', message: '素材选择无效' }, 400)
+    const ref = canonicalTarget(parsed.data)
+    const { items, expectTarget } = parsed.data
+    if (new Set(items.map(mediaKey)).size !== items.length)
+      return c.json({ error: 'invalid', message: '素材选择包含重复版本' }, 400)
+    const canvas = c.req.param('canvas')
+    const owner = c.var.principal.id
+    const provider = providers[ref.provider]
+    if (!provider) return c.json({ error: 'unsupported', message: '此平台未提供素材传输。' }, 422)
+    return queue.run(ref, () =>
+      assets.activity.run(async () => {
+        const target = (await provider.resolveTarget?.(ref.target)) ?? ref.target
+        if (expectTarget !== undefined && target !== expectTarget) throw stale()
+        assertWritable(owner, canvas)
+        const ids = [...new Set(items.map((item) => item.nodeId))]
+        const read = async () =>
+          new Map(
+            (await (provider.readImportMedia?.(target, ids) ?? provider.listMedia(target))).map(
+              (item) => [mediaKey(item), item],
+            ),
+          )
+        const before = await read()
+        const links = sourceLinks(canvas, ref, target)
+        const dir = await assets.tempDir('external-media-')
+        const failures: ExternalMediaBatchReceipt['failures'] = []
+        const fail = (item: MediaIdentity, reason: unknown) => {
+          const message =
+            reason instanceof z.ZodError || reason instanceof SyntaxError
+              ? 'CLI 回执格式不兼容，请检查版本。'
+              : reason instanceof Error
+                ? reason.message
+                : '素材导入失败。'
+          failures.push({ nodeId: item.nodeId, assetId: item.assetId, message })
+        }
+        async function collect<T extends MediaIdentity, R>(
+          inputs: T[],
+          work: (item: T, index: number) => Promise<R>,
+        ) {
+          const ready: R[] = []
+          for (let start = 0; start < inputs.length; start += 4) {
+            const batch = inputs.slice(start, start + 4)
+            const settled = await Promise.allSettled(
+              batch.map((item, index) => work(item, start + index)),
+            )
+            settled.forEach((result, index) => {
+              if (result.status === 'fulfilled') ready.push(result.value)
+              else fail(batch[index]!, result.reason)
+            })
+          }
+          return ready
+        }
+        try {
+          const staged = await collect(items, async (item, index) => {
+            const media = before.get(mediaKey(item))
+            if (!media) throw stale()
+            const previous = rooms.withDoc(
+              canvas,
+              (doc) =>
+                mediaLocation(doc, canvas, ref, target, media, links.get(media.nodeId)).assetId,
+            )
+            const cached =
+              previous && (await assets.verifyOriginal(owner, previous).catch(() => null))
+            if (cached && cached.kind === media.kind) return { ...media, cached }
+            const file = join(dir, `${index}.${mediaExtension[media.kind]}`)
+            const receipt = await provider.download(target, media, file)
+            const mime = await validateFile(file, media.kind, maxSize, receipt)
+            return { ...media, file, mime }
+          })
+          const after = staged.length ? await read() : before
+          assertWritable(owner, canvas)
+          const ready = await collect(staged, async (item) => {
+            const media = after.get(mediaKey(item))
+            if (!media || media.kind !== item.kind) throw stale()
+            const asset =
+              'file' in item
+                ? await ingestMedia(assets, owner, item.file, item.mime, media)
+                : item.cached
+            return { media, asset }
+          })
+          assertWritable(owner, canvas)
+          let imported = 0
+          let reused = 0
+          rooms.withDoc(canvas, (doc) => {
+            doc.ydoc.transact(() => {
+              for (const { media, asset } of ready) {
+                try {
+                  const result = placeMedia(
+                    doc,
+                    canvas,
+                    ref,
+                    target,
+                    media,
+                    asset,
+                    links.get(media.nodeId),
+                  )
+                  if (result.created) imported++
+                  else reused++
+                } catch (error) {
+                  fail(media, error)
+                }
+              }
+            }, doc.origin)
+          })
+          if (ready.length && !rooms.get(canvas).persistNow())
+            throw new Error('画布保存失败，请重试。')
+          return c.json({ imported, reused, failures } satisfies ExternalMediaBatchReceipt)
+        } finally {
+          await rm(dir, { recursive: true, force: true })
+        }
+      }),
+    )
+  })
+
   for (const op of ['import', 'replace'] as const)
     app.post(`${base}/${op}`, async (c) => {
       const parsed = await parseJsonBody(
@@ -218,12 +466,7 @@ export function externalMediaRoutes(
       return queue.run(input, () =>
         assets.activity.run(async () => {
           const target = (await provider.resolveTarget?.(input.target)) ?? input.target
-          const owned = () => {
-            if (!ownsCanvas(db, owner, canvas) || rooms.wasDropped(canvas))
-              throw new SelectionChanged('Plein 画布已移除。')
-            if (rooms.withDoc(canvas, (doc) => doc.readOnly))
-              throw new SelectionChanged('当前画布只读。')
-          }
+          const owned = () => assertWritable(owner, canvas)
           const selected = async () => {
             const choices = provider.readMedia
               ? await provider.readMedia(target, input.nodeId)
@@ -257,67 +500,20 @@ export function externalMediaRoutes(
               owned()
               return c.json({ assetId: await provider.replace(target, media, source.path) })
             }
-            const importedId = (target: string) =>
-              'el_external_' +
-              sha256(JSON.stringify([canvas, input.provider, target, input.nodeId, input.assetId]))
-            const file = join(
-              dir,
-              { image: 'download.png', audio: 'download.mp3', video: 'download.mp4' }[media.kind],
-            )
+            const file = join(dir, 'download.' + mediaExtension[media.kind])
             const receipt = await provider.download(target, media, file)
             const mime = await validateFile(file, media.kind, maxSize, receipt)
             const after = await selected()
             if (after.kind !== media.kind) throw stale()
             owned()
-            const fd = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-            let asset
-            try {
-              asset = await assets.ingest(owner, fd.createReadStream({ autoClose: false }), {
-                mime,
-                name: after.title || '画布素材',
-              })
-            } finally {
-              await fd.close()
-            }
-            if (asset.kind !== media.kind) throw new Error('已有素材与所选媒体类型不一致。')
+            const asset = await ingestMedia(assets, owner, file, mime, after)
             owned()
-            const imported = rooms.withDoc(canvas, (doc) => {
-              const elementId = importedId(target)
-              const legacy = input.target === target ? undefined : doc.get(importedId(input.target))
-              const existing = doc.get(elementId) ?? legacy
-              if (existing) {
-                if (existing.kind !== media.kind || existing.assetId !== asset.id)
-                  throw new SelectionChanged('已导入的元素使用了不同素材，请核对原件。')
-                return { elementId: existing.id, created: false }
-              }
-              const x = Array.from(doc.elements()).reduce(
-                (max, e) => (e.parentId ? max : Math.max(max, e.x + e.w + 32)),
-                0,
-              )
-              const w = 320,
-                h =
-                  asset.width && asset.height
-                    ? Math.max(1, Math.round((w * asset.height) / asset.width))
-                    : media.kind === 'audio'
-                      ? 80
-                      : 180
-              createElement(doc, {
-                id: elementId,
-                kind: media.kind,
-                x,
-                y: 0,
-                w,
-                h,
-                assetId: asset.id,
-                name: after.title,
-              })
-              return { elementId, created: true }
-            })
-            if (!rooms.get(canvas).persistNow()) throw new Error('画布保存失败，请重试。')
-            return c.json(
-              { elementId: imported.elementId, assetId: asset.id },
-              imported.created ? 201 : 200,
+            const sourceId = sourceLinks(canvas, input, target).get(after.nodeId)
+            const { created, ...imported } = rooms.withDoc(canvas, (doc) =>
+              placeMedia(doc, canvas, input, target, after, asset, sourceId),
             )
+            if (!rooms.get(canvas).persistNow()) throw new Error('画布保存失败，请重试。')
+            return c.json(imported, created ? 201 : 200)
           } finally {
             await rm(dir, { recursive: true, force: true })
           }

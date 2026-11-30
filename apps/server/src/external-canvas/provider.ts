@@ -1,13 +1,30 @@
 import type { ExternalContent, ExternalReference, ExternalSpace } from '@plein/protocol'
 
 export type SyncFields = ExternalContent
+export interface RemoteLayout {
+  x: number
+  y: number
+  width?: number
+  height?: number
+  zIndex?: number
+}
+
+export interface RemoteGroup {
+  id: string
+  title: string
+  members: string[]
+  layout?: RemoteLayout
+}
 
 export interface RemoteItem {
   id: string
   kind: string
+  audioMode?: 'tts' | 'music'
   fields: SyncFields
   referenceRevision?: string
   references?: ExternalReference[]
+  layout?: RemoteLayout
+  groupId?: string
   operationId?: string
   editable: boolean
 }
@@ -23,6 +40,7 @@ export interface CanvasProvider {
   projects?(space?: string): Promise<{ id: string; title: string }[]>
   read?(target: string, id: string): Promise<RemoteItem>
   list(target: string): Promise<RemoteItem[]>
+  importGroups?(target: string, items: RemoteItem[]): Promise<RemoteGroup[]>
   update(target: string, item: RemoteItem, fields: SyncFields): Promise<void>
   create?(target: string, fields: SyncFields, operationId: string, kind?: string): Promise<string>
 }

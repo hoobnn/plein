@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import type { CanvasProvider, RemoteItem, SyncFields } from './provider'
+import type { ExternalReference } from '@plein/protocol'
+import type { CanvasProvider, RemoteGroup, RemoteItem, SyncFields } from './provider'
 import {
   call,
   checkProject,
@@ -72,7 +73,11 @@ function generationArgs(node: DraftNode): string[] | undefined {
   return args
 }
 
-function referenceLabel(ref: z.infer<typeof readableRef>, index: number, usage: string) {
+function referenceLabel(
+  ref: z.infer<typeof readableRef>,
+  index: number,
+  usage: string,
+): ExternalReference {
   const sourceId = ref.kind === 'node' && nodeId.safeParse(ref.id).success ? ref.id : undefined
   const resource =
     (ref.kind === 'res' || ref.kind === 'resource') && resourceId.safeParse(ref.id).success
@@ -82,10 +87,14 @@ function referenceLabel(ref: z.infer<typeof readableRef>, index: number, usage: 
     ref.title && ref.title.length <= 120 && !/[\p{C}:/\\?=&]/u.test(ref.title)
       ? ref.title
       : undefined
+  const type = ref.type?.toLowerCase()
+  const mediaType =
+    type === 'image' || type === 'video' || type === 'audio' || type === 'text' ? type : undefined
   return {
     label: resource ? [name || '素材', resource].join(' · ') : name || '参考 ' + (index + 1),
     usage,
     ...(sourceId ? { sourceId } : {}),
+    ...(mediaType ? { mediaType } : {}),
   }
 }
 
@@ -138,12 +147,18 @@ function projectedText(node: DraftNode, references: ReturnType<typeof projectedR
 
 function projectNode(node: DraftNode, withPosition = false): RemoteItem {
   const references = projectedReferences(node)
+  const mode = node.generation?.mode
   return {
     ...(references.length ? { references } : {}),
     id: node.nodeId,
     kind: node.type,
+    ...(node.type === 'audio' && (mode === 'tts' || mode === 'music') ? { audioMode: mode } : {}),
+    ...(node.layout ? { layout: node.layout } : {}),
+    ...(node.parentNodeId ? { groupId: node.parentNodeId } : {}),
     fields: {
-      ...(withPosition && !node.parentNodeId && node.layout ? { position: node.layout } : {}),
+      ...(withPosition && !node.parentNodeId && node.layout
+        ? { position: { x: node.layout.x, y: node.layout.y } }
+        : {}),
       title: node.title ?? '',
       text: projectedText(node, references),
     },
@@ -155,6 +170,28 @@ async function list(target: string): Promise<RemoteItem[]> {
   const nodes = await listNodes(target)
   const withPosition = nodes.some((n) => n.layout && !n.parentNodeId) && (await supportsPosition())
   return nodes.map((node) => projectNode(node, withPosition))
+}
+
+async function importGroups(target: string, items: RemoteItem[]): Promise<RemoteGroup[]> {
+  const groups = new Map<string, RemoteGroup>()
+  for (const item of items) {
+    if (!item.groupId) continue
+    let group = groups.get(item.groupId)
+    if (!group) {
+      group = { id: item.groupId, title: '即梦分组', members: [] }
+      groups.set(group.id, group)
+    }
+    group.members.push(item.id)
+  }
+  const ids = [...groups.keys()].filter((id) => /^node_[0-9a-hjkmnp-tv-z]{10}$/.test(id))
+  for (let start = 0; start < ids.length; start += 20) {
+    for (const node of await readNodes(target, ids.slice(start, start + 20), undefined, true)) {
+      const group = groups.get(node.nodeId)!
+      if (node.title) group.title = node.title
+      if (!node.parentNodeId && node.layout) group.layout = node.layout
+    }
+  }
+  return [...groups.values()]
 }
 
 function sameFields(a: SyncFields, b: SyncFields) {
@@ -321,6 +358,7 @@ async function create(
 
 export const jimengCanvas: CanvasProvider = {
   list,
+  importGroups,
   update,
   create,
   projects,

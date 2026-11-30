@@ -3,12 +3,14 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { Hono } from 'hono'
 import sharp from 'sharp'
 import { expect, it, vi } from 'vite-plus/test'
+import { createElement } from '@plein/doc'
 import type { RemoteMedia } from '@plein/protocol'
 import { externalMediaPath } from '@plein/protocol'
 import type { AuthEnv } from '../auth'
 import { bootServer, createCanvas } from '../testing'
 import { externalMediaRoutes } from './media-routes'
 import type { ExternalMediaProvider } from './media-provider'
+import { linkStore } from './store'
 
 async function setup(resolveTarget?: ExternalMediaProvider['resolveTarget']) {
   const { server } = await bootServer()
@@ -54,8 +56,8 @@ async function setup(resolveTarget?: ExternalMediaProvider['resolveTarget']) {
     }),
   )
   const call = (
-    op: 'import' | 'list' | 'replace' | 'publish',
-    rest: Record<string, string> = {},
+    op: 'import' | 'import-batch' | 'list' | 'replace' | 'publish',
+    rest: Record<string, unknown> = {},
     owner = 'local',
   ) =>
     app.request(externalMediaPath(id, op), {
@@ -69,7 +71,7 @@ async function setup(resolveTarget?: ExternalMediaProvider['resolveTarget']) {
         ...rest,
       }),
     })
-  return { call, doc, media, download, replace, publish, listMedia, server }
+  return { call, id, doc, media, download, replace, publish, listMedia, server }
 }
 
 it('按确切版本导入原生素材，重试只保留一个元素，替换时读取已认证用户的原件', async () => {
@@ -108,6 +110,66 @@ it('下载中切换选片时拒绝导入并清理暂存', async () => {
   const file = f.download.mock.calls[0]![2]
   await expect(readFile(file)).rejects.toThrow()
   expect(f.doc.size).toBe(0)
+})
+
+it('批量素材并行下载并挂到来源卡片，重试复用完好的本地文件', async () => {
+  const f = await setup()
+  const localId = createElement(f.doc, {
+    kind: 'node',
+    x: 0,
+    y: 0,
+    w: 320,
+    h: 180,
+    nodeType: 'plein/image',
+    ports: { inputs: [], outputs: [{ id: 'images', label: '图片', type: 'image' }] },
+  })
+  linkStore(f.server.db, f.id).save({
+    canvasId: f.id,
+    provider: 'jimeng-novel',
+    target: '1000',
+    localId,
+    remoteId: f.media.nodeId,
+    operationId: 'already-linked',
+    baseline: { title: f.media.title, text: '' },
+  })
+  const versions = [f.media, { ...f.media, assetId: '2002' }]
+  f.listMedia.mockResolvedValue(versions)
+  const download = f.download.getMockImplementation()!
+  let release!: () => void
+  const overlap = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  f.download.mockImplementation(async (...args) => {
+    if (f.download.mock.calls.length === 2) release()
+    await overlap
+    return download(...args)
+  })
+  const body = { items: versions.map(({ nodeId, assetId }) => ({ nodeId, assetId })) }
+  const receipt = await f.call('import-batch', body)
+  expect(receipt.status, await receipt.clone().text()).toBe(200)
+  expect(await receipt.json()).toEqual({ imported: 2, reused: 0, failures: [] })
+  expect(f.doc.size).toBe(1)
+  expect(f.doc.get(localId)?.results?.map((result) => result.port)).toEqual(['images', 'images'])
+  expect(f.listMedia).toHaveBeenCalledTimes(2)
+  expect(await (await f.call('import-batch', body)).json()).toEqual({
+    imported: 0,
+    reused: 2,
+    failures: [],
+  })
+  expect(f.download).toHaveBeenCalledTimes(2)
+})
+
+it('下载期间单个版本被替换时，批次保留其他已核验素材', async () => {
+  const f = await setup()
+  const other = { ...f.media, nodeId: '1002', assetId: '2002' }
+  f.listMedia.mockResolvedValueOnce([f.media, other]).mockResolvedValueOnce([other])
+  const response = await f.call('import-batch', { items: [f.media, other] })
+  expect(await response.json()).toMatchObject({
+    imported: 1,
+    reused: 0,
+    failures: [{ nodeId: f.media.nodeId, assetId: f.media.assetId }],
+  })
+  expect(f.doc.size).toBe(1)
 })
 
 it('拒绝伪装为媒体的内容与不匹配的校验回执', async () => {

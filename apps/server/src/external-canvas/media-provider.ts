@@ -20,6 +20,7 @@ export interface ExternalMediaProvider {
   ): Promise<PublishedMedia>
   listMedia(target: string): Promise<RemoteMedia[]>
   readMedia?(target: string, nodeId: string): Promise<RemoteMedia[]>
+  readImportMedia?(target: string, nodeIds: string[]): Promise<RemoteMedia[]>
   /** Destination is a new file inside the service-owned temporary directory. */
   download(
     target: string,

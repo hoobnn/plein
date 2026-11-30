@@ -250,9 +250,10 @@ it('直接一键导入整张画布，分批导入 201 个新增节点及其素�
       return Response.json({ imported: body.rows.length })
     }
     if (path.endsWith('/media/list')) return Response.json(media)
-    if (path.endsWith('/media/import')) {
-      assets.push(await req.json())
-      return Response.json({}, { status: 201 })
+    if (path.endsWith('/media/import-batch')) {
+      const { items, ...target } = await req.json()
+      for (const item of items) assets.push({ ...target, ...item })
+      return Response.json({ imported: items.length, reused: 0, failures: [] })
     }
     throw new Error('意外写入 ' + path)
   })
@@ -313,12 +314,18 @@ it('相关资产按节点和版本全选，可取消一份；中途失败显示�
     if (path.endsWith('/targets')) return Response.json([])
     if (path.endsWith('/preview')) return Response.json({ ...ref, rows: [conflict] })
     if (path.endsWith('/media/list')) return Response.json(items)
-    if (path.endsWith('/media/import')) {
-      const { nodeId } = await req.json()
-      if (nodeId === 'c')
-        return Response.json({ error: 'changed', message: '素材已变化' }, { status: 409 })
-      copied.push(nodeId)
-      return Response.json({}, { status: 201 })
+    if (path.endsWith('/media/import-batch')) {
+      const { items } = await req.json()
+      expect(items).toEqual([
+        { nodeId: 'a', assetId: 'v1' },
+        { nodeId: 'c', assetId: 'v1' },
+      ])
+      copied.push('a')
+      return Response.json({
+        imported: 1,
+        reused: 0,
+        failures: [{ nodeId: 'c', assetId: 'v1', message: '素材已变化' }],
+      })
     }
   })
   const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)

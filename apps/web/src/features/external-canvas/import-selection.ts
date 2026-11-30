@@ -1,6 +1,8 @@
 import {
   EXTERNAL_IMPORT_LIMIT,
+  EXTERNAL_MEDIA_BATCH_LIMIT,
   externalMediaPath,
+  type ExternalMediaBatchReceipt,
   type ExternalTarget,
   type ExternalPreview,
   type ExternalRow,
@@ -49,6 +51,8 @@ export async function importSelection(
   let nodes = 0
   let assets = 0
   let reused = 0
+  let failed = 0
+  const failures = new Set<string>()
   const source = mediaTarget(preview)
   try {
     for (let i = 0; i < rows.length; i += EXTERNAL_IMPORT_LIMIT) {
@@ -63,13 +67,24 @@ export async function importSelection(
     }
     signal.throwIfAborted()
     const items = media === 'all' ? await listMedia(canvasId, source, signal) : media
-    for (const item of items) {
+    for (let start = 0; start < items.length; start += EXTERNAL_MEDIA_BATCH_LIMIT) {
       signal.throwIfAborted()
-      report(`正在导入素材（${assets + reused}/${items.length}）…`)
-      const receipt = await transferMedia(canvasId, source, item)
-      if (receipt.status === 200) reused++
-      else assets++
+      report(`正在导入素材（${assets + reused + failed}/${items.length}）…`)
+      const receipt = await request<ExternalMediaBatchReceipt>(
+        externalMediaPath(canvasId, 'import-batch'),
+        json('POST', {
+          ...writeTarget(preview),
+          items: items
+            .slice(start, start + EXTERNAL_MEDIA_BATCH_LIMIT)
+            .map(({ nodeId, assetId }) => ({ nodeId, assetId })),
+        }),
+      )
+      assets += receipt.imported
+      reused += receipt.reused
+      failed += receipt.failures.length
+      for (const failure of receipt.failures) failures.add(failure.message)
     }
+    if (failed) throw new Error(`${failed} 份素材导入失败。${[...failures].join(' ')}`)
     return { nodes, assets, reused }
   } catch (error) {
     throw new Error(

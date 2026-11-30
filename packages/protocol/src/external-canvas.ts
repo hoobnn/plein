@@ -87,6 +87,7 @@ export interface ExternalReference {
   label: string
   usage: string
   sourceId?: string
+  mediaType?: 'text' | 'image' | 'video' | 'audio'
 }
 export interface ExternalRow {
   references?: ExternalReference[]

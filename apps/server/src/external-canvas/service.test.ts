@@ -62,6 +62,66 @@ it('拉入、双边修改、冲突选择与过期预览按同一对节点核对'
   expect(doc.get(node)?.text).toBe('本机改稿')
 })
 
+it('分批导入保留分组、卡片尺寸和有序首尾帧，不误接未确认来源', async () => {
+  const { id, doc, svc, preview, items, provider } = await fixture()
+  const shot: RemoteItem = {
+    id: 'shot',
+    kind: 'video',
+    editable: true,
+    fields: { title: '镜头', text: '走进门' },
+    layout: { x: 35, y: 25, width: 568.889, height: 320 },
+    references: [
+      { sourceId: 'end', label: '结尾', usage: 'lastFrame' },
+      { sourceId: 'start', label: '开头', usage: 'firstFrame' },
+    ],
+  }
+  items.push(
+    shot,
+    ...['start', 'end'].map((key) => ({
+      id: key,
+      kind: 'image',
+      editable: true,
+      fields: { title: key, text: '' },
+    })),
+  )
+  provider.importGroups = async () => [
+    {
+      id: 'episode',
+      title: '第一集',
+      members: ['shot'],
+      layout: { x: -40, y: 125, width: 650, height: 400 },
+    },
+  ]
+  async function importRows(...ids: string[]) {
+    const rows = (await preview()).filter((row) => ids.includes(row.remoteId ?? ''))
+    return (
+      await svc.run(id, ref, {
+        ...ref,
+        rows: rows.map(({ rowId, revision }) => ({ rowId, revision })),
+      })
+    ).applied!
+  }
+  const shotId = (await importRows('shot'))[0]!.localId
+  const element = doc.get(shotId!)!
+  expect(element).toMatchObject({ x: 35, y: 25, w: 568.889, h: 320 })
+  expect(doc.get(element.parentId!)).toMatchObject({
+    kind: 'frame',
+    name: '第一集',
+    x: -40,
+    y: 125,
+    w: 650,
+    h: 400,
+  })
+  const end = (await importRows('end'))[0]!.localId
+  expect([...doc.edges()]).toHaveLength(0)
+  const start = (await importRows('start'))[0]!.localId
+  expect([...doc.edges()].map((edge) => [edge.from[0], edge.to])).toEqual([
+    [start, [shotId, 'images']],
+    [end, [shotId, 'images']],
+  ])
+  expect(doc.get(shotId!)?.params?.mode).toBe('frames')
+})
+
 it('两侧分别改正文、标题或位置时可合并，拖动冲突按整个位置核对', async () => {
   const { id, doc, svc, preview, card } = await fixture()
   card.fields.position = { x: 0, y: 0 }

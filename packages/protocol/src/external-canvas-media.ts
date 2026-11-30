@@ -13,6 +13,19 @@ export const ExternalMediaImport = ExternalTarget.extend({
   nodeId: RemoteMedia.shape.nodeId,
   assetId: RemoteMedia.shape.assetId,
 })
+export const EXTERNAL_MEDIA_BATCH_LIMIT = 16
+export const ExternalMediaImportBatch = ExternalTarget.extend({
+  expectTarget: ExternalTarget.shape.target.optional(),
+  items: z
+    .array(ExternalMediaImport.pick({ nodeId: true, assetId: true }))
+    .min(1)
+    .max(EXTERNAL_MEDIA_BATCH_LIMIT),
+})
+export interface ExternalMediaBatchReceipt {
+  imported: number
+  reused: number
+  failures: { nodeId: string; assetId: string; message: string }[]
+}
 export const ExternalMediaReplace = ExternalMediaImport.extend({
   localAssetId: z.string().regex(/^[a-f0-9]{64}$/),
 })
@@ -21,5 +34,5 @@ export const ExternalMediaPublish = ExternalTarget.extend({
 })
 export const externalMediaPath = (
   canvasId: string,
-  action: 'list' | 'import' | 'replace' | 'publish',
+  action: 'list' | 'import' | 'import-batch' | 'replace' | 'publish',
 ) => `/api/canvases/${encodeURIComponent(canvasId)}/external/media/${action}`
