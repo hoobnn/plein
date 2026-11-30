@@ -184,11 +184,11 @@ settings:
 catalogs:
   default:
     '@hyperframes/player':
-      specifier: 0.9.97
-      version: 0.9.97
+      specifier: 0.9.101
+      version: 0.9.101
     '@hyperframes/sdk':
-      specifier: 0.9.97
-      version: 0.9.97
+      specifier: 0.9.101
+      version: 0.9.101
     '@playwright/test':
       specifier: 1.65.1
       version: 1.65.1
@@ -370,16 +370,16 @@ importers:
         version: 5.3.1
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.22)
+        version: 2.1.11(hono@4.13.23)
       '@hyperframes/player':
         specifier: 'catalog:'
-        version: 0.9.97(@types/node@26.6.11)
+        version: 0.9.101(@types/node@26.6.11)
       '@hyperframes/producer':
-        specifier: 0.9.97
-        version: 0.9.97(@types/node@26.6.11)
+        specifier: 0.9.101
+        version: 0.9.101(@types/node@26.6.11)
       '@hyperframes/sdk':
         specifier: 'catalog:'
-        version: 0.9.97(@types/node@26.6.11)
+        version: 0.9.101(@types/node@26.6.11)
       '@plein/canonical':
         specifier: workspace:*
         version: link:../../packages/canonical
@@ -420,8 +420,8 @@ importers:
         specifier: 3.15.1
         version: 3.15.1
       hono:
-        specifier: ^4.13.22
-        version: 4.13.22
+        specifier: ^4.13.23
+        version: 4.13.23
       lib0:
         specifier: ^0.2.120
         version: 0.2.120
@@ -493,8 +493,8 @@ importers:
         specifier: ^6.7.6
         version: 6.7.6
       '@codemirror/view':
-        specifier: ^6.44.0
-        version: 6.44.0
+        specifier: ^6.44.2
+        version: 6.44.2
       '@dnd-kit/core':
         specifier: 6.3.1
         version: 6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -503,10 +503,10 @@ importers:
         version: 10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       '@hyperframes/player':
         specifier: 'catalog:'
-        version: 0.9.97(@types/node@26.6.11)
+        version: 0.9.101(@types/node@26.6.11)
       '@hyperframes/sdk':
         specifier: 'catalog:'
-        version: 0.9.97(@types/node@26.6.11)
+        version: 0.9.101(@types/node@26.6.11)
       '@plein/canonical':
         specifier: workspace:*
         version: link:../../packages/canonical
@@ -544,14 +544,14 @@ importers:
         specifier: 2.5.38
         version: 2.5.38
       lucide:
-        specifier: ^1.80.0
-        version: 1.80.0
+        specifier: ^1.81.0
+        version: 1.81.0
       markdown-it:
         specifier: ^15.0.3
         version: 15.0.3
       mediabunny:
-        specifier: 1.66.4
-        version: 1.66.4
+        specifier: 1.66.5
+        version: 1.66.5
       motion:
         specifier: ^14.14.0
         version: 14.14.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -572,7 +572,7 @@ importers:
         version: 0.187.0
       y-codemirror.next:
         specifier: ^0.3.6
-        version: 0.3.6(@codemirror/state@6.7.6)(@codemirror/view@6.44.0)(yjs@13.6.33)
+        version: 0.3.6(@codemirror/state@6.7.6)(@codemirror/view@6.44.2)(yjs@13.6.33)
       y-indexeddb:
         specifier: ^9.0.12
         version: 9.0.12(yjs@13.6.33)
@@ -979,8 +979,8 @@ packages:
   '@codemirror/streamparser@6.0.0':
     resolution: {integrity: sha512-JTFPF6xrfjt0mnfGPgzcLiMwYmvIyNaoizp8BYzv8FE8KrT6GBGDZ190rtt+O7Wke3gG/MFHyiY9YGNeimof4w==}
 
-  '@codemirror/view@6.44.0':
-    resolution: {integrity: sha512-kAUekx35l9u64jW/NzdO054l80lz+ri+Z5ZFS+dMpMrCbG5pFiTz58twWcWghzBEInWno0SPaURNSCnHHvipnQ==}
+  '@codemirror/view@6.44.2':
+    resolution: {integrity: sha512-7yxTh7+iCbxIV9QCJAVlkYjWV/TCHD0zmLIaIR3NOb47YpCWwVUuFUnHwkRC3z+8cXNgeJzrCy4QtlR3fVt5kg==}
 
   '@commitlint/cli@21.2.4':
     resolution: {integrity: sha512-g3M/wrQdElqGH5vROIeL2QiYIxrzqUkhCgsDyDlWfKEyQdCt10OyMB28W2cJtpZ+VNGMvmaN923infr1hOfyrg==}
@@ -1486,31 +1486,34 @@ packages:
     peerDependencies:
       hono: ^4 || ^5.0.0-0
 
-  '@hyperframes/core@0.9.97':
-    resolution: {integrity: sha512-PK+seNtHvGOq4XpuazHr1gKspCgIv3mLox/PKKOxk3vCU8fuupiT1QpEimmAhWINK8jmnOh1KlVwMWcL5m8ISQ==}
+  '@hyperframes/core@0.9.101':
+    resolution: {integrity: sha512-X2rAfDX3oYXozW/JfNbyANqh1e9oVYHY4R+pmXlFYlw+B7xAyyaxIFmWGqOgH/D+ButX3sO3/T4Z12YaZrBzAA==}
 
-  '@hyperframes/engine@0.9.97':
-    resolution: {integrity: sha512-Jdmrbm/4+6nNaG0FvMY/57/qgeLfF0YpsYEZ14shVjYFlrdbd3IehEcdBXP0h36ps52+N7P06gAbg9D2vYTBHA==}
+  '@hyperframes/engine@0.9.101':
+    resolution: {integrity: sha512-Gcrsqluo8xrwqLT+XQcwuAFRAC+FsQ+AOYt1x55O6WNjD5jLQ9CZBH0JZZwIROebTjkqn6ZJyQsu7keib7JP6g==}
     engines: {node: '>=22'}
 
-  '@hyperframes/lint@0.9.97':
-    resolution: {integrity: sha512-xVenKOmWQRnnEmpwS1IlR3i1A7r4XYn4JZMFvpcQHzS2/MvJKmY0P1VYABAPVo/LwnU9g7RNe79ID/R1QC2Lnw==}
+  '@hyperframes/lint@0.9.101':
+    resolution: {integrity: sha512-DMvxU8WWRpt1s+BP9RNOvp3eGSFFSc5XJbRFZ01IcWRyNjos6TEkrBx+xyW+i4mIiYx8QUDm6XGaNqn611BBHA==}
 
-  '@hyperframes/parsers@0.9.97':
-    resolution: {integrity: sha512-MH9B/PHKkfLC4bkNdgTWRfTEhK/WOlXjAD2qQlEpYonVDcSgSJMgNDcAr/j6Fmw7QURlg9FxlmFPZeWTfWvqyw==}
+  '@hyperframes/parsers@0.9.101':
+    resolution: {integrity: sha512-u8HYdPEqR1/tNbfL5vO/BEiwBXDpM2QXru0pYk+qGsWM9mC/1nBd30N3n+iJdt17T61Cwms3SXzwxbt83lnymw==}
 
-  '@hyperframes/player@0.9.97':
-    resolution: {integrity: sha512-E+PP1T+N5TtnNwRFiZFLyjNqknGzbtoxRaCb4zOs9+fGUX+PdHAEDYjL/dTGtpFtBycDxR4ByusP0csb3kk9QQ==}
+  '@hyperframes/player@0.9.101':
+    resolution: {integrity: sha512-7ryvT/pL7fwF2bm/bUF1XuzXGmaY6RtVjDCXKoDJ0G2wAxyZUhH07K0Neo91rxwCLs71YWd9J6wmwJcDkbAzPg==}
 
-  '@hyperframes/producer@0.9.97':
-    resolution: {integrity: sha512-IeUnRv2UhyJQrw2O7XAulWi/q2bnNPWolgjYlSJAb1SrsTzqwtkplrqBZrgIOIvtNeS2cfa4CcfNUvFUqdauSQ==}
+  '@hyperframes/producer@0.9.101':
+    resolution: {integrity: sha512-tm568fPqfm96mQfNxsLYz26czz7U1hHn30zspAhw6dqawZgtp9si/XJMlWVGwh37f2LfJk9invyVJi9QLpDpaw==}
     engines: {node: '>=22'}
 
-  '@hyperframes/sdk@0.9.97':
-    resolution: {integrity: sha512-aD4PnyAo9mY4EXKDpmyTHZFieb7MBSA7xRdBLRdFDqJmh8L4T7mb6FeMgNAwEg4IQC/RMQCFjtL8/kCijSBbpg==}
+  '@hyperframes/sdk@0.9.101':
+    resolution: {integrity: sha512-0TBJRHwHQUISqnaI6fvxXPR/l1BhU3XX61iFdaZp6ynyCEUG4VQFwvl2jsUWGfiuokEijRxd2ksKbPUOBQOcmQ==}
 
-  '@hyperframes/studio-server@0.9.97':
-    resolution: {integrity: sha512-i56tz6wXpIfmHCGJkr9w8BRpOAwHZQZjpayqf5VEa0V7L3LXp4Vrp8t4pnQ63JsTCYcsoJLTg7cy8+oftyTAjg==}
+  '@hyperframes/share@0.9.101':
+    resolution: {integrity: sha512-0AVZOMCIlGOrMYJqQOdDEcCZcSPQe1R43Ng3sUnRBvU/Oxk8y/dt+ECYOs6PYDIRcolRjOYZdEuPRYmgIA4T/g==}
+
+  '@hyperframes/studio-server@0.9.101':
+    resolution: {integrity: sha512-5A7sJJUIqgw7hCqCd+Dgjim4mnI9rzFn4IAxbCr39ScdyGsjk2SCFJE6jdVFBKBNheqHLxN3XY2V7YQ2Ivq87Q==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -3114,6 +3117,10 @@ packages:
     resolution: {integrity: sha512-snmjEVXy+1LnwXdxhYvTMj1d9tOh4HxkA1YmoayVBeeyR2C14Pum7fcxJIm4SswYspVy866eYNwlH6xC3/VH5g==}
     engines: {node: '>=20.19.0'}
 
+  css-tree@3.2.1:
+    resolution: {integrity: sha512-X7sjQzceUhu1u7Y/ylrRZFU2FS6LRiFVp6rKLPg23y3x3c3DOKAwuXGDp+PAGjh6CSnCjYeAul8pcT8bAl+lSA==}
+    engines: {node: ^10 || ^12.20.0 || ^14.13.0 || >=15.0.0}
+
   css-what@8.0.0:
     resolution: {integrity: sha512-DH0Bqq3DNp5tdOReuNyAA+Ev4Y2GS5FMbZpeTLP6C4CDi0h5nL0BmUPChXw3o/qbHLDWHl49sbNqQVY7bMSDdw==}
     engines: {node: '>=20.19.0'}
@@ -3644,8 +3651,8 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  hono@4.13.22:
-    resolution: {integrity: sha512-wncKd5/40Pj8grx0RZ2fgNIicFEmVFwIHT5UFLTnphR8I6AQWFf9c2JoM6ZJ9g8y4pMzg3sNlCVNe0m2Yclg0Q==}
+  hono@4.13.23:
+    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
     engines: {node: '>=16.9.0'}
 
   hosted-git-info@4.1.0:
@@ -3983,8 +3990,8 @@ packages:
     resolution: {integrity: sha512-Jo6dJ04CmSjuznwJSS3pUeWmd/H0ffTlkXXgwZi+eq1UCmqQwCh+eLsYOYCwY991i2Fah4h1BEMCx4qThGbsiA==}
     engines: {node: '>=10'}
 
-  lucide@1.80.0:
-    resolution: {integrity: sha512-3tsjW2GIkBNMYHlpnOUA4bP5jAh20iRHksM92tSsCzu24BktkK103HJfOqPybqJtDgYnY5NEf6LEyBiq0N+KjA==}
+  lucide@1.81.0:
+    resolution: {integrity: sha512-qdTqSaFN1Q3+KW3FkXkr25xQzMRZdZAwjlSz2o30pUNToIUhWyYN+juYn8CCuIKLK2OSa1r4X0sPV99T9hPFBg==}
 
   lz-string@1.5.0:
     resolution: {integrity: sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ==}
@@ -4020,11 +4027,14 @@ packages:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
     engines: {node: '>= 0.4'}
 
+  mdn-data@2.27.1:
+    resolution: {integrity: sha512-9Yubnt3e8A0OKwxYSXyhLymGW4sCufcLG6VdiDdUGVkPhpqLxlvP5vl1983gQjJl3tqbrM731mjaZaP68AgosQ==}
+
   mdurl@2.1.0:
     resolution: {integrity: sha512-1+HBaOx0zi/dQWht8rNv9MYf9qqpqL/kxI0hXImU6Y547zM6Sni8BQibt7ifgMcYtQg41ao3Ivd6cnSM86inpg==}
 
-  mediabunny@1.66.4:
-    resolution: {integrity: sha512-VIPwwaVpY5mUnf9mAOJlBii4P1nHK05X8//veRjJrddn514BSOuYaMrUy1UReLMVVsm85id6eMu0z5K71Kkf+g==}
+  mediabunny@1.66.5:
+    resolution: {integrity: sha512-g2H+TdA0cKszM4ZKae9JszxWKLUpmte1Je/F9TY5Et0uO9a6k82V7HGrI3X9RT6ILFOK3Vi2nB9SjifWn5yyPw==}
 
   meshoptimizer@1.1.1:
     resolution: {integrity: sha512-oRFNWJRDA/WTrVj7NWvqa5HqE1t9MYDj2VaWirQCzCCrAd2GHrqR/sQezCxiWATPNlKTcRaPRHPJwIRoPBAp5g==}
@@ -5213,14 +5223,14 @@ snapshots:
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.0
+      '@codemirror/view': 6.44.2
       '@lezer/common': 1.5.7
 
   '@codemirror/commands@6.11.2':
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.0
+      '@codemirror/view': 6.44.2
       '@lezer/common': 1.5.7
 
   '@codemirror/lang-css@6.3.1':
@@ -5238,7 +5248,7 @@ snapshots:
       '@codemirror/lang-javascript': 6.2.5
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.0
+      '@codemirror/view': 6.44.2
       '@lezer/common': 1.5.7
       '@lezer/css': 1.3.9
       '@lezer/html': 1.3.13
@@ -5249,7 +5259,7 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@codemirror/lint': 6.9.8
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.0
+      '@codemirror/view': 6.44.2
       '@lezer/common': 1.5.7
       '@lezer/javascript': 1.5.7
 
@@ -5259,7 +5269,7 @@ snapshots:
       '@codemirror/lang-html': 6.4.12
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.0
+      '@codemirror/view': 6.44.2
       '@lezer/common': 1.5.7
       '@lezer/markdown': 1.8.2
 
@@ -5267,7 +5277,7 @@ snapshots:
     dependencies:
       '@codemirror/state': 6.7.6
       '@codemirror/streamparser': 6.0.0
-      '@codemirror/view': 6.44.0
+      '@codemirror/view': 6.44.2
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.13
@@ -5276,7 +5286,7 @@ snapshots:
   '@codemirror/lint@6.9.8':
     dependencies:
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.0
+      '@codemirror/view': 6.44.2
       crelt: 1.0.7
 
   '@codemirror/state@6.7.6':
@@ -5285,7 +5295,7 @@ snapshots:
 
   '@codemirror/streamparser@6.0.0': {}
 
-  '@codemirror/view@6.44.0':
+  '@codemirror/view@6.44.2':
     dependencies:
       '@codemirror/state': 6.7.6
       crelt: 1.0.7
@@ -5722,16 +5732,16 @@ snapshots:
 
   '@fontsource/noto-sans-sc@5.3.1': {}
 
-  '@hono/node-server@2.1.11(hono@4.13.22)':
+  '@hono/node-server@2.1.11(hono@4.13.23)':
     dependencies:
-      hono: 4.13.22
+      hono: 4.13.23
 
-  '@hyperframes/core@0.9.97(@types/node@26.6.11)':
+  '@hyperframes/core@0.9.101(@types/node@26.6.11)':
     dependencies:
       '@chenglou/pretext': 0.0.5
-      '@hyperframes/lint': 0.9.97
-      '@hyperframes/parsers': 0.9.97
-      '@hyperframes/studio-server': 0.9.97(@types/node@26.6.11)
+      '@hyperframes/lint': 0.9.101
+      '@hyperframes/parsers': 0.9.101
+      '@hyperframes/studio-server': 0.9.101(@types/node@26.6.11)
       acorn: 8.19.0
       linkedom: 0.18.15
       postcss: 8.5.33
@@ -5742,12 +5752,13 @@ snapshots:
       - '@types/node'
       - canvas
 
-  '@hyperframes/engine@0.9.97(@types/node@26.6.11)':
+  '@hyperframes/engine@0.9.101(@types/node@26.6.11)':
     dependencies:
-      '@hono/node-server': 2.1.11(hono@4.13.22)
-      '@hyperframes/core': 0.9.97(@types/node@26.6.11)
-      '@hyperframes/parsers': 0.9.97
-      hono: 4.13.22
+      '@hono/node-server': 2.1.11(hono@4.13.23)
+      '@hyperframes/core': 0.9.101(@types/node@26.6.11)
+      '@hyperframes/parsers': 0.9.101
+      '@hyperframes/share': 0.9.101
+      hono: 4.13.23
       linkedom: 0.18.15
       puppeteer: 25.19.0
       puppeteer-core: 25.19.0
@@ -5760,9 +5771,9 @@ snapshots:
       - utf-8-validate
       - yauzl
 
-  '@hyperframes/lint@0.9.97':
+  '@hyperframes/lint@0.9.101':
     dependencies:
-      '@hyperframes/parsers': 0.9.97
+      '@hyperframes/parsers': 0.9.101
       acorn: 8.19.0
       acorn-walk: 8.3.5
       htmlparser2: 10.1.0
@@ -5773,7 +5784,7 @@ snapshots:
     transitivePeerDependencies:
       - canvas
 
-  '@hyperframes/parsers@0.9.97':
+  '@hyperframes/parsers@0.9.101':
     dependencies:
       '@babel/parser': 7.29.15
       acorn: 8.19.0
@@ -5785,22 +5796,23 @@ snapshots:
     transitivePeerDependencies:
       - canvas
 
-  '@hyperframes/player@0.9.97(@types/node@26.6.11)':
+  '@hyperframes/player@0.9.101(@types/node@26.6.11)':
     dependencies:
-      '@hyperframes/core': 0.9.97(@types/node@26.6.11)
+      '@hyperframes/core': 0.9.101(@types/node@26.6.11)
     transitivePeerDependencies:
       - '@types/node'
       - canvas
 
-  '@hyperframes/producer@0.9.97(@types/node@26.6.11)':
+  '@hyperframes/producer@0.9.101(@types/node@26.6.11)':
     dependencies:
-      '@hono/node-server': 2.1.11(hono@4.13.22)
-      '@hyperframes/core': 0.9.97(@types/node@26.6.11)
-      '@hyperframes/engine': 0.9.97(@types/node@26.6.11)
-      '@hyperframes/lint': 0.9.97
-      '@hyperframes/parsers': 0.9.97
-      '@hyperframes/studio-server': 0.9.97(@types/node@26.6.11)
-      hono: 4.13.22
+      '@hono/node-server': 2.1.11(hono@4.13.23)
+      '@hyperframes/core': 0.9.101(@types/node@26.6.11)
+      '@hyperframes/engine': 0.9.101(@types/node@26.6.11)
+      '@hyperframes/lint': 0.9.101
+      '@hyperframes/parsers': 0.9.101
+      '@hyperframes/share': 0.9.101
+      '@hyperframes/studio-server': 0.9.101(@types/node@26.6.11)
+      hono: 4.13.23
       linkedom: 0.18.15
       postcss: 8.5.33
       puppeteer: 25.19.0
@@ -5813,20 +5825,32 @@ snapshots:
       - utf-8-validate
       - yauzl
 
-  '@hyperframes/sdk@0.9.97(@types/node@26.6.11)':
+  '@hyperframes/sdk@0.9.101(@types/node@26.6.11)':
     dependencies:
-      '@hyperframes/core': 0.9.97(@types/node@26.6.11)
-      '@hyperframes/parsers': 0.9.97
+      '@hyperframes/core': 0.9.101(@types/node@26.6.11)
+      '@hyperframes/parsers': 0.9.101
       linkedom: 0.18.15
     transitivePeerDependencies:
       - '@types/node'
       - canvas
 
-  '@hyperframes/studio-server@0.9.97(@types/node@26.6.11)':
+  '@hyperframes/share@0.9.101':
     dependencies:
-      '@hyperframes/core': 0.9.97(@types/node@26.6.11)
-      '@hyperframes/parsers': 0.9.97
-      hono: 4.13.22
+      '@hyperframes/parsers': 0.9.101
+      acorn: 8.19.0
+      acorn-walk: 8.3.5
+      css-tree: 3.2.1
+      ignore: 5.3.2
+      linkedom: 0.18.15
+    transitivePeerDependencies:
+      - canvas
+
+  '@hyperframes/studio-server@0.9.101(@types/node@26.6.11)':
+    dependencies:
+      '@hyperframes/core': 0.9.101(@types/node@26.6.11)
+      '@hyperframes/parsers': 0.9.101
+      '@hyperframes/share': 0.9.101
+      hono: 4.13.23
       linkedom: 0.18.15
       parse5: 8.0.1
       postcss: 8.5.33
@@ -7063,6 +7087,11 @@ snapshots:
       domutils: 4.0.2
       nth-check: 3.0.1
 
+  css-tree@3.2.1:
+    dependencies:
+      mdn-data: 2.27.1
+      source-map-js: 1.2.4
+
   css-what@8.0.0: {}
 
   cssomnom@0.1.12: {}
@@ -7608,7 +7637,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  hono@4.13.22: {}
+  hono@4.13.23: {}
 
   hosted-git-info@4.1.0:
     dependencies:
@@ -7880,7 +7909,7 @@ snapshots:
     dependencies:
       yallist: 4.0.0
 
-  lucide@1.80.0: {}
+  lucide@1.81.0: {}
 
   lz-string@1.5.0: {}
 
@@ -7946,9 +7975,11 @@ snapshots:
 
   math-intrinsics@1.1.0: {}
 
+  mdn-data@2.27.1: {}
+
   mdurl@2.1.0: {}
 
-  mediabunny@1.66.4:
+  mediabunny@1.66.5:
     dependencies:
       '@types/dom-mediacapture-transform': 0.1.12
       '@types/dom-webcodecs': 0.1.13
@@ -9036,10 +9067,10 @@ snapshots:
 
   xmlbuilder@15.1.1: {}
 
-  y-codemirror.next@0.3.6(@codemirror/state@6.7.6)(@codemirror/view@6.44.0)(yjs@13.6.33):
+  y-codemirror.next@0.3.6(@codemirror/state@6.7.6)(@codemirror/view@6.44.2)(yjs@13.6.33):
     dependencies:
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.0
+      '@codemirror/view': 6.44.2
       lib0: 0.2.120
       yjs: 13.6.33
 

@@ -24,8 +24,8 @@ catalog:
   zod: 4.6.7
   "@playwright/test": 1.65.1
   ws: ^8.23.0
-  "@hyperframes/player": 0.9.97
-  "@hyperframes/sdk": 0.9.97
+  "@hyperframes/player": 0.9.101
+  "@hyperframes/sdk": 0.9.101
   "@types/node": ^26.6.11
   "@types/ws": ^8.18.2
   fflate: ^0.8.2
