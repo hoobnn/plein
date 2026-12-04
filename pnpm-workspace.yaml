@@ -56,6 +56,10 @@ overrides:
   "@electron/universal>minimatch": 11.0.9
   # markdownlint 的数学扩展锁 katex ^0.16，原型污染可绕过 trust 限制，修复只在 0.18.2 以上
   "micromark-extension-math>katex": 0.19.1
+  # electron-builder 与 node-gyp 仍声明 tar ^7，7.x 带 PAX 解析、符号链接逃逸等 19 项漏洞，修复只在 8.0.2 以上
+  tar: 8.0.5
+  # electron-builder 的 builder-util 锁 cross-spawn 7.0.6，Windows 上的命令 / 参数注入修复在 7.1.0
+  "cross-spawn@<7.1.0": 7.1.2
 patchedDependencies:
   pixi.js@8.23.0: patches/pixi.js@8.23.0.patch
 peerDependencyRules:
