@@ -411,3 +411,22 @@ it('读取后重新编组或解组时，保持现有坐标系且要求更新预�
     ),
   ).toBe(false)
 })
+
+it('仅登记项目资源，不创建节点，拒绝其他项目的回执', async () => {
+  const source = { kind: 'image' as const, title: '剧照', path: '/tmp/frame.png' }
+  const receipt = { resourceId: op, mediaType: 'image', sourceProjectId: target }
+  cli
+    .mockResolvedValueOnce(reply(receipt))
+    .mockResolvedValueOnce(reply({ ...receipt, sourceProjectId: 'other' }))
+  expect(await jimengCanvasMedia.upload!(target, source, op)).toBe(op)
+  expect(cli).toHaveBeenCalledTimes(1)
+  expect(cli.mock.calls[0]![1].slice(0, 6)).toEqual([
+    'resource',
+    'upload',
+    '--project-id',
+    target,
+    '--resource-id',
+    op,
+  ])
+  await expect(jimengCanvasMedia.upload!(target, source, op)).rejects.toThrow('其他画布')
+})

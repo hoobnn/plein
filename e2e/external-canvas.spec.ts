@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures'
-import { newProject, waitEngine } from './canvas'
+import { addNode, elements, newProject, revealGenerator, waitEngine, waitNode } from './canvas'
 
 test('同步方向限定写入目标，相关素材可用键盘全选并显示部分选中', async ({ page }) => {
   await newProject(page)
@@ -309,3 +309,45 @@ test(
     expect(published).toEqual({ ...ref, localAssetId })
   },
 )
+
+test('生成图片后直接上传到指定短剧空间，保留项目选片', async ({ page }) => {
+  const writes: unknown[] = []
+  const target = '0/1234567890123456789'
+  await page.route('**/external/**', (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/spaces'))
+      return route.fulfill({ json: [{ id: '0', title: '个人空间', current: true }] })
+    if (path.endsWith('/projects'))
+      return route.fulfill({
+        json: route.request().postDataJSON().space === '0' ? [{ id: target, title: '第一集' }] : [],
+      })
+    if (path.endsWith('/media/receipts')) return route.fulfill({ json: [] })
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ json: { scope: 'space', teamId: '0', assetId: '801' } })
+  })
+  await newProject(page)
+  await addNode(page, '生成图片')
+  const generator = page.getByTestId('generator')
+  await generator.locator('textarea').first().fill('雪夜的站台')
+  const generate = generator.getByRole('button', { name: '生成', exact: true })
+  await revealGenerator(page, generate)
+  await generate.click()
+  const image = (await elements(page)).find((e) => e.kind === 'node')!
+  await waitNode(page, image.id)
+  const localAssetId = await page.evaluate(
+    (id) => window.__plein.engine.doc.get(id)?.results?.[0]?.value.assetId,
+    image.id,
+  )
+  expect(localAssetId).toMatch(/^[a-f0-9]{64}$/)
+  await generator.getByRole('button', { name: '上传到即梦' }).click()
+  const choose = async (name: string, value: string) => {
+    await page.getByRole('combobox', { name }).click()
+    await page.getByRole('option', { name: value }).click()
+  }
+  await choose('即梦平台', '即梦短剧')
+  await choose('短剧空间', '个人空间')
+  await choose('目标项目', '第一集')
+  await page.getByRole('button', { name: '上传到短剧空间' }).click()
+  await expect(generator.getByRole('button', { name: /上传到即梦短剧空间/ })).toBeEnabled()
+  expect(writes).toEqual([{ provider: 'jimeng-novel', target, localAssetId }])
+})

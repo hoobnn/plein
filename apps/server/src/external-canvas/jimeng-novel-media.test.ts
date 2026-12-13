@@ -145,3 +145,21 @@ describe('短剧素材', () => {
     expect(cli).toHaveBeenCalledTimes(4)
   })
 })
+
+it('短剧只传到项目所在的明确空间，不更新节点', async () => {
+  const source = { kind: 'image' as const, title: '剧照', path: '/tmp/frame.png' }
+  const upload = (id: string) => jimengNovelMedia.upload!(id, source, 'op')
+  await expect(upload(target)).rejects.toThrow('空间')
+  cli.mockResolvedValueOnce(reply({ items: [] }, '0'))
+  await expect(upload('0/' + target)).rejects.toThrow('不在')
+  cli
+    .mockResolvedValueOnce(reply({ items: [{ projectId: target, name: '验收' }] }, '0'))
+    .mockResolvedValueOnce(reply({ assetId: '300', type: 'image', status: 'ready' }, '0'))
+  expect(await upload('0/' + target)).toBe('300')
+  expect(cli.mock.calls.map(([, args]) => args.slice(0, 2))).toEqual([
+    ['canvas', 'list'],
+    ['canvas', 'list'],
+    ['resource', 'upload'],
+  ])
+  expect(cli.mock.calls[2]![1]).toContain('0')
+})

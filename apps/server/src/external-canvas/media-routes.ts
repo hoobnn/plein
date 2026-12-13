@@ -11,6 +11,7 @@ import {
   type ExternalTarget as Target,
   ExternalMediaReplace,
   ExternalMediaPublish,
+  ExternalMediaLookup,
   ExternalTarget,
   type ExternalPlatform,
   type RemoteMedia,
@@ -24,7 +25,7 @@ import type { AssetStore } from '../assets/store'
 import { ownsCanvas } from '../storage/canvases'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
-import { mediaExportStore } from './media-export-store'
+import { mediaExportStore, uploadReceipt, uploadReceipts } from './media-export-store'
 import { canonicalTarget } from './targets'
 import { ProjectQueue } from './project-queue'
 import { jimengCanvasMedia } from './jimeng-canvas-media'
@@ -276,50 +277,77 @@ export function externalMediaRoutes(
     })
     return c.json(ref.data.includeTarget ? result : result.items)
   })
-  app.post(`${base}/publish`, async (c) => {
-    const req = await parseJsonBody(c.req, ExternalMediaPublish)
-    if (!req.success)
-      return c.json({ error: 'invalid', message: '请选择要导出的 Plein 素材。' }, 400)
-    const ref = canonicalTarget(req.data)
-    const provider = providers[ref.provider]
-    const publish = provider?.publish
-    if (!provider || !publish)
-      return c.json({ error: 'unsupported', message: '此平台未提供素材发布接口。' }, 422)
-    const canvas = c.req.param('canvas'),
-      owner = c.var.principal.id
-    return queue.run(ref, async () => {
-      const target = (await provider.resolveTarget?.(ref.target)) ?? ref.target
-      return await assets.activity.run(async () => {
-        const dir = await assets.tempDir('external-export-')
-        try {
-          const source = await localSource(assets, owner, req.data.localAssetId, dir, maxSize)
-          if (
-            !ownsCanvas(db, owner, canvas) ||
-            rooms.wasDropped(canvas) ||
-            rooms.withDoc(canvas, (doc) => doc.readOnly)
-          )
-            throw new SelectionChanged('Plein 画布已变更，请刷新。')
-          const store = mediaExportStore(db, {
-            ...ref,
-            target,
-            canvasId: canvas,
-            localAssetId: req.data.localAssetId,
-          })
-          const intent = store.begin()
-          const result = await publish(target, source, intent.operationId, !!intent.remoteNodeId)
-          if (
-            intent.remoteNodeId &&
-            (intent.remoteNodeId !== result.nodeId || intent.remoteAssetId !== result.assetId)
-          )
-            throw new SelectionChanged('已验证的发布身份发生变化，请核对即梦项目。')
-          store.confirm(intent.operationId, result)
-          return c.json(result)
-        } finally {
-          await rm(dir, { recursive: true, force: true })
-        }
+  app.post(`${base}/receipts`, async (c) => {
+    const req = await parseJsonBody(c.req, ExternalMediaLookup)
+    if (!req.success) return c.json({ error: 'invalid', message: '素材 ID 无效。' }, 400)
+    return c.json(uploadReceipts(db, c.req.param('canvas'), req.data.localAssetId))
+  })
+  for (const action of ['upload', 'publish'] as const)
+    app.post(`${base}/${action}`, async (c) => {
+      const req = await parseJsonBody(c.req, ExternalMediaPublish)
+      if (!req.success)
+        return c.json({ error: 'invalid', message: '请选择要导出的 Plein 素材。' }, 400)
+      const ref = canonicalTarget(req.data)
+      const provider = providers[ref.provider]
+      const publish = provider?.publish
+      const upload = provider?.upload
+      if (action === 'upload' && ref.provider === 'jimeng-novel' && !ref.target.includes('/'))
+        return c.json({ error: 'invalid', message: '请先确认短剧空间及项目。' }, 400)
+      if (!provider || !(action === 'upload' ? upload : publish))
+        return c.json({ error: 'unsupported', message: '此平台未提供素材发布接口。' }, 422)
+      const canvas = c.req.param('canvas'),
+        owner = c.var.principal.id
+      return queue.run(ref, async () => {
+        const target = (await provider.resolveTarget?.(ref.target)) ?? ref.target
+        if (action === 'upload' && target !== ref.target)
+          throw new SelectionChanged('目标项目或空间已变化，请重新选择。')
+        return await assets.activity.run(async () => {
+          const dir = await assets.tempDir('external-export-')
+          try {
+            const source = await localSource(
+              assets,
+              owner,
+              req.data.localAssetId,
+              dir,
+              ref.provider === 'jimeng-novel' ? Math.min(maxSize, 128 * 1024 * 1024) : maxSize,
+            )
+            if (
+              !ownsCanvas(db, owner, canvas) ||
+              rooms.wasDropped(canvas) ||
+              rooms.withDoc(canvas, (doc) => doc.readOnly)
+            )
+              throw new SelectionChanged('Plein 画布已变更，请刷新。')
+            const store = mediaExportStore(db, {
+              ...ref,
+              target,
+              canvasId: canvas,
+              localAssetId: req.data.localAssetId,
+            })
+            const intent = store.begin()
+            if (action === 'upload' && upload) {
+              const assetId = await upload(target, source, intent.operationId)
+              if (intent.remoteAssetId && intent.remoteAssetId !== assetId)
+                throw new SelectionChanged('上传资源身份已变化，请核对即梦素材。')
+              store.recordUpload(intent.operationId, assetId)
+              return c.json(
+                uploadReceipt({ provider: ref.provider, target }, assetId, intent.remoteNodeId),
+              )
+            }
+            if (!publish) throw new Error('此平台未提供素材发布接口。')
+            const result = await publish(target, source, intent.operationId, !!intent.remoteNodeId)
+            if (
+              intent.remoteNodeId &&
+              (intent.remoteNodeId !== result.nodeId || intent.remoteAssetId !== result.assetId)
+            )
+              throw new SelectionChanged('已验证的发布身份发生变化，请核对即梦项目。')
+            store.confirm(intent.operationId, result)
+            return c.json(result)
+          } finally {
+            await rm(dir, { recursive: true, force: true })
+          }
+        })
       })
     })
-  })
   function sourceLinks(canvas: string, ref: Target, target: string) {
     const store = linkStore(db, canvas)
     const links = new Map<string, string>()

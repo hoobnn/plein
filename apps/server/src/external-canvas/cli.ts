@@ -69,7 +69,7 @@ export function runCli(binary: string, args: string[]): Promise<string> {
       args,
       {
         env: { ...process.env, PATH: path },
-        timeout: 60_000,
+        timeout: args[0] === 'resource' && args[1] === 'upload' ? 180_000 : 60_000,
         maxBuffer: 16 * 1024 * 1024,
         windowsHide: true,
       },

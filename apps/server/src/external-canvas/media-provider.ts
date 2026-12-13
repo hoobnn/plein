@@ -12,6 +12,7 @@ export interface PublishedMedia {
 }
 export interface ExternalMediaProvider {
   resolveTarget?(target: string): Promise<string>
+  upload?(target: string, source: PublishSource, operationId: string): Promise<string>
   publish?(
     target: string,
     source: PublishSource,

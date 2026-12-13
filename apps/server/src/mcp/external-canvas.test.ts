@@ -133,9 +133,16 @@ it('只读令牌可从两个 CLI 的可见空间和项目浏览；不发起登�
       .map((t) => t.name)
       .sort(),
   ).toEqual(
-    ['media_list', 'preview', 'projects', 'read_row', 'spaces', 'status', 'targets'].map(
-      (n) => 'external_canvas_' + n,
-    ),
+    [
+      'media_list',
+      'media_receipts',
+      'preview',
+      'projects',
+      'read_row',
+      'spaces',
+      'status',
+      'targets',
+    ].map((n) => 'external_canvas_' + n),
   )
   expect(tools.find((t) => t.name === 'external_canvas_preview')?.annotations.openWorldHint).toBe(
     true,
@@ -375,6 +382,33 @@ it('所选媒体必须保持目标空间和资产版本；导入、替换、发�
     assetId: '222',
   })
   const exp = { ...canvas, localAssetId: imported.assetId }
+  const upload = vi
+    .spyOn(jimengCanvasMedia, 'upload')
+    .mockImplementation(async (_target, _source, op) => op)
+  expect((await f.call('media_upload', exp)).data().status).toBe('needs_approval')
+  expect(upload).not.toHaveBeenCalled()
+  const first = (await f.call('media_upload', { ...exp, confirm: true })).data()
+  expect(first).toEqual({
+    ...canvas,
+    scope: 'project',
+    resourceId: upload.mock.calls[0]![2],
+    sourceProjectId: canvas.target,
+  })
+  expect((await f.call('media_upload', { ...exp, confirm: true })).data()).toEqual(first)
+  const spaceUpload = vi.spyOn(jimengNovelMedia, 'upload').mockResolvedValue('1234')
+  const short = { ...exp, ...novel, confirm: true }
+  expect((await f.call('media_upload', { ...short, target: '1000' })).result.isError).toBe(true)
+  expect(spaceUpload).not.toHaveBeenCalled()
+  expect((await f.call('media_upload', short)).data()).toEqual({
+    ...novel,
+    scope: 'space',
+    teamId: '7',
+    assetId: '1234',
+  })
+  expect((await f.call('media_receipts', { localAssetId: exp.localAssetId })).data().items).toEqual(
+    [first, { ...novel, scope: 'space', teamId: '7', assetId: '1234' }],
+  )
+  expect(replace).toHaveBeenCalledTimes(1)
   expect((await f.call('media_publish', exp)).data().status).toBe('needs_approval')
   expect(publish).not.toHaveBeenCalled()
   expect((await f.call('media_publish', { ...exp, confirm: true })).data()).toEqual({

@@ -27,6 +27,7 @@ import { useCatalog } from '../../stores/catalog'
 import { withShortcut } from '../../ui/keys'
 import { mediaOf } from '../../canvas/grid'
 import { ResultActions } from '../../shell/ResultBar'
+import { UploadMedia } from '../external-canvas/UploadMedia'
 import { AssetDownloadButton } from '../../shell/AssetDownloadButton'
 import { type ObjectSchema, SchemaForm } from '../../ui/SchemaForm'
 import { InputPreview, issueText, useInputPreview } from './InputPreview'
@@ -462,6 +463,13 @@ export function GeneratorPanel({
     </>
   ) : result ? (
     <>
+      {audio && audio.value.type === 'audio' && !engine.doc.readOnly && (
+        <UploadMedia
+          assetId={audio.value.assetId}
+          name={el.name ?? node.title}
+          className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+        />
+      )}
       {audio && audio.value.type === 'audio' && (
         <AssetDownloadButton
           engine={engine}

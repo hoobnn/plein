@@ -32,7 +32,18 @@ export const ExternalMediaReplace = ExternalMediaImport.extend({
 export const ExternalMediaPublish = ExternalTarget.extend({
   localAssetId: ExternalMediaReplace.shape.localAssetId,
 })
+export const ExternalMediaLookup = ExternalMediaPublish.pick({ localAssetId: true })
+export type ExternalMediaReceipt =
+  | {
+      provider: 'jimeng-canvas'
+      target: string
+      scope: 'project'
+      resourceId: string
+      sourceProjectId: string
+      nodeId?: string
+    }
+  | { provider: 'jimeng-novel'; target: string; scope: 'space'; teamId: string; assetId: string }
 export const externalMediaPath = (
   canvasId: string,
-  action: 'list' | 'import' | 'import-batch' | 'replace' | 'publish',
+  action: 'list' | 'import' | 'import-batch' | 'replace' | 'publish' | 'upload' | 'receipts',
 ) => `/api/canvases/${encodeURIComponent(canvasId)}/external/media/${action}`

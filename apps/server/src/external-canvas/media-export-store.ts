@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
-import type { ExternalPlatform } from '@plein/protocol'
+import type { ExternalPlatform, ExternalMediaReceipt, ExternalTarget } from '@plein/protocol'
 import type { DB } from '../storage/db'
 import { externalMediaExports as table } from '../storage/schema'
+import { parseNovelTarget } from './targets'
 import type { PublishedMedia } from './media-provider'
 
 export function mediaExportStore(
@@ -23,6 +24,14 @@ export function mediaExportStore(
         .run()
       return db.select().from(table).where(where).get()!
     },
+    recordUpload(operationId: string, assetId: string) {
+      const updated = db
+        .update(table)
+        .set({ remoteAssetId: assetId })
+        .where(and(where, eq(table.operationId, operationId)))
+        .run()
+      if (updated.changes !== 1) throw new Error('素材上传记录已变化，请刷新核对。')
+    },
     confirm(operationId: string, result: PublishedMedia) {
       const updated = db
         .update(table)
@@ -32,4 +41,37 @@ export function mediaExportStore(
       if (updated.changes !== 1) throw new Error('素材导出记录已变化，请刷新核对。')
     },
   }
+}
+
+export function uploadReceipt(
+  { provider, target }: ExternalTarget,
+  assetId: string,
+  nodeId?: string | null,
+): ExternalMediaReceipt {
+  if (provider === 'jimeng-canvas')
+    return {
+      provider,
+      target,
+      scope: 'project',
+      resourceId: assetId,
+      sourceProjectId: target,
+      ...(nodeId ? { nodeId } : {}),
+    }
+  const { teamId } = parseNovelTarget(target)
+  if (!teamId) throw new Error('短剧上传记录缺少空间。')
+  return { provider, target, scope: 'space', teamId, assetId }
+}
+
+export function uploadReceipts(db: DB, canvasId: string, localAssetId: string) {
+  return db
+    .select()
+    .from(table)
+    .where(and(eq(table.canvasId, canvasId), eq(table.localAssetId, localAssetId)))
+    .orderBy(table.provider, table.target)
+    .all()
+    .flatMap(({ provider, target, remoteAssetId, remoteNodeId }) =>
+      remoteAssetId && (provider === 'jimeng-canvas' || provider === 'jimeng-novel')
+        ? [uploadReceipt({ provider, target }, remoteAssetId, remoteNodeId)]
+        : [],
+    )
 }

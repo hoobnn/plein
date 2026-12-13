@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import type { ExternalMediaProvider, RemoteMedia } from './media-provider'
+import type { ExternalMediaProvider, PublishSource, RemoteMedia } from './media-provider'
 import {
   call,
   checkProject,
@@ -59,7 +59,36 @@ function mediaChoices(nodes: DraftNode[]) {
   return result
 }
 
+async function upload(target: string, source: PublishSource, operationId: string) {
+  checkTarget(target)
+  const uploaded = z
+    .object({ resourceId, mediaType: z.string(), sourceProjectId: z.string().optional() })
+    .parse(
+      await call([
+        'resource',
+        'upload',
+        '--project-id',
+        target,
+        '--resource-id',
+        operationId,
+        '--file',
+        source.path,
+        '--type',
+        source.kind,
+        '--name',
+        source.title,
+        '--import-kind',
+        'local_upload',
+      ]),
+    )
+  checkProject(uploaded.sourceProjectId, target)
+  if (uploaded.resourceId !== operationId || uploaded.mediaType.toLowerCase() !== source.kind)
+    throw new Error('上传回执与发出的资源身份不一致，请核对远端素材。')
+  return uploaded.resourceId
+}
+
 export const jimengCanvasMedia: ExternalMediaProvider = {
+  upload,
   async publish(target, source, operationId, completed) {
     checkTarget(target)
     const expected = { nodeId: jimengCreateNodeId(operationId), assetId: operationId }
@@ -84,32 +113,7 @@ export const jimengCanvasMedia: ExternalMediaProvider = {
     const existing = await findNodeById(target, expected.nodeId)
     if (existing) return verify(existing)
     if (completed) throw new Error('此前导出的即梦节点已移除，请核对目标画布。')
-    const uploaded = z
-      .object({ resourceId, mediaType: z.string(), sourceProjectId: z.string().optional() })
-      .parse(
-        await call([
-          'resource',
-          'upload',
-          '--project-id',
-          target,
-          '--resource-id',
-          expected.assetId,
-          '--file',
-          source.path,
-          '--type',
-          source.kind,
-          '--name',
-          source.title,
-          '--import-kind',
-          'local_upload',
-        ]),
-      )
-    checkProject(uploaded.sourceProjectId, target)
-    if (
-      uploaded.resourceId !== expected.assetId ||
-      uploaded.mediaType.toLowerCase() !== source.kind
-    )
-      throw new Error('上传回执与发出的资源身份不一致，请核对远端素材。')
+    await upload(target, source, operationId)
     const result = mutationSchema.parse(
       await call([
         'node',

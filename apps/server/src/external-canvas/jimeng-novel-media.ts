@@ -22,6 +22,23 @@ const currentMedia = z.object({
   state: z.object({ selectedAssetId: nodeId, status: z.string().nullish() }),
 })
 
+async function uploadToSpace(
+  target: string,
+  team: string | undefined,
+  source: string,
+  kind: RemoteMedia['kind'],
+) {
+  if (team === undefined) throw new Error('无法确认项目所属即梦空间，未上传素材')
+  const { projectId } = parseNovelTarget(target)
+  if (!(await projectsInSpace(team)).some((p) => p.id === projectId))
+    throw new Error('目标短剧不在当前确认的空间内，未上传素材')
+  const asset = z
+    .object({ assetId: nodeId, type: mediaKind, status: z.literal('ready') })
+    .parse(await command(undefined, ['resource', 'upload', '--file', source, '--wait', '30'], team))
+  if (asset.type !== kind) throw new Error('上传后的素材类型与原文件不同')
+  return asset
+}
+
 // Only caller-owned files resolved by the Plein asset store can reach this server-side API.
 async function replaceMedia(target: string, media: RemoteMedia, source: string): Promise<string> {
   if (!isAbsolute(source)) throw new Error('需要服务端素材文件的绝对路径')
@@ -40,15 +57,8 @@ async function replaceMedia(target: string, media: RemoteMedia, source: string):
   }
   assertCurrent(anchor.data)
   const team = anchor.confirmedTeam
-  if (team === undefined) throw new Error('无法确认项目所属即梦空间，未上传素材')
-  const { projectId } = parseNovelTarget(target)
-  if (!(await projectsInSpace(team)).some((p) => p.id === projectId))
-    throw new Error('目标短剧不在当前确认的空间内，未上传素材')
-  const scoped = team + '/' + projectId
-  const asset = z
-    .object({ assetId: nodeId, type: mediaKind, status: z.literal('ready') })
-    .parse(await command(undefined, ['resource', 'upload', '--file', source, '--wait', '30'], team))
-  if (asset.type !== media.kind) throw new Error('上传后的素材类型与原节点不同')
+  const asset = await uploadToSpace(target, team, source, media.kind)
+  const scoped = team + '/' + parseNovelTarget(target).projectId
   assertCurrent(await command(scoped, args))
   const result = currentMedia.parse(
     await save(scoped, ['node', 'update', '--node-id', id], { assetId: asset.assetId }),
@@ -95,6 +105,15 @@ async function selectedMedia(
 
 export const jimengNovelMedia: ExternalMediaProvider = {
   resolveTarget: resolveNovelTarget,
+  async upload(target, source) {
+    const asset = await uploadToSpace(
+      target,
+      parseNovelTarget(target).teamId,
+      source.path,
+      source.kind,
+    )
+    return asset.assetId
+  },
   async listMedia(target) {
     const { cards, team } = await listCards(target)
     return selectedMedia(target, cards, team)

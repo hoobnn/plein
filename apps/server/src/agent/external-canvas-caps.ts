@@ -5,6 +5,8 @@ import {
   ExternalAuthRequest,
   ExternalMediaImport,
   ExternalMediaPublish,
+  ExternalMediaLookup,
+  type ExternalMediaReceipt,
   ExternalMediaReplace,
   ExternalProjectsRequest,
   ExternalPullNew,
@@ -66,7 +68,8 @@ function media<T>(ctx: ServerContext, op: MediaOperation, body: unknown) {
     ctx,
     {
       path: externalMediaPath(ctx.env.canvasId, op),
-      pathname: /^\/api\/canvases\/[^/]+\/external\/media\/(?:list|import|replace|publish)$/,
+      pathname:
+        /^\/api\/canvases\/[^/]+\/external\/media\/(?:list|import|replace|publish|upload|receipts)$/,
       method: 'POST',
       body,
     },
@@ -322,6 +325,32 @@ const mediaReplace = cap({
   }),
   run: (ctx, a) => media(ctx, 'replace', { ...a, target: fixedTarget(a) }),
 })
+const mediaReceipts = cap({
+  where: 'server',
+  group: 'project',
+  name: 'external_canvas_media_receipts',
+  title: '查询即梦上传记录',
+  effect: 'read',
+  description:
+    '按 get_canvas 或 search_media 取得的 localAssetId 查询当前 Plein 画布已确认的上传和发布回执。可复用资源 ID，无需重新上传。记录不代表远端仍然可用。',
+  input: ExternalMediaLookup.extend(pageInput),
+  run: async (ctx, a) =>
+    page(await media<ExternalMediaReceipt[]>(ctx, 'receipts', { localAssetId: a.localAssetId }), a),
+})
+const mediaUpload = cap({
+  ...remote,
+  name: 'external_canvas_media_upload',
+  title: '上传素材到即梦',
+  effect: 'destructive',
+  description:
+    '仅上传 Plein 图片、视频或音频原件。localAssetId 取用户指定候选的 assetId，target 用 external_canvas_projects 返回的项目 ID。全能画布返回项目资源 resourceId 和 sourceProjectId，短剧须传空间 ID/项目 ID，只上传至该空间，返回 teamId 和 assetId。不建节点、不换片、不生成。要放到全能画布上请用 external_canvas_media_publish。',
+  input: ExternalMediaPublish,
+  approval: (a) => ({
+    reason: `将 Plein 素材 ${a.localAssetId} 上传到${a.provider === 'jimeng-canvas' ? '全能画布项目' : '短剧项目所属空间'} ${a.target}，不修改节点`,
+    ids: [],
+  }),
+  run: (ctx, a) => media(ctx, 'upload', { ...a, target: fixedTarget(a) }),
+})
 const mediaPublish = cap({
   ...remote,
   name: 'external_canvas_media_publish',
@@ -349,5 +378,7 @@ export const externalCanvasCapabilities = [
   mediaList,
   mediaImport,
   mediaReplace,
+  mediaReceipts,
+  mediaUpload,
   mediaPublish,
 ]

@@ -34,6 +34,7 @@ import { SourceRestoreButton } from '../features/motion/SourceRestoreButton'
 import { resultActionMedia, type ResultActionMedia } from './resultActionMedia'
 import { LibraryAdd } from '../features/library/LibraryAdd'
 import { MediaTools } from './MediaTools'
+import { UploadMedia } from '../features/external-canvas/UploadMedia'
 import { AssetDownloadButton } from './AssetDownloadButton'
 import { requestElementRename } from '../canvas/rename'
 
@@ -392,6 +393,9 @@ export function ResultActions({
       {!stage && remote && <LibraryAdd media={[resultActionMedia(el, media)]} variant={variant} />}
       {!stage && (remote || (image && (imageNode || videoNode)) || continueNode || editNode) && (
         <span aria-hidden="true" className="ui-bar-sep" />
+      )}
+      {!stage && remote && !engine.doc.readOnly && (
+        <UploadMedia assetId={media.assetId} name={name} className={icon} />
       )}
       <AssetDownloadButton
         engine={engine}
