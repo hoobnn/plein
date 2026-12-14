@@ -371,7 +371,7 @@ test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
       await expect(tasks).toHaveCount(0)
       await expect(input).toHaveValue('切换面板时保留这份草稿')
       await expect.poll(right).toBe(412)
-      await page.getByRole('button', { name: '收起助手', exact: true }).click()
+      await assistant.getByRole('button', { name: '关闭', exact: true }).click()
       await expect.poll(right).toBe(0)
       await openTasks.click()
       await page.setViewportSize({ width: 900, height: 900 })

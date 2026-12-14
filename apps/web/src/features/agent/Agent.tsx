@@ -219,9 +219,12 @@ export function AgentDock() {
   const trigger = useRef<HTMLButtonElement>(null)
   const close = useCallback(() => {
     toggle(false)
-    const target =
-      trigger.current ?? document.querySelector<HTMLButtonElement>('[data-agent-trigger]')
-    target?.focus()
+    // 面板打开时画布右下角的小满按钮不渲染，等它重新挂上再还焦点
+    requestAnimationFrame(() => {
+      const target =
+        trigger.current ?? document.querySelector<HTMLButtonElement>('[data-agent-trigger]')
+      target?.focus()
+    })
   }, [toggle])
   const canvasId = route.name === 'canvas' ? route.id : null
   const engine = useCanvas((s) => s.engine)
@@ -274,7 +277,7 @@ export function AgentDock() {
       for (const off of offs) off()
       window.removeEventListener('resize', sync)
     }
-  }, [engine, ready])
+  }, [engine, ready, open])
 
   // Esc 关闭面板（输入框里的 Esc 也算）
   useEffect(() => {
@@ -294,16 +297,23 @@ export function AgentDock() {
   return (
     <>
       <AnimatePresence>
-        {open && <AgentPanel canvasId={canvasId} onClose={close} bottom={mascotBottom + 76} />}
+        {open && (
+          <AgentPanel
+            canvasId={canvasId}
+            onClose={close}
+            bottom={canvasId ? Math.max(mascotBottom, 12) : 12}
+          />
+        )}
       </AnimatePresence>
-      {route.name !== 'home' && (
+      {/* 面板打开时贴底，不再给小满留位置；收起用面板右上角的关闭按钮 */}
+      {route.name !== 'home' && !open && (
         <button
           ref={trigger}
           type="button"
           onClick={() => toggle()}
-          aria-label={open ? '收起助手' : '打开助手'}
-          aria-expanded={open}
-          title={open ? undefined : '小满：帮你搭画布、批量出分镜'}
+          aria-label="打开助手"
+          aria-expanded={false}
+          title="小满：帮你搭画布、批量出分镜"
           style={{ bottom: mascotBottom }}
           className="plein-mascot-btn pointer-events-auto fixed right-3 z-30 rounded-full"
         >

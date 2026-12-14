@@ -213,7 +213,7 @@ test('窄屏助手避让可点击，长会话原生翻页不穿透画布', { tag
   await expect(sidebar).toHaveAttribute('aria-hidden', 'true')
   await expect(sidebar).toHaveAttribute('inert', '')
   expect(await page.evaluate(() => localStorage.getItem('plein:sidebar'))).not.toBe('closed')
-  await input.fill('历史讨论：' + '先核对角色与节奏，再讨论后续安排。'.repeat(80))
+  await input.fill('历史讨论：' + '先核对角色与节奏，再讨论后续安排。'.repeat(120))
   await panel.getByRole('button', { name: '发送', exact: true }).click()
   await expect(panel.getByText(/【mock】看过画布了/)).toBeVisible()
   await input.fill('缩放期间保留的草稿')
@@ -229,7 +229,7 @@ test('窄屏助手避让可点击，长会话原生翻页不穿透画布', { tag
       )
       .toBe(width >= 900 ? 412 : 0)
     for (const button of [
-      page.getByRole('button', { name: '收起助手', exact: true }),
+      panel.getByRole('button', { name: '关闭', exact: true }),
       panel.getByRole('button', { name: '发送', exact: true }),
     ]) {
       await expect
@@ -279,7 +279,7 @@ test('窄屏助手避让可点击，长会话原生翻页不穿透画布', { tag
   await expect
     .poll(() => transcript.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
     .toBeLessThan(2)
-  await page.getByRole('button', { name: '收起助手', exact: true }).click()
+  await panel.getByRole('button', { name: '关闭', exact: true }).click()
   await expect
     .poll(() =>
       page.evaluate(
