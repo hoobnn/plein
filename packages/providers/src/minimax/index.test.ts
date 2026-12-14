@@ -76,36 +76,39 @@ describe('MiniMax 官方 HTTP 契约', () => {
       usage: { inputTokens: 4, outputTokens: 6 },
     })
   })
-  it('M3.1 Flash 按官方多模态能力接受图片输入', async () => {
-    const { ctx, body } = setup([{ choices: [{ message: { content: '一只猫' } }] }])
-    const result = await minimaxProvider.submit(
-      {
-        capability: 'text.chat',
-        model: 'MiniMax-M3.1-Flash',
-        input: {
-          messages: [
-            {
-              role: 'user',
-              content: [
-                { type: 'text', text: '描述图片' },
-                { type: 'image', image: frame },
-              ],
-            },
-          ],
+  it.each(['MiniMax-M3.1-Flash', 'MiniMax-M4'])(
+    '%s 按官方多模态能力接受图片输入',
+    async (model) => {
+      const { ctx, body } = setup([{ choices: [{ message: { content: '一只猫' } }] }])
+      const result = await minimaxProvider.submit(
+        {
+          capability: 'text.chat',
+          model,
+          input: {
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: '描述图片' },
+                  { type: 'image', image: frame },
+                ],
+              },
+            ],
+          },
         },
-      },
-      ctx,
-    )
+        ctx,
+      )
 
-    expect(body().messages[0].content).toEqual([
-      { type: 'text', text: '描述图片' },
-      { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } },
-    ])
-    expect(result).toMatchObject({
-      state: 'succeeded',
-      outputs: [{ type: 'text', text: '一只猫' }],
-    })
-  })
+      expect(body().messages[0].content).toEqual([
+        { type: 'text', text: '描述图片' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } },
+      ])
+      expect(result).toMatchObject({
+        state: 'succeeded',
+        outputs: [{ type: 'text', text: '一只猫' }],
+      })
+    },
+  )
 
   it('能看图的对话模型在目录里声明 vision，声明范围与适配器一致', () => {
     const visionModels = minimaxProvider.models
@@ -116,7 +119,7 @@ describe('MiniMax 官方 HTTP 契约', () => {
     // 纯文本模型不声明 vision
     expect(visionModels).not.toContain('MiniMax-M2.7')
     // 声明范围与 CHAT_IMAGE_MODELS 一致：适配器放行的图，目录也得放行
-    expect(visionModels.sort()).toEqual(['MiniMax-M3', 'MiniMax-M3.1-Flash'])
+    expect(visionModels.sort()).toEqual(['MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M4'])
   })
 
   it('M2.7 保留迁移标记并拒绝图片，在计费请求前失败', async () => {
@@ -137,7 +140,7 @@ describe('MiniMax 官方 HTTP 契约', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
   it('对话模型声明可交回经本地 Schema 校验的 JSON', () => {
-    for (const id of ['MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M2.7'])
+    for (const id of ['MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M2.7'])
       expect(minimaxProvider.models.find((model) => model.id === id)?.features).toContain(
         'structured',
       )
