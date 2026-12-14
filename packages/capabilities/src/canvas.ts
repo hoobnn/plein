@@ -19,7 +19,8 @@ import { renameElement } from './rename'
 import { link, need, placeNew } from './place'
 import { nodeElementOf } from './story/nodes'
 import { writeStoryboardShots } from './story/storyboard'
-import { summarize } from './summary'
+import { bounded, fitsPage } from './read-view'
+import { clip, summarize } from './summary'
 
 /** 画布读写能力：只依赖文档和节点目录，前后端共用 */
 
@@ -68,7 +69,7 @@ export const findElements = defineCapability({
   name: 'find_elements',
   title: '查找元素',
   description:
-    '按名称、正文、提示词关键字或类型查找元素，返回精简摘要。画布很大时用它代替 get_canvas。',
+    '按名称、正文、提示词关键字或类型查找元素，返回精简摘要。画布很大时用它代替 get_canvas。frame_id 只在某个分组里找；detail=brief 只给 id、名称、类型、所属分组、位置、运行状态和 120 字预览，适合先定位再用 get_element 读详情。结果按大小分页：有 next_offset 时带上它续读。',
   group: 'read',
   where: 'doc',
   effect: 'read',
@@ -76,21 +77,54 @@ export const findElements = defineCapability({
     query: z.string().max(200).optional().describe('关键字，匹配名称、Markdown 正文和文本参数'),
     kind: z.string().optional().describe('元素类型：node、image、video、audio、markdown、frame'),
     node_type: z.string().optional().describe('节点类型，如 plein/image'),
+    frame_id: z.string().optional().describe('只在这个分组（含嵌套分组）里查找'),
+    detail: z.enum(['summary', 'brief']).default('summary'),
+    offset: z.number().int().min(0).default(0),
     limit: z.number().int().min(1).max(100).default(30),
   }),
   run: (ctx, a) =>
     ctx.withDoc((doc) => {
       const q = a.query?.trim().toLowerCase()
       const text = (v: unknown) => typeof v === 'string' && v.toLowerCase().includes(q!)
-      const hits = [...doc.elements()].filter((el) => {
+      const scope = a.frame_id
+        ? (need(doc, a.frame_id), doc.descendants(a.frame_id))
+        : doc.elements()
+      const hits = [...scope].filter((el) => {
         if (a.kind && el.kind !== a.kind) return false
         if (a.node_type && el.nodeType !== a.node_type) return false
         if (!q) return true
         return text(el.name) || text(el.text) || Object.values(el.params ?? {}).some(text)
       })
+      const brief = (el: (typeof hits)[number]) => {
+        const s = summarize(doc, el, false)
+        const prompt = el.params?.prompt
+        const body =
+          typeof el.text === 'string' ? el.text : typeof prompt === 'string' ? prompt : undefined
+        return {
+          id: s.id,
+          kind: s.kind,
+          ...(s.name ? { name: s.name } : {}),
+          ...(s.type ? { type: s.type } : {}),
+          ...(s.parent ? { parent: s.parent } : {}),
+          rect: s.rect,
+          ...(s.run ? { run: s.run } : {}),
+          ...(s.current_result ? { current_result: s.current_result } : {}),
+          ...(s.result_count ? { result_count: s.result_count } : {}),
+          ...(body ? { preview: clip(body, 120) } : {}),
+        }
+      }
+      // 单个元素的摘要放不进一页时（如镜头很多的分镜节点）降级为 brief，分页不会卡在它上面。
+      const page = bounded(hits, a.offset, a.limit, (el) => {
+        if (a.detail === 'brief') return brief(el)
+        const s = summarize(doc, el, false)
+        return fitsPage(s) ? s : { ...brief(el), truncated: '摘要过大，用 get_element_field 读取' }
+      })
       return {
-        total: hits.length,
-        elements: hits.slice(0, a.limit).map((el) => summarize(doc, el, false)),
+        total: page.total,
+        offset: page.offset,
+        ...(page.next_offset !== undefined ? { next_offset: page.next_offset } : {}),
+        complete: page.complete,
+        elements: page.items,
       }
     }),
 })

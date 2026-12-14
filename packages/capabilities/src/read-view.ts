@@ -25,7 +25,8 @@ export function canvasReadVersion(doc: Y.Doc): string {
   }
   return `${state.epoch}:${state.counter}`
 }
-const bytes = (v: unknown) => encoder.encode(JSON.stringify(v)).byteLength
+// MCP 和内置智能体都用 JSON.stringify(v, null, 1) 交付结果；按同一口径计算，缩进不会把一页撑过 32 KiB。
+const bytes = (v: unknown) => encoder.encode(JSON.stringify(v, null, 1)).byteLength
 const pointer = (path: string, key: string | number) =>
   `${path}/${String(key).replace(/~/g, '~0').replace(/\//g, '~1')}`
 function preview(value: unknown, path: string): unknown {
@@ -47,15 +48,47 @@ function preview(value: unknown, path: string): unknown {
     }
   return value
 }
-function versionCheck(ydoc: Y.Doc, expected: string | undefined, continued: boolean) {
+function versionCheck(ydoc: Y.Doc, input: string | undefined, continued: boolean) {
   const version = canvasReadVersion(ydoc)
+  // get_canvas_page 的版本形如「画布版本~范围版本」；读字段时只比对前半段。
+  const expected = input?.split('~')[0]
   if (continued && !expected)
     throw new CapabilityError('expected_version_required: 续读必须携带第一页的 expected_version')
   if (expected && version !== expected)
     throw new CapabilityError('canvas_changed: 画布已变化，请重新读取第一页')
   return version
 }
-function bounded<T>(
+/**
+ * 分页版本只描述这一页范围里有哪些记录（按 id 排序后的集合）。
+ * 生成任务回写进度、别处改了内容都不会让续读失效；增删、移入移出分组才需要重读第一页。
+ */
+export function pageVersion(ids: readonly string[]): string {
+  let h = 0x811c9dc5
+  for (const id of ids) {
+    for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193)
+    h = Math.imul(h ^ 0x1f, 0x01000193)
+  }
+  return `p1:${ids.length}:${(h >>> 0).toString(36)}`
+}
+/**
+ * 返回「画布版本~范围版本」。续读分页只比对范围版本；拿它去读字段时仍按整张画布的版本校验。
+ * 旧格式（没有 ~）按整张画布版本比对。
+ */
+function pageCheck(ydoc: Y.Doc, scope: string, expected: string | undefined, continued: boolean) {
+  const version = `${canvasReadVersion(ydoc)}~${scope}`
+  if (continued && !expected)
+    throw new CapabilityError('expected_version_required: 续读必须携带第一页的 expected_version')
+  if (expected) {
+    const same = expected.includes('~')
+      ? expected.slice(expected.indexOf('~') + 1) === scope
+      : expected === canvasReadVersion(ydoc)
+    if (!same) throw new CapabilityError('canvas_changed: 这一范围的元素有增删，请重新读取第一页')
+  }
+  return version
+}
+/** 单条记录按交付口径能否放进一页。 */
+export const fitsPage = (v: unknown) => bytes([v]) <= MAX_BYTES - 2048
+export function bounded<T>(
   values: T[],
   offset: number,
   limit: number,
@@ -103,7 +136,7 @@ export const getCanvasPage = defineCapability({
   where: 'doc',
   effect: 'read',
   description:
-    '有界画布索引。先读取第一页，沿 next_offset 续读并带 expected_version=version；完整字段用 get_element_field。complete 只表示当前 section 的记录读完，不表示预览是原文。',
+    '有界画布索引。先读取第一页，沿 next_offset 续读并带 expected_version=version；frame_id 只读某个分组及其内部元素。续读期间别处改内容或任务回写进度不影响续读，只有本范围增删元素时才要重读第一页。完整字段用 get_element_field。complete 只表示当前 section 的记录读完，不表示预览是原文。',
   input: z.object({
     section: z.enum(['elements', 'edges']).default('elements'),
     frame_id: z.string().optional(),
@@ -113,27 +146,24 @@ export const getCanvasPage = defineCapability({
   }),
   run: (ctx, a) =>
     ctx.withDoc((doc) => {
-      const version = versionCheck(doc.ydoc, a.expected_version, a.offset > 0)
-      const elements = a.frame_id
-        ? [need(doc, a.frame_id), ...doc.descendants(a.frame_id)]
-        : [...doc.elements()]
+      const elements = (
+        a.frame_id ? [need(doc, a.frame_id), ...doc.descendants(a.frame_id)] : [...doc.elements()]
+      ).sort((a, b) => a.id.localeCompare(b.id))
       const ids = new Set(elements.map((e) => e.id))
+      const edges = [...doc.edges()]
+        .filter((e) => ids.has(e.from[0]) || ids.has(e.to[0]))
+        .sort((a, b) => a.id.localeCompare(b.id))
+      const rows = a.section === 'elements' ? elements : edges
+      const version = pageCheck(
+        doc.ydoc,
+        pageVersion([a.section, a.frame_id ?? '', ...rows.map((r) => r.id)]),
+        a.expected_version,
+        a.offset > 0,
+      )
       const records =
         a.section === 'elements'
-          ? bounded(
-              elements.sort((a, b) => a.id.localeCompare(b.id)),
-              a.offset,
-              a.limit,
-              index,
-            )
-          : bounded(
-              [...doc.edges()]
-                .filter((e) => ids.has(e.from[0]) || ids.has(e.to[0]))
-                .sort((a, b) => a.id.localeCompare(b.id)),
-              a.offset,
-              a.limit,
-              (e) => e,
-            )
+          ? bounded(elements, a.offset, a.limit, index)
+          : bounded(edges, a.offset, a.limit, (e) => e)
       return { version, section: a.section, ...records }
     }),
 })

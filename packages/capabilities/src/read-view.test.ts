@@ -1,4 +1,4 @@
-import { createDoc, createElement, deleteElements, type PleinDoc } from '@plein/doc'
+import { createDoc, createElement, deleteElements, setText, type PleinDoc } from '@plein/doc'
 import { describe, expect, it } from 'vite-plus/test'
 import * as Y from 'yjs'
 import type { CapabilityContext } from './define'
@@ -33,6 +33,80 @@ function setup() {
   }
 }
 describe('bounded canvas reads', () => {
+  it('keeps paging through content edits and only restarts when the scope gains or loses elements', async () => {
+    const { ctx, registry, ydoc } = setup()
+    const ids = ctx.withDoc((doc) =>
+      Array.from({ length: 60 }, (_, i) =>
+        createElement(doc, { kind: 'markdown', x: i, y: 0, w: 10, h: 10, text: 'x'.repeat(300) }),
+      ),
+    )
+    const first = (await registry.invoke('get_canvas_page', ctx, { limit: 20 })) as {
+      version: string
+      next_offset: number
+    }
+    ctx.withDoc((doc) => setText(doc, ids[5]!, '生成任务回写'))
+    const second = (await registry.invoke('get_canvas_page', ctx, {
+      limit: 20,
+      offset: first.next_offset,
+      expected_version: first.version,
+    })) as { items: unknown[] }
+    expect(second.items).toHaveLength(20)
+    await expect(
+      registry.invoke('get_element_field', ctx, {
+        id: ids[0],
+        field_path: '/text',
+        text_offset: 10,
+        expected_version: first.version,
+      }),
+    ).rejects.toThrow('canvas_changed')
+    ctx.withDoc((doc) => deleteElements(doc, [ids[59]!]))
+    await expect(
+      registry.invoke('get_canvas_page', ctx, {
+        offset: first.next_offset,
+        expected_version: first.version,
+      }),
+    ).rejects.toThrow('canvas_changed')
+    ydoc.destroy()
+  })
+  it('pages find_elements by size and scopes it to a frame', async () => {
+    const { ctx, registry, ydoc } = setup()
+    const frame = ctx.withDoc((doc) => {
+      const f = createElement(doc, { kind: 'frame', x: 0, y: 0, w: 5000, h: 5000, name: '片段 06' })
+      for (let i = 0; i < 80; i++)
+        createElement(doc, {
+          kind: 'markdown',
+          x: i,
+          y: 0,
+          w: 10,
+          h: 10,
+          text: '机位 '.repeat(200),
+          ...(i < 5 ? { parentId: f } : {}),
+        })
+      return f
+    })
+    let offset: number | undefined = 0,
+      seen = 0
+    while (offset !== undefined) {
+      const page = (await registry.invoke('find_elements', ctx, { query: '机位', offset })) as {
+        elements: unknown[]
+        next_offset?: number
+      }
+      expect(new TextEncoder().encode(JSON.stringify(page, null, 1)).byteLength).toBeLessThan(
+        32 * 1024,
+      )
+      seen += page.elements.length
+      offset = page.next_offset
+    }
+    expect(seen).toBe(80)
+    const scoped = (await registry.invoke('find_elements', ctx, {
+      frame_id: frame,
+      detail: 'brief',
+    })) as { total: number; elements: Array<{ preview?: string }> }
+    expect(scoped.total).toBe(5)
+    expect(scoped.elements[0]!.preview!.length).toBeLessThan(200)
+    ydoc.destroy()
+  })
+
   it('shares versions across wrappers, detects deletion and invalidates recreated documents', () => {
     const { ydoc, ctx } = setup()
     const id = ctx.withDoc((doc) =>

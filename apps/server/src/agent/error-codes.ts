@@ -28,7 +28,12 @@ const STATUS_CODES: Record<string, ErrorCode> = {
 export function classifyError(message: string): ErrorCode {
   const prefixed = /^([a-z][a-z_]+):/.exec(message)?.[1]
   if (prefixed === 'tool_result_too_large') return 'too_large'
-  if (prefixed === 'expected_version_required' || prefixed === 'stale') return 'stale'
+  if (
+    prefixed === 'expected_version_required' ||
+    prefixed === 'stale' ||
+    prefixed === 'canvas_changed'
+  )
+    return 'stale'
   if (prefixed === 'input_changed') return 'input_changed'
   if (prefixed === 'blocked') return 'blocked'
   if (message.startsWith('参数不对')) return 'invalid_params'

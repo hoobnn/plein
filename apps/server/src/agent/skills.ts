@@ -42,7 +42,7 @@ export const PLEIN_SKILLS: readonly AgentSkillDetail[] = [
       'list_node_types',
       'ui_focus',
     ],
-    instructions: `# 检查画布\n${BOUNDARY}\n1. 用 get_canvas_page 分页读取索引，按 next_offset 和 expected_version 续读。选区只限定检查范围；检查关联上游时保留元素 id。\n2. 用 get_element_field 读取所需完整字段。用 inspect_node_input 检查节点运行时实际输入、来源和顺序，用 list_stale 找出过期结果。list_node_types 用于核对端口和参数。不要把静态配置当作最终运行输入。\n3. 按阻塞运行、结果过期、可选改进分组报告，给出元素 id 与可复现的原因；不自动修复、不重新生成。必要时 ui_focus 定位最重要的问题。`,
+    instructions: `# 检查画布\n${BOUNDARY}\n1. 用 get_canvas_page 分页读取索引，按 next_offset 和 expected_version 续读；大画布先用 frame_id 只读相关分组。选区只限定检查范围；检查关联上游时保留元素 id。\n2. 用 get_element_field 读取所需完整字段。用 inspect_node_input 检查节点运行时实际输入、来源和顺序，用 list_stale 找出过期结果。list_node_types 用于核对端口和参数。不要把静态配置当作最终运行输入。\n3. 按阻塞运行、结果过期、可选改进分组报告，给出元素 id 与可复现的原因；不自动修复、不重新生成。必要时 ui_focus 定位最重要的问题。`,
   },
   {
     id: 'plein:workflow',
