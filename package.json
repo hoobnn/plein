@@ -43,7 +43,7 @@
     "perf:compare": "pnpm --filter @plein/server exec node --import tsx ../../e2e/perf/compare.ts"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.4",
+    "@commitlint/cli": "^21.3.0",
     "@playwright/test": "catalog:",
     "@plein/canvas-core": "workspace:*",
     "@plein/doc": "workspace:*",
@@ -53,7 +53,7 @@
     "@plein/providers": "workspace:*",
     "@plein/server": "workspace:*",
     "@types/node": "catalog:",
-    "@vitest/coverage-v8": "5.1.1",
+    "@vitest/coverage-v8": "5.1.2",
     "fflate": "catalog:",
     "husky": "^9.1.7",
     "markdownlint-cli": "0.50.1",

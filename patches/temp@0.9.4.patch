@@ -1,0 +1,16 @@
+diff --git a/lib/temp.js b/lib/temp.js
+--- a/lib/temp.js
++++ b/lib/temp.js
+@@ -5,3 +5,2 @@
+ let os         = require('os');
+-let rimraf     = require('rimraf');
+ let mkdirp     = require('mkdirp');
+@@ -9,4 +8,7 @@
+ 
+-const rimrafSync = rimraf.sync;
++// Only remove the literal paths tracked by temp. Never expand glob patterns.
++const optionsFor = opts => ({ recursive: true, force: true, maxRetries: opts.maxBusyTries });
++const rimraf = (path, opts, done) => fs.rm(path, optionsFor(opts), done);
++const rimrafSync = (path, opts) => fs.rmSync(path, optionsFor(opts));
+ 
+ //== helpers

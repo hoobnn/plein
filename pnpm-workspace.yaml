@@ -17,7 +17,7 @@ allowBuilds:
   puppeteer: false
 # Vite+：vite 由 vite-plus-core 提供，插件和 vitest 依赖的 vite 都指向这一份
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
   vite-plus: 1.10.0
   # 跨包共用的依赖固定单版本：yjs 多实例会破坏 instanceof 判断，zod 供协议与能力层共用
   yjs: ^13.6.33
@@ -52,8 +52,13 @@ overrides:
   # electron-builder 的 ajv 带 fast-uri 3.1.8（URI 欺骗等 4 项），3.1.9 修复
   "fast-uri@<3.1.9": 3.1.9
   # electron-builder 锁 minimatch ~10，globparts 放大导致 DoS，修复只在 11.0.1 以上
-  "app-builder-lib>minimatch": 11.0.9
-  "@electron/universal>minimatch": 11.0.9
+  "app-builder-lib>minimatch": 11.0.12
+  "@electron/universal>minimatch": 11.0.12
+  # asar 4 使用 Promise 版 glob。旧 asar 3 对 glob 7 的回调接口有硬依赖。
+  "@electron/asar": 4.3.4
+  "glob@<14.0.6": 14.0.6
+  # temp 仅清理已创建的具体路径，使用下方补丁直接调用 Node 文件 API。
+  "temp@0.9.4>rimraf": "-"
   # markdownlint 的数学扩展锁 katex ^0.16，原型污染可绕过 trust 限制，修复只在 0.18.2 以上
   "micromark-extension-math>katex": 0.19.1
   # electron-builder 与 node-gyp 仍声明 tar ^7，7.x 带 PAX 解析、符号链接逃逸等 19 项漏洞，修复只在 8.0.2 以上
@@ -61,6 +66,7 @@ overrides:
   # electron-builder 的 builder-util 锁 cross-spawn 7.0.6，Windows 上的命令 / 参数注入修复在 7.1.0
   "cross-spawn@<7.1.0": 7.1.2
 patchedDependencies:
+  temp@0.9.4: patches/temp@0.9.4.patch
   pixi.js@8.23.0: patches/pixi.js@8.23.0.patch
 peerDependencyRules:
   allowAny:
