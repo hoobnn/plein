@@ -171,7 +171,10 @@ function shotProgress(
     missing: nodes.find((el) => currentResult(el)?.value.type !== resultType(sourceOf(el)!.role)),
     running: nodes.some(busy),
     approved: complete && nodes.every((el) => getCreativeReview(el)?.status === 'usable'),
-    needsChanges: nodes.some((el) => getCreativeReview(el)?.status === 'changes'),
+    needsChanges: nodes.some((el) => {
+      const status = getCreativeReview(el)?.status
+      return status === 'changes' || status === 'rejected'
+    }),
     stale: nodes.some((el) => staleIds.has(el.id)),
   }
 }

@@ -1,5 +1,6 @@
 import {
   adoptResultManually,
+  isRejectedResult,
   deleteElements,
   mediaSize,
   removalChangesCurrent,
@@ -421,6 +422,10 @@ export const adopt = defineCapability({
       const el = need(doc, id)
       if (result_id !== null && !el.results?.some((r) => r.id === result_id))
         throw new CapabilityError(`节点没有结果 ${result_id}`)
+      if (result_id !== null && isRejectedResult(el, result_id))
+        throw new CapabilityError(
+          'blocked: 这个候选已被判为不通过（判废），不能采用；用户改了审片结论后才能采用',
+        )
       // 明确的人工采用：走统一入口，独立一步撤销，并写下版本记号。
       adoptResultManually(doc, id, result_id)
       return '已采用'

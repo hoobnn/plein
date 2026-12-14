@@ -1,7 +1,14 @@
 import * as Y from 'yjs'
 import { describe, expect, it } from 'vite-plus/test'
-import { addResults, adoptResult, createElement, setParam, updateElement } from '../commands'
-import { resultHistory } from './result-selection'
+import {
+  addResults,
+  adoptResult,
+  adoptResultManually,
+  createElement,
+  setParam,
+  updateElement,
+} from '../commands'
+import { currentResult, resultHistory } from './result-selection'
 import { duplicateElements } from '../clipboard'
 import { ReadOnlyDocError } from '../commands/write'
 import { creativeReviewTarget, getCreativeReview, recordCreativeReview } from './reviews'
@@ -9,6 +16,66 @@ import { box, node, openDoc } from '../testing'
 import { SCHEMA_VERSION } from '../migrate'
 
 describe('独立的创作验收元数据', () => {
+  it('判为不通过的候选不能再被人工采用，当前采用项保持不变', () => {
+    const doc = openDoc()
+    const id = createElement(
+      doc,
+      node({ ports: { inputs: [], outputs: [{ id: 'image', label: '图片', type: 'image' }] } }),
+    )
+    addResults(
+      doc,
+      id,
+      ['a', 'b'].map((k) => ({
+        id: `r-${k}`,
+        port: 'image',
+        runId: 'run',
+        at: 1,
+        value: { type: 'image' as const, assetId: `asset-${k}` },
+      })),
+    )
+    expect(adoptResultManually(doc, id, 'r-a')).toBe(true)
+    const target = creativeReviewTarget(doc.get(id))!
+    expect(recordCreativeReview(doc, id, { target, status: 'rejected' })).toBe(true)
+    expect(adoptResultManually(doc, id, 'r-b')).toBe(true)
+    expect(adoptResultManually(doc, id, 'r-a')).toBe(false)
+    expect(doc.get(id)!.adopted).toBe('r-b')
+  })
+  it('可以判废未采用的候选；判废当前生效的候选会撤下采用，不回落到被判废的结果', () => {
+    const doc = openDoc()
+    const id = createElement(
+      doc,
+      node({ ports: { inputs: [], outputs: [{ id: 'image', label: '图片', type: 'image' }] } }),
+    )
+    addResults(
+      doc,
+      id,
+      ['a', 'b', 'c'].map((k) => ({
+        id: `r-${k}`,
+        port: 'image',
+        runId: 'run',
+        at: 1,
+        value: { type: 'image' as const, assetId: `asset-${k}` },
+      })),
+    )
+    const current = currentResult(doc.get(id)!)!.id
+    const other = ['r-a', 'r-b', 'r-c'].find((r) => r !== current)!
+    const target = (rid: string) => ({
+      kind: 'image' as const,
+      assetId: rid.replace('r-', 'asset-'),
+      resultId: rid,
+    })
+    expect(recordCreativeReview(doc, id, { target: target(other), status: 'rejected' })).toBe(true)
+    expect(currentResult(doc.get(id)!)!.id).toBe(current)
+    expect(recordCreativeReview(doc, id, { target: target(current), status: 'rejected' })).toBe(
+      true,
+    )
+    expect(doc.get(id)!.adopted).toBeNull()
+    expect(currentResult(doc.get(id)!)).toBeUndefined()
+    expect(adoptResultManually(doc, id, null)).toBe(true)
+    const fallback = currentResult(doc.get(id)!)!.id
+    expect([current, other]).not.toContain(fallback)
+  })
+
   it('采用尾帧后主视频与尾帧均生效，分别记录验收且不串用意见', () => {
     const doc = openDoc()
     const id = createElement(

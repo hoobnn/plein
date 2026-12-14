@@ -22,11 +22,13 @@ export function shotReviewStatus(
       if (!active.some((node) => (node.params?.source as ShotSource)?.role === role))
         states.push('pending')
   }
-  return states.includes('changes')
-    ? 'changes'
-    : states.length > 0 && states.every((s) => s === 'usable')
-      ? 'usable'
-      : 'pending'
+  return states.includes('rejected')
+    ? 'rejected'
+    : states.includes('changes')
+      ? 'changes'
+      : states.length > 0 && states.every((s) => s === 'usable')
+        ? 'usable'
+        : 'pending'
 }
 
 export function nextPendingShot(

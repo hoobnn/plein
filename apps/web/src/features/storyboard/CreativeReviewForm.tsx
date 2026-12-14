@@ -17,6 +17,7 @@ export const reviewLabels: Record<CreativeReviewStatus, string> = {
   pending: '待审',
   usable: '可用',
   changes: '需修改',
+  rejected: '不通过',
 }
 import { continuitySubTags, issueLabel } from './reviewTags'
 
@@ -148,7 +149,7 @@ function ReviewDraft({
       data-review-node={node.id}
     >
       <summary
-        className={`cursor-pointer font-medium ${status === 'changes' ? 'text-warning' : status === 'usable' ? 'text-success' : 'text-ink-muted'}`}
+        className={`cursor-pointer font-medium ${status === 'changes' ? 'text-warning' : status === 'rejected' ? 'text-danger' : status === 'usable' ? 'text-success' : 'text-ink-muted'}`}
       >
         创作验收：{reviewLabels[status]}
         {stale ? ' · 输入已变化' : ''}
@@ -211,7 +212,7 @@ function ReviewDraft({
           className="ui-input w-full resize-y"
         />
         <div className="flex flex-wrap gap-1">
-          {(['usable', 'changes', 'pending'] as const).map((value) => (
+          {(['usable', 'changes', 'rejected', 'pending'] as const).map((value) => (
             <button
               type="button"
               key={value}

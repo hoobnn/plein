@@ -7,7 +7,7 @@ import { inputEdges } from './inputs'
 import { sequenceSnapshot, snapshotTypedDeliveries } from './sequence-snapshot'
 import { materializeSequenceV1, sequenceInstancesOf } from './domain/sequence-instances'
 import { isVideoSegment } from './domain/video-segment'
-import { creativeReviewKey, isCreativeReview } from './domain/review-types'
+import { creativeReviewKey, isCreativeReview, isRejectedResult } from './domain/review-types'
 import {
   fixedReferencedResultIds,
   fixedResultHolders,
@@ -675,7 +675,9 @@ export function adoptResult(doc: PleinDoc, id: string, resultId: string | null) 
  * - 撤销这次采用只还原采用项，记号留在文档里 —— 历史要能证明用户动过手；
  * - A → B → A 最终采用项与最初一样，记号却不同。
  */
-export function adoptResultManually(doc: PleinDoc, id: string, resultId: string | null) {
+/** 人工采用。已判为不通过（判废）的候选不采用，返回 false。 */
+export function adoptResultManually(doc: PleinDoc, id: string, resultId: string | null): boolean {
+  if (resultId !== null && isRejectedResult(doc.get(id), resultId)) return false
   doc.undo.stopCapturing()
   try {
     write(doc, () => {
@@ -689,6 +691,7 @@ export function adoptResultManually(doc: PleinDoc, id: string, resultId: string 
   } finally {
     doc.undo.stopCapturing()
   }
+  return true
 }
 
 /**

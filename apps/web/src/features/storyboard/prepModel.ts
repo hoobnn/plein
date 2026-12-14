@@ -156,7 +156,11 @@ export function storyboardPrep(
           id: 'review',
           category: 'review',
           label:
-            status === 'changes' ? (continuity ?? '审核提出的修改待处理') : '已有节点待人工审核',
+            status === 'rejected'
+              ? '采用项已判为不通过，需要换候选或重新生成'
+              : status === 'changes'
+                ? (continuity ?? '审核提出的修改待处理')
+                : '已有节点待人工审核',
           ...(continuity ? { workbench: true as const } : {}),
         })
       }

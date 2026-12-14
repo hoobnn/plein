@@ -52,6 +52,7 @@ export function runReviewAction(
     return '候选已变化，本次采用未执行；请确认当前候选后重试'
   if (currentResult(node, latest.port)?.id === latest.id) return null
   // 明确的人工采用：独立一步撤销，并写下版本记号。
-  adoptResultManually(engine.doc, node.id, latest.id)
+  if (!adoptResultManually(engine.doc, node.id, latest.id))
+    return '这个候选已判为不通过，未采用；先改审片结论再采用'
   return null
 }

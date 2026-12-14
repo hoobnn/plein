@@ -104,7 +104,7 @@ export function StoryboardReview({
             value={filter}
             options={[
               { value: 'all', label: '全部镜头' },
-              ...(['pending', 'usable', 'changes'] as const).map((value) => ({
+              ...(['pending', 'usable', 'changes', 'rejected'] as const).map((value) => ({
                 value: value as string,
                 label: reviewLabels[value],
               })),

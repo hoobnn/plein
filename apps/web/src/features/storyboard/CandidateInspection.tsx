@@ -1,5 +1,11 @@
 import type { Engine } from '@plein/canvas-core'
-import { adoptResultManually, currentResult, type CanvasElement, type NodeResult } from '@plein/doc'
+import {
+  adoptResultManually,
+  currentResult,
+  recordCreativeReview,
+  type CanvasElement,
+  type NodeResult,
+} from '@plein/doc'
 import type { ShotRole } from '@plein/nodes'
 import type { PreparedInput } from '@plein/protocol'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
@@ -195,17 +201,42 @@ export function CandidateInspection({
           <button
             type="button"
             className="ui-btn ui-btn-primary"
-            disabled={!writable() || !validNode()}
+            disabled={!writable() || !validNode() || historyReview?.status === 'rejected'}
+            title={
+              historyReview?.status === 'rejected' ? '已判为不通过，先改审片结论再采用' : undefined
+            }
             onClick={() => {
               const now = engine.doc.get(node.id)?.results?.find((r) => r.id === candidate.id)
               if (!writable() || !validNode() || JSON.stringify(now) !== JSON.stringify(candidate))
                 return setError('候选或目标已变化，未采用')
-              adoptResultManually(engine.doc, node.id, candidate.id)
+              if (!adoptResultManually(engine.doc, node.id, candidate.id))
+                return setError('这个候选已判为不通过，未采用')
               setError('')
             }}
           >
             采用候选
           </button>
+          {historyReview?.status !== 'rejected' &&
+            (candidate.value.type === 'image' ||
+              candidate.value.type === 'video' ||
+              candidate.value.type === 'audio') && (
+              <button
+                type="button"
+                className="ui-btn ui-btn-secondary"
+                disabled={!writable() || !validNode()}
+                onClick={() => {
+                  const v = candidate.value
+                  if (v.type !== 'image' && v.type !== 'video' && v.type !== 'audio') return
+                  const ok = recordCreativeReview(engine.doc, node.id, {
+                    target: { kind: v.type, assetId: v.assetId, resultId: candidate.id },
+                    status: 'rejected',
+                  })
+                  setError(ok ? '' : '候选已变化，未判废')
+                }}
+              >
+                判为不通过
+              </button>
+            )}
         </>
       )}
       {generationRole && (!candidate || adopted) && (
@@ -218,23 +249,27 @@ export function CandidateInspection({
           {generationRole === 'image' ? '生成镜头图' : '生成视频'}
         </button>
       )}
-      {adopted && candidate && !generationRole && historyReview?.status === 'changes' && (
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary"
-          disabled={!writable() || !validNode()}
-          onClick={() => {
-            const role = (node.params?.source as ShotSource | undefined)?.role
-            if (writable()) onGenerate(role ?? 'video')
-          }}
-        >
-          重新生成{roles[(node.params?.source as ShotSource | undefined)?.role ?? 'video']}
-        </button>
-      )}
+      {adopted &&
+        candidate &&
+        !generationRole &&
+        (historyReview?.status === 'changes' || historyReview?.status === 'rejected') && (
+          <button
+            type="button"
+            className="ui-btn ui-btn-primary"
+            disabled={!writable() || !validNode()}
+            onClick={() => {
+              const role = (node.params?.source as ShotSource | undefined)?.role
+              if (writable()) onGenerate(role ?? 'video')
+            }}
+          >
+            重新生成{roles[(node.params?.source as ShotSource | undefined)?.role ?? 'video']}
+          </button>
+        )}
       {adopted &&
         candidate &&
         !generationRole &&
         historyReview?.status !== 'changes' &&
+        historyReview?.status !== 'rejected' &&
         (!historyReview || historyReview.status === 'pending') && (
           <button
             type="button"

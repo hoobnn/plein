@@ -1,5 +1,6 @@
 import type { PleinDoc } from '../doc'
 import type { CanvasElement, NodeResult } from '../types'
+import { isRejectedResult } from './review-types'
 
 /**
  * 同组关联：按候选关联键（outputGroup）取同次运行的指定端口结果；
@@ -34,7 +35,9 @@ export function relatedResult(
 export function currentResult(el: CanvasElement, port?: string): NodeResult | undefined {
   if (el.adopted === null) return undefined
   const all = el.results ?? []
-  const chosen = all.find((r) => r.id === el.adopted) ?? all[0]
+  // 没有显式采用时按最新候选兼容，但跳过人工判为不通过的候选。
+  const chosen =
+    all.find((r) => r.id === el.adopted) ?? all.find((r) => !isRejectedResult(el, r.id))
   if (!chosen || port === undefined || chosen.port === port) return chosen
   return relatedResult(all, chosen, port)
 }

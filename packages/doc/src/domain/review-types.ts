@@ -1,5 +1,6 @@
 /** 人工创作验收与候选采用分开；不属于生成参数，也不改变下游输入。 */
-export type CreativeReviewStatus = 'pending' | 'usable' | 'changes'
+/** rejected：人工判为不通过（判废）。被判废的候选不能再被采用，要采用须先改结论。 */
+export type CreativeReviewStatus = 'pending' | 'usable' | 'changes' | 'rejected'
 
 export interface CreativeReviewTarget {
   kind: 'image' | 'video' | 'audio'
@@ -25,7 +26,7 @@ export function isCreativeReview(value: unknown): value is CreativeReview {
     typeof r.target.assetId === 'string' &&
     !!r.target.assetId &&
     (r.target.resultId === undefined || typeof r.target.resultId === 'string') &&
-    ['pending', 'usable', 'changes'].includes(r.status) &&
+    ['pending', 'usable', 'changes', 'rejected'].includes(r.status) &&
     Array.isArray(r.tags) &&
     r.tags.every((tag) => typeof tag === 'string') &&
     typeof r.note === 'string' &&
@@ -36,6 +37,14 @@ export function isCreativeReview(value: unknown): value is CreativeReview {
 
 export const creativeReviewKey = (target: CreativeReviewTarget) =>
   JSON.stringify([target.kind, target.assetId, target.resultId ?? null])
+
+/** 节点的某个候选是否已被人工判为不通过（判废）。 */
+export function isRejectedResult(
+  el: { reviews?: readonly CreativeReview[] } | undefined,
+  resultId: string,
+): boolean {
+  return !!el?.reviews?.some((r) => r.target.resultId === resultId && r.status === 'rejected')
+}
 
 export const sameCreativeReviewTarget = (
   a: CreativeReviewTarget | undefined,

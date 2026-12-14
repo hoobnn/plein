@@ -1,6 +1,6 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Engine } from '@plein/canvas-core'
-import { adoptResultManually, type PleinDoc } from '@plein/doc'
+import { adoptResultManually, isRejectedResult, type PleinDoc } from '@plein/doc'
 import { STORYBOARD_TYPE } from '@plein/nodes'
 import type { Catalog, GroupInfo, JobInfo, JobList, RecoverJobOptions } from '@plein/protocol'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -912,7 +912,7 @@ export function RecoveryBlock(props: {
             标记已处理
           </button>
         )}
-        {r.state === 'stored' && el && pick && !doc.readOnly && (
+        {r.state === 'stored' && el && pick && !doc.readOnly && !isRejectedResult(el, pick) && (
           <button
             type="button"
             className={btn}

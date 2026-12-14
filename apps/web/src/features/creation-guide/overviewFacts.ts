@@ -44,7 +44,7 @@ export function productionOverviewFacts(
     const result = currentResult(el)!
     issues.push({
       id: `review-${el.id}`,
-      message: `${el.name ?? '生成节点'}：${getCreativeReview(el)?.status === 'changes' ? '人工标记需修改' : '采用候选待人工审看'}`,
+      message: `${el.name ?? '生成节点'}：${{ changes: '人工标记需修改', rejected: '当前采用项已判为不通过' }[getCreativeReview(el)?.status as string] ?? '采用候选待人工审看'}`,
       target: { kind: 'review', nodeId: el.id, resultId: result.id },
     })
   }
