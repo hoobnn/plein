@@ -4,6 +4,7 @@ export type { RemoteMedia } from '@plein/protocol'
 export interface PublishSource {
   kind: RemoteMedia['kind']
   title: string
+  importKind?: 'external_generated'
   path: string
 }
 export interface PublishedMedia {

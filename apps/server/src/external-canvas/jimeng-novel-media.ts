@@ -96,6 +96,7 @@ async function selectedMedia(
         nodeId: n.nodeId,
         assetId: nodeId.parse(n.selectedAssetId),
         kind: kind.data,
+        ...(n.type === 'audio' ? { audioNode: true as const } : {}),
         title: toItem(n).fields.title,
         replaceable: writableSpace && n.status !== 'running' && mediaKind.safeParse(n.type).success,
       },

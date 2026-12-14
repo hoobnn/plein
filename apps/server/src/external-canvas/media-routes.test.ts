@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { Hono } from 'hono'
 import sharp from 'sharp'
 import { expect, it, vi } from 'vite-plus/test'
-import { createElement } from '@plein/doc'
+import { createElement, elementMedia } from '@plein/doc'
 import type { RemoteMedia } from '@plein/protocol'
 import { externalMediaPath } from '@plein/protocol'
 import type { AuthEnv } from '../auth'
@@ -11,6 +12,8 @@ import { bootServer, createCanvas } from '../testing'
 import { externalMediaRoutes } from './media-routes'
 import type { ExternalMediaProvider } from './media-provider'
 import { linkStore } from './store'
+import { ffmpegBin } from '../assets/media'
+import { importCard } from './elements'
 
 async function setup(resolveTarget?: ExternalMediaProvider['resolveTarget']) {
   const { server } = await bootServer()
@@ -111,6 +114,79 @@ it('下载中切换选片时拒绝导入并清理暂存', async () => {
   await expect(readFile(file)).rejects.toThrow()
   expect(f.doc.size).toBe(0)
 })
+
+it('按所选节点查询素材时只返回这些卡片的版本', async () => {
+  const f = await setup()
+  const other = { ...f.media, nodeId: '1002', assetId: '2002' }
+  f.listMedia.mockResolvedValue([f.media, other])
+  const [selected, all] = await Promise.all([
+    f.call('list', { nodeIds: [other.nodeId] }),
+    f.call('list'),
+  ])
+  expect(await selected.json()).toEqual([other])
+  expect(await all.json()).toEqual([f.media, other])
+})
+
+it.each(['audio', 'legacy-audio', 'video'] as const)(
+  '在来源卡片原位置挂载可播放的 %s 原件，重复导入不增加卡片',
+  async (sample) => {
+    const f = await setup()
+    const kind = sample === 'video' ? 'video' : 'audio'
+    const media: RemoteMedia = {
+      ...f.media,
+      kind,
+      ...(kind === 'audio' && { audioNode: true }),
+    }
+    f.listMedia.mockResolvedValue([media])
+    const text = '原有正文'
+    const coords = { x: 153, y: -21, w: 444, h: 150 }
+    const localId = createElement(f.doc, {
+      ...importCard(sample === 'legacy-audio' ? 'text' : kind, { title: media.title, text }),
+      ...coords,
+    })
+    linkStore(f.server.db, f.id).save({
+      canvasId: f.id,
+      provider: 'jimeng-novel',
+      target: '1000',
+      localId,
+      remoteId: media.nodeId,
+      operationId: 'av-linked',
+      baseline: { title: media.title, text },
+    })
+    const bytes = execFileSync(ffmpegBin(), [
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      kind === 'video' ? 'color=c=black:s=32x32:r=4:d=1' : 'sine=frequency=440:duration=1',
+      ...(kind === 'video'
+        ? ['-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4']
+        : ['-f', 'wav']),
+      'pipe:1',
+    ])
+    f.download.mockImplementation(async (_target, _remote, file) => {
+      await writeFile(file, bytes)
+      return { size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    })
+    const body = { items: [{ nodeId: media.nodeId, assetId: media.assetId }] }
+    const receipt = await f.call('import-batch', body)
+    expect(await receipt.json()).toEqual({ imported: 1, reused: 0, failures: [] })
+    const el = f.doc.get(localId)!
+    expect(el).toMatchObject({ ...coords, kind: kind === 'audio' ? 'audio' : 'node' })
+    if (kind === 'audio') expect(el.text).toBe(text)
+    expect(elementMedia(el)).toEqual({
+      kind,
+      assetId: createHash('sha256').update(bytes).digest('hex'),
+    })
+    expect(await (await f.call('import-batch', body)).json()).toEqual({
+      imported: 0,
+      reused: 1,
+      failures: [],
+    })
+    expect(f.doc.size).toBe(1)
+  },
+)
 
 it('批量素材并行下载并挂到来源卡片，重试复用完好的本地文件', async () => {
   const f = await setup()

@@ -23,9 +23,14 @@ export async function transferMedia(
   )
 }
 
-export function listMedia(canvasId: string, target: ExternalTarget, signal: AbortSignal) {
+export function listMedia(
+  canvasId: string,
+  target: ExternalTarget,
+  signal: AbortSignal,
+  nodeIds?: string[],
+) {
   return request<RemoteMedia[]>(externalMediaPath(canvasId, 'list'), {
-    ...json('POST', { provider: target.provider, target: target.target }),
+    ...json('POST', { provider: target.provider, target: target.target, nodeIds }),
     signal,
   })
 }
@@ -40,11 +45,13 @@ export const mediaTarget = ({ provider, target, resolvedTarget }: ExternalPrevie
   target: resolvedTarget ?? target,
 })
 
+export type MediaSelection = RemoteMedia[] | 'all' | 'selected'
+
 export async function importSelection(
   canvasId: string,
   preview: ExternalPreview,
   rows: ExternalRow[],
-  media: RemoteMedia[] | 'all',
+  media: MediaSelection,
   signal: AbortSignal,
   report: (message: string) => void,
 ) {
@@ -66,7 +73,28 @@ export async function importSelection(
       nodes += result.imported
     }
     signal.throwIfAborted()
-    const items = media === 'all' ? await listMedia(canvasId, source, signal) : media
+    let items: RemoteMedia[]
+    if (media === 'all') {
+      report('正在读取即梦素材…')
+      items = await listMedia(canvasId, source, signal)
+    } else if (media === 'selected') {
+      const ids = new Set(
+        rows.flatMap((row) => (row.remoteId && row.kind !== 'text' ? [row.remoteId] : [])),
+      )
+      report('正在读取所选节点的素材…')
+      items = ids.size
+        ? (
+            await listMedia(
+              canvasId,
+              source,
+              signal,
+              ids.size <= EXTERNAL_MEDIA_BATCH_LIMIT ? [...ids] : undefined,
+            )
+          ).filter((item) => ids.has(item.nodeId))
+        : []
+    } else {
+      items = media
+    }
     for (let start = 0; start < items.length; start += EXTERNAL_MEDIA_BATCH_LIMIT) {
       signal.throwIfAborted()
       report(`正在导入素材（${assets + reused + failed}/${items.length}）…`)

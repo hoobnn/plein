@@ -18,6 +18,7 @@ import { capabilityRoutes } from './agent/cap-routes'
 import { registerExternalCanvasTools } from './agent/tool-registry'
 import { ExternalMcp } from './mcp/external'
 import { fileRoutes } from './files/routes'
+import { creationRoutes } from './external-canvas/creation-routes'
 import { localAccess } from './files/local-path'
 import type { FileServices } from './files/services'
 import { FileTickets } from './files/tickets'
@@ -202,6 +203,7 @@ export async function createServer(config: Config): Promise<Server> {
       if (c.req.param('action') !== 'status') return c.notFound()
       await next()
     })
+    internal.route('/', creationRoutes(db, rooms, assets, config.maxUpload, queue))
     internal.route('/', collaboration)
   }
   const canvasApi = async (ownerId: string, request: Request) =>

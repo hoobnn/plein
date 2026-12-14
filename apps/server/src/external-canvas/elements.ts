@@ -1,5 +1,12 @@
 import { nodeElementOf } from '@plein/capabilities'
-import { setParam, setText, type CanvasElement, type NewElement, type PleinDoc } from '@plein/doc'
+import {
+  AUDIO_SIZE,
+  setParam,
+  setText,
+  type CanvasElement,
+  type NewElement,
+  type PleinDoc,
+} from '@plein/doc'
 import { characterNode, imageNode, musicNode, sceneNode, speechNode, videoNode } from '@plein/nodes'
 import { describeNode } from '@plein/plugin-sdk'
 import type { RemoteItem, SyncFields } from './provider'
@@ -13,8 +20,14 @@ const native = [
   { kind: 'audio', audioMode: 'music', field: 'prompt', node: musicNode },
 ].map(({ node, ...rule }) => ({ ...rule, desc: describeNode(node, 'plein/core') }))
 
+export const externalAudioPorts = {
+  inputs: [],
+  outputs: [{ id: 'audio', label: '音频', type: 'audio' as const }],
+}
+
 export function localCard(el: CanvasElement) {
   if (el.kind === 'markdown') return { kind: 'text', text: el.text ?? '' }
+  if (el.kind === 'audio') return { kind: 'audio', text: el.text ?? '' }
   if (el.kind !== 'node') return
   const def = native.find((n) => n.desc.type === el.nodeType)
   const field = el.nodeType === 'plein/text' ? 'text' : def?.field
@@ -30,6 +43,15 @@ export function importCard(
   audioMode?: RemoteItem['audioMode'],
 ): Omit<NewElement, 'x' | 'y'> {
   const rule = native.find((n) => n.kind === kind && n.audioMode === audioMode)
+  if (!rule && kind === 'audio')
+    return {
+      kind: 'audio',
+      name: fields.title,
+      text: fields.text,
+      ...AUDIO_SIZE,
+      ports: externalAudioPorts,
+      params: { preserveMediaSize: true },
+    }
   if (!rule) return { kind: 'markdown', name: fields.title, text: fields.text, w: 384, h: 180 }
   return {
     ...nodeElementOf(rule.desc, { ...rule.desc.defaults, [rule.field]: fields.text }),

@@ -3,7 +3,14 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { copyFile, open, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createElement, setResults, type PleinDoc } from '@plein/doc'
+import {
+  createElement,
+  setParam,
+  setResults,
+  updateElement,
+  type NodeResult,
+  type PleinDoc,
+} from '@plein/doc'
 import {
   ExternalMediaImport,
   ExternalMediaImportBatch,
@@ -13,6 +20,7 @@ import {
   ExternalMediaPublish,
   ExternalMediaLookup,
   ExternalTarget,
+  EXTERNAL_MEDIA_BATCH_LIMIT,
   type ExternalPlatform,
   type RemoteMedia,
 } from '@plein/protocol'
@@ -32,6 +40,7 @@ import { jimengCanvasMedia } from './jimeng-canvas-media'
 import { jimengNovelMedia } from './jimeng-novel-media'
 import type { ExternalMediaProvider } from './media-provider'
 import { linkStore } from './store'
+import { externalAudioPorts } from './elements'
 
 class SelectionChanged extends Error {}
 const stale = () => new SelectionChanged('所选素材已变更，请重新载入版本列表。')
@@ -101,7 +110,7 @@ async function validateFile(
   }
 }
 
-async function localSource(
+export async function localSource(
   assets: AssetStore,
   owner: string,
   id: string,
@@ -146,14 +155,26 @@ function mediaLocation(
   const source = sourceId ? doc.get(sourceId) : undefined
   const port = !existing && source && source.kind === 'node' ? source.ports?.outputs[0] : undefined
   const carrier = port?.type === media.kind ? source : undefined
-  const result = carrier?.results?.find((result) => result.id === id)
+  const audioCard =
+    !existing &&
+    media.kind === 'audio' &&
+    media.audioNode &&
+    source &&
+    (source.kind === 'audio' ||
+      (source.kind === 'markdown' &&
+        !Array.from(doc.edges()).some(
+          (edge) => edge.from[0] === source.id || edge.to[0] === source.id,
+        )))
+      ? source
+      : undefined
+  const result = (carrier ?? audioCard)?.results?.find((result) => result.id === id)
   const assetId =
     existing?.kind === media.kind
       ? existing.assetId
       : result?.value.type === media.kind
         ? result.value.assetId
         : undefined
-  return { id, existing, carrier, source, port, assetId }
+  return { id, existing, carrier, audioCard, source, port, assetId }
 }
 
 async function ingestMedia(
@@ -185,7 +206,7 @@ function placeMedia(
   asset: StoredAsset,
   sourceId?: string,
 ) {
-  const { id, existing, carrier, source, port, assetId } = mediaLocation(
+  const { id, existing, carrier, audioCard, source, port, assetId } = mediaLocation(
     doc,
     canvas,
     ref,
@@ -195,22 +216,27 @@ function placeMedia(
   )
   if (existing || assetId) {
     if (assetId !== asset.id) throw new SelectionChanged('已导入的元素使用了不同素材，请核对原件。')
-    return { elementId: existing?.id ?? carrier!.id, assetId: asset.id, created: false }
+    return { elementId: (existing ?? carrier ?? audioCard)!.id, assetId: asset.id, created: false }
   }
-  if (carrier && port) {
-    if (carrier.locked) throw new SelectionChanged('Plein 来源节点已锁定。')
-    const results = carrier.results ?? []
-    setResults(doc, carrier.id, [
-      ...results,
-      {
-        id,
-        port: port.id,
-        runId: id,
-        at: Date.now(),
-        value: { type: media.kind, assetId: asset.id, mime: asset.mime },
-      },
-    ])
-    return { elementId: carrier.id, assetId: asset.id, created: true }
+  const targetCard = carrier ?? (audioCard && !audioCard.assetId ? audioCard : undefined)
+  if (targetCard) {
+    if (targetCard.locked) throw new SelectionChanged('Plein 来源节点已锁定。')
+    const result: NodeResult = {
+      id,
+      port: port?.id ?? 'audio',
+      runId: id,
+      at: Date.now(),
+      value: { type: media.kind, assetId: asset.id, mime: asset.mime },
+    }
+    doc.ydoc.transact(() => {
+      if (targetCard === audioCard) {
+        if (targetCard.kind === 'markdown') doc.mutable(targetCard.id)!.set('kind', 'audio')
+        updateElement(doc, targetCard.id, { assetId: asset.id, ports: externalAudioPorts })
+        setParam(doc, targetCard.id, 'preserveMediaSize', true)
+      }
+      setResults(doc, targetCard.id, [...(targetCard.results ?? []), result])
+    }, doc.origin)
+    return { elementId: targetCard.id, assetId: asset.id, created: true }
   }
   const parentId = source?.parentId ?? null
   const x = doc.children(parentId).reduce((max, el) => Math.max(max, el.x + el.w + 32), 0)
@@ -265,16 +291,31 @@ export function externalMediaRoutes(
   app.post(`${base}/list`, async (c) => {
     const ref = await parseJsonBody(
       c.req,
-      ExternalTarget.extend({ includeTarget: z.boolean().optional() }),
+      ExternalTarget.extend({
+        includeTarget: z.boolean().optional(),
+        nodeIds: z
+          .array(z.string().min(1).max(2048))
+          .min(1)
+          .max(EXTERNAL_MEDIA_BATCH_LIMIT)
+          .optional(),
+      }),
     )
     if (!ref.success) return c.json({ error: 'invalid', message: '项目 ID 无效' }, 400)
     const provider = providers[ref.data.provider]
     const target = canonicalTarget(ref.data)
     if (!provider) return c.json(ref.data.includeTarget ? { target: target.target, items: [] } : [])
-    const result = await list(c.req.param('canvas'), target, async () => {
+    const ids = ref.data.nodeIds && new Set(ref.data.nodeIds)
+    const read = async () => {
       const resolved = (await provider.resolveTarget?.(target.target)) ?? target.target
-      return { target: resolved, items: await provider.listMedia(resolved) }
-    })
+      const items = await (ids && provider.readImportMedia
+        ? provider.readImportMedia(resolved, [...ids])
+        : provider.listMedia(resolved))
+      return { target: resolved, items: ids ? items.filter((item) => ids.has(item.nodeId)) : items }
+    }
+    // A node-scoped query must not share a result with a project-wide query.
+    const result = ids
+      ? await queue.run(target, read)
+      : await list(c.req.param('canvas'), target, read)
     return c.json(ref.data.includeTarget ? result : result.items)
   })
   app.post(`${base}/receipts`, async (c) => {

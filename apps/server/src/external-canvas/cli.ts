@@ -55,6 +55,10 @@ const binaries = new Set(['jimeng-novel', 'dreamina-canvas'])
 
 export function runCli(binary: string, args: string[]): Promise<string> {
   if (!binaries.has(binary)) throw new Error('未知画布 CLI')
+  const downloading =
+    args[1] === 'download' &&
+    ((binary === 'dreamina-canvas' && args[0] === 'resource') ||
+      (binary === 'jimeng-novel' && args[0] === 'node'))
   const path = [
     process.env.PATH,
     join(homedir(), '.local', 'bin'),
@@ -69,7 +73,7 @@ export function runCli(binary: string, args: string[]): Promise<string> {
       args,
       {
         env: { ...process.env, PATH: path },
-        timeout: args[0] === 'resource' && args[1] === 'upload' ? 180_000 : 60_000,
+        timeout: downloading || (args[0] === 'resource' && args[1] === 'upload') ? 180_000 : 60_000,
         maxBuffer: 16 * 1024 * 1024,
         windowsHide: true,
       },

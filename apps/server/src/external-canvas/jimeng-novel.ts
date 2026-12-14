@@ -46,6 +46,9 @@ const card = z.object({
     generation: z
       .object({
         prompt: z.string().nullish(),
+        modelId: z.string().nullish().catch(undefined),
+        duration: z.number().nullish().catch(undefined),
+        ratio: z.string().nullish().catch(undefined),
         references: z.array(z.unknown()).nullish(),
         mode: z.string().nullish(),
       })
@@ -304,7 +307,7 @@ function projectCards(cards: z.infer<typeof card>[]): RemoteItem[] {
   })
 }
 
-function receiptCard(data: unknown): NovelCard {
+export function receiptCard(data: unknown): NovelCard {
   const node = savedCard.parse(data)
   return {
     ...node,

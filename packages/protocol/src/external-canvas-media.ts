@@ -6,6 +6,7 @@ export const RemoteMedia = z.object({
   assetId: z.string().min(1).max(2048),
   kind: z.enum(['image', 'video', 'audio']),
   title: z.string(),
+  audioNode: z.literal(true).optional(),
   replaceable: z.boolean().optional(),
 })
 export type RemoteMedia = z.infer<typeof RemoteMedia>

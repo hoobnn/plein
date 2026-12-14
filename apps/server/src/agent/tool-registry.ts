@@ -41,6 +41,7 @@ import { analysisCapabilities } from './analysis-caps'
 import { templateCapabilities } from './template-caps'
 import { captureStage } from './client-render'
 import { actionCapabilities } from './action-caps'
+import { creationCapabilities } from './creation-caps'
 import { fileCapabilities } from './tools-files'
 import { imageCapabilities } from './tools-image'
 import { workspaceCapabilities } from './workspace-caps'
@@ -399,6 +400,7 @@ export const serverCapabilities = new CapabilityRegistry<ServerContext>([
   estimateCost,
   ...providerCapabilities,
   ...fileCapabilities,
+  ...creationCapabilities,
   ...imageCapabilities,
   captureStage,
   ...templateCapabilities,

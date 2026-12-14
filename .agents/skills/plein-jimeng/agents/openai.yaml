@@ -1,0 +1,4 @@
+interface:
+  display_name: "Plein 即梦创作"
+  short_description: "用 agy 写分镜、OpenAI MCP 出图，在 Plein 选片并装配即梦视频草稿"
+  default_prompt: "用 $plein-jimeng 将创意制作成分镜和参考图，在 Plein 整理后同步到即梦视频草稿。"

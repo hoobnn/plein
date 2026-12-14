@@ -119,10 +119,13 @@ it('待核对的创建只允许手动指定即梦节点；失败后旧版本不�
   expect(screen.queryByRole('button', { name: '关联已核对的节点' })).toBeNull()
 })
 
-it('导入新增节点只提交即梦独有的条目及各自的预览版本', async () => {
+it('导入所选节点时只拉取所选条目及其素材版本', async () => {
   let imported: unknown
+  let mediaRequest: unknown
+  let copied: unknown
   const only = {
     ...conflict,
+    kind: 'image',
     state: 'remote-only',
     rowId: 'remote/two',
     remoteId: 'only-two',
@@ -154,6 +157,18 @@ it('导入新增节点只提交即梦独有的条目及各自的预览版本', a
       imported = await request.json()
       return Response.json({ imported: 1 })
     }
+    if (path.endsWith('/media/list')) {
+      const body = await request.json()
+      if (body.nodeIds) mediaRequest = body
+      return Response.json([
+        { nodeId: only.remoteId, assetId: 'v1', kind: 'image', title: '片尾' },
+        { nodeId: 'hidden', assetId: 'v2', kind: 'image', title: '旅途' },
+      ])
+    }
+    if (path.endsWith('/media/import-batch')) {
+      copied = await request.json()
+      return Response.json({ imported: 1, reused: 0, failures: [] })
+    }
   })
   const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
   await user.type(screen.getByLabelText('即梦项目链接或 ID'), target)
@@ -174,8 +189,10 @@ it('导入新增节点只提交即梦独有的条目及各自的预览版本', a
   expect(screen.getByRole('region', { name: '节点差异' }).textContent).toContain('旅途')
   expect(imported).toBeUndefined()
   await user.click(await screen.findByRole('button', { name: '导入所选（1）' }))
-  expect(await screen.findByText('已导入 1 个即梦节点')).toBeTruthy()
+  expect(await screen.findByText('已导入 1 个新增节点、1 份素材')).toBeTruthy()
   expect(imported).toEqual({ ...ref, rows: [{ rowId: 'remote/two', revision }] })
+  expect(mediaRequest).toEqual({ ...ref, nodeIds: ['only-two'] })
+  expect(copied).toEqual({ ...ref, items: [{ nodeId: 'only-two', assetId: 'v1' }] })
   expect(screen.getByRole('region', { name: '节点差异' }).textContent).toContain('片尾')
   expect(screen.getByRole('link', { name: '打开即梦画布' }).getAttribute('href')).toBe(
     'https://jimeng.jianying.com/ai-tool/ai-canvas/' + target,

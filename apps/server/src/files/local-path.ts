@@ -92,3 +92,13 @@ export async function resolveSaveTarget(access: LocalAccess, input: string): Pro
   if (info) throw new LocalPathError('save_to 指向的文件已存在，不会覆盖；换一个文件名')
   return target
 }
+
+/** Workspace discovery follows the same allowlist as individual local file imports. */
+export async function localDirectory(access: LocalAccess, input: string) {
+  const given = expand(input)
+  if (!isAbsolute(given)) throw new LocalPathError('工作目录必须是绝对路径')
+  const real = await realpath(given)
+  check(access, real)
+  if (!(await lstat(real)).isDirectory()) throw new LocalPathError('请选择目录')
+  return real
+}

@@ -1,6 +1,9 @@
+import { execFileSync } from 'node:child_process'
+import { ffmpegBin } from '../assets/media'
 import { createHash } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
-import { createElement, setText } from '@plein/doc'
+import { join } from 'node:path'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { adoptResult, setParam, createElement, setText } from '@plein/doc'
 import { API, externalAuthPath, type ExternalMcpScope } from '@plein/protocol'
 import sharp from 'sharp'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
@@ -10,7 +13,7 @@ import { jimengCanvasMedia } from '../external-canvas/jimeng-canvas-media'
 import { jimengNovel } from '../external-canvas/jimeng-novel'
 import { jimengNovelMedia } from '../external-canvas/jimeng-novel-media'
 import { linkStore } from '../external-canvas/store'
-import { bootServer, createCanvas, request } from '../testing'
+import { tempDir, bootServer, createCanvas, request } from '../testing'
 
 vi.mock('../external-canvas/cli', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../external-canvas/cli')>()),
@@ -439,4 +442,164 @@ it('非回环服务的界面和内部调用均无即梦业务路由', async () =
     }),
   ).toMatchObject({ code: -32602, message: expect.stringContaining('Unknown tool') })
   expect(runCli).not.toHaveBeenCalled()
+})
+
+it('从官方目录导入、回填候选、按采用图装配双平台草稿，拒绝过期输入', async () => {
+  const root = tempDir()
+  for (const dir of ['story', 'cast', 'shots']) await mkdir(join(root, dir))
+  await writeFile(join(root, 'story/E01.md'), '雨夜')
+  await writeFile(join(root, 'cast/林晚.md'), '# 林晚\n## 设定\n主角\n## 默认\n雨衣')
+  const md = join(root, 'shots/E01.md')
+  const shot =
+    '| S01 | 5s |\n<!-- 生成参考（按段填写）\nS01\n林晚=file:cast/林晚.默认.png\n-->\n## S01\n{{林晚}} 转身'
+  await writeFile(md, shot)
+  const f = await fixture(all, { config: { importRoots: [root] } })
+  const tool = async (name: string, args: object = {}) => {
+    const r = await f.rpc('tools/call', { name, arguments: { canvas_id: f.id, ...args } })
+    expect(r.isError, JSON.stringify(r)).not.toBe(true)
+    return JSON.parse(r.content[0].text)
+  }
+  const sync = () => tool('import_creation_workspace', { path: root })
+  expect(await sync()).toMatchObject({ created: 4 })
+  const key = 'E01/S01'
+  const read = () => tool('get_generation_inputs', { key })
+  expect((await read()).issues).toEqual(['缺少采用图 cast/林晚.默认'])
+  const paths = [join(root, 'cast/林晚.默认.png'), join(root, 'another.png')]
+  for (const [i, path] of paths.entries())
+    await sharp({ create: { width: 4, height: 4, channels: 3, background: i ? 'red' : 'blue' } })
+      .png()
+      .toFile(path)
+  expect(await sync()).toMatchObject({ created: 0, attached: 1 })
+  const img = 'cast/林晚.默认'
+  const original = await read()
+  expect(original.issues).toEqual([])
+  expect(original.prompt).toBe('{{林晚}} 转身')
+  expect([...f.doc.edges()]).toHaveLength(1)
+  expect(
+    await tool('attach_external_results', { items: paths.map((path) => ({ key: img, path })) }),
+  ).toMatchObject([{ added: false }, { added: true }])
+  expect((await read()).revision).toBe(original.revision)
+  const node = f.doc.get((await tool('get_generation_inputs', { key: img })).element_id)!
+  adoptResult(f.doc, node.id, node.results![0]!.id)
+  const current = await read()
+  expect(current.revision).not.toBe(original.revision)
+  const args = {
+    ...novel,
+    model: 'test',
+    ratio: '9:16',
+    items: [{ key, revision: current.revision }],
+  }
+  expect((await f.call('assemble', args)).data().status).toBe('needs_approval')
+  const upload = vi.spyOn(jimengNovelMedia, 'upload').mockResolvedValue('a1')
+  const run = async (extra: object = {}) =>
+    (await f.call('assemble', { ...args, confirm: true, ...extra })).data()
+  expect((await run({ items: [{ key, revision: original.revision }] })).items[0].error).toContain(
+    '变化',
+  )
+  expect(upload).not.toHaveBeenCalled()
+  const cli = vi.mocked(runCli)
+  const card = {
+    key,
+    nodeId: 'shot1',
+    config: {
+      type: 'video',
+      generation: {
+        prompt: current.prompt,
+        duration: 5,
+        modelId: 'test',
+        ratio: '9:16',
+        references: [{ name: '林晚', ref: 'resource:a1' }],
+      },
+    },
+  }
+  const reply = (data: unknown) =>
+    JSON.stringify({ status: 'success', context: { teamId: '7', projectId: '1000' }, data })
+  cli
+    .mockResolvedValueOnce(reply({ items: [] }))
+    .mockResolvedValueOnce(reply(card))
+    .mockResolvedValueOnce(reply(card))
+  expect((await run()).items).toEqual([{ key, remoteId: 'shot1', reused: false }])
+  expect(cli.mock.calls[1]![1]).toContain('林晚=resource:a1')
+  cli.mockResolvedValueOnce(reply({ items: [{ ...card, type: 'video' }] }))
+  expect((await run()).items[0].reused).toBe(true)
+  cli.mockResolvedValueOnce(
+    reply({
+      items: [
+        {
+          ...card,
+          type: 'video',
+          config: { generation: { ...card.config.generation, references: [] } },
+        },
+      ],
+    }),
+  )
+  expect((await run()).items[0].error).toContain('不一致')
+  expect(cli.mock.calls.filter(([, args]) => args[1] === 'create')).toHaveLength(1)
+  const clip = { nodeId: 'shot1', assetId: 'clip1', kind: 'video', title: key } as const
+  vi.spyOn(jimengNovelMedia, 'readMedia').mockResolvedValue([clip])
+  const video = execFileSync(ffmpegBin(), [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=blue:s=32x32:r=4:d=1',
+    '-c:v',
+    'libx264',
+    '-movflags',
+    'frag_keyframe+empty_moov',
+    '-f',
+    'mp4',
+    'pipe:1',
+  ])
+  vi.spyOn(jimengNovelMedia, 'download').mockImplementation(async (_target, _media, file) =>
+    writeFile(file, video),
+  )
+  const back = await f.call('media_import', {
+    ...novel,
+    nodeId: clip.nodeId,
+    assetId: clip.assetId,
+    confirm: true,
+  })
+  expect(back.data().elementId).toBe(current.element_id)
+  expect((await read()).selected).toBe(back.data().assetId)
+  const publish = vi
+    .spyOn(jimengCanvasMedia, 'publish')
+    .mockResolvedValue({ nodeId: 'node_image', assetId: 'a1' })
+  const show = (row: object) =>
+    JSON.stringify({ ok: true, data: { draftVersion: 1, nodes: [row] } })
+  let id = ''
+  cli
+    .mockImplementationOnce(async (_, argv) => {
+      id = argv[argv.indexOf('--node-id') + 1]!
+      return show({ nodeId: id, result: 'NOT_FOUND' })
+    })
+    .mockImplementationOnce(async () =>
+      JSON.stringify({ ok: true, data: { node: { nodeId: id, type: 'video' } } }),
+    )
+    .mockImplementationOnce(async () =>
+      show({
+        result: 'FOUND',
+        node: {
+          nodeId: id,
+          type: 'video',
+          generation: {
+            prompt: '{{node:node_image}} 转身',
+            mode: 'm2v',
+            ratio: '9:16',
+            model: 'test',
+            durationSeconds: 5,
+            references: [{ kind: 'node', id: 'node_image' }],
+          },
+        },
+      }),
+    )
+  expect((await run(canvas)).items[0]).toMatchObject({ key, reused: false })
+  expect(publish.mock.calls[0]![1].importKind).toBe('external_generated')
+  expect(cli.mock.calls.some(([, a]) => a.includes('--run') || a.includes('run'))).toBe(false)
+  setParam(f.doc, current.element_id, 'prompt', '人工改动')
+  await writeFile(md, shot.replace('转身', '挥手'))
+  expect((await sync()).conflicts).toEqual([key])
+  expect((await read()).prompt).toBe('人工改动')
+  expect((await tool('get_production_status')).total).toBe(4)
 })

@@ -22,6 +22,7 @@ import {
 } from '@plein/protocol'
 import { z } from 'zod'
 import { canonicalTarget, parseNovelTarget } from '../external-canvas/targets'
+import { draftRequest } from '../external-canvas/creation-drafts'
 import { callInternal } from './internal-api'
 import type { ServerContext } from './tools'
 
@@ -366,7 +367,39 @@ const mediaPublish = cap({
   run: (ctx, a) => media(ctx, 'publish', { ...a, target: fixedTarget(a) }),
 })
 
+const assemble = cap({
+  ...remote,
+  name: 'external_canvas_assemble',
+  title: '装配即梦视频草稿',
+  effect: 'destructive',
+  description:
+    '将创作目录镜头的已采用参考图和提示词装配为即梦视频草稿，不调用生成。按 get_generation_inputs 返回的 key 和 revision 传入镜头，model 和 ratio 使用目标平台支持的值。逐项检查回执 error，不覆盖不一致的远端镜头。',
+  input: draftRequest,
+  approval: (a) => ({
+    reason:
+      '将 ' +
+      a.items.map((r) => r.key).join('、') +
+      ' 的提示词和采用图写入 ' +
+      a.provider +
+      ' ' +
+      a.target +
+      ' 视频草稿，不生成',
+    ids: [],
+  }),
+  run: (ctx, a) =>
+    callInternal(
+      ctx,
+      {
+        method: 'POST',
+        path: '/api/canvases/' + encodeURIComponent(ctx.env.canvasId) + '/external/assemble',
+        pathname: /^\/api\/canvases\/[^/]+\/external\/assemble$/,
+        body: { ...a, target: fixedTarget(a) },
+      },
+      unavailable,
+    ),
+})
 export const externalCanvasCapabilities = [
+  assemble,
   status,
   targets,
   spaces,

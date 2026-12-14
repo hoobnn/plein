@@ -20,7 +20,7 @@ const downloadReceipt = z.object({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
 })
 
-function operationUuid(operationId: string, purpose: string) {
+export function operationUuid(operationId: string, purpose: string) {
   const bytes = createHash('sha256')
     .update(purpose + '/' + operationId)
     .digest()
@@ -52,6 +52,7 @@ function mediaChoices(nodes: DraftNode[]) {
         nodeId: node.nodeId,
         assetId: resourceId.parse(resource.resourceId),
         kind,
+        ...(kind === 'audio' && node.type === 'audio' ? { audioNode: true } : {}),
         title: resource.name || node.title || '',
       })
     }
@@ -78,7 +79,7 @@ async function upload(target: string, source: PublishSource, operationId: string
         '--name',
         source.title,
         '--import-kind',
-        'local_upload',
+        source.importKind ?? 'local_upload',
       ]),
     )
   checkProject(uploaded.sourceProjectId, target)
@@ -97,6 +98,9 @@ export const jimengCanvasMedia: ExternalMediaProvider = {
       if (
         node.nodeId !== expected.nodeId ||
         node.type !== source.kind ||
+        // A node reference follows the remote selection. With multiple candidates the CLI
+        // cannot prove that the selected image still matches the one adopted in Plein.
+        (source.importKind === 'external_generated' && node.resources?.length !== 1) ||
         !node.resources?.some(
           (r) =>
             r.resourceId === expected.assetId &&
@@ -130,7 +134,7 @@ export const jimengCanvasMedia: ExternalMediaProvider = {
         '--update-id',
         operationUuid(operationId, 'save'),
         '--import-kind',
-        'local_upload',
+        source.importKind ?? 'local_upload',
         '--title',
         source.title,
       ]),

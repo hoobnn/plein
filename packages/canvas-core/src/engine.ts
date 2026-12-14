@@ -429,7 +429,7 @@ export class Engine {
   /** 图片、视频按预览的真实比例校正，保留当前长边；音频固定尺寸 */
   private fitMedia(id: string, pw: number, ph: number) {
     const el = this.doc.get(id)
-    if (!el) return
+    if (!el || el.params?.preserveMediaSize === true) return
     if (el.kind === 'audio') return this.fitContent(id, AUDIO_SIZE.w, AUDIO_SIZE.h)
     if ((el.kind !== 'image' && el.kind !== 'video') || pw <= 0 || ph <= 0) return
     const long = Math.max(el.w, el.h)

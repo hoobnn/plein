@@ -14,7 +14,13 @@ import { MediaTransfer, PublishMedia, publishMedia } from './MediaTransfer'
 import { actionLabel, RowDetails, type ReviewScope, type SourceNavigation } from './NodeComparison'
 import { ReviewList, reviewRows, canImport } from './ReviewList'
 import { ExternalWatchControl, useSyncDirection, type SyncDirection } from './ExternalWatch'
-import { importSelection, mediaTarget, transferMedia, writeTarget } from './import-selection'
+import {
+  importSelection,
+  mediaTarget,
+  transferMedia,
+  writeTarget,
+  type MediaSelection,
+} from './import-selection'
 import { ExternalSignIn } from './ExternalSignIn'
 import { NovelSpacePicker } from './NovelSpacePicker'
 import { api } from '../../api/client'
@@ -220,6 +226,10 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
     options?: Pick<ExternalApply, 'remoteId' | 'resolutions'>,
   ) {
     if (!preview) return
+    if (action === 'pull' && canImport(entry)) {
+      importFromProject([entry], 'selected')
+      return
+    }
     const ref = { provider: preview.provider, target: preview.target }
     void run('正在更新…', async (signal) => {
       setPreview(null)
@@ -233,7 +243,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
       await refreshAfter(ref, signal, `已完成「${actionLabel(entry, action)}」`)
     })
   }
-  function importFromProject(rows: ExternalRow[] | 'all', media: RemoteMedia[] | 'all') {
+  function importFromProject(rows: ExternalRow[] | 'all', media: MediaSelection) {
     if (direction === 'push' || !target.trim()) return
     void run('正在读取即梦项目…', async (signal) => {
       const snapshot =
@@ -250,9 +260,9 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
       const result = await importSelection(canvasId, snapshot, newRows, media, signal, setMessage)
       const focus = newRows.find((item) => item.rowId === row?.rowId) ?? newRows[0]
       const receipt =
-        media === 'all'
+        media === 'all' || (media === 'selected' && (result.assets || result.reused))
           ? `已导入 ${result.nodes} 个新增节点、${result.assets} 份素材`
-          : media.length
+          : Array.isArray(media)
             ? `已将 ${result.assets} 份素材导入 Plein`
             : `已导入 ${result.nodes} 个即梦节点`
       await refreshAfter(
@@ -570,7 +580,9 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
               setNavigation(null)
               setSelected(id)
             }}
-            onImport={direction === 'push' ? undefined : (rows) => importFromProject(rows, [])}
+            onImport={
+              direction === 'push' ? undefined : (rows) => importFromProject(rows, 'selected')
+            }
           >
             {row && (
               <RowDetails
