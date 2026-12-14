@@ -73,7 +73,6 @@ export function watchDocSync(options: {
   const { ydoc, remote, cache } = options
   /** 本机改动计数：只在浏览器自己写入时增加，远端更新与缓存回放都不算 */
   let revision = 0
-  let saved = 0
   let dirty = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let attempts = 0
@@ -109,7 +108,6 @@ export function watchDocSync(options: {
     }
     attempts = 0
     if (asked === revision) {
-      saved = revision
       report(false)
     } else {
       // 请求期间又改过：这一版是旧的，继续确认新的
@@ -131,7 +129,6 @@ export function watchDocSync(options: {
     dirty: () => dirty,
     cacheSaved() {
       // 本机缓存把这之前的改动都写进去了：刷新能恢复，不必再等服务器
-      saved = revision
       attempts = 0
       report(false)
     },
@@ -145,6 +142,5 @@ export function watchDocSync(options: {
     },
   }
   active = sync
-  void saved
   return sync
 }

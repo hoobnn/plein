@@ -8,10 +8,9 @@ vi.mock('ws', () => ({
     send = vi.fn()
     close = vi.fn(() => this.emit('close'))
     terminate = vi.fn(() => this.emit('close'))
-    constructor(...args: unknown[]) {
+    constructor() {
       super()
       fake.last = this
-      void args
       queueMicrotask(() => this.emit('open'))
     }
   },

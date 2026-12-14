@@ -576,8 +576,7 @@ it.each([
   ['候选被删除', (f: ReturnType<typeof videoFixture>) => setResults(f.doc, f.id, [])],
   [
     '画布已切换',
-    (f: ReturnType<typeof videoFixture>) => {
-      void f
+    () => {
       useCanvas.getState().setCanvasId('另一个画布')
     },
   ],

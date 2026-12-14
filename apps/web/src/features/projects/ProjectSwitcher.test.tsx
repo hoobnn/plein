@@ -276,7 +276,6 @@ it('删除当前画布后按最新清单切到新出现的画布，而不是过�
 
 it('删除后清单读取失败时才回退旧清单', async () => {
   const stale: Canvas = { ...secondCanvas, id: 'canvas-old', title: '旧清单里的画布' }
-  const fresh: Canvas = { ...secondCanvas, id: 'canvas-new', title: '同伴新建的画布' }
   const list = { canvases: [canvas, stale] as Canvas[], fail: false }
   const f = await openMenu([canvas, stale], {
     [`DELETE /api/canvases/${canvas.id}`]: () => {
@@ -293,7 +292,6 @@ it('删除后清单读取失败时才回退旧清单', async () => {
   const dialog = await screen.findByRole('dialog', { name: `删除画布「${canvas.title}」？` })
   await f.user.click(within(dialog).getByRole('button', { name: '删除' }))
   await waitFor(() => expect(location.hash).toBe(`#/c/${stale.id}`))
-  void fresh
 })
 
 it('删除后清单请求挂起期间切走：迟到结果不接管导航，只更新数据', async () => {

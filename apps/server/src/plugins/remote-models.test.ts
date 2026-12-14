@@ -173,7 +173,6 @@ async function booted(
   over: { scope?: ('text.chat' | 'image.generate')[]; settingsKeys?: string[] } = {},
 ) {
   const { server, dataDir } = await bootServer()
-  void dataDir
   server.plugins.load([remotePlugin(pull, over)], true)
   server.plugins.configs.addCredential('acme/remote', '默认', { KEY: 'k' })
   server.plugins.configs.update('acme/remote', { enabled: true })

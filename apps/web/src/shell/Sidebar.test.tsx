@@ -124,7 +124,7 @@ const tree = () => within(screen.getByRole('complementary', { name: '侧栏' }))
 const rows = () => tree().queryAllByRole('treeitem')
 
 it('搜索过滤实时响应，Escape 先清空查询，再按才收起并归还焦点', async () => {
-  const f = setupLayers()
+  setupLayers()
   expect(rows()).toHaveLength(3)
   tree().getByRole('button', { name: '搜索' }).click()
   const query = await tree().findByRole<HTMLInputElement>('textbox', {
@@ -150,7 +150,6 @@ it('搜索过滤实时响应，Escape 先清空查询，再按才收起并归还
     name: '搜索画布元素',
   })
   expect(reopened.value).toBe('')
-  void f
 })
 
 it('组字中的 Escape 不关闭搜索也不丢查询', async () => {
@@ -242,7 +241,7 @@ it('鼠标选中其他结果提交重命名，不把焦点抢回查询框', asyn
 })
 
 it('筛选期间停用分组折叠并说明，退出后保留折叠偏好', async () => {
-  const f = setupLayers({ frame: true })
+  setupLayers({ frame: true })
   await waitFor(() => expect(rows()).toHaveLength(4))
   const group = tree().getByRole('treeitem', { name: /分组一/ })
   const caret = within(group).getByRole('button', { name: '折叠' })
@@ -268,7 +267,6 @@ it('筛选期间停用分组折叠并说明，退出后保留折叠偏好', asyn
   await waitFor(() => expect(rows()).toHaveLength(2))
   expect(group.getAttribute('aria-expanded')).toBe('false')
   expect((caret as HTMLButtonElement).disabled).toBe(false)
-  void f
 })
 
 it('类型筛选期间同样停用折叠，全部分组入口停用并说明', async () => {
@@ -326,7 +324,7 @@ it('树键盘：方向键移动焦点，Enter 与空格激活选区，Tab 离开
 })
 
 it('分组的左右键展开折叠并进出子项，不访问隐藏行', async () => {
-  const f = setupLayers({ frame: true })
+  setupLayers({ frame: true })
   await waitFor(() => expect(rows()).toHaveLength(4))
   const group = tree().getByRole('treeitem', { name: /分组一/ })
   group.focus()
@@ -346,7 +344,6 @@ it('分组的左右键展开折叠并进出子项，不访问隐藏行', async (
   await waitFor(() => expect(document.activeElement).toBe(group))
   fireEvent.keyDown(group, { key: 'ArrowLeft' })
   await waitFor(() => expect(rows()).toHaveLength(2))
-  void f
 })
 
 it('树行的组字 Enter 不激活画布选区，F2 改名 Enter/Escape 退出后回到原行', async () => {

@@ -320,7 +320,7 @@ it('历史候选开关切换统计请求，导出 URL 带上范围参数', async
 
 it('导出统计失败可重试，恢复后展示范围且导出可用', async () => {
   let fail = true
-  const fetch = mockFetch((request) => {
+  mockFetch((request) => {
     const url = new URL(request.url)
     if (
       request.method === 'GET' &&
@@ -343,5 +343,4 @@ it('导出统计失败可重试，恢复后展示范围且导出可用', async (
   expect((within(dialog).getByRole('button', { name: '导出' }) as HTMLButtonElement).disabled).toBe(
     false,
   )
-  void fetch
 })

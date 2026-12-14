@@ -671,7 +671,7 @@ it('批次记录可展开收开，定位目标随文档删除禁用', async () =
     h: 400,
   })
   addNode(doc, 'node-1', '批量定位水杯')
-  const fetch = mockFetch((request) => {
+  mockFetch((request) => {
     const url = new URL(request.url)
     if (request.method === 'GET' && url.pathname === JOBS_PATH)
       return Response.json({ jobs: [], groups: [group()] })
@@ -680,7 +680,6 @@ it('批次记录可展开收开，定位目标随文档删除禁用', async () =
   })
   useCanvas.setState({ engine, canvasId: CANVAS, tasks: true })
   renderApp(<Tasks />)
-  void fetch
   await within(panel()).findByRole('heading', { name: '批量运行' })
   const frameButton = within(panel()).getByRole('button', { name: '分组边界' })
   expect((frameButton as HTMLButtonElement).disabled).toBe(false)

@@ -106,7 +106,7 @@ it('旧的无输出口单素材绑定仍按唯一来源匹配', async () => {
 
 it('同名素材只送绑定指向的那一张', async () => {
   const { server, id, doc } = await boot()
-  const first = createElement(doc, {
+  createElement(doc, {
     id: 'a',
     kind: 'image',
     name: '图',
@@ -143,7 +143,6 @@ it('同名素材只送绑定指向的那一张', async () => {
   const posted = await submitted(server, id, node, submit)
   expect(posted.references?.some((item) => item.assetId === asset('b'))).toBe(true)
   expect(posted.references?.some((item) => item.assetId === asset('a'))).toBe(false)
-  void first
 })
 
 it('输出口对不上或来源已删除时不按名字接管', async () => {
@@ -284,7 +283,7 @@ it('多个未连线绑定按正文顺序进入实际输入与提交', async () =
 
 it('普通 @ 与持久绑定混排按正文位置合流', async () => {
   const { server, id, doc } = await boot()
-  const plain = createElement(doc, {
+  createElement(doc, {
     id: 'plain',
     kind: 'image',
     name: '丙',
@@ -322,7 +321,6 @@ it('普通 @ 与持久绑定混排按正文位置合流', async () => {
       ?.map((item) => item.assetId)
       .filter((id) => id === asset('c') || id === asset('b')),
   ).toEqual([asset('c'), asset('b')])
-  void plain
 })
 
 it('正文与上游 Markdown 各带一个绑定时，两段标记互不串用身份', async () => {
@@ -445,7 +443,7 @@ it('上游文本与下游节点对同名引用各绑一个来源：下游自己�
 it('可选参考被模型上限正常舍弃时保留可读名，不误报失效、也不禁用生成', async () => {
   videoSpec.limits = { ...videoLimits, references: { max: 1 } }
   const { server, id, doc } = await boot()
-  const plain = createElement(doc, {
+  createElement(doc, {
     id: 'plain-limit',
     kind: 'image',
     name: '甲',
@@ -498,7 +496,6 @@ it('可选参考被模型上限正常舍弃时保留可读名，不误报失效�
   const posted = await submitted(server, id, node, submit)
   expect(posted.references?.some((item) => item.assetId === asset('a'))).toBe(true)
   expect(posted.references?.some((item) => item.assetId === asset('b'))).toBe(false)
-  void plain
 })
 
 it('错口 token 不能代替同一来源的合法限额豁免', async () => {
