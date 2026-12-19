@@ -5,7 +5,7 @@ import { fireEvent, renderApp, screen, waitFor } from '../../testing/render'
 import { DataMaintenance } from './DataMaintenance'
 
 const settings = {
-  autoBackup: false,
+  autoBackup: true,
   intervalHours: 24,
   keepBackups: 7,
   unusedDays: 30,

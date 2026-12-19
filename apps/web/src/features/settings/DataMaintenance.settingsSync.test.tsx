@@ -73,7 +73,8 @@ describe('维护设置与外部更新同步', () => {
     const server = { ...defaults }
     serve({ server })
     renderApp(<DataMaintenance />)
-    await waitFor(() => expect(field('备份间隔（小时）').value).toBe('24'))
+    await waitFor(() => expect(toggle().getAttribute('aria-checked')).toBe('false'))
+    expect(screen.queryByRole('spinbutton', { name: '备份间隔（小时）' })).toBeNull()
 
     // 服务端被别处改了：轮询带回新值，没编辑过的字段跟着变
     server.intervalHours = 52
@@ -88,11 +89,11 @@ describe('维护设置与外部更新同步', () => {
     const server = { ...defaults }
     const fetch = serve({ server })
     renderApp(<DataMaintenance />)
+    fireEvent.click(await screen.findByRole('switch', { name: '启用自动备份' }))
     await waitFor(() => expect(field('备份间隔（小时）').value).toBe('24'))
 
     // 用户改了两个字段
     fireEvent.change(field('备份间隔（小时）'), { target: { value: '12' } })
-    fireEvent.click(toggle())
 
     // 期间别处改了另外两个字段
     server.keepBackups = 9
@@ -120,7 +121,7 @@ describe('维护设置与外部更新同步', () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve
     })
-    const server = { ...defaults }
+    const server = { ...defaults, autoBackup: true }
     const fetch = mockFetch((request) => {
       const path = new URL(request.url).pathname
       if (path === '/api/maintenance/status') return Response.json(statusOf(server))
@@ -147,4 +148,21 @@ describe('维护设置与外部更新同步', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('维护设置已保存'))
     expect(field('备份间隔（小时）').value).toBe('12')
   })
+})
+
+it('自动备份关闭时隐藏计划和保留份数，保存不提交隐藏草稿，不影响手动备份与素材规则', async () => {
+  const server = { ...defaults, autoBackup: true }
+  const fetch = serve({ server })
+  const { user } = renderApp(<DataMaintenance />)
+  await screen.findByRole('switch', { name: '启用自动备份' })
+  await user.clear(field('备份间隔（小时）'))
+  fireEvent.change(field('保留最近几份'), { target: { value: '1' } })
+  await user.click(toggle())
+  expect(screen.queryByRole('spinbutton', { name: '备份间隔（小时）' })).toBeNull()
+  expect(screen.queryByRole('spinbutton', { name: '保留最近几份' })).toBeNull()
+  expect(screen.queryByText(/下次备份|超出份数/)).toBeNull()
+  expect(screen.getByRole('button', { name: '立即备份' })).toBeTruthy()
+  fireEvent.change(field('回收站保留（天）'), { target: { value: '20' } })
+  await user.click(save())
+  await waitFor(() => expect(submitted(fetch)).toEqual({ ...defaults, trashDays: 20 }))
 })

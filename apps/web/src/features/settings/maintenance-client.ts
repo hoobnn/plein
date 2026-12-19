@@ -1,5 +1,6 @@
 import type {
   BackupRestored,
+  BackupDeletion,
   RestoreScheduled,
   CleanupPreview,
   CleanupResult,
@@ -7,6 +8,7 @@ import type {
   LocalBackup,
   MaintenanceSettings,
   MaintenanceStatus,
+  SymlinkCleanupPreview,
 } from '@plein/protocol'
 import { json, request } from '../../api/http'
 
@@ -21,6 +23,18 @@ export const maintenanceApi = {
   settings: (settings: MaintenanceSettings) =>
     maintenanceRequest<MaintenanceStatus>('settings', 'PUT', settings),
   backup: () => maintenanceRequest<LocalBackup>('backups', 'POST'),
+  deleteBackups: (ids: string[]) =>
+    maintenanceRequest<BackupDeletion>('backups', 'DELETE', { ids }),
+  previewSymlinks: (paths: string[]) =>
+    maintenanceRequest<SymlinkCleanupPreview>('symlinks/preview', 'POST', { paths }),
+  cleanupSymlinks: (token: string) =>
+    maintenanceRequest<{ deleted: number }>('symlinks/cleanup', 'POST', { token }),
+  replaceLinkedOriginal: (id: string, file: File) =>
+    request<{ id: string }>(`/api/maintenance/symlinks/assets/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    }),
   restoreCopy: (id: string) =>
     maintenanceRequest<BackupRestored>(`backups/${encodeURIComponent(id)}/restore-copy`, 'POST'),
   scheduleRestore: (id: string) =>

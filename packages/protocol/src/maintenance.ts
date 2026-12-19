@@ -40,6 +40,8 @@ export interface MaintenanceStatus {
   trash: Array<{ id: string; createdAt: number; assets: number; bytes: number; expiresAt: number }>
   /** 数据目录里被跳过的符号链接路径（相对数据目录）。 */
   skippedSymlinks: string[]
+  /** 可用同一份本地文件修复的已登记原件。无需读取链接目标。 */
+  linkedOriginals?: Record<string, { id: string; name: string; size: number }>
   /** 因权限不足而跳过、未纳入统计的目录（相对数据目录）。 */
   unreadableDirs: string[]
 }
@@ -71,6 +73,27 @@ export interface CleanupPreview {
 }
 
 export const MaintenanceToken = z.object({ token: z.string().uuid() })
+
+/** 清理仅接受用户确认过的具体编号，不以「全部」匹配请求发出后新增的备份。 */
+export const DeleteBackups = z.object({ ids: z.array(z.string().uuid()).min(1).max(1000) })
+export const SYMLINK_BATCH_SIZE = 1000
+export const InspectSymlinks = z.object({
+  paths: z.array(z.string().min(1).max(4096)).min(1).max(SYMLINK_BATCH_SIZE),
+})
+
+export interface SymlinkCleanupPreview {
+  token: string
+  paths: string[]
+  protected: Array<{ path: string; reason: string }>
+  /** 失去原件的无引用素材同时取消登记，否则后续备份会因缺失原件而中止。 */
+  unusedAssets: number
+}
+
+export interface BackupDeletion {
+  deleted: number
+  bytes: number
+}
+
 export interface CleanupResult {
   id: string | null
   assets: number

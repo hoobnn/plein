@@ -1,3 +1,5 @@
+import { symlink } from 'node:fs/promises'
+import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { Hono } from 'hono'
 import { describe, expect, it } from 'vite-plus/test'
@@ -44,6 +46,28 @@ describe('维护接口与关闭生命周期', () => {
     ).toBe(409)
   })
 
+  it('清理接口只接受具体备份编号和已预检的符号链接', async () => {
+    const f = await bootServer()
+    const call = (path: string, body: unknown) =>
+      request(f.server, '/api/maintenance/' + path, {
+        method: path === 'backups' ? 'DELETE' : 'POST',
+        body: JSON.stringify(body),
+      })
+    const backup = await f.server.maintenance!.backup()
+    for (const ids of [[], ['../backups'], [backup.id, 'all']]) {
+      expect((await call('backups', { ids })).status).toBe(400)
+    }
+    expect((await call('backups', { ids: [backup.id] })).status).toBe(200)
+    expect(existsSync(backup.path)).toBe(false)
+    await symlink('missing', join(f.dataDir, 'link'))
+    expect((await call('symlinks/cleanup', { paths: ['link'] })).status).toBe(400)
+    const preview = await call('symlinks/preview', { paths: ['link'] })
+    const { token } = (await preview.json()) as { token: string }
+    expect((await call('symlinks/cleanup', { token })).status).toBe(200)
+    expect((await call('symlinks/cleanup', { token })).status).toBe(409)
+    expect((await f.server.maintenance!.status()).skippedSymlinks).toEqual([])
+  })
+
   it('登录部署与非owner不暴露整库备份、空间和本机路径', async () => {
     const f = await bootServer({ config: { auth: 'password' } })
     expect(f.server.maintenance).toBeNull()
@@ -63,6 +87,15 @@ describe('维护接口与关闭生命周期', () => {
     viewer.route('/', maintenanceRoutes(local.server.maintenance))
     expect((await viewer.request('/api/maintenance/status')).status).toBe(403)
     expect((await viewer.request('/api/maintenance/backups', { method: 'POST' })).status).toBe(403)
+    expect((await viewer.request('/api/maintenance/backups', { method: 'DELETE' })).status).toBe(
+      403,
+    )
+    expect(
+      (await viewer.request('/api/maintenance/symlinks/cleanup', { method: 'POST' })).status,
+    ).toBe(403)
+    expect(
+      (await viewer.request('/api/maintenance/symlinks/assets/id', { method: 'PUT' })).status,
+    ).toBe(403)
   })
 })
 

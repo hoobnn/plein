@@ -18,5 +18,20 @@ test.describe('本机数据安全', { tag: '@core' }, () => {
       timeout: 30_000,
     })
     await expect(settings.getByText('已恢复到：')).toBeVisible()
+    // 新增备份后仅勾选最近两份，避免影响同一 worker 里先前生成的备份。
+    await settings.getByRole('button', { name: '立即备份', exact: true }).click()
+    await settings.getByRole('button', { name: '清理备份', exact: true }).click()
+    const choices = settings.getByRole('checkbox', { name: /选择 .* 的备份/ })
+    await choices.nth(0).click()
+    await choices.nth(1).click()
+    const before = await choices.count()
+    await settings.getByRole('button', { name: '删除所选（2）' }).click()
+    const confirm = page.getByRole('dialog', { name: '删除选中的 2 份备份？' })
+    await expect(confirm.getByRole('button', { name: '取消' })).toBeFocused()
+    await confirm.getByRole('button', { name: '确认删除' }).click()
+    await expect(settings.getByText(/已删除 2 份备份/)).toBeVisible()
+    await expect(settings.getByRole('button', { name: '恢复副本', exact: true })).toHaveCount(
+      before - 2,
+    )
   })
 })

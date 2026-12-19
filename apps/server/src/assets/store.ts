@@ -1,6 +1,6 @@
 import { OutputSpool, storedOutputSpoolRefs } from './output-spool'
 import { createHash, randomUUID } from 'node:crypto'
-import { constants, createWriteStream } from 'node:fs'
+import { constants, createWriteStream, fstatSync, type BigIntStats } from 'node:fs'
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
@@ -165,7 +165,60 @@ export class AssetStore {
 
   /** 流式写入临时文件并计算哈希，再移动到内容地址；已存在则直接复用 */
   ingest(...args: Parameters<AssetStore['ingestActive']>) {
-    return this.activity.run(() => this.ingestActive(...args))
+    const source = args[1]
+    if (!(source instanceof Readable) || !this.activity.busy)
+      return this.activity.run(() => this.ingestActive(...args))
+    // 等待维护释放写入租约时，文件流可能已经打开失败。把错误交给发起导入的请求。
+    let readError: Error | undefined
+    const failed = (error: Error) => {
+      readError = error
+    }
+    source.once('error', failed)
+    return this.activity.run(async () => {
+      source.off('error', failed)
+      if (readError) throw readError
+      return this.ingestActive(...args)
+    })
+  }
+
+  /** 在写入或维护租约内流式暂存并计算内容标识。调用方在核对后发布或移除临时文件。 */
+  async stageUpload(body: ReadableStream<Uint8Array> | Readable, expectedSize?: number) {
+    const tmpFile = join(this.tmp, randomUUID())
+    const hash = createHash('sha256')
+    let size = 0
+    const max = this.maxSize
+    const counter = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
+        size += chunk.length
+        if (expectedSize !== undefined && size > expectedSize)
+          return cb(new UploadTooLargeError('所选文件大于登记的原件，链接已保留。'))
+        if (size > max)
+          return cb(new UploadTooLargeError(`文件超过上限 ${Math.round(max / 1048576)} MB`))
+        hash.update(chunk)
+        cb(null, chunk)
+      },
+    })
+    // 必须在首次 await 前连接源流，避免文件不存在或取消时触发无人处理的 error。
+    const input = body instanceof Readable ? body : Readable.fromWeb(body as never)
+    const output = createWriteStream(tmpFile, { flags: 'wx', mode: 0o600 })
+    let created = false
+    let identity: BigIntStats | undefined
+    output.once('open', (fd) => {
+      created = true
+      if (expectedSize === undefined) return
+      try {
+        identity = fstatSync(fd, { bigint: true })
+      } catch (error) {
+        output.destroy(error as Error)
+      }
+    })
+    try {
+      await pipeline(input, counter, output)
+      return { tmpFile, id: hash.digest('hex'), size, identity }
+    } catch (err) {
+      if (created) await rm(tmpFile, { force: true })
+      throw err
+    }
   }
 
   private async ingestActive(
@@ -175,27 +228,7 @@ export class AssetStore {
   ): Promise<Asset> {
     // 类型来自客户端或插件，不可信：格式不对的一律当作普通文件
     meta = { ...meta, mime: normalizeMime(meta.mime) }
-    const tmpFile = join(this.tmp, randomUUID())
-    const hash = createHash('sha256')
-    let size = 0
-    const max = this.maxSize
-    const counter = new Transform({
-      transform(chunk: Buffer, _enc, cb) {
-        size += chunk.length
-        if (size > max)
-          return cb(new UploadTooLargeError(`文件超过上限 ${Math.round(max / 1048576)} MB`))
-        hash.update(chunk)
-        cb(null, chunk)
-      },
-    })
-    const input = body instanceof Readable ? body : Readable.fromWeb(body as never)
-    try {
-      await pipeline(input, counter, createWriteStream(tmpFile))
-    } catch (err) {
-      await rm(tmpFile, { force: true })
-      throw err
-    }
-    const id = hash.digest('hex')
+    const { tmpFile, id, size } = await this.stageUpload(body)
 
     const existing = this.get(ownerId, id)
     if (existing) {

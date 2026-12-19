@@ -56,7 +56,7 @@ describe('数据维护的符号链接警告', () => {
     expect(warning()).toContain('是符号链接')
     // 链接也可能指向数据目录内部，文案不断言方向
     expect(warning()).not.toContain('指向数据目录外')
-    expect(warning()).toContain('已跳过统计、清理和备份')
+    expect(warning()).toContain('常规统计、素材清理和备份会跳过')
     expect(warning()).toContain('assets/69/69a8')
     expect(warning()).toContain('providers.json')
     expect(warning()).toContain('把原文件复制回该位置替换链接')
@@ -67,9 +67,7 @@ describe('数据维护的符号链接警告', () => {
   it('没有跳过项时不显示警告', async () => {
     serve([])
     renderApp(<DataMaintenance />)
-    await waitFor(() =>
-      expect(screen.getByRole('spinbutton', { name: '备份间隔（小时）' })).toBeTruthy(),
-    )
+    await waitFor(() => expect(screen.getByRole('switch', { name: '启用自动备份' })).toBeTruthy())
     expect(screen.queryByRole('alert')).toBeNull()
   })
 

@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, renameSync } from 'node:fs'
+import { existsSync, lstatSync, renameSync, unlinkSync } from 'node:fs'
 import { chmod, lstat, mkdir, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join, posix } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import {
   MaintenanceSettings,
+  type BackupDeletion,
   type BackupRestored,
   type CleanupPreview,
   type CleanupResult,
@@ -12,16 +13,18 @@ import {
   type LocalBackup,
   type MaintenanceStatus,
   type RestoreScheduled,
+  type SymlinkCleanupPreview,
 } from '@plein/protocol'
 import * as Y from 'yjs'
 import { z } from 'zod'
-import type { AssetStore } from '../assets/store'
+import { type AssetStore, UploadTooLargeError } from '../assets/store'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
 import { canvasState, documentReferences, readDocument } from '../media-index/references'
 import { backupInfo, backupManifest, restoreBackup, writeBackup } from './backup'
 import { clearPendingRestore, readPendingRestore, writePendingRestore } from './pending-restore'
 import { atomicJson, assertInsideDataDir, filesIn, jsonFile, scanTree } from './files'
+import { inspectLink, linkIdentity } from './symlinks'
 
 const DAY = 86_400_000
 const TTL = 10 * 60_000
@@ -68,6 +71,11 @@ const Trash = z.object({
 })
 type Trash = z.infer<typeof Trash>
 type Plan = { preview: CleanupPreview; revision: string; candidates: Candidate[] }
+type LinkPlan = {
+  expiresAt: number
+  revision: string
+  links: Array<{ path: string; identity: string; assetId?: string }>
+}
 
 export class MaintenanceError extends Error {
   constructor(
@@ -105,6 +113,7 @@ export class MaintenanceService {
   private state = State.parse({ settings: {} })
   private operation: MaintenanceStatus['running'] = null
   private plans = new Map<string, Plan>()
+  private linkPlans = new Map<string, LinkPlan>()
   private timer: NodeJS.Timeout | null = null
   private closed = false
   private current: Promise<unknown> | null = null
@@ -118,10 +127,12 @@ export class MaintenanceService {
   }
 
   async init() {
+    await assertInsideDataDir(this.deps.dataDir, 'maintenance')
     await mkdir(this.root, { recursive: true, mode: 0o700 })
     await chmod(this.root, 0o700)
     for (const dir of ['backups', 'trash', 'restored']) {
       const path = join(this.root, dir)
+      await assertInsideDataDir(this.deps.dataDir, `maintenance/${dir}`)
       await mkdir(path, { recursive: true, mode: 0o700 })
       await chmod(path, 0o700)
       for (const entry of await readdir(path, { withFileTypes: true })) {
@@ -192,11 +203,16 @@ export class MaintenanceService {
   }
 
   private async backupList(): Promise<LocalBackup[]> {
+    await assertInsideDataDir(this.deps.dataDir, 'maintenance/backups')
     const list: LocalBackup[] = []
     for (const entry of await readdir(join(this.root, 'backups'), { withFileTypes: true })) {
       if (!entry.isDirectory() || !IDS.test(entry.name)) continue
       const dir = join(this.root, 'backups', entry.name)
       try {
+        await assertInsideDataDir(
+          this.deps.dataDir,
+          `maintenance/backups/${entry.name}/manifest.json`,
+        )
         const manifest = await backupManifest(dir)
         if (manifest.id !== entry.name) throw new Error('备份编号与目录不符')
         list.push(backupInfo(dir, manifest))
@@ -207,23 +223,54 @@ export class MaintenanceService {
     return list.sort((a, b) => b.createdAt - a.createdAt)
   }
 
+  private async protectedBackups() {
+    await assertInsideDataDir(this.deps.dataDir, 'maintenance/pending-restore.json')
+    const pending = await readPendingRestore(this.deps.dataDir)
+    if (!pending && existsSync(join(this.root, 'pending-restore.json')))
+      throw new MaintenanceError('unreadable', '无法核对待恢复记录，已保留所有备份')
+    return new Set(pending ? [pending.backupId, pending.preRestoreBackupId] : [])
+  }
+
+  /** 与自动轮换共用中断回收路径。先把已确认的目录移出清单，启动时可继续删除。 */
+  private async purgeBackup(backup: LocalBackup) {
+    const relative = `maintenance/backups/${backup.id}`
+    await assertInsideDataDir(this.deps.dataDir, relative)
+    const purging = join(this.root, 'backups', `.purging-${backup.id}`)
+    if (
+      !lstatSync(backup.path, { throwIfNoEntry: false })?.isDirectory() ||
+      lstatSync(purging, { throwIfNoEntry: false })
+    )
+      throw new MaintenanceError('changed', '备份目录已变化，请刷新后重试')
+    renameSync(backup.path, purging)
+    await rm(purging, { recursive: true, force: true })
+  }
+
+  async deleteBackups(ids: string[]): Promise<BackupDeletion> {
+    const selected = new Set(ids)
+    if (!selected.size || ids.some((id) => !IDS.test(id)))
+      throw new MaintenanceError('invalid', '请选择要删除的备份')
+    return this.perform('cleanup', async () => {
+      const backups = (await this.backupList()).filter((backup) => selected.has(backup.id))
+      if (backups.length !== selected.size)
+        throw new MaintenanceError('not_found', '所选备份已变化，请刷新后重试')
+      const keep = await this.protectedBackups()
+      if (backups.some((backup) => keep.has(backup.id)))
+        throw new MaintenanceError('changed', '待恢复的备份和恢复前快照不能删除')
+      for (const backup of backups) await this.purgeBackup(backup)
+      return { deleted: backups.length, bytes: backups.reduce((sum, b) => sum + b.bytes, 0) }
+    })
+  }
+
   private async pruneBackups(newest?: string) {
     const backups = await this.backupList()
     const limit = this.state.settings.keepBackups
     if (backups.length <= limit) return
-    const pending = await readPendingRestore(this.deps.dataDir)
-    const keep = new Set<string>()
+    const keep = await this.protectedBackups()
     if (newest) keep.add(newest)
-    if (pending) {
-      keep.add(pending.backupId)
-      keep.add(pending.preRestoreBackupId)
-    }
     for (const backup of backups) {
       if (keep.size < limit) keep.add(backup.id)
       if (keep.has(backup.id)) continue
-      const purging = join(this.root, 'backups', `.purging-${backup.id}`)
-      await rename(backup.path, purging)
-      await rm(purging, { recursive: true, force: true })
+      await this.purgeBackup(backup)
     }
   }
   private async trashManifests(): Promise<Trash[]> {
@@ -253,10 +300,27 @@ export class MaintenanceService {
 
   async status(): Promise<MaintenanceStatus> {
     const report = await this.skippedSymlinks()
+    try {
+      for (const name of ['backups', 'trash', 'pending-restore.json'])
+        await assertInsideDataDir(this.deps.dataDir, `maintenance/${name}`)
+    } catch (error) {
+      // 维护目录本身失效时仍让用户看见原因，不经链接去读取外部清单。
+      return {
+        ...this.state,
+        running: this.operation,
+        lastError: (error as Error).message,
+        skippedSymlinks: report.symlinks,
+        unreadableDirs: report.unreadableDirs,
+        backups: [],
+        pendingRestore: null,
+        trash: [],
+      }
+    }
     return {
       ...this.state,
       running: this.operation,
       skippedSymlinks: report.symlinks,
+      linkedOriginals: this.linkedOriginals(report.symlinks),
       unreadableDirs: report.unreadableDirs,
       backups: await this.backupList(),
       pendingRestore: await this.pendingInfo(),
@@ -270,8 +334,61 @@ export class MaintenanceService {
     }
   }
 
+  private linkedOriginals(paths: string[]) {
+    const originals: NonNullable<MaintenanceStatus['linkedOriginals']> = {}
+    if (!paths.length) return originals
+    const lookup = this.deps.db.$client.prepare(
+      'SELECT id, name, size FROM assets WHERE id = ? LIMIT 1',
+    )
+    for (const path of paths) {
+      const id = path.split('/')[2]
+      if (!id || !HASH.test(id) || path !== `assets/${id.slice(0, 2)}/${id}`) continue
+      const row = lookup.get(id) as (typeof originals)[string] | undefined
+      if (row) originals[path] = row
+    }
+    return originals
+  }
+
+  /** 文件由用户显式选择，内容必须与登记原件一致。替换路径本身，始终不打开链接。 */
+  async replaceLinkedOriginal(id: string, body: ReadableStream<Uint8Array>) {
+    if (!HASH.test(id)) throw new MaintenanceError('invalid', '素材标识无效')
+    const path = `assets/${id.slice(0, 2)}/${id}`
+    return this.perform('restore', async () => {
+      const { assets, dataDir } = this.deps
+      const reported = (await this.skippedSymlinks()).symlinks.includes(path)
+      const record = reported && this.linkedOriginals([path])[path]
+      const identity = linkIdentity(dataDir, path)
+      if (!record || !identity)
+        throw new MaintenanceError('changed', '素材链接已变化，请刷新后重试')
+      await assertInsideDataDir(dataDir, 'tmp')
+      const staged = await assets.stageUpload(body, record.size).catch((error) => {
+        if (error instanceof UploadTooLargeError)
+          throw new MaintenanceError('invalid', error.message)
+        throw error
+      })
+      const file = lstatSync(dirname(staged.tmpFile), { throwIfNoEntry: false })?.isDirectory()
+        ? lstatSync(staged.tmpFile, { bigint: true, throwIfNoEntry: false })
+        : null
+      if (!file?.isFile() || file.dev !== staged.identity?.dev || file.ino !== staged.identity.ino)
+        throw new MaintenanceError('changed', '暂存文件已变化，已停止替换')
+      try {
+        if (staged.id !== id || staged.size !== record.size || file.size !== BigInt(record.size))
+          throw new MaintenanceError('invalid', '所选文件与登记的原件不一致，链接已保留。')
+        if (linkIdentity(dataDir, path) !== identity)
+          throw new MaintenanceError('changed', '素材链接已变化，已停止替换')
+        renameSync(staged.tmpFile, assets.originalPath(id))
+      } catch (error) {
+        await rm(staged.tmpFile, { force: true })
+        throw error
+      }
+      this.linkPlans.clear()
+      this.plans.clear()
+      return { id }
+    })
+  }
+
   /**
-   * 数据目录里的符号链接与不可读目录：维护一律跳过，这里只把路径报给用户。
+   * 常规维护跳过符号链接与不可读目录。手动清理链接还须单独预检。
    * maintenance 下是应用自己的备份、回收站和恢复副本，不属于用户放置的条目。
    * 全量遍历有开销，结果缓存 60 秒；备份、清理、恢复等操作结束时由 perform 失效。
    */
@@ -284,6 +401,67 @@ export class MaintenanceService {
       unreadableDirs: [...unreadableDirs].sort(),
     }
     return this.symlinkReport
+  }
+
+  async previewSymlinks(paths: string[]): Promise<SymlinkCleanupPreview> {
+    const reported = new Set((await this.skippedSymlinks()).symlinks)
+    if (!paths.length || paths.some((path) => !reported.has(path)))
+      throw new MaintenanceError('invalid', '只可选择维护页列出的符号链接')
+    const { revision, refs } = await this.references()
+    const assets = new Set(
+      (
+        this.deps.db.$client.prepare('SELECT DISTINCT id FROM assets').all() as { id: string }[]
+      ).map((row) => row.id),
+    )
+    const token = randomUUID()
+    const plan: LinkPlan = { expiresAt: this.now() + TTL, revision, links: [] }
+    const preview: SymlinkCleanupPreview = { token, paths: [], protected: [], unusedAssets: 0 }
+    for (const path of new Set(paths)) {
+      const identity = linkIdentity(this.deps.dataDir, path)
+      if (!identity) {
+        this.symlinkReport = null
+        throw new MaintenanceError('changed', '链接已变化或路径不可用，请刷新后重试')
+      }
+      const { reason, assetId } = inspectLink(path, assets, refs)
+      if (reason) {
+        preview.protected.push({ path, reason })
+        continue
+      }
+      plan.links.push({ path, identity, assetId })
+      preview.paths.push(path)
+      if (assetId) preview.unusedAssets++
+    }
+    for (const [key, entry] of this.linkPlans)
+      if (entry.expiresAt <= this.now()) this.linkPlans.delete(key)
+    if (plan.links.length) this.linkPlans.set(token, plan)
+    return preview
+  }
+
+  async cleanupSymlinks(token: string) {
+    const plan = this.linkPlans.get(token)
+    this.linkPlans.delete(token)
+    if (!plan || plan.expiresAt <= this.now())
+      throw new MaintenanceError('expired', '链接预检已过期，请重新检查')
+    return this.perform('cleanup', async () => {
+      this.assertRevision(plan.revision)
+      const check = ({ path, identity }: LinkPlan['links'][number]) => {
+        if (linkIdentity(this.deps.dataDir, path) !== identity)
+          throw new MaintenanceError('changed', '链接或父目录已变化，请重新检查')
+      }
+      // 先整批复核，再逐条紧邻 unlink 复核。只删除链接，不对其目标做任何操作。
+      for (const link of plan.links) check(link)
+      const db = this.deps.db.$client
+      const remove = db.transaction((link: LinkPlan['links'][number]) => {
+        if (link.assetId) {
+          db.prepare('DELETE FROM assets WHERE id=?').run(link.assetId)
+          db.prepare('DELETE FROM media_sources WHERE asset_id=?').run(link.assetId)
+        }
+        check(link)
+        unlinkSync(join(this.deps.dataDir, link.path))
+      })
+      for (const link of plan.links) remove(link)
+      return { deleted: plan.links.length }
+    })
   }
 
   async settings(input: MaintenanceSettings) {
@@ -335,6 +513,10 @@ export class MaintenanceService {
   /** 调度可在测试中直接触发；忙时保留到期时间，下次再试，不抢占创作任务。 */
   async tick() {
     if (this.closed || this.operation || this.deps.assets.activity.busy) return
+    if (lstatSync(this.root, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      this.state.lastError = '维护目录是符号链接，已停止操作'
+      return
+    }
     if (this.state.settings.autoBackup && (this.state.nextBackupAt ?? Infinity) <= this.now()) {
       try {
         await this.backup()

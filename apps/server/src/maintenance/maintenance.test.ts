@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs'
 import {
   mkdtemp,
   mkdir,
@@ -136,6 +136,190 @@ describe('本机数据维护', () => {
     ])
     await f.service.cancelRestore()
     expect((await f.service.status()).backups.map((b) => b.id)).toEqual([fresh.id])
+  })
+
+  it('仅删除选中的备份，整批校验待恢复来源与快照，可清空但不重置调度', async () => {
+    const f = await fixture()
+    const source = await f.service.backup()
+    const old = await f.service.backup()
+    const { preRestoreBackupId } = await f.service.scheduleRestore(source.id)
+    const fresh = await f.service.backup()
+    const next = (await f.service.status()).nextBackupAt
+    for (const id of [source.id, preRestoreBackupId]) {
+      await expect(f.service.deleteBackups([old.id, id])).rejects.toMatchObject({ code: 'changed' })
+      expect(existsSync(old.path)).toBe(true)
+    }
+    await expect(f.service.deleteBackups([old.id, old.id])).resolves.toEqual({
+      deleted: 1,
+      bytes: old.bytes,
+    })
+    expect(existsSync(old.path)).toBe(false)
+    await expect(f.service.deleteBackups([fresh.id, old.id])).rejects.toMatchObject({
+      code: 'not_found',
+    })
+    expect((await f.service.restoreCopy(fresh.id)).missingAssets).toEqual([])
+    await f.service.cancelRestore()
+    await f.service.deleteBackups([source.id, preRestoreBackupId, fresh.id])
+    expect(await f.service.status()).toMatchObject({ backups: [], nextBackupAt: next })
+    expect((await f.service.space()).backups).toBe(0)
+  })
+
+  it('备份目录被替换为链接不能清理外部文件，备份内的链接也不会被跟随', async () => {
+    const f = await fixture()
+    const backup = await f.service.backup()
+    const file = join(f.root, 'sentinel')
+    await writeFile(file, '保留')
+    await symlink(file, join(backup.path, 'link'))
+    const root = join(f.root, 'maintenance', 'backups')
+    const moved = join(f.root, 'moved')
+    await rename(root, moved)
+    await symlink(moved, root)
+    await expect(f.service.deleteBackups([backup.id])).rejects.toThrow('符号链接')
+    expect(existsSync(backup.path)).toBe(true)
+    await rm(root)
+    await rename(moved, root)
+    await f.service.deleteBackups([backup.id])
+    expect(await readFile(file, 'utf8')).toBe('保留')
+  })
+
+  it('只解除明确选择的链接，保留目标、未选项和仍有引用的原件，之后仍可备份', async () => {
+    const f = await fixture()
+    const unused = await f.asset()
+    const active = await f.asset()
+    const doc = f.canvas()
+    createElement(doc, { kind: 'image', assetId: active.id, x: 0, y: 0, w: 10, h: 10 })
+    const file = join(f.root, 'outside')
+    await writeFile(file, '保留')
+    for (const a of [unused, active]) {
+      const path = f.assets.originalPath(a.id)
+      await rm(path)
+      await symlink(file, path)
+    }
+    await symlink(join(f.root, 'gone'), join(f.root, 'dangling'))
+    await symlink(join(f.root, 'assets'), join(f.root, 'folder'))
+    const paths = (await f.service.status()).skippedSymlinks
+    const plan = await f.service.previewSymlinks(paths.filter((p) => p !== 'folder'))
+    expect(plan.protected).toEqual([
+      {
+        path: `assets/${active.id.slice(0, 2)}/${active.id}`,
+        reason: expect.stringContaining('引用'),
+      },
+    ])
+    expect(plan.unusedAssets).toBe(1)
+    expect(await f.service.cleanupSymlinks(plan.token)).toEqual({ deleted: 2 })
+    await expect(f.service.cleanupSymlinks(plan.token)).rejects.toMatchObject({ code: 'expired' })
+    expect(f.assets.get('local', unused.id)).toBeNull()
+    expect(f.assets.get('local', active.id)).toBeTruthy()
+    expect((await f.service.status()).skippedSymlinks).toEqual([plan.protected[0]!.path, 'folder'])
+    expect(await readFile(file, 'utf8')).toBe('保留')
+    const backup = await f.service.backup()
+    expect(backup.missingAssets).toEqual([active.id])
+    expect((await f.service.restoreCopy(backup.id)).missingAssets).toEqual([active.id])
+    doc.destroy()
+  })
+
+  it('已引用素材可选择同一原件替换链接，错文件和上传途中变化的路径不覆盖', async () => {
+    const f = await fixture()
+    const asset = await f.asset()
+    const doc = f.canvas()
+    createElement(doc, { kind: 'image', assetId: asset.id, x: 0, y: 0, w: 10, h: 10 })
+    const path = f.assets.originalPath(asset.id)
+    const relative = `assets/${asset.id.slice(0, 2)}/${asset.id}`
+    const target = join(f.root, 'outside')
+    const original = await readFile(path)
+    await writeFile(target, '目标文件')
+    await rm(path)
+    await symlink(target, path)
+    const status = await f.service.status()
+    expect(status.linkedOriginals?.[relative]).toEqual({
+      id: asset.id,
+      name: asset.name,
+      size: original.length,
+    })
+    const replace = (data: Uint8Array) =>
+      f.service.replaceLinkedOriginal(asset.id, new Response(Uint8Array.from(data)).body!)
+    await expect(replace(Buffer.alloc(original.length))).rejects.toThrow('不一致')
+    await expect(replace(Buffer.alloc(original.length + 1))).rejects.toThrow('大于')
+    expect(lstatSync(path).isSymbolicLink()).toBe(true)
+    expect(await readFile(target, 'utf8')).toBe('目标文件')
+    const stage = f.assets.stageUpload.bind(f.assets)
+    vi.spyOn(f.assets, 'stageUpload').mockImplementationOnce(async (...args) => {
+      const result = await stage(...args)
+      await rm(path)
+      await writeFile(path, '已手动修复')
+      return result
+    })
+    await expect(replace(original)).rejects.toThrow('链接已变化')
+    expect(await readFile(path, 'utf8')).toBe('已手动修复')
+    await rm(path)
+    await symlink(target, path)
+    await replace(original)
+    expect(lstatSync(path).isFile()).toBe(true)
+    expect(await readFile(path)).toEqual(original)
+    expect(await readFile(target, 'utf8')).toBe('目标文件')
+    expect(f.assets.get('local', asset.id)).toEqual(expect.objectContaining({ id: asset.id }))
+    expect((await f.service.status()).skippedSymlinks).toEqual([])
+    const backup = await f.service.backup()
+    expect(backup.missingAssets).toEqual([])
+    expect((await f.service.restoreCopy(backup.id)).missingAssets).toEqual([])
+    await expect(replace(original)).rejects.toThrow('链接已变化')
+    doc.destroy()
+  })
+
+  it('拒绝越界和未报告路径，预检后父目录、链接身份或普通文件变化时停止整批清理', async () => {
+    const f = await fixture()
+    const parent = join(f.root, 'assets', 'test')
+    await mkdir(parent)
+    const path = join(parent, 'link')
+    const other = join(f.root, 'other')
+    await symlink('gone', other)
+    await symlink('gone', path)
+    const selected = ['other', 'assets/test/link']
+    for (const unsafe of ['../escape', '/tmp', 'maintenance/backups', 'plein.db']) {
+      await expect(f.service.previewSymlinks([unsafe])).rejects.toMatchObject({ code: 'invalid' })
+    }
+    const plan = await f.service.previewSymlinks(selected)
+    await rename(parent, join(f.root, 'moved'))
+    await symlink(join(f.root, 'moved'), parent)
+    await expect(f.service.cleanupSymlinks(plan.token)).rejects.toMatchObject({ code: 'changed' })
+    expect(lstatSync(path).isSymbolicLink()).toBe(true)
+    await rm(parent)
+    await rename(join(f.root, 'moved'), parent)
+    const second = await f.service.previewSymlinks(selected)
+    await rename(path, join(parent, 'previous'))
+    await symlink('elsewhere', path)
+    await expect(f.service.cleanupSymlinks(second.token)).rejects.toMatchObject({ code: 'changed' })
+    const third = await f.service.previewSymlinks(selected)
+    await rm(path)
+    await writeFile(path, '保留')
+    await expect(f.service.cleanupSymlinks(third.token)).rejects.toMatchObject({ code: 'changed' })
+    expect(await readFile(path, 'utf8')).toBe('保留')
+    expect(lstatSync(other).isSymbolicLink()).toBe(true)
+  })
+
+  it('链接预检后新增引用、预检过期或素材写入期间均不能执行删除', async () => {
+    const f = await fixture()
+    const asset = await f.asset()
+    const path = f.assets.originalPath(asset.id)
+    await rm(path)
+    await symlink('gone', path)
+    const doc = f.canvas()
+    const paths = (await f.service.status()).skippedSymlinks
+    const first = await f.service.previewSymlinks(paths)
+    f.advance(11 * 60_000)
+    await expect(f.service.cleanupSymlinks(first.token)).rejects.toMatchObject({ code: 'expired' })
+    const second = await f.service.previewSymlinks(paths)
+    await f.assets.activity.run(async () => {
+      await expect(f.service.cleanupSymlinks(second.token)).rejects.toMatchObject({
+        code: 'maintenance_busy',
+      })
+    })
+    const third = await f.service.previewSymlinks(paths)
+    createElement(doc, { kind: 'image', assetId: asset.id, x: 0, y: 0, w: 10, h: 10 })
+    await expect(f.service.cleanupSymlinks(third.token)).rejects.toMatchObject({ code: 'changed' })
+    expect(lstatSync(path).isSymbolicLink()).toBe(true)
+    expect(f.assets.get('local', asset.id)).toBeTruthy()
+    doc.destroy()
   })
 
   it('在线备份包含WAL和未落盘画布，恢复到新目录后数据库和素材均可读取，权限仅本用户', async () => {

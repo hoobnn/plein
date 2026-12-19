@@ -1,4 +1,9 @@
-import { MaintenanceSettings, MaintenanceToken } from '@plein/protocol'
+import {
+  DeleteBackups,
+  InspectSymlinks,
+  MaintenanceSettings,
+  MaintenanceToken,
+} from '@plein/protocol'
 import { Hono } from 'hono'
 import type { AuthEnv } from '../auth'
 import { parseJsonBody, validationMessage } from '../http/validation'
@@ -32,6 +37,26 @@ export function maintenanceRoutes(service: MaintenanceService | null) {
     return c.json(await service.settings(body.data))
   })
   app.post('/api/maintenance/backups', async (c) => c.json(await service.backup(), 201))
+  app.delete('/api/maintenance/backups', async (c) => {
+    const body = await parseJsonBody(c.req, DeleteBackups)
+    if (!body.success) return c.json({ error: 'invalid', message: '请选择有效的备份' }, 400)
+    return c.json(await service.deleteBackups(body.data.ids))
+  })
+  app.post('/api/maintenance/symlinks/preview', async (c) => {
+    const body = await parseJsonBody(c.req, InspectSymlinks)
+    if (!body.success) return c.json({ error: 'invalid', message: '请选择有效的符号链接' }, 400)
+    return c.json(await service.previewSymlinks(body.data.paths))
+  })
+  app.post('/api/maintenance/symlinks/cleanup', async (c) => {
+    const body = await parseJsonBody(c.req, MaintenanceToken)
+    if (!body.success) return c.json({ error: 'invalid', message: '请先检查符号链接' }, 400)
+    return c.json(await service.cleanupSymlinks(body.data.token))
+  })
+  app.put('/api/maintenance/symlinks/assets/:id', async (c) => {
+    const body = c.req.raw.body
+    if (!body) return c.json({ error: 'invalid', message: '请选择原文件' }, 400)
+    return c.json(await service.replaceLinkedOriginal(c.req.param('id'), body))
+  })
   app.post('/api/maintenance/backups/:id/restore-copy', async (c) =>
     c.json(await service.restoreCopy(c.req.param('id')), 201),
   )
