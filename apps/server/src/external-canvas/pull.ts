@@ -4,6 +4,7 @@ import {
   createElements,
   elementPorts,
   inputEdges,
+  removeEdges,
   setParam,
   updateElement,
   type NewElement,
@@ -13,7 +14,7 @@ import type { ExternalContent, ExternalRow, ExternalTarget } from '@plein/protoc
 import { sha256 } from '../hash'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
-import { importCard, localCard, writeCardText } from './elements'
+import { importCard, localCard, writeNativeCard } from './elements'
 import { linkStore } from './store'
 import type { RemoteGroup, RemoteItem } from './provider'
 
@@ -24,7 +25,8 @@ function connectReferences(
   imported: Set<string>,
 ) {
   for (const item of items) {
-    if (!item.references?.length || !['image', 'video'].includes(item.kind)) continue
+    if (!item.references?.length || (!['image', 'video'].includes(item.kind) && !item.native))
+      continue
     const targetId = localByRemote.get(item.id)
     const target = targetId && doc.get(targetId)
     if (!target || target.locked || !target.ports) continue
@@ -40,22 +42,51 @@ function connectReferences(
         )
       : item.references
     const links = refs.flatMap((ref) => {
-      if (!ref.sourceId || !['firstFrame', 'lastFrame', 'reference'].includes(ref.usage)) return []
+      if (
+        !ref.sourceId ||
+        (!ref.targetPort && !['firstFrame', 'lastFrame', 'reference'].includes(ref.usage))
+      )
+        return []
       const originId = localByRemote.get(ref.sourceId)
       const origin = originId && doc.get(originId)
       if (!origin || origin.id === target.id) return []
       const originPort = elementPorts(origin)?.outputs[0]
       const targetPort =
-        originPort && target.ports?.inputs.find((port) => port.type === originPort.type)
+        originPort &&
+        target.ports?.inputs.find((port) =>
+          ref.targetPort ? port.id === ref.targetPort : port.type === originPort.type,
+        )
       if (
         !originPort ||
         (ref.mediaType && ref.mediaType !== originPort.type) ||
-        !targetPort?.multiple ||
+        !targetPort ||
+        (!ref.targetPort && !targetPort.multiple) ||
         (usesFrames && originPort.type !== 'image')
       )
         return []
       return [{ origin, originPort, targetPort, ref }]
     })
+    if (item.native) {
+      const remoteByLocal = new Map(
+        [...localByRemote.entries()].map(([remoteId, localId]) => [localId, remoteId]),
+      )
+      const desired = new Set(
+        refs.flatMap((ref) => {
+          if (!ref.sourceId || !ref.targetPort) return []
+          const localId = localByRemote.get(ref.sourceId)
+          return localId ? [`${localId}|${ref.targetPort}`] : []
+        }),
+      )
+      const stale = inputEdges(doc, target.id).filter((edge) => {
+        const remoteId = remoteByLocal.get(edge.from[0])
+        return remoteId !== undefined && !desired.has(`${edge.from[0]}|${edge.to[1]}`)
+      })
+      if (stale.length)
+        removeEdges(
+          doc,
+          stale.map((edge) => edge.id),
+        )
+    }
     if (usesFrames) {
       const usages = links.map(({ ref }) => ref.usage).join('/')
       const mode =
@@ -80,7 +111,7 @@ function connectReferences(
     }
     let connectedMedia = false
     for (const { origin, originPort, targetPort, ref } of links) {
-      if (usesFrames || freshTarget || imported.has(ref.sourceId!)) {
+      if (usesFrames || freshTarget || item.native || imported.has(ref.sourceId!)) {
         const edge = connect(doc, [origin.id, originPort.id], [target.id, targetPort.id])
         if (edge && originPort.type !== 'text') connectedMedia = true
       }
@@ -190,7 +221,7 @@ export function pullRows(
       const cards = changes.flatMap(({ localId, remoteId, fields, kind, current }) => {
         if (current) {
           updateElement(doc, localId, { name: fields.title, ...fields.position })
-          writeCardText(doc, current, fields.text)
+          writeNativeCard(doc, current, fields, remoteItems.get(remoteId)?.native)
           return []
         }
         const item = remoteItems.get(remoteId)
@@ -201,7 +232,7 @@ export function pullRows(
         const index = position ? 0 : fallback++
         return [
           {
-            ...importCard(kind, fields, item?.audioMode),
+            ...importCard(kind, fields, item?.audioMode, item?.native),
             id: localId,
             parentId: position ? parent?.id : undefined,
             x: position ? position.x - (parent?.offsetX ?? 0) : right + (index % 4) * 448,
@@ -215,11 +246,12 @@ export function pullRows(
       if (cards.length) {
         cards.sort((a, b) => a.zIndex - b.zIndex)
         createElements(doc, cards)
-        const localByRemote = new Map<string, string>()
-        for (const link of linked) if (link.remoteId) localByRemote.set(link.remoteId, link.localId)
-        for (const change of changes) localByRemote.set(change.remoteId, change.localId)
-        connectReferences(doc, items, localByRemote, fresh)
       }
+      const localByRemote = new Map<string, string>()
+      for (const link of linked) if (link.remoteId) localByRemote.set(link.remoteId, link.localId)
+      for (const change of changes) localByRemote.set(change.remoteId, change.localId)
+      if (cards.length || changes.some((change) => remoteItems.get(change.remoteId)?.native))
+        connectReferences(doc, items, localByRemote, fresh)
     }, doc.origin)
     return changes
   })

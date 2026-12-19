@@ -377,6 +377,34 @@ export const effectNode = defineNode({
   }),
 })
 
+/**
+ * 外部画布的主体素材卡。
+ *
+ * 角色、场景和道具在不同平台上的命名并不统一。这个节点保留一个稳定的
+ * Plein 语义，同时把平台特有的分类和轨道信息留在隐藏参数里，避免导入时
+ * 猜成错误的角色或场景。
+ */
+export const subjectNode = defineNode({
+  type: 'plein/subject',
+  version: 1,
+  title: '主体素材',
+  description: '角色、场景或道具等可复用主体素材，保留外部画布的参考关系',
+  category: 'story',
+  inputs: [
+    { id: 'references', label: '参考图', type: 'image', multiple: true },
+    { id: 'voice', label: '音色', type: 'audio' },
+  ],
+  outputs: [{ id: 'images', label: '参考图', type: 'image', multiple: true }],
+  params: z.object({
+    description: textarea('设定', '外部画布主体素材的说明'),
+    subjectType: z
+      .enum(['unknown', 'character', 'scene', 'prop', 'style'])
+      .default('unknown')
+      .meta({ title: '主体类型', widget: 'hidden' }),
+    externalSummary: z.string().optional().meta({ title: '外部摘要', widget: 'hidden' }),
+  }),
+})
+
 /** 内置核心插件：只有声明，执行器在服务端（apps/server/src/executors） */
 export const corePlugin = definePlugin({
   manifest: {
@@ -406,6 +434,7 @@ export const corePlugin = definePlugin({
         'plein/prop@1',
         'plein/style@1',
         'plein/effect@1',
+        'plein/subject@1',
         'plein/storyboard@1',
         'plein/sequence@2',
         'plein/animatic@1',
@@ -437,6 +466,7 @@ export const corePlugin = definePlugin({
     propNode,
     styleNode,
     effectNode,
+    subjectNode,
     storyboardNode,
     sequenceNode,
     animaticNode,

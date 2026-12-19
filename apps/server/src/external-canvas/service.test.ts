@@ -441,3 +441,139 @@ it('整批导入先验证全部 revision，角色和分镜继续使用 Plein 原
   await expect(svc.run(id, ref, { ...ref, rows })).rejects.toThrow('变化')
   expect(doc.size).toBe(3)
 })
+
+it('即梦主体素材与多轨时间轴导入为 Plein 原生节点，并保留端口关系', async () => {
+  const { id, doc, svc, preview, items } = await fixture()
+  items.push(
+    {
+      id: 'subject-image',
+      kind: 'image',
+      editable: true,
+      fields: { title: '人物参考', text: '' },
+    },
+    {
+      id: 'subject-voice',
+      kind: 'audio',
+      audioMode: 'tts',
+      editable: true,
+      fields: { title: '人物音色', text: '清亮女声' },
+    },
+    {
+      id: 'subject',
+      kind: 'element',
+      editable: false,
+      fields: { title: '林夏', text: '即梦主体素材摘要\n灰色外套' },
+      references: [
+        {
+          sourceId: 'subject-image',
+          label: '人物参考',
+          usage: '主素材',
+          mediaType: 'image',
+          targetPort: 'references',
+        },
+        {
+          sourceId: 'subject-voice',
+          label: '人物音色',
+          usage: '音色',
+          mediaType: 'audio',
+          targetPort: 'voice',
+        },
+      ],
+      native: {
+        type: 'subject',
+        params: {
+          description: '灰色外套',
+          subjectType: 'unknown',
+          externalSummary: '即梦主体素材摘要\n灰色外套',
+        },
+      },
+    },
+    {
+      id: 'timeline-shot',
+      kind: 'video',
+      editable: true,
+      fields: { title: '镜头', text: '推近' },
+    },
+    {
+      id: 'timeline-dialogue',
+      kind: 'audio',
+      audioMode: 'tts',
+      editable: true,
+      fields: { title: '对白', text: '你好' },
+    },
+    {
+      id: 'timeline',
+      kind: 'timeline',
+      editable: false,
+      fields: { title: '第一段', text: '即梦时间轴摘要\n轨道 1 · visual · 片段 1' },
+      references: [
+        {
+          sourceId: 'timeline-shot',
+          label: '镜头',
+          usage: '轨道 1 · visual · 片段 1',
+          mediaType: 'video',
+          targetPort: 'clips',
+        },
+        {
+          sourceId: 'timeline-dialogue',
+          label: '对白',
+          usage: '轨道 2 · dialogue · 片段 1',
+          mediaType: 'audio',
+          targetPort: 'dialogue',
+        },
+      ],
+      native: {
+        type: 'sequence',
+        params: {
+          clips: [{ source: 'timeline-shot', in: 0 }],
+          externalTracks: [
+            { kind: 'visual', sources: ['timeline-shot'] },
+            { kind: 'dialogue', sources: ['timeline-dialogue'] },
+          ],
+          externalSummary: '即梦时间轴摘要\n轨道 1 · visual · 片段 1',
+        },
+      },
+    },
+  )
+  const rows = (await preview()).map(({ revision, rowId }) => ({ revision, rowId }))
+  await svc.run(id, ref, { ...ref, rows })
+  const subject = [...doc.elements()].find((el) => el.nodeType === 'plein/subject')!
+  const sequence = [...doc.elements()].find((el) => el.nodeType === 'plein/sequence')!
+  const subjectImage = [...doc.elements()].find((el) => el.name === '人物参考')!
+  const subjectVoice = [...doc.elements()].find((el) => el.name === '人物音色')!
+  const timelineShot = [...doc.elements()].find((el) => el.name === '镜头')!
+  const timelineDialogue = [...doc.elements()].find((el) => el.name === '对白')!
+  expect(subject.params).toMatchObject({ description: '灰色外套', subjectType: 'unknown' })
+  expect(sequence.params).toMatchObject({
+    externalTracks: [
+      { kind: 'visual', sources: ['timeline-shot'] },
+      { kind: 'dialogue', sources: ['timeline-dialogue'] },
+    ],
+  })
+  expect(sequence.params?.instanceVersion).toBe(2)
+  expect([...doc.edges()].map((edge) => [edge.from[0], edge.to[0], edge.to[1]])).toEqual(
+    expect.arrayContaining([
+      [subjectImage.id, subject.id, 'references'],
+      [subjectVoice.id, subject.id, 'voice'],
+      [timelineShot.id, sequence.id, 'clips'],
+      [timelineDialogue.id, sequence.id, 'dialogue'],
+    ]),
+  )
+  const subjectRemote = items.find((item) => item.id === 'subject')!
+  subjectRemote.references = subjectRemote.references?.filter(
+    (reference) => reference.targetPort !== 'voice',
+  )
+  subjectRemote.fields.text = '即梦主体素材摘要\n只保留图片参考'
+  if (subjectRemote.native?.type === 'subject')
+    subjectRemote.native.params.externalSummary = subjectRemote.fields.text
+  const changed = (await preview()).find((row) => row.remoteId === 'subject')!
+  await svc.run(id, ref, {
+    ...ref,
+    action: 'pull',
+    rowId: changed.rowId,
+    revision: changed.revision,
+  })
+  expect(
+    [...doc.edges()].some((edge) => edge.from[0] === subjectVoice.id && edge.to[0] === subject.id),
+  ).toBe(false)
+})

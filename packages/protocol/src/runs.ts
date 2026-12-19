@@ -215,6 +215,8 @@ export interface PreparedInput {
   model?: { ref: string; provider: string; title: string; auto?: boolean; version?: string }
   /** 模型的参考图上限；没声明时不限 */
   referenceLimit?: number
+  /** 当前模型每次提交的配置估算费用；没有登记价格时缺省 */
+  price?: { amount: number; currency: string }
   /** 解析 @ 后的最终提示词（含自动生成的素材说明和上游文本，不隐式追加设定） */
   prompt?: string
   /** 最终提示词的字符数上限；计数包含素材说明、上游文本及分隔符 */

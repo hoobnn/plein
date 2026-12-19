@@ -166,6 +166,19 @@ export const sequenceNode = defineNode({
       instanceVersion: z.literal(2).optional().meta({ widget: 'hidden' }),
       legacySourceSettings: z.array(z.unknown()).optional().meta({ widget: 'hidden' }),
       clips: z.array(SequenceClip).default([]).meta({ title: '镜头', widget: 'hidden' }),
+      /** 外部画布同步保留的完整轨道索引，供回看和后续适配器升级使用。 */
+      externalTracks: z
+        .array(
+          z.object({
+            kind: z.string().min(1),
+            sources: z.array(z.string().min(1)),
+            truncated: z.boolean().optional(),
+          }),
+        )
+        .optional()
+        .meta({ title: '外部轨道', widget: 'hidden' }),
+      /** 外部画布的原始摘要，作为只读来源证据展示。 */
+      externalSummary: z.string().optional().meta({ title: '外部摘要', widget: 'hidden' }),
       overlays: z
         .array(SequenceOverlay)
         .max(200)

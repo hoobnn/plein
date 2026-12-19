@@ -195,6 +195,24 @@ it('图片智能画幅未选分辨率时实际输入显示模型默认', async (
   expect(input.params.resolution).toBe('2K（模型默认）')
 })
 
+it('实际输入预览带回当前模型的单次费用估算', async () => {
+  const { server } = await bootServer()
+  mockSettings(server, {})
+  const { id, doc } = await createCanvas(server)
+  const model = mockProvider.models.find((item) => item.id === 'image')!
+  const before = model.price
+  model.price = { amount: 0.5, currency: 'CNY' }
+  try {
+    const node = addNode(doc, 'plein/image', {
+      params: { model: 'plein/mock:image', prompt: '估算费用' },
+    })
+    const input = await preview(server, id, node)
+    expect(input.price).toEqual({ amount: 0.5, currency: 'CNY' })
+  } finally {
+    model.price = before
+  }
+})
+
 it('需要结构化输出的节点在准备阶段阻断不支持的模型，声明后放行执行', async () => {
   const { server } = await bootServer()
   mockSettings(server, {})

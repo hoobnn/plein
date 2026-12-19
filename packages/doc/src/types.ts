@@ -216,6 +216,7 @@ export type ElementPatch = Partial<
     | 'nodeType'
     | 'nodeVersion'
     | 'deliveries'
+    | 'kind'
   >
 >
 

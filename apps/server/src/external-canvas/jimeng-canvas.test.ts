@@ -359,6 +359,45 @@ it('将多轨片段呈现为只读摘要，保留顺序及截断状态', async (
   const card = await jimengCanvas.read!(target, id)
   expect(card.editable).toBe(false)
   expect(card.fields.text).toMatch(/时间轴摘要[\s\S]*开场[\s\S]*收尾[\s\S]*部分片段/)
+  expect(card.native).toMatchObject({
+    type: 'sequence',
+    params: {
+      clips: [
+        { source: 'node_a', in: 0 },
+        { source: 'node_b', in: 0 },
+      ],
+      externalTracks: [{ kind: 'visual', sources: ['node_a', 'node_b'] }],
+    },
+  })
+  expect(card.references).toEqual([
+    expect.objectContaining({ sourceId: 'node_a', targetPort: 'clips' }),
+    expect.objectContaining({ sourceId: 'node_b', targetPort: 'clips' }),
+  ])
+})
+
+it('将主体素材投影为原生主体节点，主素材、辅助素材和音色分别落到对应端口', async () => {
+  const node = {
+    nodeId: id,
+    type: 'element',
+    title: '林夏',
+    description: '灰色外套',
+    subjectBindings: {
+      main: { kind: 'node', id: 'node_main', title: '人物参考', type: 'image' },
+      voice: { kind: 'node', id: 'node_voice', title: '清亮女声', type: 'audio' },
+      auxiliaries: [{ kind: 'node', id: 'node_aux', title: '情绪参考', type: 'image' }],
+    },
+  }
+  cli.mockResolvedValueOnce(show(node))
+  const card = await jimengCanvas.read!(target, id)
+  expect(card.native).toMatchObject({
+    type: 'subject',
+    params: { description: '灰色外套', subjectType: 'unknown' },
+  })
+  expect(card.references).toEqual([
+    expect.objectContaining({ sourceId: 'node_main', targetPort: 'references' }),
+    expect.objectContaining({ sourceId: 'node_voice', targetPort: 'voice' }),
+    expect.objectContaining({ sourceId: 'node_aux', targetPort: 'references' }),
+  ])
 })
 
 it('创建意图落库前按两版官方合同校验空字段与下发 argv', async () => {

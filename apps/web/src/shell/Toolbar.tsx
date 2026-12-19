@@ -15,6 +15,7 @@ import { AddMenu } from './AddMenu'
 import { Minimap } from './Minimap'
 import { useActiveRuns } from '../features/runs/Tasks'
 import { useStale } from '../features/runs/stale'
+import { FrameIndex } from './FrameIndex'
 
 function Button(props: {
   label: string
@@ -323,6 +324,7 @@ export function ViewControls() {
   const readOnly = useCanvas((s) => !!s.engine?.doc.readOnly)
   const edgesHidden = useCanvas((s) => s.edgesHidden)
   const [minimap, setMinimap] = useState(false)
+  const [frameIndex, setFrameIndex] = useState<HTMLElement | null>(null)
   const [legend, setLegend] = useState<HTMLElement | null>(null)
   if (!engine) return null
   return (
@@ -360,6 +362,15 @@ export function ViewControls() {
           <Icon name="map" />
         </Button>
         <Button
+          label="分组导航"
+          hint="按分组快速定位场景"
+          active={!!frameIndex}
+          expanded={!!frameIndex}
+          onClick={(e) => setFrameIndex(frameIndex ? null : e.currentTarget)}
+        >
+          <Icon name="frames" />
+        </Button>
+        <Button
           label={edgesHidden ? '显示连线' : '隐藏连线'}
           hint="只留选中和悬停节点的连线"
           active={edgesHidden}
@@ -377,6 +388,18 @@ export function ViewControls() {
         </Button>
         <ZoomMenu engine={engine} zoom={zoom} />
       </div>
+      <AnimatePresence>
+        {frameIndex && (
+          <Popover
+            anchor={frameIndex}
+            onClose={() => setFrameIndex(null)}
+            label="分组导航"
+            width={300}
+          >
+            <FrameIndex engine={engine} onNavigate={() => setFrameIndex(null)} />
+          </Popover>
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {legend && (
           <Popover

@@ -223,6 +223,8 @@ function previewSummary(p: PreparedInput) {
   const parts = [
     p.model ? `${p.model.title}${p.model.auto ? '（自动）' : ''}` : local ? '本地处理' : '未选模型',
   ]
+  if (p.model)
+    parts.push(p.price ? `配置估算 ${p.price.amount} ${p.price.currency} / 次` : '价格未知')
   if (p.prompt !== undefined)
     parts.push(
       `最终提示词 ${p.prompt.length}${p.promptLimit === undefined ? '' : ` / ${p.promptLimit}`} 字符`,
@@ -380,6 +382,17 @@ export function InputPreview({
             </ul>
           )}
           <div className="flex min-w-0 flex-col gap-3">
+            {data.model && (
+              <section className="flex items-center gap-2">
+                <h4 className="ui-section-title">费用</h4>
+                <span className="ui-chip h-auto min-h-(--h-xs) py-tight tabular-nums">
+                  {data.price
+                    ? `配置估算 ${data.price.amount} ${data.price.currency} / 次`
+                    : '价格未知'}
+                </span>
+                <span className="text-2xs text-ink-subtle">实际扣费以平台账单为准</span>
+              </section>
+            )}
             {data.prompt && (
               <section className="flex flex-col gap-tight">
                 <h4 className="ui-section-title flex items-center gap-2">

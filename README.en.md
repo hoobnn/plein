@@ -33,7 +33,7 @@ Plein is an open-source (AGPL-3.0) AI short-drama creation tool built around an 
 
 - **The pipeline is on the canvas**: script, character cards, storyboard, shot images, videos, voiceover and the sequence are all wired-up nodes on the canvas. No black boxes. Change one step and you can see exactly what downstream needs a re-run.
 - **Change one thing, redo only that**: after editing the script, a line or a character, "View impact" lists the affected shots with suggestions, redoes only what you tick and leaves everything else as is. Before generating you can see the exact prompt and reference images sent to the model.
-- **Review before you spend**: start with a blank canvas or a Markdown script, then add only the nodes you need. Review the storyboard and shot images first, then generate videos and voiceover in batches.
+- **Review before you spend**: each generator shows the selected model's configured cost estimate before a single-node run. Start with a blank canvas or a Markdown script, then add only the nodes you need. Review the storyboard and shot images first, then generate videos and voiceover in batches.
 - **Your data stays yours**: one Node process, one SQLite file, one asset folder. API keys live only on the local server, never in the canvas or the browser.
 - **Built for Chinese model platforms**: Volcengine Ark, Doubao Speech, Alibaba Cloud Model Studio (Bailian) and MiniMax work out of the box; node parameters adapt to the selected model.
 - **Let AI operate the canvas**: the built-in agent "Xiaoman" reads the canvas, creates nodes, batch-generates the storyboard and processes media. You can also hand the work to a locally signed-in Claude Code / Codex, or let Cursor and Claude Desktop drive the canvas over MCP.
@@ -44,7 +44,7 @@ Plein is an open-source (AGPL-3.0) AI short-drama creation tool built around an 
 
 - Infinite canvas rendered with PixiJS (WebGL) on a Yjs document model: undo / redo, survives refresh and restart, syncs across tabs
 - Drag, paste or import whole folders of images, videos, audio and Markdown; custom video and audio players
-- Minimap, layers panel, storyboard view, auto-arrange, multi-select toolbar, ⌘K command palette, light / dark themes
+- Minimap, frame navigation, layers panel, storyboard view, auto-arrange, multi-select toolbar, ⌘K command palette, light / dark themes
 
 ### Generation nodes
 
@@ -86,7 +86,7 @@ Every result is a new asset with its source recorded; originals are never touche
 
 - One project can hold several canvases. On a local installation, choose a [project folder](docs/guide/data-maintenance.md#设置项目目录) to keep a copy of all its canvases, checkpoints and referenced assets. The shared library keeps the originals.
 - Review asset updates by canvas and field, or pin a card to its current version.
-- [Online canvas sync](docs/guide/external-canvases.md) supports Jimeng's all-in-one and short drama canvases as well as Kling AI Canvas on the Chinese site. Compare changes, transfer assets and resolve conflicts before syncing.
+- [Online canvas sync](docs/guide/external-canvases.md) supports Jimeng's all-in-one and short drama canvases as well as Kling AI Canvas on the Chinese site. Map subjects and timelines into native Plein nodes, compare changes, transfer assets and resolve conflicts before syncing.
 - Under Settings → Data and backups you can schedule backups, back up on demand, restore or delete selected backups, check storage usage, recycle unused assets and remove symbolic links. See [Local data maintenance](docs/guide/data-maintenance.md) (Chinese).
 - The asset library holds characters, scenes, props, styles and effects, reusable across canvases and projects. Characters have full-body / half-body / turnaround / emotion-grid slots, tags and a voice; canvas cards and the library sync both ways
 - The Voices tab in the asset library manages your own voices: upload a voice sample to clone it on MiniMax or Doubao, or register a voice that already exists on the platform; cloned voices can be picked directly on character cards and voiceover nodes

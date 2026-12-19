@@ -37,6 +37,7 @@ export {
  */
 
 const PATCH_KEYS = [
+  'kind',
   'x',
   'y',
   'w',

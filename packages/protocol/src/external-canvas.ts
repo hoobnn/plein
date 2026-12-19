@@ -88,6 +88,8 @@ export interface ExternalReference {
   usage: string
   sourceId?: string
   mediaType?: 'text' | 'image' | 'video' | 'audio'
+  /** Plein 原生节点的目标输入口，平台适配器无法映射时省略。 */
+  targetPort?: string
 }
 export interface ExternalRow {
   references?: ExternalReference[]

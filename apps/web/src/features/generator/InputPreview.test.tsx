@@ -91,6 +91,30 @@ it('本地序列显示本地处理，模型节点未选模型仍保留提示', (
   expect(screen.getByRole('button', { name: /实际输入 未选模型/ })).toBeTruthy()
 })
 
+it('单节点实际输入显示模型费用估算，并在展开后说明账单口径', async () => {
+  const { engine, doc, id } = fixture()
+  const { user } = renderApp(
+    <InputPreview
+      engine={engine}
+      el={doc.get(id)!}
+      node={definition}
+      data={prepared(id, {
+        model: { ref: 'mock:image', provider: 'mock', title: 'Mock 图片' },
+        price: { amount: 0.5, currency: 'CNY' },
+      })}
+      loading={false}
+      error={null}
+      onRetry={() => {}}
+    />,
+  )
+  expect(
+    screen.getByRole('button', { name: /实际输入 Mock 图片 · 配置估算 0.5 CNY \/ 次/ }),
+  ).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: /实际输入/ }))
+  expect(screen.getByText('配置估算 0.5 CNY / 次')).toBeTruthy()
+  expect(screen.getByText('实际扣费以平台账单为准')).toBeTruthy()
+})
+
 it('StrictMode 首次立即读取，文档连续变化防抖，失败可重试且不提交生成', async () => {
   vi.useFakeTimers()
   const { engine, doc, id } = fixture()

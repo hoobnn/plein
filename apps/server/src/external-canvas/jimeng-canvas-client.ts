@@ -61,6 +61,7 @@ const nodeSchema = z.object({
   title: z.string().optional(),
   text: z.string().optional(),
   description: z.string().optional(),
+  subjectType: z.string().optional(),
   generation: z.object({ prompt: z.string().optional() }).passthrough().optional(),
 })
 const showSchema = z.object({

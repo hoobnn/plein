@@ -77,6 +77,7 @@ function referenceLabel(
   ref: z.infer<typeof readableRef>,
   index: number,
   usage: string,
+  targetPort?: string,
 ): ExternalReference {
   const sourceId = ref.kind === 'node' && nodeId.safeParse(ref.id).success ? ref.id : undefined
   const resource =
@@ -95,21 +96,37 @@ function referenceLabel(
     usage,
     ...(sourceId ? { sourceId } : {}),
     ...(mediaType ? { mediaType } : {}),
+    ...(targetPort ? { targetPort } : {}),
   }
+}
+
+function timelinePort(kind: string, sourceType: string | null | undefined, index: number) {
+  const value = kind.toLowerCase()
+  if (/music|bgm|配乐/.test(value)) return index === 0 ? 'music' : undefined
+  if (/dialog|voice|speech|对白|配音/.test(value)) return 'dialogue'
+  if (/sfx|sound|effect|音效/.test(value)) return 'sfx'
+  return sourceType?.toLowerCase() === 'audio' ? 'sfx' : 'clips'
 }
 
 function projectedReferences(node: DraftNode) {
   if (node.type === 'element') {
     const b = node.subjectBindings
     return [
-      ...(b?.main ? [referenceLabel(b.main, 0, '主素材')] : []),
-      ...(b?.voice ? [referenceLabel(b.voice, 0, '音色')] : []),
-      ...(b?.auxiliaries ?? []).map((ref, i) => referenceLabel(ref, i, '辅助素材')),
+      ...(b?.main ? [referenceLabel(b.main, 0, '主素材', 'references')] : []),
+      ...(b?.voice ? [referenceLabel(b.voice, 0, '音色', 'voice')] : []),
+      ...(b?.auxiliaries ?? []).map((ref, i) => referenceLabel(ref, i, '辅助素材', 'references')),
     ]
   }
   if (node.type === 'timeline') {
     return (node.timelineTracks?.tracks ?? []).flatMap((track, i) =>
-      track.clips.map((clip, j) => referenceLabel(clip.source, j, `轨道 ${i + 1} · 片段 ${j + 1}`)),
+      track.clips.map((clip, j) =>
+        referenceLabel(
+          clip.source,
+          j,
+          `轨道 ${i + 1} · ${track.kind} · 片段 ${j + 1}`,
+          timelinePort(track.kind, clip.source.type, j),
+        ),
+      ),
     )
   }
   const parsed = z.array(readableRef).safeParse(node.generation?.references)
@@ -145,9 +162,58 @@ function projectedText(node: DraftNode, references: ReturnType<typeof projectedR
   return node.generation?.prompt ?? node.description ?? ''
 }
 
+function subjectType(value: string | undefined) {
+  const normalized = value?.toLowerCase()
+  if (normalized === 'character' || normalized === 'role' || normalized === '人物')
+    return 'character'
+  if (normalized === 'scene' || normalized === '场景') return 'scene'
+  if (normalized === 'prop' || normalized === '道具') return 'prop'
+  if (normalized === 'style' || normalized === '风格') return 'style'
+  return 'unknown'
+}
+
+function externalSourceId(ref: z.infer<typeof readableRef>) {
+  if (!ref.id) return
+  if (ref.kind === 'res' || ref.kind === 'resource') return `res:${ref.id}`
+  return ref.id
+}
+
+function projectedNative(node: DraftNode, references: ReturnType<typeof projectedReferences>) {
+  if (node.type === 'element') {
+    return {
+      type: 'subject' as const,
+      params: {
+        description: node.description ?? node.text ?? '',
+        subjectType: subjectType(node.subjectType),
+        externalSummary: projectedText(node, references),
+      },
+    }
+  }
+  if (node.type === 'timeline') {
+    const tracks = node.timelineTracks?.tracks ?? []
+    return {
+      type: 'sequence' as const,
+      params: {
+        clips: references
+          .filter((ref) => ref.targetPort === 'clips' && ref.sourceId)
+          .map((ref) => ({ source: ref.sourceId!, in: 0 })),
+        externalTracks: tracks.map((track) => ({
+          kind: track.kind,
+          sources: track.clips.flatMap((clip) =>
+            externalSourceId(clip.source) ? [externalSourceId(clip.source)!] : [],
+          ),
+          ...(node.timelineTracks?.clipsTruncated ? { truncated: true } : {}),
+        })),
+        externalSummary: projectedText(node, references),
+      },
+    }
+  }
+}
+
 function projectNode(node: DraftNode, withPosition = false): RemoteItem {
   const references = projectedReferences(node)
   const mode = node.generation?.mode
+  const native = projectedNative(node, references)
   return {
     ...(references.length ? { references } : {}),
     id: node.nodeId,
@@ -163,6 +229,7 @@ function projectNode(node: DraftNode, withPosition = false): RemoteItem {
       text: projectedText(node, references),
     },
     editable: node.type === 'text' || generationArgs(node) !== undefined,
+    ...(native ? { native } : {}),
   }
 }
 

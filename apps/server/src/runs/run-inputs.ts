@@ -178,6 +178,7 @@ export class RunInputs {
       if (k) delete shown[k]
     const voice = voiceOf(params)
     const model = this.resolveModel(params.model)
+    const price = model ? modelEntry(this.host, model.ref)?.spec?.price : undefined
     const limit = model?.limit
     if (
       model?.defaultResolution &&
@@ -212,6 +213,7 @@ export class RunInputs {
           }
         : {}),
       ...(limit === undefined ? {} : { referenceLimit: limit }),
+      ...(price ? { price: { amount: price.amount, currency: price.currency } } : {}),
       ...(prompt === undefined ? {} : { prompt }),
       ...(promptLimit === undefined ? {} : { promptLimit }),
       params: shown,
