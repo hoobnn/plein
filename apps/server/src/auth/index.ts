@@ -97,7 +97,12 @@ export async function createAuth(
   mode: AuthMode,
   db: DB,
   secrets: Secrets,
-  opts: { publicUrl?: string; externalCanvas?: boolean; onOwnerCreated?: () => void } = {},
+  opts: {
+    publicUrl?: string
+    externalCanvas?: boolean
+    projectDirectories?: boolean
+    onOwnerCreated?: () => void
+  } = {},
 ) {
   const existingOwner = firstOwnerId(db)
   if (existingOwner) adoptLocalWorkspace(db, existingOwner)
@@ -162,6 +167,7 @@ export async function createAuth(
       return c.json({
         principal,
         authRequired: provider.required,
+        ...(opts.projectDirectories ? { projectDirectories: true } : {}),
         ...(opts.externalCanvas ? { externalCanvas: true } : {}),
         needsSetup: provider.required && !firstOwnerId(db),
       } satisfies SessionInfo)

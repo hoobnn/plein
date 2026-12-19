@@ -68,6 +68,8 @@ async function bridge(
         },
         nativeEdit: async () => {},
         openDataDir: async () => {},
+        chooseProjectDirectory: async () => null,
+        openProjectDirectory: async () => {},
         getDataDirectory: async () => ({ path: '/test/data', pending: null }),
         chooseDataDirectory: async () => ({ path: '/test/data', pending: null }),
         cancelDataMigration: async () => ({ path: '/test/data', pending: null }),

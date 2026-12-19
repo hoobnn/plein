@@ -393,10 +393,14 @@ function checkManifest(m: ProjectPackageManifest) {
     if (!ok || paths.has(path) || !safeEntryName(path)) bad.push(path)
     paths.add(path)
   }
-  for (const c of m.canvases) use(c.file.path, /^canvases\/\d{1,6}\.yjs$/.test(c.file.path))
-  for (const c of m.checkpoints) use(c.file.path, /^checkpoints\/\d{1,6}\.json$/.test(c.file.path))
+  // 目录副本可直接压缩后导入，文档的可选后缀必须精确匹配清单中的内容哈希。
+  const plain = (file: { path: string; sha256: string }) =>
+    file.path.replace('-' + file.sha256 + '.', '.')
+  for (const c of m.canvases) use(c.file.path, /^canvases\/\d{1,6}\.yjs$/.test(plain(c.file)))
+  for (const c of m.checkpoints)
+    use(c.file.path, /^checkpoints\/\d{1,6}\.json$/.test(plain(c.file)))
   for (const a of m.assets) use(a.file.path, a.file.path === `assets/${a.id}`)
-  if (m.history) use(m.history.path, m.history.path === HISTORY)
+  if (m.history) use(m.history.path, plain(m.history) === HISTORY)
   if (bad.length)
     throw new PackageError(
       'unsafe_path',

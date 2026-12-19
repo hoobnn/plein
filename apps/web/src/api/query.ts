@@ -1,6 +1,12 @@
-import { QueryClient } from '@tanstack/react-query'
-import type { Canvas, Project } from '@plein/protocol'
+import { QueryClient, queryOptions } from '@tanstack/react-query'
+import {
+  projectDirectoryUrl,
+  type Canvas,
+  type Project,
+  type ProjectDirectory,
+} from '@plein/protocol'
 import { ApiError } from './client'
+import { request } from './http'
 
 /**
  * 服务端数据的读取缓存（TanStack Query）：列表类数据（项目、画布、任务）用 useQuery 读，
@@ -21,6 +27,7 @@ export const queryClient = new QueryClient({
 export const queryKeys = {
   projects: ['projects'] as const,
   project: (id: string) => ['projects', id] as const,
+  projectDirectory: (id: string) => ['projectDirectory', id] as const,
   projectCanvases: (id: string) => ['projects', id, 'canvases'] as const,
   canvas: (id: string) => ['canvases', id] as const,
   canvasJobs: (canvasId: string) => ['canvases', canvasId, 'jobs'] as const,
@@ -30,6 +37,21 @@ export const queryKeys = {
   localPlugins: ['plugins', 'local'] as const,
   localClis: ['agent', 'clis'] as const,
   voices: ['voices'] as const,
+}
+
+/** 编辑器只观察当前项目。未关联目录时不轮询，打开面板时再读取。 */
+export function directoryOptions(id: string, panel = false) {
+  return queryOptions({
+    queryKey: queryKeys.projectDirectory(id),
+    queryFn: ({ signal }) => request<ProjectDirectory>(projectDirectoryUrl(id), { signal }),
+    retry: false,
+    refetchInterval: ({ state }) => {
+      if (state.data?.syncing) return 1000
+      if (!state.data?.path) return false
+      return panel ? 5000 : 15_000
+    },
+    staleTime: panel ? 0 : 10_000,
+  })
 }
 
 /** 已获服务端确认的改名立即更新已加载列表，保留应答中没有的列表封面。 */

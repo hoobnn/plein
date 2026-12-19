@@ -4,6 +4,7 @@ import type { DesktopOpenNode } from '@plein/protocol'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell } from 'electron'
 import { Activity } from './activity'
 import { DataDirectories } from './data-directory'
+import { chooseProjectDirectory, openProjectDirectory } from './project-directory'
 import { handleDownloads, showSavedFile } from './downloads'
 import { installMenu } from './menu'
 import { appIconPath, DEV_WEB_URL, dataDir, isDev, serverPaths } from './paths'
@@ -167,6 +168,20 @@ async function boot() {
       const err = await shell.openPath((await directories.current()).path)
       if (err) throw new Error(err)
     },
+    'plein:choose-project-directory': async (id) => {
+      if (choosing || confirming || quitting || !window || !server)
+        throw new Error('目录操作进行中')
+      choosing = true
+      try {
+        return await chooseProjectDirectory(window, server, id)
+      } finally {
+        choosing = false
+      }
+    },
+    'plein:open-project-directory': (id) => {
+      if (!server || quitting) throw new Error('服务尚未就绪')
+      return openProjectDirectory(server, id)
+    },
     'plein:choose-data-directory': async () => {
       if (choosing || confirming || quitting || !window) throw new Error('数据目录操作进行中')
       choosing = true
@@ -245,7 +260,11 @@ async function boot() {
   ipcMain.handle('plein:show-saved-file', (event, path: unknown) => {
     if (window && event.sender === window.webContents) showSavedFile(path)
   })
-  handleDownloads(session.defaultSession, () => window)
+  handleDownloads(
+    session.defaultSession,
+    () => window,
+    () => server?.projectDirectories ?? [],
+  )
 
   try {
     if ((await directories.status()).pending) await migrateBeforeStartup()

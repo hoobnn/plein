@@ -84,8 +84,9 @@ Every result is a new asset with its source recorded; originals are never touche
 
 ### Projects and asset library
 
-- One project is one film, and it can hold several canvases
-- Review asset updates by canvas and field, or pin a card to its current version; Settings → Data and backups can back up on demand and restore from a backup, plus automatic backups, storage usage and unused-asset recycling are described in [Local data maintenance](docs/guide/data-maintenance.md) (Chinese)
+- One project can hold several canvases. On a local installation, choose a [project folder](docs/guide/data-maintenance.md#设置项目目录) to keep a copy of all its canvases, checkpoints and referenced assets. The shared library keeps the originals.
+- Review asset updates by canvas and field, or pin a card to its current version.
+- Under Settings → Data and backups you can schedule backups, back up on demand, restore or delete selected backups, check storage usage, recycle unused assets and remove symbolic links. See [Local data maintenance](docs/guide/data-maintenance.md) (Chinese).
 - The asset library holds characters, scenes, props, styles and effects, reusable across canvases and projects. Characters have full-body / half-body / turnaround / emotion-grid slots, tags and a voice; canvas cards and the library sync both ways
 - The Voices tab in the asset library manages your own voices: upload a voice sample to clone it on MiniMax or Doubao, or register a voice that already exists on the platform; cloned voices can be picked directly on character cards and voiceover nodes
 - Project packages (.plein): export a whole project from the home page (canvases, the assets they use, library items, adopted results and run history, optionally all past candidates) and import it on another machine or data directory; imports check the format version and file hashes first and list missing models, voices and plugins. Platform keys and sign-in data are never included

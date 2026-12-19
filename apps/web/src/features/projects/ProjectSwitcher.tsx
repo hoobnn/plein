@@ -5,17 +5,21 @@ import { api } from '../../api/client'
 import {
   cacheCanvas,
   cacheProject,
+  directoryOptions,
   invalidateProjects,
   queryClient,
   queryKeys,
 } from '../../api/query'
 import { navigate } from '../../router'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { confirmDialog, promptDialog } from '../../ui/Dialog'
 import { Icon } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 import { AnimatePresence } from '../../ui/motion'
 import { forgetLocalCache } from '../../canvas/localCache'
+import { useSession } from '../../stores/session'
+import { ProjectDirectoryPanel } from './ProjectDirectoryPanel'
 import { ProjectTitle } from './ProjectTitle'
 
 const fail = (err: unknown) => useCanvas.getState().notify((err as Error).message)
@@ -45,6 +49,13 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
     queryFn: () => api.projectCanvases(canvas.projectId),
   })
   const canvases = canvasList.data ?? []
+  const canSetDirectory = useSession((s) => s.info?.projectDirectories)
+  const [directory, setDirectory] = useState<Project | null>(null)
+  const location = useQuery({
+    ...directoryOptions(canvas.projectId),
+    enabled: !!canSetDirectory && directory?.id !== canvas.projectId,
+  })
+  const directoryError = canSetDirectory && location.data?.error
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   // 菜单里的第二页：选择要移到的项目
   const [moving, setMoving] = useState(false)
@@ -212,30 +223,36 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
       <span className="text-ink-subtle" aria-hidden="true">
         /
       </span>
-      <button
-        type="button"
+      <Button
         aria-expanded={!!anchor}
         aria-label="切换画布"
-        title="切换、新建画布"
+        title={directoryError ? '项目目录未同步，点开「项目目录」查看原因' : '切换、新建画布'}
         onClick={(e) => {
           if (anchor) return close()
           setAnchor(e.currentTarget)
           void loadCanvases()
         }}
-        className="ui-bar-btn max-w-52 gap-1 font-medium text-ink"
+        variant="toolbar"
+        className="max-w-52 gap-1 font-medium text-ink"
       >
         <span className="truncate">{canvas.title}</span>
-        <Icon name="chevronDown" size={14} />
-      </button>
+        {directoryError ? (
+          <span className="text-warning" role="status" aria-label="项目目录未同步">
+            <Icon name="warning" size={14} />
+          </span>
+        ) : (
+          <Icon name="chevronDown" size={14} />
+        )}
+      </Button>
       <AnimatePresence>
         {anchor && (
           <Popover anchor={anchor} onClose={close} label="画布" width={240} placement="below">
             {moving ? (
               <>
-                <button type="button" onClick={() => setMoving(false)} className="ui-menu-item">
+                <Button onClick={() => setMoving(false)} variant="menu">
                   <Icon name="chevronLeft" size={14} />
                   移动到项目
-                </button>
+                </Button>
                 <div className="ui-sep" />
                 {projectList.isFetching && !projectList.data && (
                   <p role="status" className="px-3 py-2 text-xs text-ink-subtle">
@@ -251,16 +268,15 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
                   {(projectList.data ?? [])
                     .filter((p) => p.id !== canvas.projectId)
                     .map((p) => (
-                      <button
+                      <Button
                         key={p.id}
-                        type="button"
                         title={p.title}
                         onClick={() => void moveTo(p)}
-                        className="ui-menu-item"
+                        variant="menu"
                       >
                         <Icon name="folder" size={14} />
                         <span className="flex-1 truncate">{p.title}</span>
-                      </button>
+                      </Button>
                     ))}
                 </div>
                 {projectList.data && projectList.data.length <= 1 && (
@@ -281,15 +297,16 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
                       {canvasList.data ? '画布列表刷新失败' : '画布列表加载失败'}：
                       {listError.message}
                     </p>
-                    <button
-                      type="button"
-                      className="ui-btn ui-btn-secondary ui-btn-sm self-start"
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="self-start"
                       aria-label="重新加载画布"
                       disabled={canvasList.isFetching}
                       onClick={() => void loadCanvases()}
                     >
                       {canvasList.isFetching ? '正在重试…' : '重新加载'}
-                    </button>
+                    </Button>
                   </div>
                 )}
                 {!canvasList.isFetching && !listError && canvasList.data && !canvases.length && (
@@ -302,9 +319,8 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
                     const suffix = suffixFor(c)
                     const label = suffix ? `${c.title} · ${suffix}` : c.title
                     return (
-                      <button
+                      <Button
                         key={c.id}
-                        type="button"
                         aria-label={label}
                         title={label}
                         aria-current={c.id === canvas.id || undefined}
@@ -312,7 +328,7 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
                           close()
                           if (c.id !== canvas.id) navigate({ name: 'canvas', id: c.id })
                         }}
-                        className="ui-menu-item"
+                        variant="menu"
                       >
                         <span className="flex-1 truncate">{c.title}</span>
                         {suffix && (
@@ -324,44 +340,63 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
                           </span>
                         )}
                         {c.id === canvas.id && <Icon name="check" size={14} />}
-                      </button>
+                      </Button>
                     )
                   })}
                 </div>
                 <div className="ui-sep" />
-                <button type="button" onClick={() => void addCanvas()} className="ui-menu-item">
+                <Button onClick={() => void addCanvas()} variant="menu">
                   <Icon name="plus" size={14} />
                   新建画布
-                </button>
-                <button type="button" onClick={() => void renameCanvas()} className="ui-menu-item">
+                </Button>
+                <Button onClick={() => void renameCanvas()} variant="menu">
                   <Icon name="pencil" size={14} />
                   重命名当前画布
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void duplicateCurrent()}
-                  className="ui-menu-item"
-                >
+                </Button>
+                <Button onClick={() => void duplicateCurrent()} variant="menu">
                   <Icon name="copy" size={14} />
                   复制当前画布
-                </button>
-                <button type="button" onClick={() => setMoving(true)} className="ui-menu-item">
+                </Button>
+                <Button onClick={() => setMoving(true)} variant="menu">
                   <Icon name="folder" size={14} />
                   移动到…
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
                   onClick={() => void removeCanvas()}
-                  className="ui-menu-item hover:text-danger"
+                  variant="menu"
+                  className="hover:text-danger"
                 >
                   <Icon name="trash" size={14} />
                   删除当前画布
-                </button>
+                </Button>
+                {canSetDirectory && project && (
+                  <>
+                    <div className="ui-sep" />
+                    <Button
+                      variant="menu"
+                      aria-label="项目目录"
+                      onClick={() => {
+                        close()
+                        setDirectory(project)
+                      }}
+                    >
+                      <Icon name="folder" size={14} />
+                      项目目录
+                      {directoryError && (
+                        <span className="ml-auto text-xs text-warning">未同步</span>
+                      )}
+                    </Button>
+                  </>
+                )}
               </>
             )}
           </Popover>
         )}
       </AnimatePresence>
+      <ProjectDirectoryPanel
+        project={directory?.id === canvas.projectId ? directory : null}
+        onClose={() => setDirectory(null)}
+      />
     </>
   )
 }

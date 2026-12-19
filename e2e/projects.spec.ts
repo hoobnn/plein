@@ -24,15 +24,20 @@ test('项目改名、加画布、首页重命名和删除', { tag: '@core' }, as
   await waitEngine(page)
   await page.getByRole('button', { name: '切换画布' }).click()
   const menu = page.getByRole('dialog', { name: '画布' })
-  await expect(menu.getByRole('button')).toHaveCount(7) // 两张画布 + 新建、复制、移动、重命名、删除
+  await expect(menu.getByRole('button', { name: '画布 1', exact: true })).toBeVisible()
+  await expect(menu.getByRole('button', { name: '第二张', exact: true })).toBeVisible()
+  await menu.getByRole('button', { name: '项目目录' }).click()
+  const directory = page.getByRole('dialog', { name: '项目目录' })
+  await expect(directory.getByText(name, { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
+  await expect(directory).toBeHidden()
 
   // 回首页：改过的名字和画布数都是新的
   await page.goto('/')
   const card = page.getByRole('listitem').filter({ hasText: name })
   await expect(card).toContainText('2 张画布')
   const title = card.getByRole('link', { name, exact: true })
-  // 隐藏操作不占据正文宽度，否则五个按钮会把标题和画布数挤成几个字。
+  // 隐藏操作不占据正文宽度，否则操作按钮会把标题和画布数挤成几个字。
   expect((await title.boundingBox())!.width).toBeGreaterThan(
     (await card.boundingBox())!.width * 0.8,
   )

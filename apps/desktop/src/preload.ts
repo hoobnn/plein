@@ -25,6 +25,10 @@ const bridge: DesktopBridge = {
   },
   nativeEdit: (command) => ipcRenderer.invoke('plein:native-edit', command),
   openDataDir: () => ipcRenderer.invoke('plein:open-data-dir'),
+  chooseProjectDirectory: (projectId) =>
+    ipcRenderer.invoke('plein:choose-project-directory', projectId),
+  openProjectDirectory: (projectId) =>
+    ipcRenderer.invoke('plein:open-project-directory', projectId),
   getDataDirectory: () => ipcRenderer.invoke('plein:data-directory'),
   chooseDataDirectory: () => ipcRenderer.invoke('plein:choose-data-directory'),
   cancelDataMigration: () => ipcRenderer.invoke('plein:cancel-data-migration'),

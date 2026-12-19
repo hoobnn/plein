@@ -16,6 +16,7 @@ export const SessionInfo = z.object({
   authRequired: z.boolean(),
   /** 要求登录但还没有所有者账号：前端显示创建账号 */
   externalCanvas: z.boolean().optional(),
+  projectDirectories: z.boolean().optional(),
   needsSetup: z.boolean(),
 })
 export type SessionInfo = z.infer<typeof SessionInfo>

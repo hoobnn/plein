@@ -46,6 +46,8 @@ describe('桌面页面桥', () => {
     expect(bridge.platform).toBe(process.platform)
     await bridge.nativeEdit('undo')
     await bridge.openDataDir()
+    await bridge.chooseProjectDirectory('pj_a')
+    await bridge.openProjectDirectory('pj_a')
     await bridge.getDataDirectory()
     await bridge.chooseDataDirectory()
     await bridge.cancelDataMigration()
@@ -60,6 +62,8 @@ describe('桌面页面桥', () => {
     expect(electron.invoke.mock.calls).toEqual([
       ['plein:native-edit', 'undo'],
       ['plein:open-data-dir'],
+      ['plein:choose-project-directory', 'pj_a'],
+      ['plein:open-project-directory', 'pj_a'],
       ['plein:data-directory'],
       ['plein:choose-data-directory'],
       ['plein:cancel-data-migration'],

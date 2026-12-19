@@ -148,4 +148,13 @@ export const MIGRATIONS: Migration[] = [
       'CREATE TABLE `local_workspace_adoptions` (\n\t`owner_id` text PRIMARY KEY NOT NULL\n);',
     ],
   },
+  {
+    tag: '0014_even_virginia_dare',
+    when: 1797688635580,
+    hash: 'fe26fae86abf3bb61907b1152507d41360e1a8b739f00ea7560bc90facbd51f7',
+    statements: [
+      'CREATE TABLE `project_directories` (\n\t`project_id` text PRIMARY KEY NOT NULL,\n\t`path` text NOT NULL,\n\t`marker` text NOT NULL,\n\t`synced_at` integer NOT NULL,\n\tFOREIGN KEY (`project_id`) REFERENCES `projects`(`id`) ON UPDATE no action ON DELETE cascade\n);',
+      'CREATE UNIQUE INDEX `project_directories_path_unique` ON `project_directories` (`path`);',
+    ],
+  },
 ]

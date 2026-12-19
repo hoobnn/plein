@@ -1,4 +1,8 @@
-import type { DesktopServerCommand, DesktopServerEvent } from '@plein/protocol/local-server'
+import type {
+  DesktopProjectDirectory,
+  DesktopServerCommand,
+  DesktopServerEvent,
+} from '@plein/protocol/local-server'
 import { randomBytes } from 'node:crypto'
 import { createWriteStream, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,6 +16,7 @@ export interface ServerHandle {
   url: string
   /** 本次启动的令牌，写进窗口 Cookie 后才能访问服务端 */
   token: string
+  readonly projectDirectories: DesktopProjectDirectory[]
   /** 迁移前等待维护和数据库关闭完成，普通退出沿用超时保护。 */
   stop(waitForWrites?: boolean): Promise<void>
   /** 服务端意外退出时回调 */
@@ -72,9 +77,14 @@ export function startServer(
     })
   })
 
+  let projectDirectories: DesktopProjectDirectory[] = []
   const activityListeners: Array<(activity: RunActivity) => void> = []
   return new Promise((resolve, reject) => {
     child.on('message', (msg: DesktopServerEvent) => {
+      if (msg.type === 'project-directories') {
+        projectDirectories = msg.directories
+        return
+      }
       if (msg.type === 'activity') {
         for (const fn of activityListeners) fn(msg.activity)
         return
@@ -83,6 +93,9 @@ export function startServer(
       if (msg.type !== 'ready') return
       resolve({
         url: msg.url,
+        get projectDirectories() {
+          return projectDirectories
+        },
         token,
         async stop(waitForWrites = false) {
           if (exited) return

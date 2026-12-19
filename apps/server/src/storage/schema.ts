@@ -31,6 +31,16 @@ export const projects = sqliteTable(
   (t) => [index('projects_owner').on(t.owner_id, t.updated_at)],
 )
 
+/** 本机项目目录。按项目级联解除关联，磁盘上的文件由用户保留。 */
+export const projectDirectories = sqliteTable('project_directories', {
+  project_id: text()
+    .primaryKey()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  path: text().notNull().unique(),
+  marker: text().notNull(),
+  synced_at: integer().notNull(),
+})
+
 export const canvases = sqliteTable(
   'canvases',
   {

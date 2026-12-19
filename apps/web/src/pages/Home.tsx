@@ -8,7 +8,9 @@ import { navigate, routeHash } from '../router'
 import { forgetLocalCache } from '../canvas/localCache'
 import { useLibrary } from '../features/library/store'
 import { useSession } from '../stores/session'
+import { Button } from '../ui/Button'
 import { Brand, isPlainClick } from '../ui/Brand'
+import { ProjectDirectoryPanel } from '../features/projects/ProjectDirectoryPanel'
 import { DeferredPanel } from '../ui/DeferredPanel'
 import { confirmDialog } from '../ui/Dialog'
 import { prefetchIdle } from '../ui/idle'
@@ -106,6 +108,7 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
     [],
   )
   const [scrolled, setScrolled] = useState(false)
+  const [directory, setDirectory] = useState<Project | null>(null)
   const [exporting, setExporting] = useState<Project | null>(null)
   const [importing, setImporting] = useState<File | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -209,53 +212,44 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
         <div className="home-col mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3 sm:px-10">
           {/* 和画布顶栏同一套尺寸（44 高的工具条、36 的按钮），只是不带底色；
               -mx 抵掉工具条和按钮的内边距，Logo 与右侧按钮仍和正文左右对齐 */}
-          <div className="ui-bar ui-bar-bare -ml-3.5">
+          <div className="ui-bar ui-bar-bare -ml-block">
             <Brand compactOnMobile />
           </div>
           <div className="app-actions ui-bar ui-bar-bare -mr-1 max-sm:min-w-0 max-sm:flex-1 max-sm:justify-end">
             <HomeAgentTrigger />
-            <button
-              type="button"
-              className="ui-bar-btn gap-1.5"
+            <Button
+              variant="toolbar"
               title="素材"
               onClick={() => useMediaLibrary.getState().show()}
             >
               <Icon name="image" />
               <span className="max-sm:sr-only">素材</span>
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               onClick={() => useLibrary.getState().show('character')}
               title="资产库：角色、场景、道具、风格、特效、音色"
-              className="ui-bar-btn gap-1.5"
+              variant="toolbar"
             >
               <Icon name="library" />
               <span className="max-sm:sr-only">资产库</span>
-            </button>
+            </Button>
             <div className="ui-bar-sep" />
             <ThemeToggle />
             <div className="ui-bar-sep" />
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label="设置"
-              title="设置"
-              className="ui-bar-btn"
-            >
+            <Button onClick={onOpenSettings} aria-label="设置" title="设置" variant="toolbar">
               <Icon name="settings" />
-            </button>
+            </Button>
             {info?.authRequired && (
-              <button
-                type="button"
+              <Button
                 onClick={logout}
                 title={signingOut ? '正在退出…' : '退出登录'}
                 disabled={signingOut}
                 aria-busy={signingOut}
-                className="ui-bar-btn gap-1.5"
+                variant="toolbar"
               >
                 <Icon name="logout" />
                 <span className="max-sm:sr-only">{signingOut ? '正在退出…' : '退出登录'}</span>
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -275,15 +269,16 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
             </h1>
           </div>
           <div className="home-heading-actions">
-            <button
-              type="button"
+            <Button
               onClick={() => fileInput.current?.click()}
               title="导入从另一台电脑或数据目录导出的 .plein 项目包"
-              className="ui-btn ui-btn-secondary ui-btn-lg max-sm:flex-1"
+              variant="secondary"
+              size="lg"
+              className="max-sm:flex-1"
             >
               <Icon name="upload" />
               导入项目包
-            </button>
+            </Button>
             <input
               ref={fileInput}
               type="file"
@@ -296,12 +291,13 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
                 if (file) setImporting(file)
               }}
             />
-            <button
-              type="button"
+            <Button
               onClick={(e) => void create(e.currentTarget, 'header')}
               disabled={!!creating}
               aria-busy={creating === 'header'}
-              className="ui-btn ui-btn-primary ui-btn-lg max-sm:flex-1"
+              variant="primary"
+              size="lg"
+              className="max-sm:flex-1"
             >
               {creating === 'header' ? (
                 <span className="ui-spinner size-4" />
@@ -309,7 +305,7 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
                 <Icon name="plus" />
               )}
               新建项目
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -359,15 +355,15 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
             <p>
               {projects ? '项目列表刷新失败' : '项目列表加载失败'}：{listError.message}
             </p>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
+            <Button
+              variant="secondary"
+              size="sm"
               aria-label="重新加载项目"
               disabled={list.isFetching}
               onClick={() => void reloadProjects()}
             >
               {list.isFetching ? '正在重试…' : '重新加载'}
-            </button>
+            </Button>
           </div>
         )}
 
@@ -392,6 +388,7 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
                   project={p}
                   onRename={(t) => rename(p, t)}
                   onExport={() => setExporting(p)}
+                  onDirectory={info?.projectDirectories ? () => setDirectory(p) : undefined}
                   onChooseCanvas={() => setPickerId(p.id)}
                   onDelete={() => remove(p)}
                 />
@@ -426,6 +423,7 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
           )}
         </section>
       </main>
+      <ProjectDirectoryPanel project={directory} onClose={() => setDirectory(null)} />
       <DeferredPanel
         active={!!pickerProject}
         load={() => import('./HomeCanvasPicker').then((m) => m.HomeCanvasPicker)}
@@ -479,12 +477,14 @@ function ProjectCard({
   project: c,
   onRename,
   onExport,
+  onDirectory,
   onChooseCanvas,
   onDelete,
 }: {
   project: Project
   onRename(title: string): Promise<void>
   onExport(): void
+  onDirectory?(): void
   onChooseCanvas(): void
   onDelete(): Promise<void>
 }) {
@@ -599,13 +599,13 @@ function ProjectCard({
               {c.title}
             </a>
           )}
-          <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-ink-subtle">
+          <div className="flex flex-wrap items-center gap-x-tight text-xs text-ink-subtle">
             <span title={fullTime(c.updatedAt)}>{relativeTime(c.updatedAt)}编辑</span>
             <span aria-hidden="true">·</span>
             {c.canvases > 1 ? (
               <button
                 type="button"
-                className="inline-flex min-h-6 items-center gap-0.5 rounded-sm text-ink-muted hover:text-ink hover:underline"
+                className="inline-flex min-h-6 items-center gap-tight rounded-sm text-ink-muted hover:text-ink hover:underline"
                 aria-haspopup="dialog"
                 aria-label={`选择「${c.title}」的画布，共 ${c.canvases} 张`}
                 onClick={onChooseCanvas}
@@ -639,28 +639,42 @@ function ProjectCard({
           )}
         </div>
         <div className="home-card-actions">
-          <button
-            type="button"
+          {onDirectory && (
+            <Button
+              aria-label="项目目录"
+              disabled={deleting}
+              title="项目目录"
+              variant="quiet"
+              size="sm"
+              iconOnly
+              onClick={onDirectory}
+            >
+              <Icon name="folder" size={14} />
+            </Button>
+          )}
+          <Button
             aria-label="项目素材"
             disabled={deleting}
             title="项目素材"
-            className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+            variant="quiet"
+            size="sm"
+            iconOnly
             onClick={() => useMediaLibrary.getState().show({ projectId: c.id })}
           >
             <Icon name="image" size={14} />
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             aria-label="项目检查点"
             disabled={deleting}
             title="项目检查点"
-            className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+            variant="quiet"
+            size="sm"
+            iconOnly
             onClick={() => useCheckpoints.getState().show({ projectId: c.id })}
           >
             <Icon name="history" size={14} />
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             onClick={() => {
               setRenameDraft(c.title)
               setRenameError(null)
@@ -671,30 +685,35 @@ function ProjectCard({
             disabled={renaming || editing || deleting}
             aria-label="重命名"
             title="重命名"
-            className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+            variant="quiet"
+            size="sm"
+            iconOnly
           >
             <Icon name="pencil" size={14} />
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             onClick={onExport}
             disabled={deleting}
             aria-label="导出项目包"
             title="导出项目包"
-            className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+            variant="quiet"
+            size="sm"
+            iconOnly
           >
             <Icon name="download" size={14} />
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             onClick={() => void remove()}
             disabled={deleting || renaming || editing}
             aria-label="删除"
             title="删除"
-            className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn hover:text-danger"
+            variant="quiet"
+            size="sm"
+            iconOnly
+            className="hover:text-danger"
           >
             <Icon name="trash" size={14} />
-          </button>
+          </Button>
         </div>
       </div>
     </li>
@@ -721,7 +740,7 @@ function Cover({ covers, empty }: { covers: string[]; empty: boolean }) {
           ? 'grid-cols-[2fr_1fr] grid-rows-2'
           : 'grid-cols-2 grid-rows-2'
   return (
-    <div className={`home-cover grid gap-0.5 ${layout}`}>
+    <div className={`home-cover grid gap-tight ${layout}`}>
       {covers.map((src, i) => (
         <img
           key={src}

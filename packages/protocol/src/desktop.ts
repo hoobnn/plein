@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ProjectDirectory } from './project-directory'
 import { type GroupRunSummary, type JobStatus } from './runs'
 
 /**
@@ -117,6 +118,8 @@ export interface DesktopBridge {
   nativeEdit(command: DesktopEditCommand): Promise<void>
   /** 在系统文件管理器里打开数据目录 */
   openDataDir(): Promise<void>
+  chooseProjectDirectory(projectId: string): Promise<ProjectDirectory | null>
+  openProjectDirectory(projectId: string): Promise<void>
   getDataDirectory(): Promise<DesktopDataDirectory>
   chooseDataDirectory(): Promise<DesktopDataDirectory>
   cancelDataMigration(): Promise<DesktopDataDirectory>

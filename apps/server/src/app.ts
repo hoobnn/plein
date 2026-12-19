@@ -8,6 +8,8 @@ import { motionRoutes } from './motion/routes'
 import { subtitleRoutes } from './subtitles/routes'
 import { applyPendingRestore } from './maintenance/pending-restore'
 import { createMaintenanceService, type MaintenanceService } from './maintenance/service'
+import { directoryRoutes } from './projects/directory-routes'
+import { ProjectDirectories } from './projects/directory'
 import { maintenanceRoutes } from './maintenance/routes'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -79,6 +81,7 @@ export interface Server {
   canvasApi: (ownerId: string, request: Request) => Promise<Response>
   files: FileServices | undefined
   maintenance: MaintenanceService | null
+  directories: ProjectDirectories | null
   close(): Promise<void>
 }
 
@@ -133,10 +136,12 @@ export async function createServer(config: Config): Promise<Server> {
     config.auth === 'none' && LOOPBACK.has(config.host)
       ? new PluginInstaller(config.dataDir, local, (id) => !!plugins.registry.plugin(id))
       : null
-  const externalCanvas = config.auth === 'none' && LOOPBACK.has(config.host)
+  const localOnly = config.auth === 'none' && LOOPBACK.has(config.host)
+  const externalCanvas = localOnly
   const auth = await createAuth(config.auth, db, secrets, {
     publicUrl: config.publicUrl,
     externalCanvas,
+    projectDirectories: localOnly,
     onOwnerCreated: () => resumeWorkspace(),
   })
   const runs = new NodeRuns(db, rooms, plugins, { concurrency: config.maxJobs })
@@ -175,14 +180,16 @@ export async function createServer(config: Config): Promise<Server> {
   const canvasRoutesApp = canvasRoutes(db, rooms, preview, mediaIndex)
   const runApi = runRoutes(db, runs)
   const pluginApi = pluginRoutes(plugins, { jobs: runs.store, voices, dataDir: config.dataDir })
-  const packageApi = packageRoutes({
+  const projectDeps = {
     db,
     rooms,
     assets,
     host: plugins,
     dataDir: config.dataDir,
     mediaIndex,
-  })
+  }
+  const packageApi = packageRoutes(projectDeps)
+  const directories = localOnly ? new ProjectDirectories(projectDeps) : null
   internal.route('/', projectApi)
   internal.route('/', packageApi)
   internal.route('/', canvasRoutesApp)
@@ -286,6 +293,15 @@ export async function createServer(config: Config): Promise<Server> {
   app.route('/', packageApi)
   app.route('/', canvasRoutesApp)
   if (externalCanvas) app.route('/', collaboration)
+  if (directories)
+    app.route(
+      '/',
+      directoryRoutes(
+        directories,
+        await localAccess(config.dataDir, config.importRoots),
+        config.desktopToken,
+      ),
+    )
   if (maintenance) app.route('/', maintenanceRoutes(maintenance))
   // 素材来源路由要排在 creative 之前：资产文件路由 /api/assets/:id/:variant?
   // 会把 /api/assets/:id/sources 当成变体名抢先匹配，来源分页就永远 404。
@@ -353,6 +369,7 @@ export async function createServer(config: Config): Promise<Server> {
     mediaIndex,
     checkpoints,
     maintenance,
+    directories,
     canvasApi,
     files,
     close() {
@@ -362,6 +379,7 @@ export async function createServer(config: Config): Promise<Server> {
         await pluginInstaller?.close()
         agents.close()
         runs.close()
+        await directories?.close()
         offJobs()
         offLibrary()
         mediaIndex.close()

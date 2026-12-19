@@ -1,6 +1,8 @@
 import { sha256 } from '../hash'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
+import { relative, sep } from 'node:path'
+import { assertInsideDataDir } from '../maintenance/files'
 import { once } from 'node:events'
 import { PassThrough, type Readable } from 'node:stream'
 import {
@@ -116,7 +118,7 @@ function eachVoice(v: unknown, fn: (voice: { provider: string; voiceId: string }
 }
 
 /** 整理出要打包的全部内容；项目不存在时返回 null */
-async function planExport(
+export async function planExport(
   deps: PackageDeps,
   owner: string,
   projectId: string,
@@ -381,6 +383,10 @@ async function planExport(
   for (const [id, ref] of assetRefs) {
     const asset = store.get(owner, id)
     const file = store.originalPath(id)
+    if (asset) {
+      if (!ASSET_ID.test(id)) throw new PackageError('unsafe_path', '素材标识无效')
+      await assertInsideDataDir(deps.dataDir, relative(deps.dataDir, file).split(sep).join('/'))
+    }
     const info = asset && (await stat(file).catch(() => null))
     if (!asset || !info?.isFile()) {
       if (compositionRefs.has(id))

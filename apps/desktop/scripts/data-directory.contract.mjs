@@ -12,6 +12,7 @@ if (process.versions.electron) {
   const disk = process.env.PLEIN_TEST_DISK_DIR
   if (!profile || !disk) throw new Error('缺少隔离测试目录')
   app.setPath('userData', profile)
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [join(disk, '项目 A')] })
   dialog.showSaveDialog = async () => ({ canceled: false, filePath: join(disk, '我的画布库') })
   app.relaunch = () => writeFileSync(join(profile, 'relaunch-requested'), 'yes')
   dialog.showMessageBox = async (...args) => {
@@ -31,6 +32,7 @@ if (process.versions.electron) {
     )
     const profile = join(scratch, 'profile')
     await mkdir(profile)
+    await mkdir(join(disk, '项目 A'))
     let application
     async function launch() {
       application = await _electron.launch({
@@ -86,6 +88,20 @@ if (process.versions.electron) {
       for (let i = 0; i < 7; i++) backups.push(await api('/api/maintenance/backups', 'POST'))
       await page.evaluate(() => localStorage.setItem('plein.welcome', '1'))
       await page.reload()
+      const { projectId } = await api('/api/canvases/' + id)
+      const directoryUrl = '/api/projects/' + projectId + '/directory'
+      const folder = join(disk, '项目 A')
+      const directoryButton = page.getByRole('button', { name: '项目目录', exact: true }).first()
+      await directoryButton.click()
+      const panel = page.getByRole('dialog', { name: '项目目录' })
+      await panel.getByRole('button', { name: '选择项目目录…' }).click()
+      await expect(panel.getByText(folder, { exact: true })).toBeVisible()
+      assert.equal((await api(directoryUrl)).path, folder)
+      const manifest = JSON.parse(await readFile(join(folder, 'Plein', 'manifest.json'), 'utf8'))
+      assert.equal(manifest.project.id, projectId)
+      assert.equal(manifest.canvases[0].id, id)
+      await panel.getByRole('button', { name: '关闭', exact: true }).click()
+      await expect(panel).toBeHidden()
       await application.evaluate(({ BrowserWindow }) =>
         BrowserWindow.getAllWindows()[0].webContents.send('plein:menu-command', 'settings'),
       )
@@ -148,6 +164,9 @@ if (process.versions.electron) {
       assert.equal((await current()).path, destination)
       assert.equal((await api('/api/canvases/' + id)).title, '新盘上的修改')
       assert.equal((await api('/api/maintenance/status')).backups.length, 3)
+      // 恢复至设置目录之前的备份不再关联目录，用户磁盘上的文件保持完好。
+      assert.equal((await api(directoryUrl)).path, null)
+      await readFile(join(folder, 'Plein', 'manifest.json'), 'utf8')
       const original = new DatabaseSync(join(profile, 'data/plein.db'), { readOnly: true })
       try {
         assert.equal(
