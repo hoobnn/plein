@@ -9,26 +9,13 @@ import {
   type TranscriptSegment,
 } from '@plein/plugin-sdk'
 import { z } from 'zod'
-import {
-  arkPlanProvider,
-  arkProvider,
-  bailianProvider,
-  doubaoProvider,
-  minimaxProvider,
-  mockProvider,
-  openaiProvider,
-} from '@plein/providers'
+import { doubaoProvider } from '@plein/providers'
+import { builtinProviders } from '../plugins/builtin-providers'
 
 const PROVIDER_TITLES = new Map(
-  [
-    arkPlanProvider,
-    arkProvider,
-    bailianProvider,
-    doubaoProvider,
-    minimaxProvider,
-    mockProvider,
-    openaiProvider,
-  ].map((provider) => [provider.id, provider.title]),
+  builtinProviders(true).flatMap(({ providers }) =>
+    providers.map(({ id, title }) => [id, title] as const),
+  ),
 )
 
 /** 优先使用当前注册表中的平台名；独立执行器没有注册表时使用内置平台声明。 */

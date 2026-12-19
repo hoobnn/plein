@@ -10,7 +10,8 @@ import { z } from 'zod'
 import type { AuthEnv } from '../auth'
 import { ownsCanvas } from '../storage/canvases'
 import type { DB } from '../storage/db'
-import { channels } from './channels'
+import type { ChannelAuth } from './channels'
+import { KlingError } from './kling/browser'
 import { CliFailure, runCli } from './cli'
 
 type Pending = Extract<ExternalAuthState, { status: 'pending' }>
@@ -71,7 +72,11 @@ const canvasStatus = z.object({ ok: z.literal(true), data: z.object({ loggedIn: 
 const novelStatus = z.object({ logged_in: z.boolean() })
 
 /** Each action awaits one bounded CLI invocation. Nothing polls after the HTTP response. */
-export function externalAuthRoutes(db: DB, cli: typeof runCli = runCli) {
+export function externalAuthRoutes(
+  db: DB,
+  channels: Record<ExternalPlatform, ChannelAuth>,
+  cli: typeof runCli = runCli,
+) {
   const app = new Hono<AuthEnv>()
   const base = '/api/canvases/:canvas/external/auth' as const
   const sessions = new Map<ExternalPlatform, Session>()
@@ -84,7 +89,8 @@ export function externalAuthRoutes(db: DB, cli: typeof runCli = runCli) {
     provider: ExternalPlatform,
     action: ExternalAuthAction,
   ): Promise<ExternalAuthState> {
-    const { auth } = channels[provider]
+    const auth = channels[provider]
+    if (typeof auth === 'function') return auth(action)
     const novel = auth === 'jimeng-novel'
     const exec = (args: string[]) =>
       cli(auth, [...args, ...(novel ? ['-j'] : ['--non-interactive', '--format', 'json'])])
@@ -170,7 +176,10 @@ export function externalAuthRoutes(db: DB, cli: typeof runCli = runCli) {
     c.json(
       {
         error: 'external_auth_failed',
-        message: err instanceof CliFailure ? err.message : '即梦授权回执不兼容，请检查 CLI 版本。',
+        message:
+          err instanceof CliFailure || err instanceof KlingError
+            ? err.message
+            : '即梦授权回执不兼容，请检查 CLI 版本。',
       },
       422,
     ),

@@ -22,6 +22,7 @@ const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, 'stage/se
 const NATIVE = ['better-sqlite3', 'sharp']
 const EXTERNAL = [
   ...NATIVE,
+  'playwright-core',
   '@hyperframes/producer',
   '@hyperframes/sdk',
   '@hyperframes/player',

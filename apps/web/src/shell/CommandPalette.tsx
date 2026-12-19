@@ -23,7 +23,6 @@ const ICONS: Record<string, IconName> = {
   ungroup: 'ungroup',
   arrange_elements: 'arrange',
   reorder_elements: 'layers',
-  place_drama_template: 'story',
   extract_cast: 'character',
   expand_storyboard: 'board',
 }

@@ -274,7 +274,7 @@ function fakeOutputs(req: ProviderRequest): ProviderOutput[] {
           ]
       }
       if (input.jsonSchema) return [{ type: 'json', value: { echo: text } }]
-      // 角色与场景抽取：按模板要的 Markdown 结构回一份固定设定，让「生成设定卡」能跑通
+      // 角色与场景抽取：按请求中的 Markdown 结构回一份固定设定，让「生成设定卡」能跑通
       if (/^##\s*角色/m.test(text) && /^##\s*场景/m.test(text))
         return [{ type: 'text', text: MOCK_CAST }]
       return [{ type: 'text', text: `【mock】${text}` }]

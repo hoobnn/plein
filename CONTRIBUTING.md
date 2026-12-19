@@ -97,7 +97,7 @@ packages/canvas-core   画布内核：PixiJS v8 + 相机 + 输入
 packages/doc           文档模型：Yjs（Element / Edge / Undo）
 packages/flow          工作流：依赖图、执行顺序、按依赖调度
 packages/canonical     稳定 JSON 序列化
-packages/nodes         内置节点声明（plein/core）、短剧模板与提示词
+packages/nodes         内置节点声明（plein/core）、剧本与提示词
 packages/capabilities  画布能力层：界面、⌘K、智能体和对外 MCP 共用
 packages/protocol      前后端共享的接口约定（zod）
 packages/plugin-sdk    插件 API：清单、节点、Provider、执行器

@@ -262,10 +262,9 @@ describe('智能体 MCP', () => {
     expect((await call('make_collage', { frame_id: ids[0] })).text).toContain('不是分组框')
   })
 
-  it('剧情与提示词能力：铺短剧模板、套预设、改写提示词', async () => {
-    const drama = await call('place_drama_template')
-    expect(drama.error).toBe(false)
-    expect(drama.json().frames.length).toBeGreaterThan(0)
+  it('自定义创建分镜、套预设、改写提示词', async () => {
+    const storyboard = await call('create_node', { type: 'plein/storyboard', name: '我的分镜' })
+    expect(storyboard.error).toBe(false)
     const board = (await call('find_elements', { query: '分镜' })).json()
     expect(board.total).toBeGreaterThan(0)
 

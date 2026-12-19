@@ -12,6 +12,7 @@ export interface PublishedMedia {
   assetId: string
 }
 export interface ExternalMediaProvider {
+  readonly uploadLimit?: number
   resolveTarget?(target: string): Promise<string>
   upload?(target: string, source: PublishSource, operationId: string): Promise<string>
   publish?(

@@ -6,6 +6,7 @@ import {
   removalChangesCurrent,
   removeEdges,
   removeResultsWithReceipt,
+  scriptDocument,
   setParams,
   setParent,
   setText,
@@ -225,6 +226,10 @@ export const createElement = defineCapability({
   effect: 'edit',
   input: z.object({
     kind: z.enum(['markdown', 'frame', 'image', 'video', 'audio']),
+    document_type: z
+      .literal('script')
+      .optional()
+      .describe('仅 markdown 可用。创作剧本时填 script，双击可进入剧本编辑器'),
     text: z.string().optional().describe('markdown 正文'),
     asset_id: z.string().optional().describe('image / video / audio 的资产 id'),
     name: z.string().max(100).optional(),
@@ -233,7 +238,10 @@ export const createElement = defineCapability({
     ...position,
   }),
   run: (ctx, a) => {
-    let size = { w: a.w ?? 320, h: a.h ?? 200 }
+    if (a.document_type && a.kind !== 'markdown')
+      throw new CapabilityError('只有 Markdown 文档支持剧本模式')
+    const script = a.document_type ? scriptDocument(a.text) : undefined
+    let size = { w: a.w ?? script?.w ?? 320, h: a.h ?? script?.h ?? 200 }
     if (a.kind === 'frame') size = { w: a.w ?? 800, h: a.h ?? 600 }
     if (a.kind === 'image' || a.kind === 'video' || a.kind === 'audio') {
       if (!a.asset_id) throw new CapabilityError(`${a.kind} 元素需要 asset_id`)
@@ -249,6 +257,7 @@ export const createElement = defineCapability({
         {
           kind: a.kind,
           name: a.name,
+          params: script?.params,
           text: a.kind === 'markdown' ? (a.text ?? '') : undefined,
           assetId: a.asset_id,
           ...size,

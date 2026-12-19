@@ -33,7 +33,7 @@ Plein is an open-source (AGPL-3.0) AI short-drama creation tool built around an 
 
 - **The pipeline is on the canvas**: script, character cards, storyboard, shot images, videos, voiceover and the sequence are all wired-up nodes on the canvas. No black boxes. Change one step and you can see exactly what downstream needs a re-run.
 - **Change one thing, redo only that**: after editing the script, a line or a character, "View impact" lists the affected shots with suggestions, redoes only what you tick and leaves everything else as is. Before generating you can see the exact prompt and reference images sent to the model.
-- **Review before you spend**: inserting a template only builds the skeleton and never calls a model on its own. Review the storyboard and shot images first, then generate videos and voiceover in batches. Any shot can switch candidates, regenerate, or be replaced by hand.
+- **Review before you spend**: start with a blank canvas or a Markdown script, then add only the nodes you need. Review the storyboard and shot images first, then generate videos and voiceover in batches.
 - **Your data stays yours**: one Node process, one SQLite file, one asset folder. API keys live only on the local server, never in the canvas or the browser.
 - **Built for Chinese model platforms**: Volcengine Ark, Doubao Speech, Alibaba Cloud Model Studio (Bailian) and MiniMax work out of the box; node parameters adapt to the selected model.
 - **Let AI operate the canvas**: the built-in agent "Xiaoman" reads the canvas, creates nodes, batch-generates the storyboard and processes media. You can also hand the work to a locally signed-in Claude Code / Codex, or let Cursor and Claude Desktop drive the canvas over MCP.
@@ -65,7 +65,7 @@ Plein is an open-source (AGPL-3.0) AI short-drama creation tool built around an 
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | ![Storyboard: shot size, visuals, dialogue and prompts](docs/images/storyboard.png) | ![Sequence (editing timeline) editor: ordering, in / out points, dialogue and subtitle preview](docs/images/sequence.png) |
 
-- One-click "Short drama template" on an empty canvas: idea → script → character and scene extraction → setting cards → storyboard → shots → sequence. Inserting it opens "Next steps" and jumps to the first node to run
+- Start from a blank canvas or a Markdown script, then add characters, scenes, storyboards, shots, and sequences as needed
 - Edit the storyboard as a table; after "Expand to shots", further table edits show up as a diff under "Sync to shots", and you can sync only the fields you have not changed by hand
 - Shot images, videos and voiceover generate in stages and in batches; retry just the ones that failed
 - Sequence (editing timeline) editor: ordering, in / out points, a five-track timeline (picture, dialogue, SFX, music, subtitles), per-clip transitions and speed, music ducking, loudness normalization, subtitle styles, in-browser preview on the export timeline
@@ -86,7 +86,7 @@ Every result is a new asset with its source recorded; originals are never touche
 
 - One project can hold several canvases. On a local installation, choose a [project folder](docs/guide/data-maintenance.md#设置项目目录) to keep a copy of all its canvases, checkpoints and referenced assets. The shared library keeps the originals.
 - Review asset updates by canvas and field, or pin a card to its current version.
-- [Online canvas sync](docs/guide/external-canvases.md) supports Jimeng's all-in-one and short drama canvases. Compare changes, transfer assets and resolve conflicts before syncing.
+- [Online canvas sync](docs/guide/external-canvases.md) supports Jimeng's all-in-one and short drama canvases as well as Kling AI Canvas on the Chinese site. Compare changes, transfer assets and resolve conflicts before syncing.
 - Under Settings → Data and backups you can schedule backups, back up on demand, restore or delete selected backups, check storage usage, recycle unused assets and remove symbolic links. See [Local data maintenance](docs/guide/data-maintenance.md) (Chinese).
 - The asset library holds characters, scenes, props, styles and effects, reusable across canvases and projects. Characters have full-body / half-body / turnaround / emotion-grid slots, tags and a voice; canvas cards and the library sync both ways
 - The Voices tab in the asset library manages your own voices: upload a voice sample to clone it on MiniMax or Doubao, or register a voice that already exists on the platform; cloned voices can be picked directly on character cards and voiceover nodes
@@ -150,7 +150,7 @@ pnpm install && pnpm build && pnpm start   # http://localhost:8787
 ### Connect models
 
 1. Open Settings → "Model platforms", enter your keys, save and enable. All four real platforms are off by default, and keys do not need environment variables. For Bailian and Doubao Speech the connection test only checks that a key is filled in (shown as "Filled in, not verified"); the key is truly verified on the first generation.
-2. Create a project, then on the empty canvas click the first starter card, "Short drama template" (or "Let Xiaoman build it for me"), or start from a blank canvas. For a first drama, follow [Make your first short drama](docs/guide/first-drama.md) (Chinese).
+2. Create a project, then start with the "Script" card, "Let Xiaoman build it for me", or a blank canvas. For a first drama, follow [Make your first short drama](docs/guide/first-drama.md) (Chinese).
 3. Check "Default models" at the top of "Model platforms" (enabling a platform fills in its first model). New nodes start with the default model; you can pick another in a node's generator, then run it.
 
 <details>

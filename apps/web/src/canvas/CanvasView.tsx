@@ -141,7 +141,7 @@ export function CanvasView({
           const offStageAspect = watchStageAspect(doc)
           const offStageHistory = watchStageHistory(doc)
           const offMotionHistory = watchMotionHistory(doc)
-          const detach = attach(engine, localAssets)
+          const detach = attach(engine, localAssets, awareness)
           // 端到端测试读画布状态、换算节点屏幕坐标用；只有 e2e 构建（--mode e2e）才有，正式构建会被摇掉
           const e2e = import.meta.env.MODE === 'e2e'
           if (e2e)

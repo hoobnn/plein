@@ -104,6 +104,6 @@ export function useSelectionVersion(engine: Engine) {
 }
 
 /** 文档内容变化时递增（含协作者的修改）：列表、表格类面板靠它刷新 */
-export function useDocVersion(doc: PleinDoc) {
-  return useVersion((bump) => doc.subscribe(bump))
+export function useDocVersion(doc?: PleinDoc) {
+  return useVersion((bump) => doc?.subscribe(bump) ?? (() => {}))
 }

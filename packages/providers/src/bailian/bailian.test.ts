@@ -658,3 +658,26 @@ describe('百炼图片预检与提交使用同一个 seed', () => {
     expect(body().parameters.seed).toBe(7)
   })
 })
+
+it('Qwen Audio ASR 3.1 读取本地音频并将分句时间戳换算成秒', async () => {
+  const { ctx, body } = fakeContext(
+    bailianProvider,
+    [{ output: { text: '开场', sentences: [{ text: '开场', begin_time: 250, end_time: 1250 }] } }],
+    { mime: 'audio/wav' },
+  )
+  const result = await bailianProvider.submit(
+    {
+      capability: 'audio.transcribe',
+      model: 'qwen-audio-3.1-asr-flash',
+      input: { audio: { kind: 'audio', assetId: 'line' }, language: 'zh' },
+    },
+    ctx,
+  )
+  expect(body().parameters).toMatchObject({ format: 'wav', language_hints: ['zh'] })
+  expect(result).toMatchObject({
+    outputs: [
+      { type: 'text', text: '开场' },
+      { type: 'json', value: { segments: [{ text: '开场', start: 0.25, end: 1.25 }] } },
+    ],
+  })
+})

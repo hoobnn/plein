@@ -2,6 +2,7 @@ import {
   type CanvasElement,
   currentResult,
   elementPorts,
+  isScriptDocument,
   type NodeResult,
   type PleinDoc,
 } from '@plein/doc'
@@ -35,6 +36,7 @@ export function summarize(doc: PleinDoc, el: CanvasElement, full: boolean) {
   }
   const parent = doc.effectiveParent(el)
   if (parent) out.parent = parent
+  if (isScriptDocument(el)) out.document_type = 'script'
   if (el.text !== undefined) out.text = full ? el.text : clip(el.text)
   if (el.assetId) out.asset_id = el.assetId
   if (full) {

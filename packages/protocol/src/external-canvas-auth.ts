@@ -9,6 +9,7 @@ export const ExternalAuthState = z.union([
     verificationUrl: z.url(),
     expiresAt: z.string(),
     userCode: z.string().optional(),
+    browserWindow: z.literal(true).optional(),
   }),
 ])
 export type ExternalAuthState = z.infer<typeof ExternalAuthState>

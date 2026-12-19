@@ -13,6 +13,7 @@ export default defineConfig({
       alwaysBundle: [/^@plein\//],
       neverBundle: [
         'better-sqlite3',
+        'playwright-core',
         'sharp',
         'ws',
         /^@hyperframes\//,

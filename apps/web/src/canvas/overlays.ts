@@ -1,5 +1,5 @@
 import type { Engine } from '@plein/canvas-core'
-import { currentResult, elementMedia, type Rect } from '@plein/doc'
+import { currentResult, elementMedia, isScriptDocument, type Rect } from '@plein/doc'
 import { ANIMATIC_TYPE, SEQUENCE_TYPE } from '@plein/nodes'
 import { useCanvas } from '../stores/canvas'
 import { renderMarkdown } from './markdown'
@@ -18,6 +18,7 @@ interface Preview {
   node: HTMLDivElement
   content: HTMLDivElement
   text: string | undefined
+  script?: boolean
   width: number
 }
 
@@ -117,7 +118,11 @@ export class CanvasOverlays {
         this.activate(id)
       }),
       useCanvas.subscribe((state, previous) => {
-        if (state.sequence && state.sequence !== previous.sequence) this.deactivate()
+        if (
+          (state.sequence && state.sequence !== previous.sequence) ||
+          (state.script && state.script !== previous.script)
+        )
+          this.deactivate()
       }),
       engine.selection.onChange(() => {
         if (this.active && !engine.selection.has(this.active.id)) this.deactivate()
@@ -198,9 +203,14 @@ export class CanvasOverlays {
       }
       place(p.node, rect)
       p.width = rect.w
-      if (p.text !== el.text) {
+      const script = isScriptDocument(el)
+      if (p.text !== el.text || p.script !== script) {
         p.text = el.text
-        p.content.innerHTML = renderMarkdown(el.text ?? '')
+        p.script = script
+        p.node.classList.toggle('plein-script-card', script)
+        const text = el.text ?? ''
+        if (script && !text.trim()) p.content.textContent = '双击开始写剧本'
+        else p.content.innerHTML = renderMarkdown(script ? text.slice(0, 720) : text)
       }
       clipOverlay(p.node, engine.scene, id, rect, 0, viewport)
       this.fit(id)
@@ -221,7 +231,7 @@ export class CanvasOverlays {
   /** Markdown 高度跟随正文：宽度不变，按渲染后的实际高度写回文档 */
   private fit(id: string) {
     const el = this.engine.scene.get(id)
-    if (el?.kind !== 'markdown') return
+    if (el?.kind !== 'markdown' || isScriptDocument(el)) return
     const text = el.text ?? ''
     const key = `${el.w}\n${text}`
     if (this.fitted.get(id) === key) return
@@ -261,6 +271,7 @@ export class CanvasOverlays {
     if (this.active?.id === id) return
     this.deactivate()
     const el = this.engine.scene.get(id)
+    if (isScriptDocument(el)) return useCanvas.getState().openScript(id)
     if (!el || el.locked) return
     // 音视频素材、当前结果是音视频的节点：双击就地播放
     const m = elementMedia(el)

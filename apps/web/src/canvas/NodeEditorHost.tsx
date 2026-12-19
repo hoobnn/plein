@@ -21,10 +21,11 @@ export interface NodeEditorPanelProps {
   isCurrent(): boolean
 }
 
-interface NodeEditorHostProps {
-  nodeType: string
+type NodeEditorHostProps = (
+  | { editor: 'stage' | 'motion'; nodeType: string }
+  | { editor: 'script'; nodeType?: never }
+) & {
   label: string
-  editor: 'stage' | 'motion'
   close(state: CanvasState): void
   panel: ComponentType<NodeEditorPanelProps>
 }
@@ -42,8 +43,10 @@ export function NodeEditorHost({
   const id = useCanvas((state) => state[editor])
   const readTarget = useCallback(() => {
     const node = id ? engine?.doc.elementMaps.get(id) : undefined
+    if (editor === 'script')
+      return id && node?.get('kind') === 'markdown' ? engine?.doc.getText(id) : undefined
     return node?.get('nodeType') === nodeType ? node : undefined
-  }, [engine, id, nodeType])
+  }, [editor, engine, id, nodeType])
   const target = useSyncExternalStore(
     useCallback(
       (notify) => {

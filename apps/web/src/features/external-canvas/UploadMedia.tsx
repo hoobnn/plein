@@ -51,7 +51,7 @@ function UploadSession({ canvasId, assetId, name, className }: Props & { canvasI
       const text =
         receipt.scope === 'space'
           ? `${canvasChannels[provider].spaceLabel} ${receipt.teamId} · ${receipt.assetId}`
-          : `${canvasChannels[provider].label}「${title}」 · ${receipt.resourceId}`
+          : `${canvasChannels[provider].label}「${title}」 · ${receipt.scope === 'canvas' ? receipt.assetId : receipt.resourceId}`
       useCanvas.getState().notify(`素材已上传到${text}`)
     } catch (err) {
       const message = err instanceof Error ? err.message : '上传失败，请核对线上项目'

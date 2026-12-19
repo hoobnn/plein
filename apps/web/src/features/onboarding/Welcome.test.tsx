@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { Catalog, Project } from '@plein/protocol'
 import { expect, it } from 'vite-plus/test'
-import { takeStartNode, DRAMA_START } from '../../canvas/startQueue'
+import { takeStartNode } from '../../canvas/startQueue'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { mockFetch } from '../../testing/fetch'
@@ -56,14 +56,14 @@ async function setup() {
       }),
   }
 }
-it('首次无平台显示引导，跳过后创建短剧登记意图，完成后不再显示', async () => {
+it('首次无平台显示引导，跳过后创建空白画布，完成后不再显示', async () => {
   const f = await setup()
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '下一步' }).disabled).toBe(true)
   await f.user.click(screen.getByRole('button', { name: '跳过' }))
-  await f.user.click(screen.getByRole('button', { name: /从短剧模板开始/ }))
+  await f.user.click(screen.getByRole('button', { name: /空白画布/ }))
   await f.finish()
   await waitFor(() => expect(location.hash).toBe('#/c/created-canvas'))
-  expect(takeStartNode(project.lastCanvasId!)).toBe(DRAMA_START)
+  expect(takeStartNode(project.lastCanvasId!)).toBeUndefined()
   expect(localStorage.getItem('plein.welcome')).toBe('1')
   f.unmount()
   renderApp(<Welcome />)
@@ -88,11 +88,11 @@ it('等待说明、同帧双击仅一次提交，失败保留步骤并能重试'
   expect(f.writes()).toBe(2)
 })
 it.each(['关闭', 'Escape'] as const)(
-  '创建期间 %s，迟到完成只提示项目并保留短剧意图，不接管新导航',
+  '创建期间 %s，迟到完成只提示项目，不接管新导航',
   async (exit) => {
     const f = await setup()
     await f.user.click(screen.getByRole('button', { name: '跳过' }))
-    await f.user.click(screen.getByRole('button', { name: /从短剧模板开始/ }))
+    await f.user.click(screen.getByRole('button', { name: /空白画布/ }))
     if (exit === '关闭') await f.user.click(screen.getByRole('button', { name: '关闭' }))
     else await f.user.keyboard('{Escape}')
     act(() => {
@@ -101,7 +101,7 @@ it.each(['关闭', 'Escape'] as const)(
     await f.finish()
     await waitFor(() => expect(useCanvas.getState().notice).toContain('已创建项目'))
     expect(location.hash).toBe('#/c/other-canvas')
-    expect(takeStartNode(project.lastCanvasId!)).toBe(DRAMA_START)
+    expect(takeStartNode(project.lastCanvasId!)).toBeUndefined()
   },
 )
 it('旧引导卸载重开后迟到失败不关闭新引导，保留可操作的新步骤', async () => {

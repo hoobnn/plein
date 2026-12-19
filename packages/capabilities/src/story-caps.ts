@@ -1,16 +1,13 @@
-import { spotAfterContent, spotRightOf } from '@plein/doc'
-import { dramaTemplate, STORYBOARD_TYPE } from '@plein/nodes'
-import type { Capability } from '@plein/plugin-sdk'
+import { STORYBOARD_TYPE } from '@plein/nodes'
 import { z } from 'zod'
 import { type CapabilityContext, CapabilityError, defineCapability } from './define'
 import { need } from './place'
 import { applyCast, castOf, describeCast } from './story/cast'
-import { dramaNotice, placeDramaTemplate } from './story/drama'
 import { type NodeFactory, nodeElementOf } from './story/nodes'
 import { shotCapabilities } from './shots'
 import { expandShots, planDiffs, shotsOf, syncExpanded } from './story/storyboard'
 
-/** 短剧创作流程：铺模板、抽取角色场景、展开 / 同步分镜。与右键菜单、分镜编辑器是同一套操作 */
+/** 短剧创作流程：抽取角色场景、展开 / 同步分镜。与右键菜单、分镜编辑器是同一套操作 */
 
 const id = z.string().min(1).max(200)
 
@@ -34,40 +31,6 @@ const isBoard = (ctx: CapabilityContext, boardId: string) =>
     if (el.nodeType !== STORYBOARD_TYPE) throw new CapabilityError(`${boardId} 不是分镜节点`)
     return shotsOf(el)
   })
-
-export const placeDrama = defineCapability({
-  name: 'place_drama_template',
-  title: '铺短剧模板',
-  description:
-    '铺一套短剧工作流骨架（剧本 → 角色 / 场景设定 → 分镜 → 镜头 → 配音 → 成片），只建不跑。适合从零开始做一部短剧。返回新建的分组和缺的模型。',
-  group: 'story',
-  where: 'doc',
-  effect: 'edit',
-  input: z.object({
-    near: id.optional().describe('放在这个元素右侧；不填时放在画布内容右侧'),
-    x: z.number().optional(),
-    y: z.number().optional(),
-  }),
-  palette: { fromSelection: () => ({}) },
-  run: (ctx, a) => {
-    const template = dramaTemplate()
-    const tops = template.elements.filter((e) => !e.parent)
-    const w = Math.max(...tops.map((e) => e.x + e.w))
-    const h = Math.max(...tops.map((e) => e.y + e.h))
-    const pick = (c: string) => ctx.nodes.defaultModel(c as Capability)
-    return ctx.withDoc((doc) => {
-      if (a.near) need(doc, a.near)
-      const at =
-        a.x !== undefined && a.y !== undefined
-          ? { x: a.x, y: a.y }
-          : a.near
-            ? spotRightOf(doc, a.near, w, h)
-            : spotAfterContent(doc, w, h)
-      const r = placeDramaTemplate(doc, nodeFactoryOf(ctx), pick, at, template)
-      return { frames: r.frames, created: r.created, notice: dramaNotice(r) }
-    })
-  },
-})
 
 export const extractCast = defineCapability({
   name: 'extract_cast',
@@ -161,7 +124,6 @@ export const syncStoryboard = defineCapability({
 })
 
 export const storyCapabilities = [
-  placeDrama,
   extractCast,
   expandStoryboard,
   syncStoryboard,

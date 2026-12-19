@@ -1,3 +1,4 @@
+import { createStoryWorkflow } from '../story-workflow'
 /**
  * 发布指标「局部返工操作数」：固定六镜头案例，从改第三镜头到替换结果完成，
  * 记录用户操作数、付费提交数和其他镜头有没有被动到。
@@ -11,7 +12,6 @@
  */
 import { expect, type Page, test } from '@playwright/test'
 import {
-  addNode,
   byName,
   centerOf,
   clickStoryboardAction,
@@ -82,8 +82,7 @@ async function jobsSince(page: Page, since: number) {
 /** 搭好六镜头项目并跑完分镜图、视频、配音（不计入指标） */
 async function sixShots(page: Page) {
   await newProject(page)
-  await addNode(page, '短剧')
-  await expect(page.locator('.ui-toast')).toContainText('短剧模板已铺出')
+  await createStoryWorkflow(page)
   const board = await byName(page, BOARD)
   await zoomTo(page, [board.id])
   await contextMenu(page, board.id, '运行到此处')

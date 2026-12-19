@@ -290,7 +290,11 @@ const music = defineExecutor(musicNode, async (ctx) => {
     prompt: requireText(joinText(params.prompt, inputText(inputs, 'prompt')), '描述'),
     duration: params.duration,
   })
-  return { audio: res.assets.map((a) => ({ type: 'audio' as const, ...a })) }
+  return {
+    audio: res.assets
+      .filter((a) => a.kind === 'audio')
+      .map((a) => ({ type: 'audio' as const, ...a })),
+  }
 })
 
 /** 基础节点插件的服务端部分：声明来自 @plein/nodes，执行器在这里 */

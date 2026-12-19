@@ -1,8 +1,5 @@
-import { externalAuthRoutes } from './external-canvas/auth-routes'
-import { externalMediaRoutes } from './external-canvas/media-routes'
-import { ProjectQueue } from './external-canvas/project-queue'
+import { onlineCanvas } from './external-canvas'
 import { DATA_DIRECTORY_MARKER } from '@plein/protocol/local-server'
-import { externalCanvasRoutes } from './external-canvas/routes'
 import { MotionPreviews } from './motion/preview'
 import { motionRoutes } from './motion/routes'
 import { subtitleRoutes } from './subtitles/routes'
@@ -20,7 +17,6 @@ import { capabilityRoutes } from './agent/cap-routes'
 import { registerExternalCanvasTools } from './agent/tool-registry'
 import { ExternalMcp } from './mcp/external'
 import { fileRoutes } from './files/routes'
-import { creationRoutes } from './external-canvas/creation-routes'
 import { localAccess } from './files/local-path'
 import type { FileServices } from './files/services'
 import { FileTickets } from './files/tickets'
@@ -132,15 +128,13 @@ export async function createServer(config: Config): Promise<Server> {
     join(config.dataDir, 'plugins-state.json'),
   )
   await local.init()
-  const pluginInstaller =
-    config.auth === 'none' && LOOPBACK.has(config.host)
-      ? new PluginInstaller(config.dataDir, local, (id) => !!plugins.registry.plugin(id))
-      : null
   const localOnly = config.auth === 'none' && LOOPBACK.has(config.host)
-  const externalCanvas = localOnly
+  const pluginInstaller = localOnly
+    ? new PluginInstaller(config.dataDir, local, (id) => !!plugins.registry.plugin(id))
+    : null
   const auth = await createAuth(config.auth, db, secrets, {
     publicUrl: config.publicUrl,
-    externalCanvas,
+    externalCanvas: localOnly,
     projectDirectories: localOnly,
     onOwnerCreated: () => resumeWorkspace(),
   })
@@ -195,23 +189,10 @@ export async function createServer(config: Config): Promise<Server> {
   internal.route('/', canvasRoutesApp)
   internal.route('/', runApi)
   internal.route('/', pluginApi)
-  const collaboration = new Hono<AuthEnv>()
-  if (externalCanvas) {
+  const online = localOnly ? onlineCanvas({ db, rooms, assets, config }) : null
+  if (online) {
     registerExternalCanvasTools(plugins)
-    const queue = new ProjectQueue()
-    collaboration.route('/', externalCanvasRoutes(db, rooms, queue))
-    collaboration.route(
-      '/',
-      externalMediaRoutes(db, rooms, assets, config.maxUpload, undefined, queue),
-    )
-    collaboration.route('/', externalAuthRoutes(db))
-    // Official device authorization belongs to the user. Agents can only check its status.
-    internal.use('/api/canvases/:canvas/external/auth/:action', async (c, next) => {
-      if (c.req.param('action') !== 'status') return c.notFound()
-      await next()
-    })
-    internal.route('/', creationRoutes(db, rooms, assets, config.maxUpload, queue))
-    internal.route('/', collaboration)
+    internal.route('/', online.internal)
   }
   const canvasApi = async (ownerId: string, request: Request) =>
     internal.fetch(request, { ownerId })
@@ -292,7 +273,7 @@ export async function createServer(config: Config): Promise<Server> {
   app.route('/', projectApi)
   app.route('/', packageApi)
   app.route('/', canvasRoutesApp)
-  if (externalCanvas) app.route('/', collaboration)
+  if (online) app.route('/', online.routes)
   if (directories)
     app.route(
       '/',
@@ -374,6 +355,7 @@ export async function createServer(config: Config): Promise<Server> {
     files,
     close() {
       closeWork ??= (async () => {
+        await online?.close()
         await motionPreviews.close()
         await maintenance?.close()
         await pluginInstaller?.close()

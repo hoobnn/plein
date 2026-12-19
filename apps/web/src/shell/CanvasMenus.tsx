@@ -399,6 +399,12 @@ function ContextMenu({
             onClick={edit(() => void requestElementRename(engine, single.id))}
           />
         )}
+        {single?.kind === 'markdown' && (
+          <Item
+            label="用剧本编辑器打开"
+            onClick={act(() => useCanvas.getState().openScript(single.id))}
+          />
+        )}
         {node?.executable && node.execution === 'job' && single && (
           <Item
             label={single.results?.length ? '重新生成' : '生成'}

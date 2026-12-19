@@ -1,3 +1,4 @@
+import { useCanvasReview } from './useCanvasReview'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   canvasChannels,
@@ -11,10 +12,10 @@ import {
   type RemoteMedia,
   ExternalTarget,
 } from '@plein/protocol'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { MediaTransfer, PublishMedia, publishMedia } from './MediaTransfer'
-import { actionLabel, RowDetails, type ReviewScope, type SourceNavigation } from './NodeComparison'
-import { ReviewList, reviewRows, canImport } from './ReviewList'
+import { actionLabel, RowDetails } from './NodeComparison'
+import { ReviewList, canImport } from './ReviewList'
 import { ExternalWatchControl, useSyncDirection, type SyncDirection } from './ExternalWatch'
 import {
   importSelection,
@@ -52,9 +53,6 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
   const [space, setSpace] = useState('')
   const [projects, setProjects] = useState<{ id: string; title: string }[] | null>(null)
   const [preview, setPreview] = useState<ExternalPreview | null>(null)
-  const [selected, setSelected] = useState('')
-  const [filter, setFilter] = useState('')
-  const [navigation, setNavigation] = useState<SourceNavigation | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -80,53 +78,13 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
     retry: false,
   })
   const known = targets.data?.filter((t) => t.provider === provider) ?? []
-  const [scope, setScope] = useState<ReviewScope>('all')
-  const visible = useMemo(
-    () => reviewRows(preview?.rows ?? [], scope, filter),
-    [preview, scope, filter],
-  )
-  const row =
-    visible.find((r) => r.rowId === selected) ??
-    visible.find((r) => r.state !== 'synced') ??
-    visible[0]
-
-  function inspectSource(source: ExternalRow, referenceKey: string, candidate: string) {
-    if (!row || !source.remoteId) return
-    const origin = {
-      rowId: row.rowId,
-      title: row.local?.title || row.remote?.title || '无标题',
-      filter,
-      scope,
-      referenceKey,
-      candidate,
-    }
-    setNavigation({ trail: [...(navigation?.trail ?? []), origin], focusKey: '' })
-    if (!visible.some((r) => r.rowId === source.rowId)) {
-      setScope('all')
-      setFilter(source.remoteId)
-    }
-    setSelected(source.rowId)
-  }
-  function returnFromSource() {
-    const previous = navigation?.trail.at(-1)
-    if (!navigation || !previous) return
-    setNavigation({
-      trail: navigation.trail.slice(0, -1),
-      focusKey: previous.referenceKey,
-      candidate: previous.candidate,
-    })
-    setFilter(previous.filter)
-    setScope(previous.scope)
-    setSelected(previous.rowId)
-  }
+  const review = useCanvasReview(preview?.rows)
+  const { row } = review
   function changeTarget(id: string, platform = provider) {
-    setNavigation(null)
+    review.reset()
     setShowAssets(false)
     setDestination({ provider: platform, target: id })
-    setScope('all')
     setPreview(null)
-    setSelected('')
-    setFilter('')
     setMessage('')
     setError('')
   }
@@ -163,7 +121,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
     focusRow?: Pick<ExternalRow, 'localId' | 'remoteId'>,
     expectedTarget?: string,
   ) {
-    setNavigation(null)
+    review.clearTrail()
     // Invalidate the previous revision before fetching. A failed refresh must not leave old actions enabled.
     setPreview(null)
     const next = await api.externalCanvasPreview(canvasId, ref, signal)
@@ -176,20 +134,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
       exact: true,
       refetchType: 'none',
     })
-    if (focusRow) {
-      const match = next.rows.find(
-        (r) =>
-          (r.localId && r.localId === focusRow.localId) ||
-          (r.remoteId && r.remoteId === focusRow.remoteId),
-      )
-      if (match) {
-        if (!reviewRows([match], scope, filter).length) {
-          setScope('all')
-          setFilter('')
-        }
-        setSelected(match.rowId)
-      }
-    }
+    if (focusRow) review.focus(next.rows, focusRow)
     setPreview(next)
     const destination = { provider: next.provider, target: next.target }
     setDestination(destination)
@@ -384,6 +329,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
               )}
             </div>
           </div>
+          {channel.description && <p className="text-xs text-ink-muted">{channel.description}</p>}
           <div className="flex flex-wrap items-center gap-2">
             {preview && (
               <a
@@ -543,23 +489,14 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
         {preview && preview.rows.length > 0 && (
           <ReviewList
             rows={preview.rows}
-            visible={visible}
+            visible={review.visible}
             row={row}
-            filter={filter}
-            scope={scope}
+            filter={review.filter}
+            scope={review.scope}
             busy={busy}
-            onFilter={(value) => {
-              setNavigation(null)
-              setFilter(value)
-            }}
-            onScope={(value) => {
-              setNavigation(null)
-              setScope(value)
-            }}
-            onSelect={(id) => {
-              setNavigation(null)
-              setSelected(id)
-            }}
+            onFilter={(filter) => review.change({ filter })}
+            onScope={(scope) => review.change({ scope })}
+            onSelect={(selected) => review.change({ selected })}
             onImport={
               direction === 'push' ? undefined : (rows) => importFromProject(rows, 'selected')
             }
@@ -572,9 +509,9 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
                 rows={preview.rows}
                 busy={busy}
                 onApply={apply}
-                navigation={navigation}
-                onSource={inspectSource}
-                onBack={returnFromSource}
+                navigation={review.navigation}
+                onSource={review.inspectSource}
+                onBack={review.returnFromSource}
                 onLocate={(id) => {
                   const active = useCanvas.getState()
                   if (active.canvasId !== canvasId || !active.engine?.doc.has(id)) {

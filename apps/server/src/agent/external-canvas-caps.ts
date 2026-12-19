@@ -108,7 +108,7 @@ const status = cap({
   title: '查询线上画布登录状态',
   effect: 'read',
   description:
-    '查询所选渠道的授权状态。需要登录时，请用户在「线上画布同步」面板或对应的官方 CLI 完成授权。',
+    '查询所选渠道的授权状态。需要登录时，请用户在「线上画布同步」面板完成授权。可灵使用本机专用 Chrome 窗口。',
   input: ExternalAuthRequest,
   run: async (ctx, a) => {
     const state = await callInternal<ExternalAuthState>(
@@ -345,7 +345,7 @@ const mediaUpload = cap({
   title: '上传素材到线上画布',
   effect: 'destructive',
   description:
-    '仅上传 Plein 图片、视频或音频原件。localAssetId 取用户指定候选的 assetId，target 用 external_canvas_projects 返回的项目 ID。全能画布返回项目资源 resourceId 和 sourceProjectId，短剧须传空间 ID/项目 ID，只上传至该空间，返回 teamId 和 assetId。不建节点、不换片、不生成。要放到全能画布上请用 external_canvas_media_publish。',
+    '仅上传 Plein 图片、视频或音频原件。localAssetId 取用户指定候选的 assetId，target 用 external_canvas_projects 返回的项目 ID。全能画布返回项目资源 resourceId 和 sourceProjectId，短剧须传空间 ID/项目 ID，只上传至该空间，返回 teamId 和 assetId。不建节点、不换片、不生成。可灵不支持只上传。要在即梦全能画布或可灵上新建媒体卡请用 external_canvas_media_publish。',
   input: ExternalMediaPublish,
   approval: (a) => ({
     reason: `将 Plein 素材 ${a.localAssetId} 上传到${canvasChannels[a.provider].label}${canvasChannels[a.provider].upload === 'space' ? '项目所属空间' : '项目'} ${a.target}，不修改节点`,
@@ -359,7 +359,7 @@ const mediaPublish = cap({
   title: '发布素材到线上草稿',
   effect: 'destructive',
   description:
-    '将当前用户可访问的 Plein 素材发布到即梦全能画布草稿项目，沿用同一发布记录核对并恢复。不会启动模型生成。',
+    '将当前用户可访问的 Plein 素材发布到即梦全能画布或可灵 AI 画布，沿用同一发布记录核对并恢复。不会启动模型生成。',
   input: ExternalMediaPublish,
   approval: (a) => ({
     reason: `将 Plein 素材 ${a.localAssetId} 发布到${canvasChannels[a.provider].label}草稿项目 ${a.target}`,

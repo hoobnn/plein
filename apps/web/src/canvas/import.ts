@@ -26,7 +26,7 @@ export interface ImportResult {
   skipped: Array<{ name: string; reason: string }>
 }
 
-const isTextFile = (f: File) =>
+export const isTextFile = (f: File) =>
   TEXT_EXT.test(f.name) || f.type === 'text/markdown' || f.type === 'text/plain'
 
 function fit(w: number | undefined, h: number | undefined, fallback: [number, number]) {

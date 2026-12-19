@@ -11,9 +11,9 @@ import { parseJsonBody } from '../http/validation'
 import { canonicalTarget } from './targets'
 import type { ProjectQueue } from './project-queue'
 import { mediaExportStore } from './media-export-store'
-import { localSource } from './media-routes'
+import { localSource, uploadLimit } from './media-files'
 import { linkStore } from './store'
-import { channels, uploadLimit } from './channels'
+import type { Channels } from './channels'
 import {
   canvasDraft,
   draftOperation,
@@ -28,6 +28,7 @@ export function creationRoutes(
   assets: AssetStore,
   maxSize: number,
   queue: ProjectQueue,
+  channels: Channels,
 ) {
   const app = new Hono<AuthEnv>()
   app.post('/api/canvases/:canvas/external/assemble', async (c) => {
@@ -71,7 +72,7 @@ export function creationRoutes(
               owner,
               localAssetId,
               dir,
-              uploadLimit(ref.provider, maxSize),
+              uploadLimit(media, maxSize),
               'image',
             )
             const exports = mediaExportStore(db, { ...ref, canvasId: canvas, localAssetId })

@@ -33,7 +33,18 @@ async function setup() {
     c.set('principal', { id: c.req.header('owner') ?? 'local', role: 'owner' })
     await next()
   })
-  app.route('/', externalAuthRoutes(server.db, cli))
+  app.route(
+    '/',
+    externalAuthRoutes(
+      server.db,
+      {
+        'jimeng-canvas': 'dreamina-canvas',
+        'jimeng-novel': 'jimeng-novel',
+        'kling-canvas': async () => ({ status: 'signed-out' }),
+      },
+      cli,
+    ),
+  )
   const call = (
     action: ExternalAuthAction,
     provider: ExternalPlatform = 'jimeng-novel',

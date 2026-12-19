@@ -27,7 +27,7 @@ declare global {
           get(id: string): RawElement | undefined
           /** 元素底层的 Y.Map（只有 L4 用它模拟在面板里改参数） */
           mutable(id: string): { get(key: string): unknown } | undefined
-          /** markdown 元素正文的 Y.Text（L4 用它换掉模板创意） */
+          /** markdown 元素正文的 Y.Text（用来填写自定义梗概） */
           getText(id: string):
             | {
                 length: number

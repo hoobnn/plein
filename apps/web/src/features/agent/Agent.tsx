@@ -127,7 +127,6 @@ const TOOL_LABELS: Record<string, string> = {
   ungroup: '解组',
   arrange_elements: '整理布局',
   reorder_elements: '调整层级',
-  place_drama_template: '铺短剧模板',
   extract_cast: '生成设定卡',
   expand_storyboard: '展开分镜',
   sync_storyboard: '同步分镜',

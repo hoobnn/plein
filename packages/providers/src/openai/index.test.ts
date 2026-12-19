@@ -358,3 +358,25 @@ describe('OpenAI 官方平台', () => {
     }
   })
 })
+
+it('GPT Image 2.6 续编请求传递上次请求 ID，结果保留本轮请求标识和图像字节', async () => {
+  const { ctx, fetch, body } = fakeContext(openaiProvider, [
+    Response.json(imageReply, { headers: { 'x-request-id': 'edit-2' } }),
+  ])
+  const result = await openaiProvider.submit(
+    {
+      capability: 'image.generate',
+      model: 'gpt-image-2.6-sunburst',
+      input: { prompt: '换成夜景', extra: { previous_request_id: 'edit-1', quality: 'xhigh' } },
+    },
+    ctx,
+  )
+  expect(fetch.mock.calls[0]?.[0]).toBe('https://api.openai.com/v1/images/edits')
+  expect(body()).toMatchObject({ previous_request_id: 'edit-1', quality: 'xhigh' })
+  expect(result).toMatchObject({
+    outputs: [
+      { type: 'file', kind: 'image', data: Buffer.from([1, 2, 3]) },
+      { type: 'json', value: { request_id: 'edit-2' } },
+    ],
+  })
+})

@@ -1,0 +1,168 @@
+.script-tools {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: var(--spacing-related) var(--spacing-block);
+  overflow-x: auto;
+  gap: var(--spacing-tight);
+  border-bottom: 1px solid var(--line);
+}
+.script-tools > button {
+  flex: none;
+}
+.script-main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  background: var(--surface);
+}
+.script-outline {
+  width: clamp(176px, 17vw, 240px);
+  flex: none;
+  overflow-y: auto;
+  padding: var(--spacing-panel) var(--spacing-block);
+  border-right: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.script-outline button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--h-md);
+  text-align: left;
+  padding: var(--spacing-tight) var(--spacing-related);
+  color: var(--ink-muted);
+  border-radius: var(--radius-md);
+}
+.script-outline button:hover {
+  background: var(--hover);
+}
+.script-outline button[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 500;
+}
+.script-source,
+.script-preview {
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+.script-source:not([hidden]) + .script-preview {
+  border-left: 1px solid var(--line);
+}
+.script-source .cm-editor .cm-scroller {
+  font: var(--text-base) / 1.9 var(--font-mono);
+  overscroll-behavior: contain;
+}
+.script-source .cm-editor .cm-content {
+  padding: var(--spacing-section) 0 32vh;
+  max-width: 820px;
+  margin: 0 auto;
+}
+.script-source .cm-editor .cm-line {
+  padding-inline: var(--spacing-section);
+}
+.script-source .cm-editor .cm-placeholder {
+  color: var(--ink-subtle);
+}
+.script-source .cm-editor .cm-panels {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.script-source .cm-editor .cm-search {
+  padding: var(--spacing-related) var(--spacing-page) var(--spacing-related) var(--spacing-group);
+  font-size: var(--text-xs);
+}
+.script-source .cm-editor .cm-search label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-tight);
+}
+.script-source .cm-editor .cm-search input {
+  accent-color: var(--accent);
+}
+.script-source .cm-editor .cm-search :is(.cm-textfield, .cm-button) {
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: var(--radius-sm);
+  font-size: inherit;
+  border: 1px solid var(--line);
+  padding: var(--spacing-tight) var(--spacing-related);
+}
+.script-source .cm-editor .cm-search .cm-button:hover {
+  background: var(--hover);
+}
+.script-source .cm-editor .cm-searchMatch {
+  background: var(--accent-soft);
+}
+.script-source .cm-editor .cm-searchMatch-selected {
+  outline: 1px solid var(--accent);
+}
+.script-preview {
+  padding: var(--spacing-section) clamp(20px, 2.3vw, 40px) 20vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: var(--spacing-section);
+}
+.script-preview > * {
+  margin-inline: auto;
+  max-width: 720px;
+}
+.script-preview .plein-md {
+  font-size: var(--text-lg);
+  line-height: 1.9;
+}
+.script-preview :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 1.5em 0 0.65em;
+}
+.script-preview h1 {
+  letter-spacing: 0.02em;
+  font-size: 1.65em;
+}
+.script-preview h2 {
+  padding-top: 0.9em;
+  border-top: 1px solid var(--line);
+}
+.script-preview h2:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.script-preview .script-task {
+  list-style: none;
+  margin-inline-start: -1.4em;
+}
+.script-task > input,
+.script-task > p > input {
+  vertical-align: middle;
+  margin-right: 0.5em;
+  accent-color: var(--accent);
+}
+.script-preview .footnotes {
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+}
+@media (max-width: 919px) {
+  .script-outline {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 5;
+    width: min(256px, 86%);
+    box-shadow: var(--shadow-md);
+  }
+}
+@media (max-width: 639px) {
+  .script-panel .ui-dialog-head > div {
+    margin-left: 0;
+  }
+  .script-source .cm-editor .cm-line {
+    padding-inline: var(--spacing-group);
+  }
+  .script-panel .ui-dialog-head {
+    padding-left: var(--spacing-block);
+  }
+}

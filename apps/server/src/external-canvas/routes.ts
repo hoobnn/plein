@@ -15,11 +15,16 @@ import { ownsCanvas } from '../storage/canvases'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
 import { decodeSyncCredential, includesSnapshot } from '../sync/snapshot'
-import { canvasProviders } from './channels'
+import type { externalChannels } from './channels'
 import type { ProjectQueue } from './project-queue'
 import { externalService, SyncConflict } from './service'
 
-export function externalCanvasRoutes(db: DB, rooms: Rooms, projectQueue: ProjectQueue) {
+export function externalCanvasRoutes(
+  db: DB,
+  rooms: Rooms,
+  projectQueue: ProjectQueue,
+  canvasProviders: ReturnType<typeof externalChannels>['canvas'],
+) {
   const svc = externalService(db, rooms, canvasProviders, projectQueue)
   const app = new Hono<AuthEnv>()
   const base = '/api/canvases/:canvas/external' as const
@@ -32,7 +37,7 @@ export function externalCanvasRoutes(db: DB, rooms: Rooms, projectQueue: Project
     const conflict = err instanceof SyncConflict
     const message =
       err instanceof z.ZodError || err instanceof SyntaxError
-        ? 'CLI 返回的数据格式不兼容，请检查版本'
+        ? '线上画布返回的数据格式不兼容，请检查版本'
         : err.message
     return c.json(
       { error: conflict ? 'changed' : 'external_canvas_error', message },

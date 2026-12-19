@@ -1,9 +1,9 @@
-import type { Project, ProviderInfo } from '@plein/protocol'
+import { SCRIPT_START } from '../../canvas/startQueue'
+import type { ProviderInfo } from '@plein/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { api } from '../../api/client'
-import { invalidateProjects, queryClient, queryKeys } from '../../api/query'
-import { DRAMA_START, queueStartNode, startProjectTitle } from '../../canvas/startQueue'
+import { invalidateProjects } from '../../api/query'
+import { createBlankProject } from '../projects/createBlankProject'
 import { navigate } from '../../router'
 import { useCatalog } from '../../stores/catalog'
 import { useCanvas } from '../../stores/canvas'
@@ -49,14 +49,7 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
     setCreating(true)
     setError(null)
     try {
-      const p = await api.createProject(startProjectTitle(type))
-      if (!p.lastCanvasId) throw new Error('项目建好了，但没有画布')
-      if (type) queueStartNode(p.lastCanvasId, type)
-      queryClient.setQueryData<Project[]>(queryKeys.projects, (items) => [
-        p,
-        ...(items ?? []).filter((item) => item.id !== p.id),
-      ])
-      void invalidateProjects()
+      const p = await createBlankProject(type)
       if (active.current) {
         dismiss()
         navigate({ name: 'canvas', id: p.lastCanvasId })
@@ -143,18 +136,18 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
               </p>
               <div className="grid gap-3">
                 <StartCard
-                  icon="workflow"
-                  title="从短剧模板开始"
-                  hint="剧本、分镜、镜头、配音配乐到成片的完整流程，插入时不调用模型"
-                  disabled={creating}
-                  onClick={() => void start(DRAMA_START)}
-                />
-                <StartCard
                   icon="plus"
                   title="空白画布"
                   hint="拖入图片、视频、音频、Markdown 或整个文件夹，自由搭建"
                   disabled={creating}
                   onClick={() => void start()}
+                />
+                <StartCard
+                  icon="pencil"
+                  title="剧本创作"
+                  hint="从空白剧本开始写作，也可以导入 Markdown"
+                  disabled={creating}
+                  onClick={() => void start(SCRIPT_START)}
                 />
               </div>
               {creating && (

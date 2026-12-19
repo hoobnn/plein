@@ -1,3 +1,4 @@
+import { downloadBlob } from '../ui/download'
 import type { Engine } from '@plein/canvas-core'
 import { type CanvasElement, elementMedia, gridPlan, placeGrid } from '@plein/doc'
 import { api } from '../api/client'
@@ -130,21 +131,7 @@ export async function downloadAll(
       )
       signal.throwIfAborted()
       if (!canDownload()) break
-      const url = URL.createObjectURL(blob)
-      try {
-        const a = document.createElement('a')
-        a.href = url
-        a.download = downloadName(item.name, blob.type)
-        document.body.appendChild(a)
-        try {
-          a.click()
-        } finally {
-          a.remove()
-        }
-      } finally {
-        // 给浏览器接手 Blob 的时间；不在整个批次结束前积存所有文件。
-        setTimeout(() => URL.revokeObjectURL(url), 1000)
-      }
+      downloadBlob(blob, downloadName(item.name, blob.type))
       started++
     } catch {
       if (signal.aborted) break

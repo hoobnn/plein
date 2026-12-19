@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const ExternalPlatform = z.enum(['jimeng-canvas', 'jimeng-novel'])
+export const ExternalPlatform = z.enum(['jimeng-canvas', 'jimeng-novel', 'kling-canvas'])
 export type ExternalPlatform = z.infer<typeof ExternalPlatform>
 export const ExternalTarget = z.object({
   provider: ExternalPlatform,

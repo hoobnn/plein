@@ -114,7 +114,8 @@ export const arkProvider = adapterToProvider(apiAdapter, {
   channel: 'ark',
   // 「获取密钥」直达创建 API Key 的控制台页
   docsUrl: 'https://ark.volcengine.com/region:cn-beijing/apiKey',
-  description: 'Doubao Seed 对话、Seedream 图片及 Seedance 视频；支持自定义模型 / Endpoint ID',
+  description:
+    'Doubao Seed 对话、Seedream 图片、Seedance 视频和 Seed Audio 配乐与音效；支持自定义模型 / Endpoint ID',
   settings,
   secrets: [{ name: 'ARK_API_KEY', title: '火山方舟 API Key', required: true }, ...TOS_SECRETS],
   // 列表是否含图片 / 视频模型未能在官方文档确证，先只覆盖对话

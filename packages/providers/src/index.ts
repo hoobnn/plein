@@ -7,6 +7,7 @@ export { minimaxPlugin, minimaxProvider } from './minimax'
 export { doubaoPlugin, doubaoProvider } from './doubao'
 export { openaiPlugin, openaiProvider } from './openai'
 export { bailianPlugin, bailianProvider } from './bailian'
+export { bailianPlanPlugin, qwenPlanPlugin } from './bailian/token-plans'
 export { arkPlanPlugin, arkPlanProvider, arkPlugin, arkProvider, referenceStorageHost } from './ark'
 export {
   compatiblePlugin,

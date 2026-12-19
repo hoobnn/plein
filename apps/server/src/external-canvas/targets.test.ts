@@ -69,3 +69,23 @@ it('拒绝多重身份、来源混淆及通过规范化伪造的项目路径', (
     expect(() => canvasTarget(target), target).toThrow()
   expect(() => canonicalTarget({ provider: 'jimeng-novel', target: canvasUrl })).toThrow()
 })
+
+it('可灵只接受国内站画布的唯一 project 和原样保留的数字 ID', () => {
+  const canonical = (target: string) => canonicalTarget({ provider: 'kling-canvas', target }).target
+  const id = '963287522200010891'
+  const link = 'https://klingai.com/app/creations/canvas?ac=1&project=' + id
+  expect(canonical(link)).toBe(id)
+  expect(canonical(id)).toBe(id)
+  for (const value of [
+    link + '&project=' + id,
+    link.replace('klingai.com', 'klingai.com.invalid'),
+    link.replace('/canvas', '/assets'),
+    link.replace('/app/', '/fake/../app/'),
+    link.replace('project=', 'projectId='),
+    '7/' + id,
+    '0',
+    '-1',
+    canvasUrl,
+  ])
+    expect(() => canonical(value)).toThrow()
+})

@@ -1,3 +1,4 @@
+import { createStoryWorkflow } from './story-workflow'
 import { gzipSync } from 'node:zlib'
 import { pathToFileURL } from 'node:url'
 import { execFileSync } from 'node:child_process'
@@ -9,7 +10,6 @@ import { loadConfig } from '@plein/server/config'
 import { startServer, type RunningServer } from '@plein/server/start'
 import type { JobList } from '@plein/protocol'
 import {
-  addNode,
   byName,
   centerOf,
   clickStoryboardAction,
@@ -75,7 +75,7 @@ test.afterAll(async () => {
 })
 
 test(
-  '从短剧模板、角色环境道具到两镜成片，真实播放与重启后完整保留',
+  '从自定义剧本流程、角色环境道具到两镜成片，真实播放与重启后完整保留',
   { tag: '@core' },
   async ({ page }) => {
     test.setTimeout(240_000)
@@ -89,7 +89,7 @@ test(
       const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2)
       return at?.tagName === 'CANVAS' || !!at?.closest('[aria-label="选择创作起点"]')
     })
-    await addNode(page, '短剧')
+    await createStoryWorkflow(page)
     const canvas = decodeURIComponent(page.url().split('#/c/')[1]!.split('?')[0]!)
     const api = (path: string) => `${server.url}${path}`
     const jobs = async () =>

@@ -36,6 +36,13 @@
 | 运行服务职责           | 分镜预检、执行和采用各自为本轮用户与取消信号建立 `SequenceMediaChecks`，共享原件读取，核对固定段、精确配音和批准范围。异步取完后同步核对全部来源；任务取消与服务退出分别处理。跟随来源实例的执行策略留在执行器。                           | 已完成 |
 | 历史包、文档和平台契约 | 保留 SQLite/Yjs 迁移、旧版本缓存键、插件包导出和旧请求路径。领域与传输层已有专门的 schema 对齐测试，只有确认语义相同且共享不会倒置依赖时才合并。                                                                                           | 约束   |
 
+## 当前模块入口
+
+- 文档写入继续从 `@plein/doc` 调用。元素和分组由 `commands.ts` 管理，`commands/params.ts` 管参数与文本，`commands/connections.ts` 管端口、连线和引用清理，`commands/results.ts` 管候选与采用。拆分保留现有事务与撤销来源。
+- 服务端 `runs/runs.ts` 管任务队列、调度与恢复。`runs/run-inputs.ts` 为预览、执行和缓存检查准备同一份输入，`runs/input-validation.ts` 使用模型声明做提交前检查。实际平台调用和受理记录仍由 `plugins/host.ts` 管理。媒体权限和本地处理归 `plugins/plugin-media.ts`，平台清单归 `plugins/builtin-providers.ts`。
+- 线上画布的能力和打开链接在 `protocol/external-channels.ts` 声明。服务端 `external-canvas/index.ts` 负责本机路由、队列和登录生命周期，`channels.ts` 组装各渠道。文件校验、入库和卡片放置分别在 `media-files.ts` 与 `media-placement.ts`。Web 的差异导航在 `useCanvasReview.ts`。
+- Web 侧栏按图层和项目资产拆分。生成器的引用呈现归 `ReferenceTile.tsx`，序列编辑、交互校验和导出共用 `sequenceRead.ts` 读取上游输入。
+
 ## 横切规则与技术选择
 
 | 范围                   | 应改的位置与已有检查                                                                                                                                                                                  |

@@ -1084,3 +1084,16 @@
 .edge-legend-json {
   background: var(--port-json);
 }
+
+.plein-script-card {
+  mask-image: linear-gradient(to bottom, black calc(100% - 32px), transparent);
+}
+.plein-script-card::before {
+  content: "剧本";
+  display: inline-block;
+  margin-bottom: var(--spacing-block);
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}

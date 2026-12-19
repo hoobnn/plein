@@ -62,7 +62,9 @@ export function uploadReceipt(
     if (!teamId) throw new Error('短剧上传记录缺少空间。')
     return { provider, target, scope: 'space', teamId, assetId }
   }
-  throw new Error(`该渠道不支持读取上传回执（${provider satisfies never}）`)
+  if (provider === 'kling-canvas' && nodeId)
+    return { provider, target, scope: 'canvas', nodeId, assetId }
+  throw new Error('该渠道缺少线上节点回执')
 }
 
 export function uploadReceipts(db: DB, canvasId: string, localAssetId: string) {

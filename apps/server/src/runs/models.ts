@@ -1,5 +1,5 @@
 import { type PleinDoc, setParams, SYSTEM_ORIGIN } from '@plein/doc'
-import { describeNode, modelParamOf } from '@plein/plugin-sdk'
+import { describeNode, modelParamOf, parseModelRef } from '@plein/plugin-sdk'
 import type { PluginHost } from '../plugins/host'
 
 /**
@@ -26,4 +26,13 @@ export function fillModels(doc: PleinDoc, host: PluginHost): number {
       for (const [id, p] of patches) setParams(doc, id, p)
     }, SYSTEM_ORIGIN)
   return patches.length
+}
+
+/** 不自动替换画布上已选的模型，包括已停用或下架的模型。 */
+export function modelEntry(host: PluginHost, model: unknown) {
+  const ref = typeof model === 'string' && parseModelRef(model)
+  if (!ref) return
+  const entry = host.registry.providers.get(ref.provider)
+  const spec = entry?.def.models.find((m) => m.id === ref.model)
+  return { provider: ref.provider, entry, spec }
 }

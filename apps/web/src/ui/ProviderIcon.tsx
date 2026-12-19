@@ -21,6 +21,7 @@ interface Brand {
 const BRANDS: Record<string, Brand> = {
   'volc/ark': { from: '#3370FF', glyph: '火', logo: volcengineLogo },
   'volc/ark-plan': { from: '#3370FF', glyph: '火', logo: volcengineLogo },
+  'aliyun/qwen-plan': { from: '#615CED', glyph: '千' },
   'aliyun/bailian': { from: '#FF6A00', glyph: '百', logo: bailianLogo },
   // 豆包与方舟同为蓝色系，用青色渐变拉开区分
   'doubao/speech': { from: '#1E6FFF', to: '#12C8C8', glyph: '豆', logo: doubaoLogo },

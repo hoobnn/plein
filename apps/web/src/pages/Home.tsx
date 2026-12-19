@@ -1,9 +1,10 @@
+import { SCRIPT_START } from '../canvas/startQueue'
 import type { Project } from '@plein/protocol'
 import { useQuery } from '@tanstack/react-query'
 import { type MouseEvent, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { cacheProject, invalidateProjects, queryClient, queryKeys } from '../api/query'
-import { DRAMA_START, queueStartNode, startProjectTitle } from '../canvas/startQueue'
+import { createBlankProject } from '../features/projects/createBlankProject'
 import { navigate, routeHash } from '../router'
 import { forgetLocalCache } from '../canvas/localCache'
 import { useLibrary } from '../features/library/store'
@@ -38,13 +39,7 @@ const QUICK_START: Array<{
   detail?: string
   icon: IconName
 }> = [
-  {
-    type: DRAMA_START,
-    title: startProjectTitle(DRAMA_START)!,
-    hint: '从剧本、分镜到成片',
-    detail: '铺出剧本、分镜、镜头、配音配乐和序列，只建结构，不调用模型',
-    icon: 'workflow',
-  },
+  { type: SCRIPT_START, title: '剧本创作', hint: '写作与分场预览', icon: 'pencil' },
   { type: 'plein/image', title: '图片生成', hint: '文生图、图生图', icon: 'image' },
   {
     type: 'plein/video',
@@ -53,7 +48,7 @@ const QUICK_START: Array<{
     detail: '文生视频、图生视频、首尾帧、图片参考',
     icon: 'video',
   },
-  { type: 'plein/llm', title: '文本生成', hint: '写剧本、改文案', icon: 'sparkle' },
+  { type: 'plein/llm', title: '文本生成', hint: '续写、改文案', icon: 'sparkle' },
   { type: 'plein/speech', title: '配音', hint: '台词转语音', icon: 'mic' },
   { type: 'plein/music', title: '配乐', hint: '按描述生成音乐', icon: 'music' },
 ]
@@ -136,15 +131,7 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
       openAfterCreate.current === intent &&
       !document.querySelector('[role="dialog"]:not([data-plein-exiting])')
     try {
-      const p = await api.createProject(startProjectTitle(start))
-      if (!p.lastCanvasId) throw new Error('项目建好了，但没有画布')
-      if (start) queueStartNode(p.lastCanvasId, start)
-      // 先把新项目塞进列表缓存：从画布回首页时它的卡片立刻就在，画布能缩回去
-      queryClient.setQueryData<Project[]>(queryKeys.projects, (prev) => [
-        p,
-        ...(prev ?? []).filter((item) => item.id !== p.id),
-      ])
-      void invalidateProjects()
+      const p = await createBlankProject(start)
       const reportCreated = () =>
         useCanvas.getState().notify(`已创建项目「${p.title}」`, undefined, 'app')
       if (!shouldOpen()) {

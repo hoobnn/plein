@@ -1,9 +1,9 @@
+import { downloadBlob } from '../../ui/download'
+import { readSequence, projectSourceKey, sequenceInteractionKey } from './sequenceRead'
 import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Engine } from '@plein/canvas-core'
 import {
-  type CanvasElement,
   currentResult,
-  inputEdges,
   setParam,
   setParams,
   editSequenceInstance,
@@ -12,10 +12,7 @@ import {
 } from '@plein/doc'
 import {
   ANIMATIC_TYPE,
-  animaticNode,
-  arrangeAnimatic,
   type AnimaticShot,
-  arrangeSequence,
   clipLines,
   createSubtitleTrack,
   duckEnvelope,
@@ -34,7 +31,6 @@ import {
   subtitleExportProblem,
   subtitleInputKey,
 } from '@plein/nodes'
-import type { PortValue } from '@plein/plugin-sdk'
 import type { RecoverJobOptions, SubtitleRecognitionInfo } from '@plein/protocol'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -42,7 +38,6 @@ import { ApiError, api } from '../../api/client'
 import { AssetDownloadButton } from '../../shell/AssetDownloadButton'
 import { useDocVersion, useEngineVersion } from '../../canvas/hooks'
 import { desktop } from '../../desktop'
-import { findNode, upstreams, validate } from '../../canvas/nodes'
 import { cancelNode, runNode } from '../runs/run'
 import { cancelRequestKey, useCancelRequests } from '../runs/cancelRequests'
 import { loadAssetMeta, useAssetMetas } from '../../stores/assetMeta'
@@ -67,127 +62,13 @@ import { overlayMediaProblem } from './overlayMedia'
 import { OverlayEditor } from './OverlayEditor'
 import type { OverlayGeometry } from './OverlayHandles'
 import { sequenceParameterProblem } from './parameters'
-import { sequenceInputValue, sequenceSourceIdentity } from './instanceModel'
+import { sequenceSourceIdentity } from './instanceModel'
 import { SequenceRework } from './SequenceRework'
 import { AddFixedInstance, SequenceInstanceTools } from './SequenceInstanceTools'
 import { AnimaticSettings } from './AnimaticSettings'
 import { ClipSettings } from './ClipSettings'
 import { FilmSettings } from './FilmSettings'
 import type { Row } from './types'
-
-/** 从画布连线读出各端口的值，交给与服务端相同的 arrangeSequence 排序；没结果的上游先占位 */
-function readSequence(engine: Engine, id: string, catalog = useCatalog.getState().catalog) {
-  const el = engine.doc.get(id)
-  if (el?.nodeType === ANIMATIC_TYPE) {
-    const params = animaticNode.params.parse(el.params)
-    const rows: Row[] = arrangeAnimatic(params).map((c) => ({
-      ...c,
-      el: c.clip.source ? engine.doc.get(c.clip.source) : undefined,
-      pending: !c.clip.assetId,
-    }))
-    return {
-      el,
-      params,
-      rows,
-      dialogue: [],
-      sfx: [],
-      music: undefined as string | undefined,
-      overlays: [] as PortValue[],
-      overlaySources: [] as { value: string; label: string }[],
-      animatic: params,
-      inputProblem: null,
-    }
-  }
-  const params = sequenceNode.params.parse(el?.params ?? {}) as SequenceParams
-  const ups = upstreams(engine, id, catalog)
-  const edges = new Map(inputEdges(engine.doc, id).map((edge) => [edge.id, edge]))
-  const values = (port: string): PortValue[] =>
-    (ups.get(port) ?? []).flatMap((u) => {
-      const edge = edges.get(u.edgeId)
-      return edge
-        ? [sequenceInputValue(u.source, edge, u.value, useCanvas.getState().canvasId)]
-        : []
-    })
-  const inputs = { clips: values('clips'), dialogue: values('dialogue'), sfx: values('sfx') }
-  const named = new Map<string, CanvasElement>()
-  for (const list of ups.values()) for (const u of list) named.set(u.source.id, u.source)
-  const canvasId = useCanvas.getState().canvasId
-  const rows: Row[] = arrangeSequence(params, inputs)
-    // 来源被删掉的剪辑实例不再占一行：素材已经没有了，列出来也播不出来
-    // （固定段自己带着文件，来源删了照样能播，界面上另有一句说明）
-    .filter(
-      (c) =>
-        !c.source ||
-        !!c.segment ||
-        engine.doc.has(c.source) ||
-        (c.clip.sourceCanvasId !== undefined && c.clip.sourceCanvasId !== canvasId),
-    )
-    .map((c) => ({
-      ...c,
-      el: c.source ? (engine.doc.get(c.source) ?? named.get(c.source)) : undefined,
-      pending: !c.clip.assetId,
-    }))
-  const options = (port: 'dialogue' | 'sfx') =>
-    (ups.get(port) ?? []).map((u, i) => ({
-      value: u.source.id,
-      label: u.source.name ?? `${port === 'dialogue' ? '对白' : '音效'} ${i + 1}`,
-      caption: u.value && 'caption' in u.value ? u.value.caption : undefined,
-    }))
-  const music = values('music').find((v) => 'assetId' in v && v.assetId)
-  const node = findNode(catalog, el?.nodeType)
-  return {
-    el,
-    params,
-    rows,
-    dialogue: options('dialogue'),
-    sfx: options('sfx'),
-    overlays: values('overlays').filter((value) => 'assetId' in value && !!value.assetId),
-    overlaySources: (ups.get('overlays') ?? []).map((upstream, index) => ({
-      value: upstream.source.id,
-      label: upstream.source.name ?? `叠加素材 ${index + 1}`,
-    })),
-    music: music && 'assetId' in music ? music.assetId : undefined,
-    animatic: undefined,
-    inputProblem: el && node ? validate(node, el, ups, catalog) : null,
-  }
-}
-
-/** 工程内容身份不包含节点运行进度、画布位置等无关变化。 */
-function projectSourceKey(read: ReturnType<typeof readSequence>) {
-  return JSON.stringify({
-    type: read.el?.nodeType,
-    name: read.el?.name,
-    params: read.params,
-    rows: read.rows.map(({ el: _, ...row }) => row),
-    music: read.music,
-    overlays: read.overlays,
-  })
-}
-
-/** 只比较已提交的镜头布局；本地修剪草稿、名称和混音等不使有效手势失效。 */
-function sequenceInteractionKey(
-  read: ReturnType<typeof readSequence>,
-  duration: (assetId: string) => number | undefined,
-  readOnly: boolean,
-) {
-  return JSON.stringify([
-    readOnly,
-    read.el?.nodeType,
-    read.params.transition,
-    read.params.transitionDuration,
-    read.rows.map((row) => [
-      sequenceRowKey(row),
-      sequenceSourceIdentity(row),
-      row.pending,
-      row.in,
-      row.out,
-      row.speed,
-      row.transition,
-      row.transitionDuration,
-      read.animatic ? row.out : duration(row.clip.assetId),
-    ]),
-  ])
-}
 
 /** 序列编辑器：调整镜头顺序、入出点，指定每段的对白、音效和字幕，导出成片 */
 export function SequenceEditor() {
@@ -1023,20 +904,7 @@ function Editor({
       if (!current()) return
       const blob = await api.sequenceExportFile(url, signal)
       if (!current()) return
-      const local = URL.createObjectURL(blob)
-      try {
-        const a = document.createElement('a')
-        a.href = local
-        a.download = `${(el?.name ?? '序列').replace(/[\\/:*?"<>|]/g, '_')}.zip`
-        document.body.appendChild(a)
-        try {
-          a.click()
-        } finally {
-          a.remove()
-        }
-      } finally {
-        setTimeout(() => URL.revokeObjectURL(local), 1000)
-      }
+      downloadBlob(blob, `${el?.name ?? '序列'}.zip`)
       setPackNotice('工程文件已交给浏览器下载，请查看保存状态')
     } catch (err) {
       if (active()) {

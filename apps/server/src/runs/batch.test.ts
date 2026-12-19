@@ -42,7 +42,7 @@ function snapshotGroup(server: Server, canvasId: string, targets: string[]) {
 }
 
 function spyPreparation(runs: NodeRuns) {
-  return vi.spyOn(runs as unknown as { prepare(...args: unknown[]): Promise<unknown> }, 'prepare')
+  return vi.spyOn(runs.inputs, 'prepare')
 }
 
 async function firstResult(server: Server, canvasId: string, nodeId: string) {
@@ -317,9 +317,7 @@ describe('批次输入快照', () => {
     expect(currentResult(doc.get(node)!)?.id).toBe(kept)
     expect(submit).not.toHaveBeenCalled()
     expect(inspect.mock.calls.filter(([copy]) => copy.ydoc !== doc.ydoc)).toHaveLength(1)
-    expect(
-      prepare.mock.calls.filter(([copy]) => (copy as PleinDoc).ydoc !== doc.ydoc),
-    ).toHaveLength(1)
+    expect(prepare.mock.calls.filter(([copy]) => copy.ydoc !== doc.ydoc)).toHaveLength(1)
     const forced = server.runs.runFlow(id, node, 'local', { scope: 'upstream', force: true })
     expect((await done(server, forced.groupId)).summary).toMatchObject({ succeeded: 1, cached: 0 })
     expect(server.runs.batchItems(forced.groupId, 'local')![0]?.stage).toBe('run')

@@ -1,6 +1,6 @@
+import { createStoryWorkflow } from './story-workflow'
 import { expect, type Page, test } from './fixtures'
 import {
-  addNode,
   byName,
   centerOf,
   clickElement,
@@ -56,8 +56,7 @@ test(
   { tag: '@core' },
   async ({ page }) => {
     await newProject(page)
-    await addNode(page, '短剧')
-    await expect(page.locator('.ui-toast')).toContainText('短剧模板已铺出')
+    await createStoryWorkflow(page)
 
     const board = await byName(page, '分镜（双击展开镜头）')
     await zoomTo(page, [board.id])

@@ -14,7 +14,6 @@ import { referenceClipboard } from '@plein/capabilities'
 import { arrangeSequence, sequenceNode, sequenceSpec } from '@plein/nodes'
 import { mockProvider } from '@plein/providers'
 import { hasFfmpeg } from '../assets/media'
-import type { PortValue } from '@plein/plugin-sdk'
 import { batchSourceKey } from './batch'
 import { PluginHost } from '../plugins/host'
 
@@ -72,20 +71,14 @@ async function inputs(
   id: string,
   canvas: string,
 ) {
-  return (
-    f.server.runs as unknown as {
-      collectInputs(
-        doc: PleinDoc,
-        id: string,
-        owner: string,
-        signal: AbortSignal,
-        depth: number,
-        origins: undefined,
-        lenient: boolean,
-        canvas: string,
-      ): Promise<Record<string, PortValue[]>>
-    }
-  ).collectInputs(doc, id, 'local', new AbortController().signal, 0, undefined, false, canvas)
+  const inspection = await f.server.runs.inspect(
+    doc,
+    doc.get(id)!,
+    'local',
+    new AbortController().signal,
+    canvas,
+  )
+  return inspection.inputs
 }
 
 describe.skipIf(!available)('P11原执行出处与候选承载位置分离', () => {

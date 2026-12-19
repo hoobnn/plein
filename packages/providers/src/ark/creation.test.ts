@@ -330,3 +330,23 @@ it('Seedance 2.5 首帧 / 首尾帧忽略节点默认画幅，统一保持输入
   expect(f.body(0).ratio).toBe('adaptive')
   expect(f.body(1).ratio).toBe('adaptive')
 })
+
+it('Seedance 2.6 保留 4K 和 30 秒参数，按量任务使用独立模型 ID', async () => {
+  const model = 'doubao-seedance-2-6-261215'
+  const { ctx, body } = setup([{ id: 'new-remote' }])
+  const result = await arkProvider.submit(
+    {
+      capability: 'video.generate',
+      model,
+      input: {
+        prompt: '海边的清晨',
+        resolution: '4k',
+        duration: 30,
+        extra: { output_format: 'mov' },
+      },
+    },
+    ctx,
+  )
+  expect(result).toMatchObject({ state: 'pending', remoteId: 'new-remote' })
+  expect(body()).toMatchObject({ model, resolution: '4k', duration: 30, output_format: 'mov' })
+})

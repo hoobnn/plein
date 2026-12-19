@@ -31,6 +31,7 @@ async function fixture() {
   const svc = externalService(server.db, server.rooms, {
     'jimeng-novel': provider,
     'jimeng-canvas': provider,
+    'kling-canvas': provider,
   })
   const preview = async () => (await svc.run(id, ref)).rows
   return { id, doc, svc, preview, items, card, server, provider }

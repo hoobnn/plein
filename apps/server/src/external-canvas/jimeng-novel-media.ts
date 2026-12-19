@@ -105,6 +105,7 @@ async function selectedMedia(
 }
 
 export const jimengNovelMedia: ExternalMediaProvider = {
+  uploadLimit: 128 * 1024 * 1024,
   resolveTarget: resolveNovelTarget,
   async upload(target, source) {
     const asset = await uploadToSpace(

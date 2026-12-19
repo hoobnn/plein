@@ -117,7 +117,7 @@ it('新建项目等待时说明状态并禁用入口，重复点击只创建一�
   expect(screen.getAllByRole('status').some((el) => el.textContent?.includes('正在创建项目'))).toBe(
     true,
   )
-  for (const name of ['新建项目', /短剧模板/, /图片生成/])
+  for (const name of ['新建项目', /视频生成/, /图片生成/])
     expect(disabled(screen.getByRole('button', { name }))).toBe(true)
   await act(async () => release(Response.json(project({ id: 'p-2', lastCanvasId: 'canvas-2' }))))
   await waitFor(() => expect(location.hash).toBe('#/c/canvas-2'))
@@ -618,7 +618,7 @@ it('快速开始等待期间防重复，失败后可从同一入口重试', asyn
       return writes === 1 ? held : Response.json(project({ id: 'p-2', lastCanvasId: 'c2' }))
     },
   }))
-  const button = screen.getByRole('button', { name: /短剧模板/ })
+  const button = screen.getByRole('button', { name: /视频生成/ })
   act(() => {
     button.click()
     button.click()

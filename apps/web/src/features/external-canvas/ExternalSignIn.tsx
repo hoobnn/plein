@@ -92,29 +92,35 @@ export function ExternalSignIn({
     <section aria-label={brand + '账号授权'} className="space-y-2">
       {pending ? (
         <>
-          <p className="text-sm">在{brand}官方页面确认账号授权，完成后回到这里。</p>
+          <p className="text-sm">
+            {pending.browserWindow
+              ? `在打开的 Chrome 专用窗口登录${brand}，完成后回到这里确认。`
+              : `在${brand}官方页面确认账号授权，完成后回到这里。`}
+          </p>
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={pending.verificationUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(event) => {
-                if (closing || Date.parse(pending.expiresAt) <= Date.now()) {
-                  event.preventDefault()
-                  setState({ status: 'expired' })
-                }
-              }}
-              className="ui-btn ui-btn-primary ui-btn-sm"
-            >
-              打开{brand}授权页
-            </a>
+            {!pending.browserWindow && (
+              <a
+                href={pending.verificationUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(event) => {
+                  if (closing || Date.parse(pending.expiresAt) <= Date.now()) {
+                    event.preventDefault()
+                    setState({ status: 'expired' })
+                  }
+                }}
+                className="ui-btn ui-btn-primary ui-btn-sm"
+              >
+                打开{brand}授权页
+              </a>
+            )}
             <Button
               variant="secondary"
               size="sm"
               disabled={busy}
               onClick={() => void authorize('finish')}
             >
-              {busy ? '正在检查…' : '已授权，重新读取'}
+              {busy ? '正在检查…' : pending.browserWindow ? '已登录，重新读取' : '已授权，重新读取'}
             </Button>
           </div>
           {pending.userCode && (
@@ -123,7 +129,7 @@ export function ExternalSignIn({
             </p>
           )}
           <p className="text-xs text-ink-muted">
-            链接有效至{' '}
+            {pending.browserWindow ? '登录窗口有效至' : '链接有效至'}{' '}
             {new Date(pending.expiresAt).toLocaleTimeString('zh-CN', {
               hour: '2-digit',
               minute: '2-digit',
@@ -133,7 +139,11 @@ export function ExternalSignIn({
       ) : (
         <>
           {state?.status === 'expired' && (
-            <p className="text-xs text-ink-muted">授权链接已过期，请获取新链接。</p>
+            <p className="text-xs text-ink-muted">
+              {provider === 'kling-canvas'
+                ? '登录窗口已过期，请重新连接。'
+                : '授权链接已过期，请获取新链接。'}
+            </p>
           )}
           {state?.status === 'denied' && <p className="text-xs text-ink-muted">此次授权已取消。</p>}
           <Button
@@ -142,7 +152,11 @@ export function ExternalSignIn({
             disabled={busy}
             onClick={() => void authorize('start')}
           >
-            {busy ? '正在获取授权链接…' : state ? '重新获取授权链接' : `连接${brand}账号`}
+            {busy
+              ? '正在连接…'
+              : state && provider !== 'kling-canvas'
+                ? '重新获取授权链接'
+                : `连接${brand}账号`}
           </Button>
         </>
       )}

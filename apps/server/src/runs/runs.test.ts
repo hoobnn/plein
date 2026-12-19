@@ -292,15 +292,7 @@ describe('节点运行接口', () => {
     adoptResult(doc, id, 'late-a')
 
     // 卡在结果写回前的复核（第二次 prepare）上：这里正是采用可能被改的窗口
-    const runs = server.runs as unknown as {
-      prepare(
-        doc: unknown,
-        el: unknown,
-        ownerId: string,
-        signal: AbortSignal,
-        canvasId?: string,
-      ): Promise<unknown>
-    }
+    const runs = server.runs.inputs
     const real = runs.prepare.bind(runs)
     let calls = 0
     let release!: () => void

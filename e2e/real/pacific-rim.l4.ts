@@ -1,10 +1,10 @@
+import { createStoryWorkflow } from '../story-workflow'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
 import {
-  addNode,
   byName,
   centerOf,
   clickElement,
@@ -26,8 +26,8 @@ import { openLibraryPanel } from '../library-ui'
 import { checkReleaseSubmissions, startReleaseBatch, waitReleaseGroup } from './release-batch'
 
 /**
- * L4：真实平台把同人故事《环太平洋：彼岸》做成一部 6 镜头竖屏短剧，从模板到导出带字幕的 MP4。
- * 新建项目「环太平洋：彼岸」，铺短剧模板后把「创意 / 梗概」换成这部故事，剧本、设定卡、分镜都由它生成。
+ * L4：真实平台把同人故事《环太平洋：彼岸》做成一部 6 镜头竖屏短剧，从自定义画布到导出带字幕的 MP4。
+ * 新建项目「环太平洋：彼岸」，写入梗概并连好上游，剧本、设定卡、分镜都由它生成。
  * 中途在镜头视频生成时强杀服务端再起来，核对任务按原来的远端任务续查、没有重复提交。
  * 产物和日志留在 PLEIN_L4_DATA 里，声画同步、衔接、字幕由人看成片判定。
  * 第三个用例在出片画布上验收 0.2：实际输入与提交一致、查看影响只重做第三镜头、
@@ -43,7 +43,7 @@ const VIDEO_RESOLUTION = process.env.PLEIN_L4_VIDEO_RESOLUTION ?? '768P'
 const BOARD = '分镜（双击展开镜头）'
 const TITLE = '环太平洋：彼岸'
 
-/** 替换模板「创意 / 梗概」的故事：从长片大纲里截出能在 60–90 秒讲完的一段 */
+/** 「创意 / 梗概」的故事：从长片大纲里截出能在 60–90 秒讲完的一段 */
 const IDEA = `# 创意 / 梗概
 
 一句话故事：2038 年，怪兽再次登陆。真子生前留下的原始记录指向一座藏在裂缝另一侧的设施，可那里也是敌人控制纽特的中继；赫尔曼必须在三台机甲远征的同时，把困在控制里的老朋友带回来。
@@ -270,23 +270,9 @@ async function projectOf(page: Page, canvas: string) {
   return (await response.json()).projectId as string
 }
 
-/** 把模板的「创意 / 梗概」整段换成这部故事 */
-async function writeIdea(page: Page) {
-  const idea = await byName(page, '创意 / 梗概')
-  await page.evaluate(
-    ({ id, text }) => {
-      const t = window.__plein.engine.doc.getText(id)!
-      t.delete(0, t.length)
-      t.insert(0, text)
-    },
-    { id: idea.id, text: IDEA },
-  )
-  await expect
-    .poll(() => page.evaluate((id) => window.__plein.engine.doc.get(id)?.text ?? '', idea.id))
-    .toContain(TITLE)
-}
-
-test('真实平台：《环太平洋：彼岸》6 镜头短剧从模板到字幕成片，中途重启服务', async ({ page }) => {
+test('真实平台：《环太平洋：彼岸》6 镜头短剧从自定义画布到字幕成片，中途重启服务', async ({
+  page,
+}) => {
   await startServer()
   test.info().annotations.push({ type: '数据目录', description: DATA! })
   if (RESUME) {
@@ -296,8 +282,7 @@ test('真实平台：《环太平洋：彼岸》6 镜头短剧从模板到字幕
   } else {
     for (const prior of sampleCanvases()) checkSample(prior)
     await newProject(page)
-    await addNode(page, '短剧')
-    await expect(page.locator('.ui-toast')).toContainText('短剧模板已铺出')
+    await createStoryWorkflow(page, IDEA)
   }
   const canvas = page.url().split('#/c/')[1]!.split(/[/?]/)[0]!
   if (!RESUME) {
@@ -306,7 +291,14 @@ test('真实平台：《环太平洋：彼岸》6 镜头短剧从模板到字幕
       data: { title: TITLE },
     })
     expect(rename.status()).toBe(200)
-    await writeIdea(page)
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            [...window.__plein.engine.doc.elements()].find((el) => el.kind === 'markdown')?.text,
+        ),
+      )
+      .toContain(TITLE)
   }
   filmCanvas = canvas
   note('画布', RESUME ? `${canvas}（接着跑）` : canvas)

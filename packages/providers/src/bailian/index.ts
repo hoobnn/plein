@@ -1,4 +1,4 @@
-import { bailianAdapter, createBailianAdapter } from 'modelbay/bailian'
+import { asrModels, bailianAdapter, createBailianAdapter } from 'modelbay/bailian'
 import { prepareImageEditRequest } from 'modelbay/bailian/node'
 import {
   definePlugin,
@@ -12,9 +12,11 @@ import { adapterModels, adapterToProvider, toAdapterContext } from '../bridge'
 // 局部重绘需要蒙版规范化与临时 OSS 上传（依赖 sharp），由宿主在创建适配器时注入。
 const adapter = createBailianAdapter(bailianAdapter.models, { edit: prepareImageEditRequest })
 
+const synchronousAsr = new Set(asrModels(adapter.models).allowed)
+
 /**
  * modelbay 目录里 plein 宿主跑不通的百炼模型，不进 plein 目录（MCP 侧不受影响）：
- * - `qwen3-asr-flash`：适配器 submit 尚未实现 audio.transcribe；
+ * - 异步文件转写只支持 native 接口，识别节点走同步 submit；
  * - `wan2.2-s2v`：需要驱动音频 / 人像素材，plein 节点给不出；
  * - `happyhorse-1.0-video-edit`：需要待编辑视频与参考素材，plein 节点给不出；
  * - `cosyvoice-*`、`qwen-audio-*-tts-*`：必须指定系统音色或复刻音色，设置里的默认音色（Cherry）
@@ -22,7 +24,6 @@ const adapter = createBailianAdapter(bailianAdapter.models, { edit: prepareImage
  */
 function unsupportedInPlein(id: string): boolean {
   return (
-    id === 'qwen3-asr-flash' ||
     id === 'wan2.2-s2v' ||
     id === 'happyhorse-1.0-video-edit' ||
     id.startsWith('cosyvoice-') ||
@@ -54,11 +55,15 @@ const settings = z.object({
 export const bailianProvider = adapterToProvider(adapter, {
   id: 'aliyun/bailian',
   title: '阿里云百炼',
-  description: '千问对话、图像、万相视频和语音合成；连接测试仅检查本地配置，不调用计费模型',
+  description: '千问对话、图像、万相视频、语音合成与识别；连接测试仅检查本地配置，不调用计费模型',
   testScope: 'configuration',
   docsUrl: 'https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key',
   channel: 'bailian',
-  models: adapterModels(adapter, 'bailian').filter((spec) => !unsupportedInPlein(spec.id)),
+  models: adapterModels(adapter, 'bailian').filter((spec) =>
+    spec.capabilities.includes('audio.transcribe')
+      ? synchronousAsr.has(spec.id)
+      : !unsupportedInPlein(spec.id),
+  ),
   // 适配器会探测 BAILIAN_API_KEY、域名与轮询覆盖等 MCP / CLI 用的密钥名，宿主沙箱只认清单声明的
   declaredSecretsOnly: true,
   settings,

@@ -2,13 +2,20 @@ import type { ExternalPlatform, ExternalTarget } from '@plein/protocol'
 
 const projects: Record<
   ExternalPlatform,
-  { origin: string; query: string; pattern: RegExp; hint: string }
+  { origin: string; query: string; pattern: RegExp; hint: string; path?: string }
 > = {
   'jimeng-canvas': {
     origin: 'https://jimeng.jianying.com',
     query: 'projectId',
     pattern: /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i,
     hint: '全能画布项目 ID 应为 UUID',
+  },
+  'kling-canvas': {
+    origin: 'https://klingai.com',
+    path: '/app/creations/canvas',
+    query: 'project',
+    pattern: /^[1-9]\d{0,19}$/,
+    hint: '可灵画布项目 ID 应为数字',
   },
   'jimeng-novel': {
     origin: 'https://jimeng.jianying.com',
@@ -44,6 +51,7 @@ export function canonicalTarget(ref: ExternalTarget): ExternalTarget {
     if (/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)|%(?:2f|5c)/i.test(rawPath)) throw invalid()
     const url = URL.parse(id)
     if (!url || url.origin !== spec.origin || url.username || url.password) throw invalid()
+    if (spec.path && url.pathname.replace(/\/$/, '') !== spec.path) throw invalid()
     const ids = url.searchParams.getAll(spec.query)
     const canvasPath = '/ai-tool/ai-canvas/'
     if (url.pathname.startsWith(canvasPath) && url.pathname.length > canvasPath.length) {

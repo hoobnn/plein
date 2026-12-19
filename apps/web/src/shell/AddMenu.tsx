@@ -3,8 +3,8 @@ import type { ClipboardData, NewElement } from '@plein/doc'
 import type { Engine, PortRef } from '@plein/canvas-core'
 import { m } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { dramaNotice, placeDramaTemplate } from '../canvas/drama'
 import { api } from '../api/client'
+import { placeScript } from '../canvas/start'
 import { placeTemplate } from '../canvas/groups'
 import { pluginTemplateData, type PluginTemplate } from '../canvas/pluginTemplates'
 import {
@@ -228,15 +228,13 @@ export function AddMenu({
           section: b.id === 'markdown' ? '文本' : '画布工具',
           run: (p) => placeElement(engine, b.input, p),
         })
-      // 短剧模板：铺一整条流水线，只建结构和连线，不触发任何运行
       list.push({
-        id: 'builtin/drama',
-        title: '短剧模板',
-        hint: '创意 → 剧本 → 角色场景 → 分镜 → 镜头图 → 镜头视频 → 配音配乐 → 序列',
-        icon: 'workflow',
-        section: '内置模板',
-        run: (p) =>
-          useCanvas.getState().notify(dramaNotice(placeDramaTemplate(engine, catalog, p))),
+        id: 'script',
+        title: '剧本',
+        section: '文本',
+        hint: 'Markdown 写作、分场大纲与分镜连接',
+        icon: 'pencil',
+        run: (p) => placeScript(engine, p),
       })
       for (const t of templates)
         list.push({

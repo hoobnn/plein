@@ -119,7 +119,13 @@ describe('MiniMax 官方 HTTP 契约', () => {
     // 纯文本模型不声明 vision
     expect(visionModels).not.toContain('MiniMax-M2.7')
     // 声明范围与 CHAT_IMAGE_MODELS 一致：适配器放行的图，目录也得放行
-    expect(visionModels.sort()).toEqual(['MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M4'])
+    expect(visionModels.sort()).toEqual([
+      'DeepSeek-Flash',
+      'MiniMax-M3',
+      'MiniMax-M3.1-Flash',
+      'MiniMax-M4',
+      'MiniMax-M4-Highspeed',
+    ])
   })
 
   it('M2.7 保留迁移标记并拒绝图片，在计费请求前失败', async () => {

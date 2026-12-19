@@ -1,6 +1,6 @@
+import { createStoryWorkflow } from './story-workflow'
 import { expect, type Page, test } from './fixtures'
 import {
-  addNode,
   byName,
   centerOf,
   clickElement,
@@ -36,7 +36,7 @@ test(
       if (error.message.includes('ResizeObserver')) layoutErrors.push(error.message)
     })
     await newProject(page)
-    await addNode(page, '短剧')
+    await createStoryWorkflow(page)
     const board = await byName(page, '分镜（双击展开镜头）')
     await zoomTo(page, [board.id])
     await contextMenu(page, board.id, '运行到此处')

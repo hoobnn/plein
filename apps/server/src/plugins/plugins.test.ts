@@ -791,6 +791,34 @@ describe('模型调用记录', () => {
     return { configs, provider, submit, poll, records, stages, vias, call, speech }
   }
 
+  it('字幕附带文件保留可下载的内容、原名和恢复记录，不作为音轨返回', async () => {
+    const { poll, call, submit } = asyncHost()
+    const data = new TextEncoder().encode('1\n00:00:00,000 --> 00:00:01,000\n海边\n')
+    poll.mockResolvedValueOnce({
+      state: 'succeeded',
+      outputs: [
+        {
+          type: 'file',
+          kind: 'subtitle',
+          name: 'subtitles.srt',
+          mime: 'application/x-subrip',
+          data,
+        },
+      ],
+    })
+    const result = await call()
+    const ref = result.assets[0]!
+    expect(ref.kind).toBe('file')
+    expect(s.server.assets.get('local', ref.assetId)).toMatchObject({
+      kind: 'file',
+      name: 'subtitles.srt',
+      mime: 'application/x-subrip',
+    })
+    expect(await s.server.assets.readOriginal('local', ref.assetId)).toEqual(data)
+    expect((await call()).outputs).toMatchObject([{ type: 'file', kind: 'subtitle', data }])
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
   it('提交受理后立即更新，只有平台明确报告时才展示排队或生成', async () => {
     const { poll, stages, call } = asyncHost()
     poll.mockImplementationOnce(async () => {

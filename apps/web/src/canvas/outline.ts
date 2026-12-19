@@ -1,4 +1,4 @@
-import { type CanvasElement, elementPorts } from '@plein/doc'
+import { type CanvasElement, elementPorts, isScriptDocument } from '@plein/doc'
 import { ANIMATIC_TYPE, SEQUENCE_TYPE } from '@plein/nodes'
 import type { Catalog } from '@plein/protocol'
 import type { IconName } from '../ui/icons'
@@ -20,6 +20,7 @@ export const outlineIcon = (type: OutlineType) => OUTLINE_TYPES.find((t) => t.ty
 
 /** 元素的图标：序列与节奏样片是时间线，不和视频节点共用摄像机图标 */
 export function elementIcon(el: CanvasElement, type: OutlineType = outlineType(el)): IconName {
+  if (isScriptDocument(el)) return 'pencil'
   return el.nodeType === SEQUENCE_TYPE || el.nodeType === ANIMATIC_TYPE
     ? 'timeline'
     : outlineIcon(type)
@@ -63,5 +64,5 @@ export function outlineTitle(el: CanvasElement, catalog: Catalog | null) {
       .replace(/^#+\s*/, '')
     if (first) return first.slice(0, 40)
   }
-  return KIND_LABELS[el.kind]
+  return isScriptDocument(el) ? '未命名剧本' : KIND_LABELS[el.kind]
 }

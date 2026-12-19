@@ -36,6 +36,7 @@
     "hono": "^4.13.22",
     "lib0": "^0.2.120",
     "linkedom": "0.18.15",
+    "playwright-core": "1.66.0",
     "semver": "^7.8.6",
     "sharp": "catalog:",
     "undici": "8.14.1",

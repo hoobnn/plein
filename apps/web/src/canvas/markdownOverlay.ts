@@ -1,7 +1,7 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { defaultKeymap } from '@codemirror/commands'
-import { markdown } from '@codemirror/lang-markdown'
-import { EditorState } from '@codemirror/state'
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
+import { EditorState, type Extension } from '@codemirror/state'
 import { EditorView, drawSelection, keymap } from '@codemirror/view'
 import type { ElementMap, PleinDoc } from '@plein/doc'
 import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from 'y-codemirror.next'
@@ -68,6 +68,9 @@ export interface MarkdownEditor {
   view: EditorView
   focus(): void
   requestMeasure(): void
+  undo(): void
+  redo(): void
+  stopCapturing(): void
   destroy(): void
 }
 
@@ -79,6 +82,7 @@ export function createMarkdownEditor(options: {
   ytext: Y.Text
   valid(): boolean
   awareness?: unknown
+  extensions?: Extension
 }): MarkdownEditor {
   const { ytext, valid } = options
   const undoManager = new Y.UndoManager(ytext)
@@ -86,12 +90,15 @@ export function createMarkdownEditor(options: {
   const view = new EditorView({
     doc: ytext.toString(),
     extensions: [
+      // 每个字符在 Y.Text 和 CodeMirror 的位置必须一致，即便旧文档或协作者写入 CRLF。
+      EditorState.lineSeparator.of('\n'),
       EditorState.transactionFilter.of((transaction) =>
         !transaction.docChanged || transaction.annotation(ySyncAnnotation) || valid()
           ? transaction
           : [],
       ),
       yCollab(ytext, options.awareness ?? null, { undoManager }),
+      options.extensions ?? [],
       // 正文历史直接操作 Y.Text，必须在调用 Yjs UndoManager 之前拦截。
       keymap.of([
         ...yUndoManagerKeymap.map((binding) => ({
@@ -101,7 +108,7 @@ export function createMarkdownEditor(options: {
         ...defaultKeymap,
       ]),
       drawSelection(),
-      markdown(),
+      markdown({ base: markdownLanguage }),
       EditorView.lineWrapping,
       EditorView.domEventHandlers({
         focus: (_event, editor) => {
@@ -122,6 +129,13 @@ export function createMarkdownEditor(options: {
     dom: view.dom,
     view,
     focus: () => view.focus(),
+    undo: () => {
+      if (valid()) undoManager.undo()
+    },
+    redo: () => {
+      if (valid()) undoManager.redo()
+    },
+    stopCapturing: () => undoManager.stopCapturing(),
     requestMeasure: () => view.requestMeasure(),
     destroy: () => {
       cancelAnimationFrame(scrollFrame)

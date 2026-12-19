@@ -43,6 +43,7 @@ export type ExternalMediaReceipt =
       sourceProjectId: string
       nodeId?: string
     }
+  | { provider: 'kling-canvas'; target: string; scope: 'canvas'; nodeId: string; assetId: string }
   | { provider: 'jimeng-novel'; target: string; scope: 'space'; teamId: string; assetId: string }
 export const externalMediaPath = (
   canvasId: string,

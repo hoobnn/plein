@@ -1,16 +1,5 @@
-import { sha256 } from '../hash'
-import { createHash } from 'node:crypto'
-import { constants } from 'node:fs'
-import { copyFile, open, rm } from 'node:fs/promises'
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import {
-  createElement,
-  setParam,
-  setResults,
-  updateElement,
-  type NodeResult,
-  type PleinDoc,
-} from '@plein/doc'
 import {
   ExternalMediaImport,
   ExternalMediaImportBatch,
@@ -23,12 +12,12 @@ import {
   EXTERNAL_MEDIA_BATCH_LIMIT,
   type ExternalPlatform,
   type RemoteMedia,
+  canvasChannels,
 } from '@plein/protocol'
 import { Hono } from 'hono'
 import { parseJsonBody } from '../http/validation'
 import { z } from 'zod'
 import type { AuthEnv } from '../auth'
-import { probeImage, probeMedia } from '../assets/media'
 import type { AssetStore } from '../assets/store'
 import { ownsCanvas } from '../storage/canvases'
 import type { DB } from '../storage/db'
@@ -36,228 +25,18 @@ import type { Rooms } from '../sync/rooms'
 import { mediaExportStore, uploadReceipt, uploadReceipts } from './media-export-store'
 import { canonicalTarget } from './targets'
 import { ProjectQueue } from './project-queue'
-import { mediaProviders, uploadLimit } from './channels'
-import { canvasChannels } from '@plein/protocol'
+import { ingestMedia, localSource, validateFile, uploadLimit } from './media-files'
+import {
+  type MediaIdentity,
+  mediaKey,
+  mediaLocation,
+  placeMedia,
+  SelectionChanged,
+} from './media-placement'
 import type { ExternalMediaProvider } from './media-provider'
 import { linkStore } from './store'
-import { externalAudioPorts } from './elements'
 
-class SelectionChanged extends Error {}
 const stale = () => new SelectionChanged('所选素材已变更，请重新载入版本列表。')
-
-/** Detect the container from bytes before giving it to a decoder. Remote URLs,
- * playlists, SVGs and arbitrary files do not represent an importable media stream. */
-function containerMime(b: Buffer, kind: RemoteMedia['kind']) {
-  const ascii = (offset: number, text: string) =>
-    b.toString('latin1', offset, offset + text.length) === text
-  if (kind === 'image') {
-    if (b.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png'
-    if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg'
-    if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return 'image/webp'
-    if (ascii(0, 'GIF87a') || ascii(0, 'GIF89a')) return 'image/gif'
-    if (ascii(4, 'ftypavif') || ascii(4, 'ftypavis')) return 'image/avif'
-  } else {
-    if (ascii(4, 'ftyp'))
-      return kind === 'audio' ? 'audio/mp4' : ascii(8, 'qt  ') ? 'video/quicktime' : 'video/mp4'
-    if (b.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex')) && b.includes(Buffer.from('webm')))
-      return kind + '/webm'
-    if (ascii(0, 'OggS')) return kind + '/ogg'
-    if (kind === 'audio') {
-      if (ascii(0, 'RIFF') && ascii(8, 'WAVE')) return 'audio/wav'
-      if (ascii(0, 'fLaC')) return 'audio/flac'
-      if (b[0] === 0xff && ((b[1] ?? 0) & 0xf6) === 0xf0) return 'audio/aac'
-      if (ascii(0, 'ID3') || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0)) return 'audio/mpeg'
-    }
-  }
-  throw new Error('文件内容与选定的媒体类型不符，或暂不支持此容器格式。')
-}
-
-async function validateFile(
-  path: string,
-  kind: RemoteMedia['kind'],
-  maxSize: number,
-  receipt?: { size: number; sha256: string } | void,
-) {
-  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-  try {
-    const stat = await file.stat()
-    if (
-      !stat.isFile() ||
-      stat.size === 0 ||
-      stat.size > maxSize ||
-      (receipt && receipt.size !== stat.size)
-    )
-      throw new Error('素材文件大小异常或超出上传上限。')
-    const header = Buffer.alloc(512)
-    const { bytesRead } = await file.read(header, 0, header.length, 0)
-    const mime = containerMime(header.subarray(0, bytesRead), kind)
-    if (receipt) {
-      const hash = createHash('sha256')
-      for await (const chunk of file.createReadStream({ autoClose: false, start: 0 }))
-        hash.update(chunk)
-      if (hash.digest('hex') !== receipt.sha256) throw new Error('素材校验和与下载回执不一致。')
-    }
-    const probe = kind === 'image' ? await probeImage(path) : await probeMedia(path)
-    if (
-      (kind === 'image' && (!probe.width || !probe.height)) ||
-      (kind === 'video' && !probe.hasVideo) ||
-      (kind === 'audio' && (!probe.hasAudio || probe.hasVideo))
-    )
-      throw new Error('未找到所选类型的有效媒体内容。')
-    return mime
-  } finally {
-    await file.close()
-  }
-}
-
-export async function localSource(
-  assets: AssetStore,
-  owner: string,
-  id: string,
-  dir: string,
-  maxSize: number,
-  expected?: RemoteMedia['kind'],
-) {
-  const local = await assets.verifyOriginal(owner, id)
-  if (local.kind === 'file' || (expected && local.kind !== expected))
-    throw new Error('请选择相同类型的图片、音频或视频。')
-  const path = assets.originalPath(local.id)
-  const mime = await validateFile(path, local.kind, maxSize)
-  const extension =
-    mime === 'audio/mp4'
-      ? 'm4a'
-      : mime.split('/')[1]!.replace('mpeg', 'mp3').replace('quicktime', 'mov')
-  const source = join(dir, 'source.' + extension)
-  await copyFile(path, source, constants.COPYFILE_EXCL)
-  return { path: source, kind: local.kind, title: local.name }
-}
-type StoredAsset = Awaited<ReturnType<AssetStore['ingest']>>
-type MediaIdentity = Pick<RemoteMedia, 'nodeId' | 'assetId'>
-const mediaKey = (media: MediaIdentity) => JSON.stringify([media.nodeId, media.assetId])
-
-function mediaElementId(canvas: string, ref: Target, media: MediaIdentity) {
-  return (
-    'el_external_' +
-    sha256(JSON.stringify([canvas, ref.provider, ref.target, media.nodeId, media.assetId]))
-  )
-}
-
-function mediaLocation(
-  doc: PleinDoc,
-  canvas: string,
-  ref: Target,
-  target: string,
-  media: RemoteMedia,
-  sourceId?: string,
-) {
-  const id = mediaElementId(canvas, { ...ref, target }, media)
-  const existing = doc.get(id) ?? doc.get(mediaElementId(canvas, ref, media))
-  const source = sourceId ? doc.get(sourceId) : undefined
-  const port = !existing && source && source.kind === 'node' ? source.ports?.outputs[0] : undefined
-  const carrier = port?.type === media.kind ? source : undefined
-  const audioCard =
-    !existing &&
-    media.kind === 'audio' &&
-    media.audioNode &&
-    source &&
-    (source.kind === 'audio' ||
-      (source.kind === 'markdown' &&
-        !Array.from(doc.edges()).some(
-          (edge) => edge.from[0] === source.id || edge.to[0] === source.id,
-        )))
-      ? source
-      : undefined
-  const result = (carrier ?? audioCard)?.results?.find((result) => result.id === id)
-  const assetId =
-    existing?.kind === media.kind
-      ? existing.assetId
-      : result?.value.type === media.kind
-        ? result.value.assetId
-        : undefined
-  return { id, existing, carrier, audioCard, source, port, assetId }
-}
-
-async function ingestMedia(
-  assets: AssetStore,
-  owner: string,
-  file: string,
-  mime: string,
-  media: RemoteMedia,
-) {
-  const fd = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-  try {
-    const asset = await assets.ingest(owner, fd.createReadStream({ autoClose: false }), {
-      mime,
-      name: media.title || '画布素材',
-    })
-    if (asset.kind !== media.kind) throw new Error('已有素材与所选媒体类型不一致。')
-    return asset
-  } finally {
-    await fd.close()
-  }
-}
-
-function placeMedia(
-  doc: PleinDoc,
-  canvas: string,
-  ref: Target,
-  target: string,
-  media: RemoteMedia,
-  asset: StoredAsset,
-  sourceId?: string,
-) {
-  const { id, existing, carrier, audioCard, source, port, assetId } = mediaLocation(
-    doc,
-    canvas,
-    ref,
-    target,
-    media,
-    sourceId,
-  )
-  if (existing || assetId) {
-    if (assetId !== asset.id) throw new SelectionChanged('已导入的元素使用了不同素材，请核对原件。')
-    return { elementId: (existing ?? carrier ?? audioCard)!.id, assetId: asset.id, created: false }
-  }
-  const targetCard = carrier ?? (audioCard && !audioCard.assetId ? audioCard : undefined)
-  if (targetCard) {
-    if (targetCard.locked) throw new SelectionChanged('Plein 来源节点已锁定。')
-    const result: NodeResult = {
-      id,
-      port: port?.id ?? 'audio',
-      runId: id,
-      at: Date.now(),
-      value: { type: media.kind, assetId: asset.id, mime: asset.mime },
-    }
-    doc.ydoc.transact(() => {
-      if (targetCard === audioCard) {
-        if (targetCard.kind === 'markdown') doc.mutable(targetCard.id)!.set('kind', 'audio')
-        updateElement(doc, targetCard.id, { assetId: asset.id, ports: externalAudioPorts })
-        setParam(doc, targetCard.id, 'preserveMediaSize', true)
-      }
-      setResults(doc, targetCard.id, [...(targetCard.results ?? []), result])
-    }, doc.origin)
-    return { elementId: targetCard.id, assetId: asset.id, created: true }
-  }
-  const parentId = source?.parentId ?? null
-  const x = doc.children(parentId).reduce((max, el) => Math.max(max, el.x + el.w + 32), 0)
-  createElement(doc, {
-    id,
-    kind: media.kind,
-    x,
-    y: source?.y ?? 0,
-    w: 320,
-    h:
-      asset.width && asset.height
-        ? Math.max(1, Math.round((320 * asset.height) / asset.width))
-        : media.kind === 'audio'
-          ? 80
-          : 180,
-    assetId: asset.id,
-    name: media.title,
-    parentId,
-  })
-  return { elementId: id, assetId: asset.id, created: true }
-}
 
 const mediaExtension = { image: 'png', audio: 'mp3', video: 'mp4' } as const
 
@@ -266,7 +45,7 @@ export function externalMediaRoutes(
   rooms: Rooms,
   assets: AssetStore,
   maxSize: number,
-  providers: Partial<Record<ExternalPlatform, ExternalMediaProvider>> = mediaProviders,
+  providers: Partial<Record<ExternalPlatform, ExternalMediaProvider>>,
   queue = new ProjectQueue(),
 ) {
   const list = queue.reader<{ target: string; items: RemoteMedia[] }>()
@@ -281,7 +60,7 @@ export function externalMediaRoutes(
     const stale = err instanceof SelectionChanged
     const message =
       err instanceof z.ZodError || err instanceof SyntaxError
-        ? 'CLI 回执格式不兼容，请检查版本。'
+        ? '线上画布回执格式不兼容，请检查版本。'
         : err.message
     return c.json({ error: stale ? 'changed' : 'external_media_error', message }, stale ? 409 : 422)
   })
@@ -351,7 +130,7 @@ export function externalMediaRoutes(
               owner,
               req.data.localAssetId,
               dir,
-              uploadLimit(ref.provider, maxSize),
+              uploadLimit(provider, maxSize),
             )
             if (
               !ownsCanvas(db, owner, canvas) ||
@@ -564,7 +343,7 @@ export function externalMediaRoutes(
                 owner,
                 input.localAssetId,
                 dir,
-                maxSize,
+                uploadLimit(provider, maxSize),
                 media.kind,
               )
               owned()
