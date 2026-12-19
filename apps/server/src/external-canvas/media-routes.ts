@@ -36,8 +36,8 @@ import type { Rooms } from '../sync/rooms'
 import { mediaExportStore, uploadReceipt, uploadReceipts } from './media-export-store'
 import { canonicalTarget } from './targets'
 import { ProjectQueue } from './project-queue'
-import { jimengCanvasMedia } from './jimeng-canvas-media'
-import { jimengNovelMedia } from './jimeng-novel-media'
+import { mediaProviders, uploadLimit } from './channels'
+import { canvasChannels } from '@plein/protocol'
 import type { ExternalMediaProvider } from './media-provider'
 import { linkStore } from './store'
 import { externalAudioPorts } from './elements'
@@ -266,10 +266,7 @@ export function externalMediaRoutes(
   rooms: Rooms,
   assets: AssetStore,
   maxSize: number,
-  providers: Partial<Record<ExternalPlatform, ExternalMediaProvider>> = {
-    'jimeng-canvas': jimengCanvasMedia,
-    'jimeng-novel': jimengNovelMedia,
-  },
+  providers: Partial<Record<ExternalPlatform, ExternalMediaProvider>> = mediaProviders,
   queue = new ProjectQueue(),
 ) {
   const list = queue.reader<{ target: string; items: RemoteMedia[] }>()
@@ -332,10 +329,14 @@ export function externalMediaRoutes(
       const provider = providers[ref.provider]
       const publish = provider?.publish
       const upload = provider?.upload
-      if (action === 'upload' && ref.provider === 'jimeng-novel' && !ref.target.includes('/'))
-        return c.json({ error: 'invalid', message: '请先确认短剧空间及项目。' }, 400)
+      if (
+        action === 'upload' &&
+        canvasChannels[ref.provider].upload === 'space' &&
+        !ref.target.includes('/')
+      )
+        return c.json({ error: 'invalid', message: '请先确认空间及项目。' }, 400)
       if (!provider || !(action === 'upload' ? upload : publish))
-        return c.json({ error: 'unsupported', message: '此平台未提供素材发布接口。' }, 422)
+        return c.json({ error: 'unsupported', message: '此渠道未提供素材发布接口。' }, 422)
       const canvas = c.req.param('canvas'),
         owner = c.var.principal.id
       return queue.run(ref, async () => {
@@ -350,7 +351,7 @@ export function externalMediaRoutes(
               owner,
               req.data.localAssetId,
               dir,
-              ref.provider === 'jimeng-novel' ? Math.min(maxSize, 128 * 1024 * 1024) : maxSize,
+              uploadLimit(ref.provider, maxSize),
             )
             if (
               !ownsCanvas(db, owner, canvas) ||
@@ -368,19 +369,19 @@ export function externalMediaRoutes(
             if (action === 'upload' && upload) {
               const assetId = await upload(target, source, intent.operationId)
               if (intent.remoteAssetId && intent.remoteAssetId !== assetId)
-                throw new SelectionChanged('上传资源身份已变化，请核对即梦素材。')
+                throw new SelectionChanged('上传资源身份已变化，请核对线上素材。')
               store.recordUpload(intent.operationId, assetId)
               return c.json(
                 uploadReceipt({ provider: ref.provider, target }, assetId, intent.remoteNodeId),
               )
             }
-            if (!publish) throw new Error('此平台未提供素材发布接口。')
+            if (!publish) throw new Error('此渠道未提供素材发布接口。')
             const result = await publish(target, source, intent.operationId, !!intent.remoteNodeId)
             if (
               intent.remoteNodeId &&
               (intent.remoteNodeId !== result.nodeId || intent.remoteAssetId !== result.assetId)
             )
-              throw new SelectionChanged('已验证的发布身份发生变化，请核对即梦项目。')
+              throw new SelectionChanged('已验证的发布身份发生变化，请核对线上项目。')
             store.confirm(intent.operationId, result)
             return c.json(result)
           } finally {
@@ -415,7 +416,7 @@ export function externalMediaRoutes(
     const canvas = c.req.param('canvas')
     const owner = c.var.principal.id
     const provider = providers[ref.provider]
-    if (!provider) return c.json({ error: 'unsupported', message: '此平台未提供素材传输。' }, 422)
+    if (!provider) return c.json({ error: 'unsupported', message: '此渠道未提供素材传输。' }, 422)
     return queue.run(ref, () =>
       assets.activity.run(async () => {
         const target = (await provider.resolveTarget?.(ref.target)) ?? ref.target
@@ -531,7 +532,7 @@ export function externalMediaRoutes(
       const canvas = c.req.param('canvas'),
         owner = c.var.principal.id
       const provider = providers[input.provider]
-      if (!provider) return c.json({ error: 'unsupported', message: '此平台未提供素材传输。' }, 422)
+      if (!provider) return c.json({ error: 'unsupported', message: '此渠道未提供素材传输。' }, 422)
       return queue.run(input, () =>
         assets.activity.run(async () => {
           const target = (await provider.resolveTarget?.(input.target)) ?? input.target

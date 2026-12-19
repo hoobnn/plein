@@ -35,7 +35,7 @@ it('202 个可导入节点只选前 200 个，换选后只提交最终选中的 
     }
   })
   const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
-  await user.type(screen.getByLabelText('即梦项目链接或 ID'), target.target)
+  await user.type(screen.getByLabelText('线上项目链接或 ID'), target.target)
   await user.click(screen.getByRole('button', { name: '读取差异' }))
   await user.click(await screen.findByRole('button', { name: '选中前 200 项' }))
 
@@ -55,7 +55,7 @@ it('202 个可导入节点只选前 200 个，换选后只提交最终选中的 
   expect(last.checked).toBe(true)
   expect(submissions).toEqual([])
   await user.click(screen.getByRole('button', { name: '导入所选（200）' }))
-  expect(await screen.findByText('已导入 200 个即梦节点')).toBeTruthy()
+  expect(await screen.findByText('已导入 200 个线上节点')).toBeTruthy()
   const selected = [...rows.slice(1, 200), rows[201]!]
   expect(submissions).toEqual([
     { ...target, rows: selected.map(({ rowId, revision }) => ({ rowId, revision })) },

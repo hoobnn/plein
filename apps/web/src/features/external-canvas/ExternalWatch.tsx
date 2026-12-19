@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import type { ExternalTarget } from '@plein/protocol'
 import { api } from '../../api/client'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Switch } from '../../ui/Switch'
 
 export type SyncDirection = 'both' | 'pull' | 'push'
@@ -38,7 +39,7 @@ export async function syncLinked(watch: Watch, signal: AbortSignal) {
   const { canvasId, target } = watch
   const preview = await api.externalCanvasPreview(canvasId, target, signal)
   if (watch.expectTarget && (preview.resolvedTarget ?? preview.target) !== watch.expectTarget)
-    throw new Error('即梦项目或空间已变更，请重新读取并选择同步目标。')
+    throw new Error('线上项目或空间已变更，请重新读取并选择同步目标。')
   let applied = 0
   let attention = 0
   for (const row of preview.rows) {
@@ -92,7 +93,7 @@ export function ExternalWatcher({ canvasId }: { canvasId: string }) {
           const { applied, attention } = await syncLinked(active, controller.signal)
           controller.signal.throwIfAborted()
           const message = attention
-            ? `有 ${attention} 项需要在即梦同步面板核对`
+            ? `有 ${attention} 项需要在线上画布同步面板核对`
             : applied
               ? `已同步 ${applied} 项改动`
               : '已检查，两端没有待传递的改动'
@@ -104,7 +105,7 @@ export function ExternalWatcher({ canvasId }: { canvasId: string }) {
         if (controller.signal.aborted) return
         const message = err instanceof Error ? err.message : '同步请求失败'
         useWatch.setState({ message })
-        if (message !== lastNotice) useCanvas.getState().notify('即梦同步 · ' + message)
+        if (message !== lastNotice) useCanvas.getState().notify('线上画布同步 · ' + message)
         lastNotice = message
       }
       if (!controller.signal.aborted) timer = setTimeout(() => void cycle(), 30_000)
@@ -150,13 +151,13 @@ export function ExternalWatchControl({
           </p>
         )}
         {watching && !enabled && (
-          <button
-            className="ui-btn ui-btn-quiet ui-btn-sm"
-            type="button"
+          <Button
+            variant="quiet"
+            size="sm"
             onClick={() => useWatch.setState({ active: null, message: '' })}
           >
             停止当前同步
-          </button>
+          </Button>
         )}
         {watching && message && <p className="mt-1 text-xs text-ink-muted">{message}</p>}
       </div>

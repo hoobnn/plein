@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  canvasChannels,
+  channelOptions,
   type ExternalAction,
   type ExternalApply,
   type ExternalPlatform,
@@ -22,17 +24,15 @@ import {
   type MediaSelection,
 } from './import-selection'
 import { ExternalSignIn } from './ExternalSignIn'
-import { NovelSpacePicker } from './NovelSpacePicker'
+import { SpacePicker } from './SpacePicker'
 import { api } from '../../api/client'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
 import { useOverlayClosing } from '../../ui/motion'
 import { useCanvas } from '../../stores/canvas'
 
-const platforms = [
-  { value: 'jimeng-canvas', label: '即梦全能画布' },
-  { value: 'jimeng-novel', label: '即梦短剧' },
-]
 export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; onClose(): void }) {
   const storageKey = 'plein.external-canvas.last-target.' + canvasId
   const [{ provider, target }, setDestination] = useState<ExternalTarget>(() => {
@@ -44,8 +44,9 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
     } catch {
       // A blocked storage API should not prevent choosing a project.
     }
-    return { provider: 'jimeng-canvas', target: '' }
+    return { provider: channelOptions[0]!.value, target: '' }
   })
+  const channel = canvasChannels[provider]
   const retryRead = useRef<'spaces' | 'projects' | 'preview'>('preview')
   const [spaces, setSpaces] = useState<ExternalSpace[] | null>(null)
   const [space, setSpace] = useState('')
@@ -168,7 +169,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
     const next = await api.externalCanvasPreview(canvasId, ref, signal)
     signal.throwIfAborted()
     if (expectedTarget && mediaTarget(next).target !== expectedTarget)
-      throw new Error('即梦项目或空间已切换，请重新读取差异后再导入')
+      throw new Error('线上项目或空间已切换，请重新读取差异后再导入')
     // A new preview can contain another selected resource even if the card text is unchanged.
     void cache.invalidateQueries({
       queryKey: ['external-media', canvasId, ref.provider, mediaTarget(next).target],
@@ -245,7 +246,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
   }
   function importFromProject(rows: ExternalRow[] | 'all', media: MediaSelection) {
     if (direction === 'push' || !target.trim()) return
-    void run('正在读取即梦项目…', async (signal) => {
+    void run('正在读取线上项目…', async (signal) => {
       const snapshot =
         rows === 'all' || !preview
           ? await read(
@@ -264,7 +265,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
           ? `已导入 ${result.nodes} 个新增节点、${result.assets} 份素材`
           : Array.isArray(media)
             ? `已将 ${result.assets} 份素材导入 Plein`
-            : `已导入 ${result.nodes} 个即梦节点`
+            : `已导入 ${result.nodes} 个线上节点`
       await refreshAfter(
         { provider: snapshot.provider, target: snapshot.target },
         signal,
@@ -275,13 +276,13 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
   }
   function replace(media: RemoteMedia, localAssetId: string) {
     if (direction === 'pull' || !preview || media.nodeId !== row?.remoteId) return
-    void run('正在替换即梦素材…', async (signal) => {
+    void run('正在替换线上素材…', async (signal) => {
       setPreview(null)
       await transferMedia(canvasId, mediaTarget(preview), media, localAssetId)
       await refreshAfter(
         { provider: preview.provider, target: preview.target },
         signal,
-        '已替换即梦素材',
+        '已替换线上素材',
       )
     })
   }
@@ -300,7 +301,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
   function listProjects(selectedSpace = space) {
     setProjects(null)
     void run(
-      '正在读取即梦项目…',
+      '正在读取线上项目…',
       async (signal) => {
         const list = await api.externalCanvasProjects(
           canvasId,
@@ -310,11 +311,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
         signal.throwIfAborted()
         setProjects(list)
         setMessage(
-          list.length
-            ? ''
-            : provider === 'jimeng-novel'
-              ? '此空间没有可选项目'
-              : '当前账号没有可选项目',
+          list.length ? '' : channel.spaceLabel ? '此空间没有可选项目' : '当前账号没有可选项目',
         )
       },
       'projects',
@@ -322,11 +319,11 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
   }
 
   return (
-    <Modal label="即梦画布同步" size="lg" isolateKeys initialFocus={input} onClose={onClose}>
-      <ModalHeader title="即梦画布同步" onClose={onClose} />
+    <Modal label="线上画布同步" size="lg" isolateKeys initialFocus={input} onClose={onClose}>
+      <ModalHeader title="线上画布同步" onClose={onClose} />
       <div className="ui-scrollbar min-h-0 overflow-auto">
         <form
-          className="space-y-3 p-4 sm:p-5"
+          className="space-y-block p-group"
           onSubmit={(event) => {
             event.preventDefault()
             if (target.trim())
@@ -335,16 +332,16 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
               )
           }}
         >
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="space-y-1">
+          <div className="grid grid-cols-1 items-end gap-related sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+            <div className="ui-field">
               <label className="block text-xs text-ink-muted" htmlFor={fieldId + '-provider'}>
-                创作平台
+                同步渠道
               </label>
               <Select
                 id={fieldId + '-provider'}
-                aria-label="创作平台"
+                aria-label="同步渠道"
                 value={provider}
-                options={platforms}
+                options={channelOptions}
                 disabled={busy}
                 onChange={(value) => {
                   setSpaces(null)
@@ -354,45 +351,38 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
                 }}
               />
             </div>
-            <div className="min-w-48 flex-1 space-y-1">
+            <div className="ui-field">
               <label htmlFor={fieldId} className="block text-xs text-ink-muted">
-                即梦项目链接或 ID
+                线上项目链接或 ID
               </label>
-              <input
+              <Input
                 id={fieldId}
                 ref={input}
                 value={target}
-                className="ui-input w-full"
+                className="w-full"
                 spellCheck={false}
                 autoComplete="off"
-                placeholder={
-                  provider === 'jimeng-canvas'
-                    ? '粘贴画布链接或项目 UUID'
-                    : '粘贴短剧链接或数字项目 ID'
-                }
+                placeholder={channel.placeholder}
                 maxLength={2048}
                 disabled={busy}
                 onChange={(event) => changeTarget(event.target.value)}
               />
             </div>
-            <button
-              type="submit"
-              className="ui-btn ui-btn-primary"
-              disabled={busy || !target.trim()}
-            >
-              读取差异
-            </button>
-            {direction !== 'push' && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
-                disabled={busy || !target.trim()}
-                onClick={() => importFromProject('all', 'all')}
-                title="将整个项目的新增节点和可用媒体素材导入 Plein"
-              >
-                一键导入画布
-              </button>
-            )}
+            <div className="flex flex-wrap gap-related max-sm:[&>button]:flex-1">
+              <Button type="submit" variant="primary" disabled={busy || !target.trim()}>
+                读取差异
+              </Button>
+              {direction !== 'push' && (
+                <Button
+                  variant="secondary"
+                  disabled={busy || !target.trim()}
+                  onClick={() => importFromProject('all', 'all')}
+                  title="将整个项目的新增节点和可用媒体素材导入 Plein"
+                >
+                  一键导入画布
+                </Button>
+              )}
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {preview && (
@@ -400,27 +390,17 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
                 className="ui-btn ui-btn-quiet ui-btn-sm"
                 target="_blank"
                 rel="noopener noreferrer"
-                href={
-                  preview.provider === 'jimeng-canvas'
-                    ? 'https://jimeng.jianying.com/ai-tool/ai-canvas/' +
-                      encodeURIComponent(preview.target)
-                    : 'https://jimeng.jianying.com/novel/detail/canvas?projectId=' +
-                      encodeURIComponent(preview.target.split('/').at(-1)!)
-                }
+                href={canvasChannels[preview.provider].open(preview.target)}
               >
-                打开即梦画布
+                打开线上画布
               </a>
             )}
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
-              disabled={busy}
-              onClick={() => listProjects()}
-            >
-              我的即梦项目
-            </button>
-            {provider === 'jimeng-novel' && (
-              <NovelSpacePicker
+            <Button variant="secondary" size="sm" disabled={busy} onClick={() => listProjects()}>
+              我的线上项目
+            </Button>
+            {channel.spaceLabel && (
+              <SpacePicker
+                label={channel.spaceLabel}
                 value={space}
                 spaces={spaces}
                 disabled={busy}
@@ -442,7 +422,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
             {projects && projects.length > 0 && (
               <Select
                 value={projects.some((p) => p.id === target) ? target : ''}
-                aria-label="我的即梦项目"
+                aria-label="我的线上项目"
                 className="max-w-full"
                 options={[
                   { value: '', label: '选择项目' },
@@ -478,21 +458,21 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
                 disabled={busy}
                 options={[
                   { value: 'both', label: '双向同步' },
-                  { value: 'pull', label: '即梦 → Plein' },
-                  { value: 'push', label: 'Plein → 即梦' },
+                  { value: 'pull', label: '线上 → Plein' },
+                  { value: 'push', label: 'Plein → 线上' },
                 ]}
                 onChange={(value) => changeDirection(value as SyncDirection)}
               />
               {direction !== 'push' && (
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-quiet ui-btn-sm"
+                <Button
+                  variant="quiet"
+                  size="sm"
                   aria-expanded={showAssets}
                   disabled={busy}
                   onClick={() => setShowAssets(!showAssets)}
                 >
                   选择相关素材
-                </button>
+                </Button>
               )}
             </div>
           )}
@@ -512,15 +492,15 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
             resolvedTarget={preview?.resolvedTarget}
             target={preview ? { provider: preview.provider, target: preview.target } : undefined}
           />
-          {preview?.provider === 'jimeng-canvas' && direction !== 'pull' && (
+          {preview && canvasChannels[preview.provider].publish && direction !== 'pull' && (
             <PublishMedia
               busy={busy}
               onPublish={(localAssetId) => {
                 const ref = { provider: preview.provider, target: preview.target }
-                void run('正在向即梦传递素材…', async (signal) => {
+                void run('正在上传素材…', async (signal) => {
                   setPreview(null)
                   const receipt = await publishMedia(canvasId, ref, localAssetId)
-                  await refreshAfter(ref, signal, `素材已保存到即梦节点 ${receipt.nodeId}`, {
+                  await refreshAfter(ref, signal, `素材已保存到线上节点 ${receipt.nodeId}`, {
                     localId: null,
                     remoteId: receipt.nodeId,
                   })

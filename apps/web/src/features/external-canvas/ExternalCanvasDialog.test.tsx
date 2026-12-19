@@ -54,21 +54,21 @@ it('从编辑器打开全能画布，选项目，比对双方正文和坐标，�
     },
   })
   const { user } = renderApp(<EditorActions remote canvasId={canvasId} onOpenSettings={() => {}} />)
-  await user.click(screen.getByRole('button', { name: '即梦同步' }))
-  expect(screen.getByRole('combobox', { name: '创作平台' }).textContent).toContain('即梦全能画布')
-  await user.click(screen.getByRole('button', { name: '我的即梦项目' }))
-  await user.click(await screen.findByRole('combobox', { name: '我的即梦项目' }))
+  await user.click(screen.getByRole('button', { name: '线上画布同步' }))
+  expect(screen.getByRole('combobox', { name: '同步渠道' }).textContent).toContain('即梦全能画布')
+  await user.click(screen.getByRole('button', { name: '我的线上项目' }))
+  await user.click(await screen.findByRole('combobox', { name: '我的线上项目' }))
   await user.click(await screen.findByRole('option', { name: '秋日' }))
   await user.click(screen.getByRole('button', { name: '读取差异' }))
   const diff = await screen.findByRole('region', { name: '节点差异' })
   expect(within(diff).getByText('第一稿')).toBeTruthy()
   expect(within(diff).getByText('第二稿')).toBeTruthy()
   expect(within(diff).getByText('坐标 0, 40')).toBeTruthy()
-  expect(within(diff).getByRole('region', { name: '即梦引用' }).textContent).toContain(
+  expect(within(diff).getByRole('region', { name: '线上引用' }).textContent).toContain(
     '角色图 · 首帧remote-picture',
   )
-  await user.click(within(diff).getByRole('button', { name: '用 Plein 版本更新即梦' }))
-  expect(await screen.findByText('已完成「用 Plein 版本更新即梦」')).toBeTruthy()
+  await user.click(within(diff).getByRole('button', { name: '用 Plein 版本更新线上画布' }))
+  expect(await screen.findByText('已完成「用 Plein 版本更新线上画布」')).toBeTruthy()
   expect(applied).toMatchObject({ ...ref, rowId: 'local/one', action: 'push', revision })
   expect(previews).toEqual([target, target])
 })
@@ -101,14 +101,14 @@ it('待核对的创建只允许手动指定即梦节点；失败后旧版本不�
     }
   })
   const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
-  await user.type(screen.getByRole('textbox', { name: '即梦项目链接或 ID' }), target)
+  await user.type(screen.getByRole('textbox', { name: '线上项目链接或 ID' }), target)
   await user.click(screen.getByRole('button', { name: '读取差异' }))
   const reconcile = await screen.findByRole<HTMLButtonElement>('button', {
     name: '关联已核对的节点',
   })
   expect(reconcile.disabled).toBe(true)
-  expect(screen.queryByRole('button', { name: '在即梦创建' })).toBeNull()
-  await user.click(screen.getByRole('combobox', { name: '待核对的即梦节点' }))
+  expect(screen.queryByRole('button', { name: '在线上创建' })).toBeNull()
+  await user.click(screen.getByRole('combobox', { name: '待核对的线上节点' }))
   await user.click(await screen.findByRole('option', { name: '旁白 · two' }))
   expect(reconcile.disabled).toBe(false)
   await user.click(reconcile)
@@ -171,7 +171,7 @@ it('导入所选节点时只拉取所选条目及其素材版本', async () => {
     }
   })
   const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
-  await user.type(screen.getByLabelText('即梦项目链接或 ID'), target)
+  await user.type(screen.getByLabelText('线上项目链接或 ID'), target)
   await user.click(screen.getByRole('button', { name: '读取差异' }))
   const search = await screen.findByRole('searchbox', { name: '查找同步节点' })
   await user.type(search, '无此节点')
@@ -179,7 +179,7 @@ it('导入所选节点时只拉取所选条目及其素材版本', async () => {
   expect(screen.queryByRole('region', { name: '节点差异' })).toBeNull()
   await user.click(screen.getByRole('button', { name: '清除筛选' }))
   await user.click(screen.getByRole('combobox', { name: '同步状态' }))
-  await user.click(await screen.findByRole('option', { name: '仅即梦有（2）' }))
+  await user.click(await screen.findByRole('option', { name: '仅线上有（2）' }))
   await user.type(search, '落幕')
   expect(screen.getByRole('region', { name: '节点差异' }).textContent).toContain('落幕')
   await user.click(screen.getByRole('checkbox', { name: '选择导入「片尾」' }))
@@ -194,7 +194,7 @@ it('导入所选节点时只拉取所选条目及其素材版本', async () => {
   expect(mediaRequest).toEqual({ ...ref, nodeIds: ['only-two'] })
   expect(copied).toEqual({ ...ref, items: [{ nodeId: 'only-two', assetId: 'v1' }] })
   expect(screen.getByRole('region', { name: '节点差异' }).textContent).toContain('片尾')
-  expect(screen.getByRole('link', { name: '打开即梦画布' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: '打开线上画布' }).getAttribute('href')).toBe(
     'https://jimeng.jianying.com/ai-tool/ai-canvas/' + target,
   )
 })
@@ -224,7 +224,7 @@ it('在多份即梦素材中显式选定版本，再用所选本地素材替换�
     }
   })
   const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
-  await user.type(screen.getByLabelText('即梦项目链接或 ID'), target)
+  await user.type(screen.getByLabelText('线上项目链接或 ID'), target)
   await user.click(screen.getByRole('button', { name: '读取差异' }))
   const second = await screen.findByRole('checkbox', { name: '第二版 · v2' })
   expect(
@@ -235,8 +235,8 @@ it('在多份即梦素材中显式选定版本，再用所选本地素材替换�
   await user.click(screen.getByRole('button', { name: '选择 Plein 素材替换' }))
   await user.click(await screen.findByRole('combobox', { name: 'Plein 素材' }))
   await user.click(await screen.findByRole('option', { name: /定稿/ }))
-  await user.click(screen.getByRole('button', { name: '替换即梦当前素材' }))
-  expect(await screen.findByText('已替换即梦素材')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: '替换线上当前素材' }))
+  expect(await screen.findByText('已替换线上素材')).toBeTruthy()
   expect(calls).toEqual([{ ...ref, assetId: 'v2', nodeId: 'two', localAssetId: localId }])
 })
 
@@ -275,7 +275,7 @@ it('直接一键导入整张画布，分批导入 201 个新增节点及其素�
     throw new Error('意外写入 ' + path)
   })
   const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
-  await user.type(screen.getByLabelText('即梦项目链接或 ID'), target)
+  await user.type(screen.getByLabelText('线上项目链接或 ID'), target)
   await user.click(screen.getByRole('button', { name: '一键导入画布' }))
   expect(await screen.findByText('已导入 201 个新增节点、2 份素材')).toBeTruthy()
   expect(added.map((batch) => batch.length)).toEqual([200, 1])
@@ -304,7 +304,7 @@ it('一键导入重新读取预览后的新增节点，并在同一旧项目 ID 
     if (path.endsWith('/media/list')) return Response.json([])
   })
   const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
-  await user.type(screen.getByLabelText('即梦项目链接或 ID'), target)
+  await user.type(screen.getByLabelText('线上项目链接或 ID'), target)
   await user.click(screen.getByRole('button', { name: '读取差异' }))
   await screen.findByText('两边尚无可同步的节点')
   await user.click(screen.getByRole('button', { name: '一键导入画布' }))
@@ -346,7 +346,7 @@ it('相关资产按节点和版本全选，可取消一份；中途失败显示�
     }
   })
   const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
-  await user.type(screen.getByLabelText('即梦项目链接或 ID'), target)
+  await user.type(screen.getByLabelText('线上项目链接或 ID'), target)
   await user.click(screen.getByRole('button', { name: '读取差异' }))
   await user.click(await screen.findByRole('button', { name: '选择相关素材' }))
   const all = await screen.findByRole<HTMLInputElement>('checkbox', { name: '全选相关素材（3）' })

@@ -33,7 +33,7 @@ it('首次选项目，换候选后一键上传当前原件，另一张画布不�
   useCanvas.setState({ canvasId })
   const button = (id: string) => <UploadMedia assetId={id.repeat(64)} className="" name="候选" />
   const { user, rerender } = renderApp(button('a'))
-  await user.click(screen.getByRole('button', { name: '上传到即梦' }))
+  await user.click(screen.getByRole('button', { name: '上传到线上画布' }))
   await user.click(await screen.findByRole('combobox', { name: '目标项目' }))
   await user.click(await screen.findByRole('option', { name: '秋日' }))
   expect(writes).toEqual([])
@@ -47,5 +47,5 @@ it('首次选项目，换候选后一键上传当前原件，另一张画布不�
     ),
   )
   act(() => useCanvas.setState({ canvasId: 'other' }))
-  await screen.findByRole('button', { name: '上传到即梦' })
+  await screen.findByRole('button', { name: '上传到线上画布' })
 })

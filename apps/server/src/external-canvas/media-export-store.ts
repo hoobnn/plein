@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
-import type { ExternalPlatform, ExternalMediaReceipt, ExternalTarget } from '@plein/protocol'
+import { ExternalPlatform, type ExternalMediaReceipt, type ExternalTarget } from '@plein/protocol'
 import type { DB } from '../storage/db'
 import { externalMediaExports as table } from '../storage/schema'
 import { parseNovelTarget } from './targets'
@@ -57,9 +57,12 @@ export function uploadReceipt(
       sourceProjectId: target,
       ...(nodeId ? { nodeId } : {}),
     }
-  const { teamId } = parseNovelTarget(target)
-  if (!teamId) throw new Error('短剧上传记录缺少空间。')
-  return { provider, target, scope: 'space', teamId, assetId }
+  if (provider === 'jimeng-novel') {
+    const { teamId } = parseNovelTarget(target)
+    if (!teamId) throw new Error('短剧上传记录缺少空间。')
+    return { provider, target, scope: 'space', teamId, assetId }
+  }
+  throw new Error(`该渠道不支持读取上传回执（${provider satisfies never}）`)
 }
 
 export function uploadReceipts(db: DB, canvasId: string, localAssetId: string) {
@@ -69,9 +72,10 @@ export function uploadReceipts(db: DB, canvasId: string, localAssetId: string) {
     .where(and(eq(table.canvasId, canvasId), eq(table.localAssetId, localAssetId)))
     .orderBy(table.provider, table.target)
     .all()
-    .flatMap(({ provider, target, remoteAssetId, remoteNodeId }) =>
-      remoteAssetId && (provider === 'jimeng-canvas' || provider === 'jimeng-novel')
-        ? [uploadReceipt({ provider, target }, remoteAssetId, remoteNodeId)]
-        : [],
-    )
+    .flatMap(({ provider, target, remoteAssetId, remoteNodeId }) => {
+      const channel = ExternalPlatform.safeParse(provider)
+      return remoteAssetId && channel.success
+        ? [uploadReceipt({ provider: channel.data, target }, remoteAssetId, remoteNodeId)]
+        : []
+    })
 }

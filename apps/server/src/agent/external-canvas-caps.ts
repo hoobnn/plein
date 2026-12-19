@@ -1,6 +1,7 @@
 import { capabilityFor, CapabilityError } from '@plein/capabilities'
 import {
   API,
+  canvasChannels,
   ExternalApply,
   ExternalAuthRequest,
   ExternalMediaImport,
@@ -104,10 +105,10 @@ function applyBody<T extends ExternalTarget & { resolvedTarget?: string }>(a: T)
 const status = cap({
   ...remote,
   name: 'external_canvas_status',
-  title: '查询即梦登录状态',
+  title: '查询线上画布登录状态',
   effect: 'read',
   description:
-    '查询本机所选即梦 CLI 的授权状态。需要登录时，请用户在即梦同步面板或官方 CLI 完成授权。',
+    '查询所选渠道的授权状态。需要登录时，请用户在「线上画布同步」面板或对应的官方 CLI 完成授权。',
   input: ExternalAuthRequest,
   run: async (ctx, a) => {
     const state = await callInternal<ExternalAuthState>(
@@ -127,9 +128,9 @@ const targets = cap({
   where: 'server',
   group: 'project',
   name: 'external_canvas_targets',
-  title: '查询已关联的即梦项目',
+  title: '查询已关联的线上项目',
   effect: 'read',
-  description: '查询当前 Plein 画布保存过卡片绑定的即梦平台和项目 ID。',
+  description: '查询当前 Plein 画布保存过卡片绑定的同步渠道和项目 ID。',
   input: z.object(pageInput),
   run: async (ctx, a) => page(await call<ExternalTarget[]>(ctx, 'targets'), a),
 })
@@ -146,10 +147,10 @@ const spaces = cap({
 const projects = cap({
   ...remote,
   name: 'external_canvas_projects',
-  title: '查询即梦项目',
+  title: '查询线上项目',
   effect: 'read',
   description:
-    '查询全能画布或短剧项目。将 external_canvas_spaces 中所选项的 id 作为 space 传入，即可取得带空间的稳定短剧项目 ID。',
+    '查询所选渠道的项目。将 external_canvas_spaces 中所选项的 id 作为 space 传入，即可取得带空间的稳定短剧项目 ID。',
   input: ExternalProjectsRequest.extend(pageInput),
   run: async (ctx, a) =>
     page(
@@ -163,7 +164,7 @@ const projects = cap({
 const preview = cap({
   ...remote,
   name: 'external_canvas_preview',
-  title: '预览即梦逐卡差异',
+  title: '预览线上画布逐卡差异',
   effect: 'read',
   description:
     '读取两端草稿差异、可选动作和逐卡 revision。用 external_canvas_read_row 核对两端正文、合并结果与参考。下一页沿用同一目标。',
@@ -193,10 +194,10 @@ const preview = cap({
 const readRow = cap({
   ...remote,
   name: 'external_canvas_read_row',
-  title: '核对即梦草稿内容',
+  title: '核对线上草稿内容',
   effect: 'read',
   description:
-    '按预览给出的 rowId、revision 核对当前卡片。local / remote / merged 分别是 Plein、即梦、合并稿，offset 按字符续读长标题和正文；references 按条续读。若版本过期，重新预览。',
+    '按预览给出的 rowId、revision 核对当前卡片。local / remote / merged 分别是 Plein、线上画布、合并稿，offset 按字符续读长标题和正文；references 按条续读。若版本过期，重新预览。',
   input: ExternalTarget.extend({
     rowId: ExternalApply.shape.rowId,
     revision: ExternalApply.shape.revision,
@@ -236,14 +237,14 @@ const readRow = cap({
 const pullNew = cap({
   ...remote,
   name: 'external_canvas_pull_new',
-  title: '导入选中的即梦草稿',
+  title: '导入选中的线上草稿',
   effect: 'edit',
   confirmEdits: true,
   description:
     '把预览中选定的 1 至 200 个 remote-only 草稿导入当前 Plein 画布并建立关联。使用每行原始 rowId、revision；任一行过期时整批拒绝。',
   input: ExternalPullNew.extend({ resolvedTarget }),
   approval: (a, ctx) => ({
-    reason: `将即梦项目 ${a.resolvedTarget ?? a.target} 的 ${a.rows.length} 张草稿导入 Plein 画布 ${ctx.env.canvasId} 并建立关联（${a.rows
+    reason: `将${canvasChannels[a.provider].label}项目 ${a.resolvedTarget ?? a.target} 的 ${a.rows.length} 张草稿导入 Plein 画布 ${ctx.env.canvasId} 并建立关联（${a.rows
       .slice(0, 5)
       .map((row) => row.rowId)
       .join('、')}${a.rows.length > 5 ? ' 等' : ''}）`,
@@ -252,19 +253,19 @@ const pullNew = cap({
   run: (ctx, a) => call(ctx, 'pull-new', applyBody(a)),
 })
 const actionLabel = {
-  pull: '将即梦版本写入 Plein',
-  push: '将 Plein 版本写入即梦草稿',
+  pull: '将线上版本写入 Plein',
+  push: '将 Plein 版本写入线上草稿',
   merge: '把合并结果写入两端',
   resolve: '将逐字段选定的合并结果写入两端',
-  'merge-pull': '按字段合并到 Plein，同字段冲突采用即梦值',
-  'merge-push': '按字段合并到即梦，同字段冲突采用 Plein 值',
+  'merge-pull': '按字段合并到 Plein，同字段冲突采用线上值',
+  'merge-push': '按字段合并到线上画布，同字段冲突采用 Plein 值',
   unlink: '解除两端卡片的关联',
-  reconcile: '将待核对的创建记录关联到指定即梦卡片',
+  reconcile: '将待核对的创建记录关联到指定线上卡片',
 } satisfies Record<ExternalRow['actions'][number], string>
 const apply = cap({
   ...remote,
   name: 'external_canvas_apply',
-  title: '同步一张即梦草稿',
+  title: '同步一张线上草稿',
   effect: (a) =>
     a.action === 'reconcile' || (a.action === 'pull' && a.rowId.startsWith('remote/'))
       ? 'edit'
@@ -275,7 +276,7 @@ const apply = cap({
     '逐卡执行预览中的动作。提交相同目标、rowId、revision。pull/push 采用一侧完整版本，merge 合并到双方。resolve 为 changes 标记 conflict 的每个字段传 resolutions（local 或 remote），写入双方。merge-pull/merge-push 仅合并到目标侧，同字段冲突采用来源侧的值。unlink 解除关联，reconcile 另传已核实的 remoteId。',
   input: ExternalApply.extend({ resolvedTarget }),
   approval: (a, ctx) => ({
-    reason: `${actionLabel[a.action]}。Plein 画布 ${ctx.env.canvasId}，即梦项目 ${a.resolvedTarget ?? a.target}，卡片 ${a.rowId}${a.action === 'reconcile' ? ' → ' + (a.remoteId ?? '未选择') : ''}${a.action === 'resolve' ? '，字段来源 ' + JSON.stringify(a.resolutions ?? {}) : ''}`,
+    reason: `${actionLabel[a.action]}。Plein 画布 ${ctx.env.canvasId}，${canvasChannels[a.provider].label}项目 ${a.resolvedTarget ?? a.target}，卡片 ${a.rowId}${a.action === 'reconcile' ? ' → ' + (a.remoteId ?? '未选择') : ''}${a.action === 'resolve' ? '，字段来源 ' + JSON.stringify(a.resolutions ?? {}) : ''}`,
     ids: [],
   }),
   run: (ctx, a) => call(ctx, 'apply', applyBody(a)),
@@ -283,7 +284,7 @@ const apply = cap({
 const mediaList = cap({
   ...remote,
   name: 'external_canvas_media_list',
-  title: '查询即梦可用媒体',
+  title: '查询线上画布可用媒体',
   effect: 'read',
   description:
     '列出已完成的图片、视频、音频及可替换状态。传输时使用返回的 target、nodeId、assetId，短剧 target 带空间 ID。',
@@ -300,14 +301,14 @@ const mediaList = cap({
 const mediaImport = cap({
   ...remote,
   name: 'external_canvas_media_import',
-  title: '导入即梦媒体',
+  title: '导入线上媒体',
   effect: 'edit',
   confirmEdits: true,
   description:
     '将所选远端媒体原件导入 Plein 并放到当前画布。使用媒体列表的目标、节点和资产 ID，内容已换片时刷新选择。',
   input: ExternalMediaImport,
   approval: (a, ctx) => ({
-    reason: `将即梦项目 ${a.target} 的媒体 ${a.nodeId}/${a.assetId} 导入 Plein 画布 ${ctx.env.canvasId}`,
+    reason: `将${canvasChannels[a.provider].label}项目 ${a.target} 的媒体 ${a.nodeId}/${a.assetId} 导入 Plein 画布 ${ctx.env.canvasId}`,
     ids: [],
   }),
   run: (ctx, a) => media(ctx, 'import', { ...a, target: fixedTarget(a) }),
@@ -321,7 +322,7 @@ const mediaReplace = cap({
     '使用 Plein 同类素材替换即梦短剧媒体列表中 replaceable 的当前资产。先让用户核对目标版本和本地素材。',
   input: ExternalMediaReplace,
   approval: (a) => ({
-    reason: `用 Plein 素材 ${a.localAssetId} 替换即梦项目 ${a.target} 当前媒体 ${a.nodeId}/${a.assetId}`,
+    reason: `用 Plein 素材 ${a.localAssetId} 替换${canvasChannels[a.provider].label}项目 ${a.target} 当前媒体 ${a.nodeId}/${a.assetId}`,
     ids: [],
   }),
   run: (ctx, a) => media(ctx, 'replace', { ...a, target: fixedTarget(a) }),
@@ -330,7 +331,7 @@ const mediaReceipts = cap({
   where: 'server',
   group: 'project',
   name: 'external_canvas_media_receipts',
-  title: '查询即梦上传记录',
+  title: '查询线上画布上传记录',
   effect: 'read',
   description:
     '按 get_canvas 或 search_media 取得的 localAssetId 查询当前 Plein 画布已确认的上传和发布回执。可复用资源 ID，无需重新上传。记录不代表远端仍然可用。',
@@ -341,13 +342,13 @@ const mediaReceipts = cap({
 const mediaUpload = cap({
   ...remote,
   name: 'external_canvas_media_upload',
-  title: '上传素材到即梦',
+  title: '上传素材到线上画布',
   effect: 'destructive',
   description:
     '仅上传 Plein 图片、视频或音频原件。localAssetId 取用户指定候选的 assetId，target 用 external_canvas_projects 返回的项目 ID。全能画布返回项目资源 resourceId 和 sourceProjectId，短剧须传空间 ID/项目 ID，只上传至该空间，返回 teamId 和 assetId。不建节点、不换片、不生成。要放到全能画布上请用 external_canvas_media_publish。',
   input: ExternalMediaPublish,
   approval: (a) => ({
-    reason: `将 Plein 素材 ${a.localAssetId} 上传到${a.provider === 'jimeng-canvas' ? '全能画布项目' : '短剧项目所属空间'} ${a.target}，不修改节点`,
+    reason: `将 Plein 素材 ${a.localAssetId} 上传到${canvasChannels[a.provider].label}${canvasChannels[a.provider].upload === 'space' ? '项目所属空间' : '项目'} ${a.target}，不修改节点`,
     ids: [],
   }),
   run: (ctx, a) => media(ctx, 'upload', { ...a, target: fixedTarget(a) }),
@@ -355,13 +356,13 @@ const mediaUpload = cap({
 const mediaPublish = cap({
   ...remote,
   name: 'external_canvas_media_publish',
-  title: '发布素材到即梦草稿',
+  title: '发布素材到线上草稿',
   effect: 'destructive',
   description:
     '将当前用户可访问的 Plein 素材发布到即梦全能画布草稿项目，沿用同一发布记录核对并恢复。不会启动模型生成。',
   input: ExternalMediaPublish,
   approval: (a) => ({
-    reason: `将 Plein 素材 ${a.localAssetId} 发布到即梦草稿项目 ${a.target}`,
+    reason: `将 Plein 素材 ${a.localAssetId} 发布到${canvasChannels[a.provider].label}草稿项目 ${a.target}`,
     ids: [],
   }),
   run: (ctx, a) => media(ctx, 'publish', { ...a, target: fixedTarget(a) }),
@@ -370,17 +371,17 @@ const mediaPublish = cap({
 const assemble = cap({
   ...remote,
   name: 'external_canvas_assemble',
-  title: '装配即梦视频草稿',
+  title: '装配线上视频草稿',
   effect: 'destructive',
   description:
-    '将创作目录镜头的已采用参考图和提示词装配为即梦视频草稿，不调用生成。按 get_generation_inputs 返回的 key 和 revision 传入镜头，model 和 ratio 使用目标平台支持的值。逐项检查回执 error，不覆盖不一致的远端镜头。',
+    '将创作目录镜头的已采用参考图和提示词装配为线上视频草稿，不调用生成。按 get_generation_inputs 返回的 key 和 revision 传入镜头，model 和 ratio 使用目标平台支持的值。逐项检查回执 error，不覆盖不一致的远端镜头。',
   input: draftRequest,
   approval: (a) => ({
     reason:
       '将 ' +
       a.items.map((r) => r.key).join('、') +
       ' 的提示词和采用图写入 ' +
-      a.provider +
+      canvasChannels[a.provider].label +
       ' ' +
       a.target +
       ' 视频草稿，不生成',

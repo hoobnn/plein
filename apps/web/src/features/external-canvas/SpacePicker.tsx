@@ -1,14 +1,17 @@
 import type { ExternalSpace } from '@plein/protocol'
 import { useId, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 
-export function NovelSpacePicker({
+export function SpacePicker({
+  label,
   value,
   spaces,
   disabled,
   onToggle,
   onChange,
 }: {
+  label: string
   value: string
   spaces: ExternalSpace[] | null
   disabled: boolean
@@ -20,9 +23,10 @@ export function NovelSpacePicker({
   const selected = spaces?.find((s) => s.id === value)
   return (
     <>
-      <button
-        type="button"
-        className="ui-btn ui-btn-quiet ui-btn-sm max-w-full"
+      <Button
+        variant="quiet"
+        size="sm"
+        className="max-w-full"
         aria-expanded={open}
         aria-controls={id}
         disabled={disabled}
@@ -32,15 +36,15 @@ export function NovelSpacePicker({
         }}
       >
         <span className="truncate">
-          {!open && selected ? `短剧空间 · ${selected.title || selected.id}` : '选择短剧空间'}
+          {!open && selected ? `${label} · ${selected.title || selected.id}` : '选择' + label}
         </span>
-      </button>
+      </Button>
       <span id={id} hidden={!open} className="min-w-0 max-w-full">
         {open &&
           spaces &&
           (spaces.length ? (
             <Select
-              aria-label="短剧空间"
+              aria-label={label}
               value={value}
               disabled={disabled}
               className="max-w-full"

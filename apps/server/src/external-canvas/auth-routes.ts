@@ -10,6 +10,7 @@ import { z } from 'zod'
 import type { AuthEnv } from '../auth'
 import { ownsCanvas } from '../storage/canvases'
 import type { DB } from '../storage/db'
+import { channels } from './channels'
 import { CliFailure, runCli } from './cli'
 
 type Pending = Extract<ExternalAuthState, { status: 'pending' }>
@@ -83,12 +84,10 @@ export function externalAuthRoutes(db: DB, cli: typeof runCli = runCli) {
     provider: ExternalPlatform,
     action: ExternalAuthAction,
   ): Promise<ExternalAuthState> {
-    const novel = provider === 'jimeng-novel'
+    const { auth } = channels[provider]
+    const novel = auth === 'jimeng-novel'
     const exec = (args: string[]) =>
-      cli(novel ? 'jimeng-novel' : 'dreamina-canvas', [
-        ...args,
-        ...(novel ? ['-j'] : ['--non-interactive', '--format', 'json']),
-      ])
+      cli(auth, [...args, ...(novel ? ['-j'] : ['--non-interactive', '--format', 'json'])])
     let current = sessions.get(provider)
     if (current && 'view' in current && Date.parse(current.view.expiresAt) <= Date.now()) {
       current = { status: 'expired' }
@@ -179,7 +178,7 @@ export function externalAuthRoutes(db: DB, cli: typeof runCli = runCli) {
   for (const action of ['status', 'start', 'finish'] as const) {
     app.post(`${base}/${action}`, async (c) => {
       const body = await parseJsonBody(c.req, ExternalAuthRequest)
-      if (!body.success) return c.json({ error: 'invalid', message: '请选择有效的即梦平台' }, 400)
+      if (!body.success) return c.json({ error: 'invalid', message: '请选择有效的同步渠道' }, 400)
       const { provider } = body.data
       const running = active.get(provider)
       if (running) {

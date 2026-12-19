@@ -11,18 +11,19 @@ import {
 } from '@plein/protocol'
 import type { SyncDirection } from './ExternalWatch'
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 
 export const states: Record<ExternalState, string> = {
-  'remote-only': '仅即梦有',
+  'remote-only': '仅线上有',
   'local-only': '仅 Plein 有',
   synced: '一致',
   'local-changed': 'Plein 已修改',
-  'remote-changed': '即梦已修改',
+  'remote-changed': '线上已修改',
   conflict: '双方均有修改',
   mergeable: '可合并',
   'missing-local': 'Plein 节点已移除',
-  'missing-remote': '即梦节点已移除',
+  'missing-remote': '线上节点已移除',
   pending: '待核对创建结果',
 }
 const kinds: Record<string, string> = {
@@ -114,11 +115,11 @@ export function actionLabel(row: ExternalRow, action: ExternalAction) {
   if (action === 'merge') return '合并两端改动'
   if (action === 'resolve') return '将所选结果写入两端'
   if (action === 'merge-pull') return '合并到 Plein'
-  if (action === 'merge-push') return '合并到即梦'
-  if (action === 'pull' && row.state === 'local-changed') return '用即梦版本覆盖 Plein 改动'
-  if (action === 'push' && row.state === 'remote-changed') return '用 Plein 版本覆盖即梦改动'
-  if (action === 'pull') return row.local ? '用即梦版本更新 Plein' : '导入 Plein'
-  if (action === 'push') return row.remote ? '用 Plein 版本更新即梦' : '在即梦创建'
+  if (action === 'merge-push') return '合并到线上画布'
+  if (action === 'pull' && row.state === 'local-changed') return '用线上版本覆盖 Plein 改动'
+  if (action === 'push' && row.state === 'remote-changed') return '用 Plein 版本覆盖线上改动'
+  if (action === 'pull') return row.local ? '用线上版本更新 Plein' : '导入 Plein'
+  if (action === 'push') return row.remote ? '用 Plein 版本更新线上画布' : '在线上创建'
   if (action === 'reconcile') return '关联已核对的节点'
   return row.state === 'pending' ? '已确认未创建，解除记录' : '解除关联'
 }
@@ -218,9 +219,9 @@ export function RowDetails({
   return (
     <section ref={detail} className="min-w-0 p-4 sm:p-5" aria-label="节点差异">
       {previous && (
-        <button type="button" className="ui-btn ui-btn-quiet ui-btn-sm mb-2" onClick={onBack}>
+        <Button variant="quiet" size="sm" className="mb-2" onClick={onBack}>
           返回「{previous.title}」
-        </button>
+        </Button>
       )}
       <h3 tabIndex={-1} className="font-semibold wrap-anywhere">
         {row.local?.title || row.remote?.title || '无标题'}
@@ -229,14 +230,15 @@ export function RowDetails({
         {kinds[row.kind] ?? row.kind} · {states[row.state]}
       </p>
       {passage && (
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet ui-btn-sm mb-2"
+        <Button
+          variant="quiet"
+          size="sm"
+          className="mb-2"
           aria-expanded={showFull}
           onClick={() => setShowFull(!showFull)}
         >
           {showFull ? '折叠首尾相同行' : '展开完整正文'}
-        </button>
+        </Button>
       )}
       <div className="grid items-start gap-2 lg:grid-cols-2">
         <Content
@@ -247,18 +249,19 @@ export function RowDetails({
           action={
             row.local &&
             row.localId && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-quiet ui-btn-sm mt-1"
+              <Button
+                variant="quiet"
+                size="sm"
+                className="mt-1"
                 onClick={() => onLocate(row.localId!)}
               >
                 定位到画布
-              </button>
+              </Button>
             )
           }
         />
         <Content
-          label="即梦"
+          label="线上"
           value={compared}
           excerpt={folded && { start: folded.start, end: folded.end, lines: folded.remote }}
           id={match?.remoteId ?? row.remoteId}
@@ -279,7 +282,7 @@ export function RowDetails({
                       {(['local', 'remote'] as const).map((side) => (
                         <label
                           key={side}
-                          className="flex min-h-12 cursor-pointer items-center gap-1.5"
+                          className="flex min-h-12 cursor-pointer items-center gap-tight"
                         >
                           <input
                             type="radio"
@@ -290,7 +293,7 @@ export function RowDetails({
                               setResolutions((current) => ({ ...current, [key]: side }))
                             }
                           />
-                          {side === 'local' ? 'Plein' : '即梦'}
+                          {side === 'local' ? 'Plein' : '线上'}
                         </label>
                       ))}
                     </div>
@@ -300,7 +303,7 @@ export function RowDetails({
             return (
               <li key={key}>
                 {label} ·{' '}
-                {{ local: 'Plein 修改', remote: '即梦修改', conflict: '两端冲突' }[change]}
+                {{ local: 'Plein 修改', remote: '线上修改', conflict: '两端冲突' }[change]}
               </li>
             )
           })}
@@ -312,9 +315,9 @@ export function RowDetails({
         </div>
       )}
       {references.length > 0 && (
-        <section className="mt-4" aria-label="即梦引用">
-          <h4 className="text-sm font-medium">即梦引用</h4>
-          <p className="my-1 text-xs text-ink-muted">写回时保留即梦的引用及顺序。</p>
+        <section className="mt-4" aria-label="线上引用">
+          <h4 className="text-sm font-medium">线上引用</h4>
+          <p className="my-1 text-xs text-ink-muted">写回时保留线上的引用及顺序。</p>
           <ol className="list-decimal space-y-1 pl-5 text-sm">
             {references.map((reference) => (
               <li key={reference.key} className="wrap-anywhere">
@@ -347,16 +350,16 @@ export function RowDetails({
       {row.state === 'pending' && direction === 'both' && (
         <div className="mt-4 space-y-2">
           <p className="text-sm text-ink-muted">
-            先在即梦画布核对创建结果。若已创建，请按节点 ID 选择对应项；确认没有副本后可解除记录。
+            先在线上画布核对创建结果。若已创建，请按节点 ID 选择对应项；确认没有副本后可解除记录。
           </p>
           {choices.length > 0 && (
             <Select
-              aria-label="待核对的即梦节点"
+              aria-label="待核对的线上节点"
               disabled={busy}
               value={candidate}
               className="max-w-full"
               options={[
-                { value: '', label: '选择待核对的即梦节点' },
+                { value: '', label: '选择待核对的线上节点' },
                 ...choices.map((r) => ({
                   value: r.remoteId!,
                   label: `${r.remote?.title || '无标题'} · ${r.remoteId}`,
@@ -375,7 +378,7 @@ export function RowDetails({
               选用一侧完整版本会覆盖另一侧。选择单向同步可仅合并到目标画布。
             </>
           ) : merged ? (
-            `仅写入${direction === 'pull' ? ' Plein' : '即梦'}，保留目标端独有的改动。同字段冲突采用${direction === 'pull' ? '即梦' : ' Plein'}版本。`
+            `仅写入${direction === 'pull' ? ' Plein' : '线上'}，保留目标端独有的改动。同字段冲突采用${direction === 'pull' ? '线上' : ' Plein'}版本。`
           ) : (
             '此方向按可用操作传递修改。'
           )}
@@ -383,16 +386,22 @@ export function RowDetails({
       )}
       <div className="mt-4 flex flex-wrap gap-2">
         {actions.map((action) => (
-          <button
+          <Button
             key={action}
-            type="button"
             disabled={
               busy ||
               (action === 'reconcile' && !match) ||
               ((action === 'merge' || action === 'resolve') && !merged)
             }
             title={action === 'unlink' ? '保留两边节点，移除同步关系' : undefined}
-            className={`ui-btn ui-btn-sm ${action === 'merge' || action === 'resolve' ? 'ui-btn-primary' : action === 'unlink' ? 'ui-btn-quiet' : 'ui-btn-secondary'}`}
+            variant={
+              action === 'merge' || action === 'resolve'
+                ? 'primary'
+                : action === 'unlink'
+                  ? 'quiet'
+                  : 'secondary'
+            }
+            size="sm"
             onClick={() =>
               onApply(
                 row,
@@ -406,7 +415,7 @@ export function RowDetails({
             }
           >
             {actionLabel(row, action)}
-          </button>
+          </Button>
         ))}
       </div>
       {children}

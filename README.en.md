@@ -86,6 +86,7 @@ Every result is a new asset with its source recorded; originals are never touche
 
 - One project can hold several canvases. On a local installation, choose a [project folder](docs/guide/data-maintenance.md#设置项目目录) to keep a copy of all its canvases, checkpoints and referenced assets. The shared library keeps the originals.
 - Review asset updates by canvas and field, or pin a card to its current version.
+- [Online canvas sync](docs/guide/external-canvases.md) supports Jimeng's all-in-one and short drama canvases. Compare changes, transfer assets and resolve conflicts before syncing.
 - Under Settings → Data and backups you can schedule backups, back up on demand, restore or delete selected backups, check storage usage, recycle unused assets and remove symbolic links. See [Local data maintenance](docs/guide/data-maintenance.md) (Chinese).
 - The asset library holds characters, scenes, props, styles and effects, reusable across canvases and projects. Characters have full-body / half-body / turnaround / emotion-grid slots, tags and a voice; canvas cards and the library sync both ways
 - The Voices tab in the asset library manages your own voices: upload a voice sample to clone it on MiniMax or Doubao, or register a voice that already exists on the platform; cloned voices can be picked directly on character cards and voiceover nodes

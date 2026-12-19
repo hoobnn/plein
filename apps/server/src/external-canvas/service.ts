@@ -79,7 +79,7 @@ export function externalService(
       // selected write, like an agent's read-only inspection, must leave the other rows alone.
       const maintainBindings = !apply && !options.inspectOnly
       if (operations.size !== items.filter((i) => !!i.operationId).length)
-        throw new SyncConflict('即梦返回了重复的创建标记，请核对项目内的副本')
+        throw new SyncConflict('线上画布返回了重复的创建标记，请核对项目内的副本')
       // A timeout after remote creation leaves a durable intent. Only an exact provider identity
       // can recover it automatically. Titles and identical prompts are not identities.
       for (const link of links) {
@@ -195,7 +195,9 @@ export function externalService(
             return makePlan({ ...ref, target }, canvasId, [local], [item], [link], [], false)[0]
           })
           if (fresh?.revision !== row.revision)
-            throw new SyncConflict('即梦已保存合并内容。Plein 在保存期间有新改动，请刷新后核对。')
+            throw new SyncConflict(
+              '线上画布已保存合并内容。Plein 在保存期间有新改动，请刷新后核对。',
+            )
         }
         if (same(row.local, merged)) store.updateBaseline(ref, link.localId, merged)
         else pullRows(db, rooms, canvasId, ref, [{ ...row, remote: merged }])

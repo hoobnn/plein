@@ -17,8 +17,8 @@ const scoped = team + '/12345'
 async function renderNovelDialog() {
   const { user } = renderApp(<ExternalCanvasDialog canvasId={id} onClose={() => {}} />)
   expect(screen.queryByRole('button', { name: '选择短剧空间' })).toBeNull()
-  await user.click(screen.getByRole('combobox', { name: '创作平台' }))
-  await user.click(screen.getByRole('option', { name: '即梦短剧' }))
+  await user.click(screen.getByRole('combobox', { name: '同步渠道' }))
+  await user.click(screen.getByRole('option', { name: '即梦短剧画布' }))
   return user
 }
 
@@ -56,8 +56,8 @@ it('只在展开后获取空间，切换空间清除旧差异并保留可预览�
     await user.click(await screen.findByRole('combobox', { name }))
     await user.click(screen.getByRole('option', { name: option }))
   }
-  await user.click(screen.getByRole('button', { name: '我的即梦项目' }))
-  await choose('我的即梦项目', '第一集')
+  await user.click(screen.getByRole('button', { name: '我的线上项目' }))
+  await choose('我的线上项目', '第一集')
   await user.click(screen.getByRole('button', { name: '读取差异' }))
   await user.click(await screen.findByRole('checkbox', { name: '选择导入「场记」' }))
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '导入所选（1）' }).disabled).toBe(
@@ -70,19 +70,19 @@ it('只在展开后获取空间，切换空间清除旧差异并保留可预览�
   await user.click(screen.getByRole('button', { name: '选择短剧空间' }))
   await choose('短剧空间', '联合创作')
   expect(screen.queryByRole('button', { name: '导入所选（1）' })).toBeNull()
-  expect(screen.getByRole<HTMLInputElement>('textbox', { name: '即梦项目链接或 ID' }).value).toBe(
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: '线上项目链接或 ID' }).value).toBe(
     '',
   )
-  await choose('我的即梦项目', '第一集')
-  expect(screen.getByRole<HTMLInputElement>('textbox', { name: '即梦项目链接或 ID' }).value).toBe(
+  await choose('我的线上项目', '第一集')
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: '线上项目链接或 ID' }).value).toBe(
     scoped,
   )
   await user.click(screen.getByRole('button', { name: '读取差异' }))
   await screen.findByRole('region', { name: '节点差异' })
   await choose('短剧空间', '个人空间（当前）')
-  await screen.findByRole('combobox', { name: '我的即梦项目' })
-  await choose('创作平台', '即梦全能画布')
-  expect(screen.queryByRole('combobox', { name: '我的即梦项目' })).toBeNull()
+  await screen.findByRole('combobox', { name: '我的线上项目' })
+  await choose('同步渠道', '即梦全能画布')
+  expect(screen.queryByRole('combobox', { name: '我的线上项目' })).toBeNull()
   expect(screen.queryByRole('combobox', { name: '短剧空间' })).toBeNull()
   expect(reads.slice(2)).toEqual([
     { op: 'spaces', provider },
@@ -115,7 +115,7 @@ it.each(['spaces', 'projects'])('授权完成后只重读原来的 %s 请求和�
     await user.click(screen.getByRole('option', { name: '联合创作' }))
   }
   await user.click(await screen.findByRole('button', { name: '连接即梦账号' }))
-  await screen.findByRole('combobox', { name: failed === 'spaces' ? '短剧空间' : '我的即梦项目' })
+  await screen.findByRole('combobox', { name: failed === 'spaces' ? '短剧空间' : '我的线上项目' })
   const listing = { op: 'projects', provider, space: team }
   const directory = { op: 'spaces', provider }
   const start = { op: 'start', provider }

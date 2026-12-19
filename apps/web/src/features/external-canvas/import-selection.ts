@@ -75,7 +75,7 @@ export async function importSelection(
     signal.throwIfAborted()
     let items: RemoteMedia[]
     if (media === 'all') {
-      report('正在读取即梦素材…')
+      report('正在读取线上素材…')
       items = await listMedia(canvasId, source, signal)
     } else if (media === 'selected') {
       const ids = new Set(

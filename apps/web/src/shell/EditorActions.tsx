@@ -84,7 +84,7 @@ export function EditorActions({
         ...(externalEnabled && canvasId
           ? [
               {
-                label: '即梦同步',
+                label: '线上画布同步',
                 icon: 'plug' as const,
                 run: () => setSyncCanvas(canvasId),
               },

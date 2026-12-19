@@ -20,7 +20,7 @@ const source: ExternalRow = {
 }
 async function openPreview() {
   const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
-  await user.type(screen.getByRole('textbox', { name: '即梦项目链接或 ID' }), ref.target)
+  await user.type(screen.getByRole('textbox', { name: '线上项目链接或 ID' }), ref.target)
   await user.click(screen.getByRole('button', { name: '读取差异' }))
   await screen.findByRole('region', { name: '节点差异' })
   return user
@@ -47,8 +47,8 @@ it('单向同步预览分别保留两侧独有字段，写入方向和所见版�
   })
   const user = await openPreview()
   for (const [direction, body] of [
-    ['Plein → 即梦', '本机正文'],
-    ['即梦 → Plein', '即梦正文'],
+    ['Plein → 线上', '本机正文'],
+    ['线上 → Plein', '即梦正文'],
   ]) {
     await user.click(screen.getByRole('combobox', { name: '同步方向' }))
     await user.click(await screen.findByRole('option', { name: direction }))
@@ -56,7 +56,7 @@ it('单向同步预览分别保留两侧独有字段，写入方向和所见版�
     expect(result.getByText('本机标题')).toBeTruthy()
     expect(result.getByText(body!)).toBeTruthy()
     expect(result.getByText('坐标 5, 6')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '用 Plein 版本更新即梦' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '用 Plein 版本更新线上画布' })).toBeNull()
   }
   await user.click(screen.getByRole('button', { name: '合并到 Plein' }))
   expect(await screen.findByText('已完成「合并到 Plein」')).toBeTruthy()
@@ -103,7 +103,7 @@ it('从受筛选分镜定位真实来源，返回时恢复原搜索及焦点；�
   const user = await openPreview()
   const search = screen.getByRole<HTMLInputElement>('searchbox', { name: '查找同步节点' })
   await user.type(search, '夜街')
-  const references = screen.getByRole('region', { name: '即梦引用' })
+  const references = screen.getByRole('region', { name: '线上引用' })
   expect(within(references).getAllByRole('button')).toHaveLength(1)
   await user.click(within(references).getByRole('button', { name: '查看来源「开场」' }))
   const detail = screen.getByRole('region', { name: '节点差异' })
@@ -145,7 +145,7 @@ it('双向冲突须逐字段选择来源，预览完成后才能提交对应版�
   expect(save.disabled).toBe(true)
   await user.click(
     within(screen.getByRole('group', { name: '正文冲突，选择来源' })).getByRole('radio', {
-      name: '即梦',
+      name: '线上',
     }),
   )
   const result = within(screen.getByRole('region', { name: '合并结果预览' }))
@@ -196,8 +196,8 @@ it('合并前呈现服务端核算的标题、正文及位置，执行仅提交�
   expect(within(preview).getByText('即梦更新的说明')).toBeTruthy()
   expect(within(preview).getByText('坐标 20, 0')).toBeTruthy()
   expect(screen.getByText(/合并会把预览结果写入两边/)).toBeTruthy()
-  expect(screen.getByRole('button', { name: '用即梦版本更新 Plein' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: '用 Plein 版本更新即梦' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '用线上版本更新 Plein' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '用 Plein 版本更新线上画布' })).toBeTruthy()
   expect(submitted).toBeUndefined()
   await user.click(screen.getByRole('button', { name: '合并两端改动' }))
   expect(await screen.findByText('已完成「合并两端改动」')).toBeTruthy()
@@ -226,7 +226,7 @@ it('长剧本新增台词时显示真实差异边界，也能展开查看全文'
   })
   const user = await openPreview()
   const local = within(screen.getByRole('region', { name: 'Plein' }))
-  const remote = within(screen.getByRole('region', { name: '即梦' }))
+  const remote = within(screen.getByRole('region', { name: '线上' }))
   expect(local.getByText('（此处无对应行）')).toBeTruthy()
   expect(remote.getByText('前 3 行相同')).toBeTruthy()
   expect(remote.getByText('后 2 行相同')).toBeTruthy()

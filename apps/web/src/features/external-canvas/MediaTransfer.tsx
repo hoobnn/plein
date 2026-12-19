@@ -3,6 +3,7 @@ import { externalMediaPath, type ExternalTarget, type RemoteMedia } from '@plein
 import { useState } from 'react'
 import { json, request } from '../../api/http'
 import { mediaApi } from '../media-library/client'
+import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 
 import { listMedia } from './import-selection'
@@ -44,10 +45,10 @@ export function MediaTransfer({
   if (media.isError)
     return (
       <p role="alert" className="mt-3 text-xs text-ink-muted">
-        即梦素材暂时无法读取。{' '}
-        <button type="button" onClick={() => void media.refetch()} className="ui-btn ui-btn-xs">
+        线上素材暂时无法读取。{' '}
+        <Button onClick={() => void media.refetch()} size="xs">
           重试
-        </button>
+        </Button>
       </p>
     )
   if (!candidates.length)
@@ -57,7 +58,7 @@ export function MediaTransfer({
       </p>
     )
   const all = selected.length === candidates.length
-  const label = nodeId ? '即梦媒体素材' : '项目相关素材'
+  const label = nodeId ? '线上媒体素材' : '项目相关素材'
   return (
     <fieldset className="mt-3 min-w-0 space-y-2 border-t border-line pt-2" disabled={locked}>
       <legend className="text-sm font-medium">{label}</legend>
@@ -112,24 +113,24 @@ export function MediaTransfer({
       )}
       <div className="flex flex-wrap gap-2">
         {direction !== 'push' && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-sm"
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={locked || !selected.length}
             onClick={() => onImport(selected)}
           >
             {candidates.length === 1 ? '将此素材导入 Plein' : `导入所选素材（${selected.length}）`}
-          </button>
+          </Button>
         )}
         {direction !== 'pull' && onReplace && item?.replaceable && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-sm"
+          <Button
+            variant="secondary"
+            size="sm"
             aria-expanded={replacing === mediaKey(item)}
             onClick={() => setReplacing(replacing === mediaKey(item) ? '' : mediaKey(item))}
           >
             选择 Plein 素材替换
-          </button>
+          </Button>
         )}
       </div>
       {direction !== 'pull' && onReplace && item?.replaceable && replacing === mediaKey(item) && (
@@ -137,7 +138,7 @@ export function MediaTransfer({
           key={replacing}
           kind={item.kind}
           busy={locked}
-          action="替换即梦当前素材"
+          action="替换线上当前素材"
           onSave={(id) => onReplace(item, id)}
         />
       )}
@@ -182,34 +183,23 @@ function LocalAssetPicker({
         onChange={setLocalId}
       />
       {local.hasNextPage && (
-        <button
-          type="button"
-          className="ui-btn ui-btn-sm"
+        <Button
+          size="sm"
           disabled={busy || local.isFetching}
           onClick={() => void local.fetchNextPage()}
         >
           更多素材
-        </button>
+        </Button>
       )}
       {local.isError ? (
-        <button
-          type="button"
-          className="ui-btn ui-btn-sm"
-          disabled={busy}
-          onClick={() => void local.refetch()}
-        >
+        <Button size="sm" disabled={busy} onClick={() => void local.refetch()}>
           重新读取 Plein 素材
-        </button>
+        </Button>
       ) : (
         asset && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-primary ui-btn-sm"
-            disabled={busy}
-            onClick={() => onSave(asset.id)}
-          >
+          <Button variant="primary" size="sm" disabled={busy} onClick={() => onSave(asset.id)}>
             {action}
-          </button>
+          </Button>
         )
       )}
       {local.isSuccess && local.data.pages[0]?.items.length === 0 && (
@@ -235,15 +225,15 @@ export function PublishMedia({
   const [kind, setKind] = useState<RemoteMedia['kind']>('image')
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button
-        type="button"
+      <Button
         aria-expanded={open}
         disabled={busy}
-        className="ui-btn ui-btn-secondary ui-btn-sm"
+        variant="secondary"
+        size="sm"
         onClick={() => setOpen(!open)}
       >
         导出 Plein 素材
-      </button>
+      </Button>
       {open && (
         <>
           <Select
@@ -257,7 +247,7 @@ export function PublishMedia({
             key={kind}
             kind={kind}
             busy={busy}
-            action="保存到即梦画布"
+            action="保存到线上画布"
             onSave={onPublish}
           />
         </>

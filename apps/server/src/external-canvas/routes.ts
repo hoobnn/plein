@@ -15,21 +15,12 @@ import { ownsCanvas } from '../storage/canvases'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
 import { decodeSyncCredential, includesSnapshot } from '../sync/snapshot'
-import { jimengCanvas } from './jimeng-canvas'
-import { jimengNovel } from './jimeng-novel'
+import { canvasProviders } from './channels'
 import type { ProjectQueue } from './project-queue'
 import { externalService, SyncConflict } from './service'
 
 export function externalCanvasRoutes(db: DB, rooms: Rooms, projectQueue: ProjectQueue) {
-  const svc = externalService(
-    db,
-    rooms,
-    {
-      'jimeng-canvas': jimengCanvas,
-      'jimeng-novel': jimengNovel,
-    },
-    projectQueue,
-  )
+  const svc = externalService(db, rooms, canvasProviders, projectQueue)
   const app = new Hono<AuthEnv>()
   const base = '/api/canvases/:canvas/external' as const
   app.use(`${base}/*`, async (c, next) => {

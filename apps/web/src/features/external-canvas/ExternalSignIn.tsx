@@ -1,6 +1,12 @@
-import { externalAuthPath, ExternalAuthState, type ExternalPlatform } from '@plein/protocol'
+import {
+  canvasChannels,
+  externalAuthPath,
+  ExternalAuthState,
+  type ExternalPlatform,
+} from '@plein/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { json, request } from '../../api/http'
+import { Button } from '../../ui/Button'
 import { useOverlayClosing } from '../../ui/motion'
 
 export function ExternalSignIn({
@@ -12,6 +18,7 @@ export function ExternalSignIn({
   provider: ExternalPlatform
   onReady(): void
 }) {
+  const { brand } = canvasChannels[provider]
   const [state, setState] = useState<ExternalAuthState | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -67,8 +74,8 @@ export function ExternalSignIn({
           return
         }
         if (new URL(next.verificationUrl).protocol !== 'https:')
-          throw new Error('无法打开即梦授权链接，请重新获取')
-        if (action === 'finish') setMessage('即梦尚未确认授权，请在官方页面完成后重新检查。')
+          throw new Error(`无法打开${brand}授权链接，请重新获取`)
+        if (action === 'finish') setMessage(`${brand}尚未确认授权，请在官方页面完成后重新检查。`)
       }
       setState(next)
     } catch (err) {
@@ -82,10 +89,10 @@ export function ExternalSignIn({
     }
   }
   return (
-    <section aria-label="即梦账号授权" className="space-y-2">
+    <section aria-label={brand + '账号授权'} className="space-y-2">
       {pending ? (
         <>
-          <p className="text-sm">在即梦官方页面确认账号授权，完成后回到这里。</p>
+          <p className="text-sm">在{brand}官方页面确认账号授权，完成后回到这里。</p>
           <div className="flex flex-wrap items-center gap-2">
             <a
               href={pending.verificationUrl}
@@ -99,16 +106,16 @@ export function ExternalSignIn({
               }}
               className="ui-btn ui-btn-primary ui-btn-sm"
             >
-              打开即梦授权页
+              打开{brand}授权页
             </a>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={busy}
               onClick={() => void authorize('finish')}
             >
               {busy ? '正在检查…' : '已授权，重新读取'}
-            </button>
+            </Button>
           </div>
           {pending.userCode && (
             <p className="text-sm">
@@ -129,14 +136,14 @@ export function ExternalSignIn({
             <p className="text-xs text-ink-muted">授权链接已过期，请获取新链接。</p>
           )}
           {state?.status === 'denied' && <p className="text-xs text-ink-muted">此次授权已取消。</p>}
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-sm"
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={busy}
             onClick={() => void authorize('start')}
           >
-            {busy ? '正在获取授权链接…' : state ? '重新获取授权链接' : '连接即梦账号'}
-          </button>
+            {busy ? '正在获取授权链接…' : state ? '重新获取授权链接' : `连接${brand}账号`}
+          </Button>
         </>
       )}
       {message && (

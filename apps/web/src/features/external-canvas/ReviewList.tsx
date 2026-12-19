@@ -1,5 +1,7 @@
 import { EXTERNAL_IMPORT_LIMIT, type ExternalRow, type ExternalState } from '@plein/protocol'
 import { useId, useMemo, useState, type ReactNode } from 'react'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Select } from '../../ui/Select'
 import { states, type ReviewScope } from './NodeComparison'
 
@@ -87,10 +89,10 @@ export function ReviewList({
             className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-ink-muted"
           >
             查找同步节点
-            <input
+            <Input
               id={id}
               type="search"
-              className="ui-input w-full text-ink"
+              className="w-full text-ink"
               value={filter}
               placeholder="搜索标题、正文或节点 ID"
               onChange={(e) => onFilter(e.target.value)}
@@ -108,10 +110,10 @@ export function ReviewList({
       {onImport && (importable.length > 0 || picked.size > 0) && (
         <div className="flex flex-wrap items-center gap-2 px-4 py-2 sm:px-5">
           {importable.length > 0 && (
-            <button
-              type="button"
+            <Button
               disabled={busy || (!allChecked && !next.length)}
-              className="ui-btn ui-btn-quiet ui-btn-sm"
+              variant="quiet"
+              size="sm"
               onClick={() => {
                 const updated = new Set(picked)
                 if (allChecked) {
@@ -127,24 +129,20 @@ export function ReviewList({
                 : next.length > 0 && next.length < available.length
                   ? `选中前 ${next.length} 项`
                   : '选择当前可导入项'}
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-sm"
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={busy || !picked.size}
             onClick={() => onImport(rows.filter((r) => picked.has(r.rowId) && canImport(r)))}
           >
             导入所选（{picked.size}）
-          </button>
+          </Button>
           {picked.size > 0 && (
-            <button
-              type="button"
-              className="ui-btn ui-btn-quiet ui-btn-sm"
-              onClick={() => setPicked(new Set())}
-            >
+            <Button variant="quiet" size="sm" onClick={() => setPicked(new Set())}>
               清除选择
-            </button>
+            </Button>
           )}
           {hiddenCount > 0 && (
             <span className="text-xs text-ink-muted">含当前筛选外的 {hiddenCount} 项</span>
@@ -154,10 +152,10 @@ export function ReviewList({
           )}
         </div>
       )}
-      <div className="grid md:grid-cols-[minmax(12rem,0.35fr)_minmax(0,1fr)]">
+      <div className="grid compact:grid-cols-[minmax(12rem,0.35fr)_minmax(0,1fr)]">
         <nav
           aria-label="同步节点"
-          className="ui-scrollbar min-w-0 max-h-48 space-y-1 overflow-auto border-b border-line p-2 md:max-h-96 md:border-r md:border-b-0"
+          className="ui-scrollbar min-w-0 max-h-48 space-y-1 overflow-auto border-b border-line p-2 compact:max-h-96 compact:border-r compact:border-b-0"
         >
           {visible.map((item) => (
             <div key={item.rowId} className="flex items-center">
@@ -192,16 +190,17 @@ export function ReviewList({
         ) : (
           <div className="p-4 text-sm text-ink-muted">
             <p role="status">没有匹配的节点</p>
-            <button
-              type="button"
-              className="ui-btn ui-btn-quiet ui-btn-sm mt-2"
+            <Button
+              variant="quiet"
+              size="sm"
+              className="mt-2"
               onClick={() => {
                 onFilter('')
                 onScope('all')
               }}
             >
               清除筛选
-            </button>
+            </Button>
           </div>
         )}
       </div>

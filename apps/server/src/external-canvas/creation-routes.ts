@@ -13,8 +13,7 @@ import type { ProjectQueue } from './project-queue'
 import { mediaExportStore } from './media-export-store'
 import { localSource } from './media-routes'
 import { linkStore } from './store'
-import { jimengCanvasMedia } from './jimeng-canvas-media'
-import { jimengNovelMedia } from './jimeng-novel-media'
+import { channels, uploadLimit } from './channels'
 import {
   canvasDraft,
   draftOperation,
@@ -39,7 +38,9 @@ export function creationRoutes(
     if (!ownsCanvas(db, owner, canvas)) return c.json({ error: 'not_found' }, 404)
     const ref = canonicalTarget(parsed.data)
     const o = { ...parsed.data, ...ref }
-    const novel = ref.provider === 'jimeng-novel'
+    const { media, draft } = channels[ref.provider]
+    if (!draft) return c.json({ error: 'unsupported', message: '此渠道不支持镜头装配。' }, 422)
+    const novel = draft === 'novel'
     if (novel && !ref.target.includes('/'))
       return c.json({ error: 'invalid', message: '短剧项目必须包含空间 ID' }, 400)
     return queue.run(ref, () =>
@@ -70,14 +71,14 @@ export function creationRoutes(
               owner,
               localAssetId,
               dir,
-              novel ? Math.min(maxSize, 128 * 1024 * 1024) : maxSize,
+              uploadLimit(ref.provider, maxSize),
               'image',
             )
             const exports = mediaExportStore(db, { ...ref, canvasId: canvas, localAssetId })
             const intent = exports.begin()
             const result: Source = novel
-              ? { assetId: await jimengNovelMedia.upload!(ref.target, source, intent.operationId) }
-              : await jimengCanvasMedia.publish!(
+              ? { assetId: await media.upload!(ref.target, source, intent.operationId) }
+              : await media.publish!(
                   ref.target,
                   { ...source, importKind: 'external_generated' },
                   intent.operationId,

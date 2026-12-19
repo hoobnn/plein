@@ -32,6 +32,7 @@ export * from './desktop'
 
 export * from './maintenance'
 export * from './external-canvas'
+export * from './external-channels'
 export * from './external-canvas-media'
 export * from './external-canvas-auth'
 

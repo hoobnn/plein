@@ -36,12 +36,12 @@ test('同步方向限定写入目标，相关素材可用键盘全选并显示�
     }
     return route.fulfill({ json: [] })
   })
-  await page.getByRole('button', { name: '即梦同步' }).click()
-  const panel = page.getByRole('dialog', { name: '即梦画布同步' })
-  await panel.getByLabel('即梦项目链接或 ID').fill(ref.target)
+  await page.getByRole('button', { name: '线上画布同步' }).click()
+  const panel = page.getByRole('dialog', { name: '线上画布同步' })
+  await panel.getByLabel('线上项目链接或 ID').fill(ref.target)
   await panel.getByRole('button', { name: '读取差异' }).click()
   await panel.getByRole('combobox', { name: '同步方向' }).click()
-  await page.getByRole('option', { name: '即梦 → Plein' }).click()
+  await page.getByRole('option', { name: '线上 → Plein' }).click()
   const result = panel.getByRole('region', { name: '合并结果预览' })
   await expect(result).toContainText('本机标题')
   await expect(result).toContainText('即梦台词')
@@ -65,7 +65,7 @@ test('同步方向限定写入目标，相关素材可用键盘全选并显示�
 })
 
 test(
-  '即梦同步在宽屏与窄屏都可逐项比对，切换目标立即撤下旧操作',
+  '线上画布同步在宽屏与窄屏都可逐项比对，切换目标立即撤下旧操作',
   { tag: '@core' },
   async ({ page }) => {
     const ref = { provider: 'jimeng-canvas', target: '757b9115-a5b4-4ef3-8743-abfc13866bdd' }
@@ -98,31 +98,31 @@ test(
       return route.fulfill({ json: [] })
     })
     await newProject(page)
-    for (const width of [1440, 390]) {
+    for (const width of [1440, 1024, 390]) {
       await page.setViewportSize({ width, height: 800 })
-      if (width < 1280) {
+      if (width < 1024) {
         await page.getByRole('button', { name: '画布工具' }).click()
-        await page.getByRole('menuitem', { name: '即梦同步' }).click()
-      } else await page.getByRole('button', { name: '即梦同步' }).click()
-      const popup = page.getByRole('dialog', { name: '即梦画布同步' })
-      const target = popup.getByLabel('即梦项目链接或 ID')
+        await page.getByRole('menuitem', { name: '线上画布同步' }).click()
+      } else await page.getByRole('button', { name: '线上画布同步' }).click()
+      const popup = page.getByRole('dialog', { name: '线上画布同步' })
+      const target = popup.getByLabel('线上项目链接或 ID')
       await target.fill(ref.target)
       await target.press('Enter')
       await expect(popup.getByText('即梦版本', { exact: true })).toBeVisible()
-      const remoteLink = popup.getByRole('link', { name: '打开即梦画布' })
+      const remoteLink = popup.getByRole('link', { name: '打开线上画布' })
       await expect(remoteLink).toHaveAttribute(
         'href',
         'https://jimeng.jianying.com/ai-tool/ai-canvas/' + ref.target,
       )
-      await expect(popup.getByRole('button', { name: '用即梦版本更新 Plein' })).toBeEnabled()
+      await expect(popup.getByRole('button', { name: '用线上版本更新 Plein' })).toBeEnabled()
       expect(await popup.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
       await target.fill('other')
       await expect(remoteLink).toHaveCount(0)
-      await expect(popup.getByRole('button', { name: '用即梦版本更新 Plein' })).toHaveCount(0)
+      await expect(popup.getByRole('button', { name: '用线上版本更新 Plein' })).toHaveCount(0)
       await page.keyboard.press('Escape')
       await expect(popup).toHaveCount(0)
     }
-    expect(previews).toBe(2)
+    expect(previews).toBe(3)
     expect(writes).toBe(0)
   },
 )
@@ -203,17 +203,17 @@ test(
         },
       })
     })
-    const open = page.getByRole('button', { name: '即梦同步' })
-    const dialog = page.getByRole('dialog', { name: '即梦画布同步' })
-    const project = dialog.getByLabel('即梦项目链接或 ID')
+    const open = page.getByRole('button', { name: '线上画布同步' })
+    const dialog = page.getByRole('dialog', { name: '线上画布同步' })
+    const project = dialog.getByLabel('线上项目链接或 ID')
     await open.click()
-    await dialog.getByRole('combobox', { name: '创作平台' }).click()
-    await page.getByRole('option', { name: '即梦短剧' }).click()
+    await dialog.getByRole('combobox', { name: '同步渠道' }).click()
+    await page.getByRole('option', { name: '即梦短剧画布' }).click()
     await project.fill('1000')
     await dialog.getByRole('button', { name: '读取差异' }).click()
     const nav = dialog.getByRole('navigation', { name: '同步节点' })
     await expect(nav.getByRole('button')).toHaveCount(3)
-    const remoteLink = dialog.getByRole('link', { name: '打开即梦画布' })
+    const remoteLink = dialog.getByRole('link', { name: '打开线上画布' })
     await expect(remoteLink).toHaveAttribute(
       'href',
       'https://jimeng.jianying.com/novel/detail/canvas?projectId=1000',
@@ -227,7 +227,7 @@ test(
     await page.getByRole('option', { name: /双方均有修改/ }).click()
     await expect(nav.getByRole('button')).toHaveCount(1)
     await expect(nav.getByRole('button', { name: /开场分镜/ })).toBeVisible()
-    await expect(dialog.getByRole('region', { name: '即梦', exact: true })).toContainText(
+    await expect(dialog.getByRole('region', { name: '线上', exact: true })).toContainText(
       '昼间进站',
     )
     await dialog.getByRole('button', { name: '定位到画布' }).click()
@@ -242,7 +242,7 @@ test(
     await page.reload()
     await waitEngine(page)
     await open.click()
-    await expect(dialog.getByRole('combobox', { name: '创作平台' })).toHaveText('即梦短剧')
+    await expect(dialog.getByRole('combobox', { name: '同步渠道' })).toHaveText('即梦短剧画布')
     await expect(project).toHaveValue(ref.target)
     await expect(dialog.getByRole('button', { name: '读取差异' })).toBeEnabled()
     await expect(nav).toHaveCount(0)
@@ -296,15 +296,15 @@ test(
       return route.fulfill({ json: [] })
     })
     await newProject(page)
-    await page.getByRole('button', { name: '即梦同步' }).click()
-    const dialog = page.getByRole('dialog', { name: '即梦画布同步' })
-    await dialog.getByLabel('即梦项目链接或 ID').fill(ref.target)
+    await page.getByRole('button', { name: '线上画布同步' }).click()
+    const dialog = page.getByRole('dialog', { name: '线上画布同步' })
+    await dialog.getByLabel('线上项目链接或 ID').fill(ref.target)
     await dialog.getByRole('button', { name: '读取差异' }).click()
     await dialog.getByRole('button', { name: '导出 Plein 素材' }).click()
     await dialog.getByRole('combobox', { name: 'Plein 素材' }).click()
     await page.getByRole('option', { name: /封面定稿/ }).click()
-    await dialog.getByRole('button', { name: '保存到即梦画布' }).click()
-    await expect(dialog.getByRole('status')).toHaveText('素材已保存到即梦节点 node_cover')
+    await dialog.getByRole('button', { name: '保存到线上画布' }).click()
+    await expect(dialog.getByRole('status')).toHaveText('素材已保存到线上节点 node_cover')
     await expect(dialog.getByRole('region', { name: '节点差异' })).toContainText('封面定稿')
     expect(published).toEqual({ ...ref, localAssetId })
   },
@@ -339,15 +339,15 @@ test('生成图片后直接上传到指定短剧空间，保留项目选片', as
     image.id,
   )
   expect(localAssetId).toMatch(/^[a-f0-9]{64}$/)
-  await generator.getByRole('button', { name: '上传到即梦' }).click()
+  await generator.getByRole('button', { name: '上传到线上画布' }).click()
   const choose = async (name: string, value: string) => {
     await page.getByRole('combobox', { name }).click()
     await page.getByRole('option', { name: value }).click()
   }
-  await choose('即梦平台', '即梦短剧')
+  await choose('同步渠道', '即梦短剧画布')
   await choose('短剧空间', '个人空间')
   await choose('目标项目', '第一集')
   await page.getByRole('button', { name: '上传到短剧空间' }).click()
-  await expect(generator.getByRole('button', { name: /上传到即梦短剧空间/ })).toBeEnabled()
+  await expect(generator.getByRole('button', { name: /上传到即梦短剧画布/ })).toBeEnabled()
   expect(writes).toEqual([{ provider: 'jimeng-novel', target, localAssetId }])
 })

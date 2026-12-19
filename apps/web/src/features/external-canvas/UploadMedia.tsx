@@ -1,4 +1,6 @@
 import {
+  canvasChannels,
+  uploadChannels,
   externalMediaPath,
   type ExternalMediaReceipt,
   type ExternalPlatform,
@@ -10,6 +12,7 @@ import { api } from '../../api/client'
 import { json, request } from '../../api/http'
 import { useCanvas } from '../../stores/canvas'
 import { useSession } from '../../stores/session'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { AnimatePresence } from '../../ui/motion'
@@ -22,7 +25,7 @@ type Props = { assetId: string; name: string; className: string }
 export function UploadMedia(props: Props) {
   const enabled = useSession((s) => s.info?.externalCanvas === true)
   const canvasId = useCanvas((s) => s.canvasId)
-  if (!enabled || !canvasId) return null
+  if (!enabled || !canvasId || !uploadChannels.length) return null
   return <UploadSession key={canvasId + ':' + props.assetId} {...props} canvasId={canvasId} />
 }
 
@@ -47,11 +50,11 @@ function UploadSession({ canvasId, assetId, name, className }: Props & { canvasI
       setOpen(false)
       const text =
         receipt.scope === 'space'
-          ? `短剧空间 ${receipt.teamId} · ${receipt.assetId}`
-          : `全能画布「${title}」 · ${receipt.resourceId}`
+          ? `${canvasChannels[provider].spaceLabel} ${receipt.teamId} · ${receipt.assetId}`
+          : `${canvasChannels[provider].label}「${title}」 · ${receipt.resourceId}`
       useCanvas.getState().notify(`素材已上传到${text}`)
     } catch (err) {
-      const message = err instanceof Error ? err.message : '上传失败，请核对即梦项目'
+      const message = err instanceof Error ? err.message : '上传失败，请核对线上项目'
       setError(message)
       if (!open) useCanvas.getState().notify(message)
     } finally {
@@ -59,8 +62,8 @@ function UploadSession({ canvasId, assetId, name, className }: Props & { canvasI
     }
   }
   const label = last
-    ? `上传到即梦${last.provider === 'jimeng-novel' ? '短剧空间' : '全能画布'} · ${last.title}（${last.target}）`
-    : '上传到即梦'
+    ? `上传到${canvasChannels[last.provider].label} · ${last.title}（${last.target}）`
+    : '上传到线上画布'
   return (
     <>
       <button
@@ -78,8 +81,8 @@ function UploadSession({ canvasId, assetId, name, className }: Props & { canvasI
           type="button"
           className={className}
           disabled={busy}
-          aria-label="更换即梦上传目标"
-          title="更换即梦上传目标"
+          aria-label="更换线上上传目标"
+          title="更换线上上传目标"
           onClick={() => {
             setError('')
             setOpen(true)
@@ -125,22 +128,25 @@ function UploadPicker({
   onClose(): void
   onSend(destination: Destination): void
 }) {
-  const [provider, setProvider] = useState<ExternalPlatform>(last?.provider ?? 'jimeng-canvas')
+  const [provider, setProvider] = useState<ExternalPlatform>(
+    last?.provider ?? uploadChannels[0]!.value,
+  )
   const [space, setSpace] = useState(
-    last?.provider === 'jimeng-novel' ? (last.target.split('/')[0] ?? '') : '',
+    last && canvasChannels[last.provider].spaceLabel ? (last.target.split('/')[0] ?? '') : '',
   )
   const [target, setTarget] = useState(last?.target ?? '')
-  const novel = provider === 'jimeng-novel'
+  const channel = canvasChannels[provider]
+  const hasSpaces = !!channel.spaceLabel
   const spaces = useQuery({
     queryKey: ['external-upload-spaces', canvasId, provider],
-    enabled: novel,
+    enabled: hasSpaces,
     retry: false,
     queryFn: ({ signal }) => api.externalCanvasSpaces(canvasId, provider, signal),
   })
-  const team = novel ? spaces.data?.find((s) => s.id === space) : undefined
+  const team = hasSpaces ? spaces.data?.find((s) => s.id === space) : undefined
   const projects = useQuery({
     queryKey: ['external-upload-projects', canvasId, provider, team?.id],
-    enabled: !novel || !!team,
+    enabled: !hasSpaces || !!team,
     retry: false,
     queryFn: ({ signal }) =>
       api.externalCanvasProjects(canvasId, { provider, space: team?.id }, signal),
@@ -157,39 +163,36 @@ function UploadPicker({
   })
   const previous = receipts.data?.find((r) => r.provider === provider && r.target === target)
   const project = projects.data?.find((p) => p.id === target)
-  const query = novel && !team ? spaces : projects
+  const query = hasSpaces && !team ? spaces : projects
   return (
     <Modal
-      label="上传到即梦"
+      label="上传到线上画布"
       size="sm"
       isolateKeys
       onClose={() => {
         if (!busy) onClose()
       }}
     >
-      <ModalHeader title="上传到即梦" meta={name} onClose={onClose} closeDisabled={busy} />
+      <ModalHeader title="上传到线上画布" meta={name} onClose={onClose} closeDisabled={busy} />
       <div className="flex flex-col gap-3 p-4">
         <Select
-          aria-label="即梦平台"
+          aria-label="同步渠道"
           disabled={busy}
           value={provider}
-          options={[
-            { value: 'jimeng-canvas', label: '即梦全能画布' },
-            { value: 'jimeng-novel', label: '即梦短剧' },
-          ]}
+          options={uploadChannels}
           onChange={(v) => {
             setProvider(v as ExternalPlatform)
             setTarget('')
             setSpace('')
           }}
         />
-        {novel && (
+        {channel.spaceLabel && (
           <Select
-            aria-label="短剧空间"
+            aria-label={channel.spaceLabel}
             disabled={busy || !spaces.data}
             value={space}
             options={[
-              { value: '', label: '选择短剧空间' },
+              { value: '', label: '选择' + channel.spaceLabel },
               ...(spaces.data ?? []).map((s) => ({ value: s.id, label: s.title || s.id })),
             ]}
             onChange={(v) => {
@@ -203,13 +206,13 @@ function UploadPicker({
           disabled={busy || !projects.data}
           value={target}
           options={[
-            { value: '', label: '选择即梦项目' },
+            { value: '', label: '选择线上项目' },
             ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.title || p.id })),
           ]}
           onChange={setTarget}
         />
-        {query.isLoading && <p role="status">正在读取即梦…</p>}
-        {query.data?.length === 0 && <p>没有可选{novel && !team ? '空间' : '项目'}</p>}
+        {query.isLoading && <p role="status">正在读取线上项目…</p>}
+        {query.data?.length === 0 && <p>没有可选{hasSpaces && !team ? '空间' : '项目'}</p>}
         {query.error && (
           <>
             <p role="alert">{query.error.message}</p>
@@ -219,14 +222,14 @@ function UploadPicker({
               provider={provider}
               onReady={() => void query.refetch()}
             />
-            <button type="button" className="ui-btn ui-btn-sm" onClick={() => void query.refetch()}>
+            <Button size="sm" onClick={() => void query.refetch()}>
               重新读取
-            </button>
+            </Button>
           </>
         )}
         <p className="text-xs text-ink-muted break-all">
           {project && project.id + ' · '}
-          {novel
+          {channel.upload === 'space'
             ? '仅上传到项目所属空间，不会添加到项目节点或替换选片。'
             : '仅保存为项目资源，不会新建画布节点。'}
           上传成功后，本画布可一键传到同一目标。
@@ -237,9 +240,8 @@ function UploadPicker({
           </p>
         )}
         {error && <p role="alert">{error}</p>}
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary"
+        <Button
+          variant="primary"
           disabled={busy || !project || !!query.error}
           onClick={() =>
             project &&
@@ -250,8 +252,12 @@ function UploadPicker({
             })
           }
         >
-          {busy ? '正在上传…' : novel ? '上传到短剧空间' : '上传到项目素材库'}
-        </button>
+          {busy
+            ? '正在上传…'
+            : channel.upload === 'space'
+              ? '上传到' + channel.spaceLabel
+              : '上传到项目素材库'}
+        </Button>
       </div>
     </Modal>
   )

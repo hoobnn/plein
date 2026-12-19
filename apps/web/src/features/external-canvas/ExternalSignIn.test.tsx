@@ -43,10 +43,10 @@ it.each<ExternalPlatform>(['jimeng-canvas', 'jimeng-novel'])(
     })
     const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
     if (provider === 'jimeng-novel') {
-      await user.click(screen.getByRole('combobox', { name: '创作平台' }))
-      await user.click(await screen.findByRole('option', { name: '即梦短剧' }))
+      await user.click(screen.getByRole('combobox', { name: '同步渠道' }))
+      await user.click(await screen.findByRole('option', { name: '即梦短剧画布' }))
     }
-    await user.click(screen.getByRole('button', { name: '我的即梦项目' }))
+    await user.click(screen.getByRole('button', { name: '我的线上项目' }))
     await user.click(await screen.findByRole('button', { name: '连接即梦账号' }))
     const link = await screen.findByRole('link', { name: '打开即梦授权页' })
     expect(link.getAttribute('href')).toBe(authorizationUrl)
@@ -54,7 +54,7 @@ it.each<ExternalPlatform>(['jimeng-canvas', 'jimeng-novel'])(
     await user.click(screen.getByRole('button', { name: '已授权，重新读取' }))
     expect(await screen.findByText(/即梦尚未确认授权/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: '已授权，重新读取' }))
-    expect(await screen.findByRole('combobox', { name: '我的即梦项目' })).toBeTruthy()
+    expect(await screen.findByRole('combobox', { name: '我的线上项目' })).toBeTruthy()
     expect(listings).toBe(2)
     expect(bodies).toEqual([{ provider }, { provider }, { provider }])
   },
@@ -83,15 +83,15 @@ it('过期链接需重新获取；核对期间切换平台会丢弃旧回执', a
     }
   })
   const { user } = renderApp(<ExternalCanvasDialog canvasId={canvasId} onClose={() => {}} />)
-  await user.click(screen.getByRole('button', { name: '我的即梦项目' }))
+  await user.click(screen.getByRole('button', { name: '我的线上项目' }))
   await user.click(await screen.findByRole('button', { name: '连接即梦账号' }))
   expect(await screen.findByText(/授权链接已过期/)).toBeTruthy()
   expect(screen.queryByRole('link', { name: '打开即梦授权页' })).toBeNull()
   await user.click(screen.getByRole('button', { name: '重新获取授权链接' }))
   await user.click(await screen.findByRole('button', { name: '已授权，重新读取' }))
   await waitFor(() => expect(finishSignal).toBeDefined())
-  await user.click(screen.getByRole('combobox', { name: '创作平台' }))
-  await user.click(screen.getByRole('option', { name: '即梦短剧' }))
+  await user.click(screen.getByRole('combobox', { name: '同步渠道' }))
+  await user.click(screen.getByRole('option', { name: '即梦短剧画布' }))
   await waitFor(() => expect(finishSignal?.aborted).toBe(true))
   await act(async () => {
     deliver(Response.json({ status: 'authenticated' }))
