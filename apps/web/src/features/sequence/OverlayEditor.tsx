@@ -1,6 +1,8 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { SequenceOverlay } from '@plein/nodes'
 import { useEffect, useState } from 'react'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Select } from '../../ui/Select'
 
 export interface OverlayOption {
@@ -66,9 +68,8 @@ export function OverlayEditor({
         把透明 WebM
         或视频连入「叠加」端口；叠加轨静音，后面的图层盖在前面。时间可绑定镜头，镜头重排时随它移动。
       </p>
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary"
+      <Button
+        variant="secondary"
         disabled={!sources.length || duration <= 0}
         onClick={() => {
           const item = SequenceOverlay.parse({
@@ -83,7 +84,7 @@ export function OverlayEditor({
         }}
       >
         新增叠加
-      </button>
+      </Button>
       {!sources.length && (
         <p role="status" className="ui-help">
           先把视频连到序列的「叠加」端口。
@@ -168,25 +169,22 @@ export function OverlayEditor({
             显示此叠加图层
           </label>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary"
+            <Button
+              variant="secondary"
               onClick={() => move(-1)}
               disabled={overlays[0]?.id === current.id}
             >
               下移一层
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary"
+            </Button>
+            <Button
+              variant="secondary"
               onClick={() => move(1)}
               disabled={overlays.at(-1)?.id === current.id}
             >
               上移一层
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-quiet"
+            </Button>
+            <Button
+              variant="quiet"
               onClick={() => {
                 onBoundary()
                 onChange((latest) => latest.filter((item) => item.id !== current.id))
@@ -194,7 +192,7 @@ export function OverlayEditor({
               }}
             >
               删除叠加
-            </button>
+            </Button>
           </div>
         </>
       )}
@@ -227,9 +225,8 @@ function NumberField({
   return (
     <label className="ui-field">
       <span className="ui-label">{label}</span>
-      <input
+      <Input
         type="number"
-        className="ui-input"
         aria-label={label}
         aria-invalid={invalid || undefined}
         min={min}

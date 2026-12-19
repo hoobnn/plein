@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { saveCardToLibrary } from '../library/canvas'
 import { useCanvas } from '../../stores/canvas'
 import { useLibrary } from '../library/store'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 
 /** 资产卡的「存入资产库」：卡片记着条目时是「更新资产库」，另附一个打开资产库查看的入口 */
@@ -65,9 +66,8 @@ export function LibrarySave({ engine, el }: { engine: Engine; el: CanvasElement 
   }
 
   return (
-    <div className="flex flex-none items-center gap-0.5">
-      <button
-        type="button"
+    <div className="flex flex-none items-center gap-tight">
+      <Button
         disabled={busy || engine.doc.readOnly}
         aria-busy={busy}
         onClick={() => void save()}
@@ -76,20 +76,22 @@ export function LibrarySave({ engine, el }: { engine: Engine; el: CanvasElement 
             ? '把卡片当前的名字、设定和参考图更新到资产库'
             : '把这张卡片固化到资产库，跨画布、跨项目复用'
         }
-        className="ui-btn ui-btn-quiet ui-btn-sm"
+        variant="quiet"
+        size="sm"
       >
         <Icon name="library" size={14} />
         {busy ? '保存中…' : linked ? '更新资产库' : '存入资产库'}
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
         aria-label={`打开资产库的${kind.title}`}
         title={`打开资产库的${kind.title}`}
         onClick={() => useLibrary.getState().show(kind.id)}
-        className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+        variant="quiet"
+        size="sm"
+        iconOnly
       >
         <Icon name="chevronRight" size={14} />
-      </button>
+      </Button>
     </div>
   )
 }

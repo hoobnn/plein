@@ -2,6 +2,8 @@ import { composingKey } from '@plein/canvas-core/keyboard'
 import { Dialog } from '@base-ui/react/dialog'
 import { m } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Button } from './Button'
+import { Input } from './Input'
 import type { DialogRequest } from './Dialog'
 import {
   AnimatePresence,
@@ -159,16 +161,16 @@ export function DialogView({
             <div className="flex flex-col gap-2">
               <h2 className="text-base leading-none font-medium break-words">{options.title}</h2>
               {options.message && (
-                <p className="ui-note break-words whitespace-pre-line text-ink-muted">
+                <p className="ui-note ui-scrollbar max-h-60 overflow-y-auto break-words whitespace-pre-line text-ink-muted select-text">
                   {options.message}
                 </p>
               )}
             </div>
             {req.kind === 'prompt' && (
-              <input
+              <Input
                 ref={inputRef}
                 aria-label={req.options.placeholder ?? options.title}
-                className="ui-input w-full"
+                className="w-full"
                 value={text}
                 placeholder={req.options.placeholder}
                 maxLength={req.options.maxLength}
@@ -187,33 +189,27 @@ export function DialogView({
               </p>
             )}
             <div className="flex shrink-0 flex-wrap justify-end gap-2">
-              <button
-                ref={cancelRef}
-                type="button"
-                className="ui-btn ui-btn-secondary"
-                onClick={() => finish(null)}
-              >
+              <Button ref={cancelRef} variant="secondary" onClick={() => finish(null)}>
                 {busy ? '关闭' : (options.cancelLabel ?? '取消')}
-              </button>
+              </Button>
               {req.kind === 'confirm' && req.options.alternateLabel && (
-                <button
+                <Button
                   ref={alternateRef}
-                  type="button"
                   disabled={busy}
-                  className="ui-btn ui-btn-secondary"
+                  variant="secondary"
                   onClick={() => finish('alternate')}
                 >
                   {req.options.alternateLabel}
-                </button>
+                </Button>
               )}
-              <button
+              <Button
                 ref={confirmRef}
                 type="submit"
                 disabled={!canConfirm || busy}
-                className={`ui-btn ${danger ? 'ui-btn-danger-solid' : 'ui-btn-primary'}`}
+                variant={danger ? 'destructive' : 'primary'}
               >
                 {busy ? `${options.confirmLabel ?? '提交'}中…` : (options.confirmLabel ?? '确定')}
-              </button>
+              </Button>
             </div>
           </Dialog.Popup>
         </Dialog.Viewport>

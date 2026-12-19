@@ -22,6 +22,7 @@ import { elementFor } from '../../canvas/import'
 import { placeElement } from '../../canvas/nodes'
 import { navigate } from '../../router'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { EmptyState } from '../../ui/EmptyState'
 import { bytes, fullTime } from '../../ui/format'
 import { Icon } from '../../ui/icons'
@@ -270,15 +271,14 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
     <>
       <Modal label="素材" onClose={close} isolateKeys size="lg" tall>
         <ModalHeader title="素材" onClose={close}>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
+          <Button
+            variant="secondary"
             onClick={() => setRefresh((n) => n + 1)}
             disabled={busy || searching || queryTooLong}
           >
             <Icon name="retry" />
             刷新
-          </button>
+          </Button>
         </ModalHeader>
         <div className="flex flex-wrap gap-2 border-b border-line px-5 py-3">
           <label className="home-search flex-1">
@@ -346,9 +346,10 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
         {error && !queryTooLong && (
           <div role="alert" className="px-5 py-3 text-sm text-danger">
             {error}
-            <button
-              type="button"
-              className="ui-btn ui-btn-sm ui-btn-quiet ml-2"
+            <Button
+              variant="quiet"
+              size="sm"
+              className="ml-2"
               disabled={busy || searching}
               onClick={() => {
                 if (failedMore === 'retry') void more()
@@ -356,7 +357,7 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
               }}
             >
               {failedMore === 'restart' ? '重新读取素材' : '重试'}
-            </button>
+            </Button>
           </div>
         )}
         <div className="flex min-h-0 flex-1">
@@ -425,22 +426,22 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
               </div>
             )}
             {page.nextCursor && !searching && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary mx-auto mt-5"
+              <Button
+                variant="secondary"
+                className="mx-auto mt-5"
                 onClick={() => void more()}
                 disabled={busy}
               >
                 {busy ? '读取中…' : '加载更多素材'}
-              </button>
+              </Button>
             )}
           </div>
           {detail && (
             <div className="ui-scrollbar w-full min-w-0 flex-none overflow-y-auto border-line p-4 compact:w-80 compact:border-l">
-              <button
+              <Button
                 ref={backButton}
-                type="button"
-                className="ui-btn ui-btn-secondary mb-3 compact:hidden"
+                variant="secondary"
+                className="mb-3 compact:hidden"
                 onClick={() => {
                   returnTo.current = detail.id
                   setSelected(null)
@@ -448,7 +449,7 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
               >
                 <Icon name="chevronLeft" />
                 返回素材列表
-              </button>
+              </Button>
               <MediaDetail
                 key={detail.id}
                 asset={detail}
@@ -594,16 +595,15 @@ function MediaDetail({
         <br />
         {fullTime(asset.createdAt)}
       </p>
-      <button
-        type="button"
-        className="ui-btn ui-btn-primary"
+      <Button
+        variant="primary"
         disabled={!!placeDisabledReason}
         title={placeDisabledReason}
         aria-describedby={placeDisabledReason ? placeReasonId : undefined}
         onClick={onPlace}
       >
         放入当前画布
-      </button>
+      </Button>
       {placeDisabledReason && (
         <p id={placeReasonId} role="status" className="text-xs text-ink-subtle">
           {placeDisabledReason}
@@ -630,9 +630,9 @@ function MediaDetail({
               ]}
             />
           )}
-          <button type="button" className="ui-btn ui-btn-secondary" onClick={save}>
+          <Button variant="secondary" onClick={save}>
             存入资产库
-          </button>
+          </Button>
         </div>
       )}
       <section className="flex flex-col gap-2">
@@ -672,13 +672,9 @@ function MediaDetail({
                   <span className="mt-1 flex items-center gap-2 text-ink-subtle">
                     {source.adopted && <span>采用中</span>}
                     {source.locatable ? (
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-xs ui-btn-quiet"
-                        onClick={() => locate(source)}
-                      >
+                      <Button variant="quiet" size="xs" onClick={() => locate(source)}>
                         定位来源
-                      </button>
+                      </Button>
                     ) : (
                       <span>
                         {source.type === 'job'
@@ -697,27 +693,27 @@ function MediaDetail({
           <p className="text-xs text-ink-subtle">未关联到现存项目，文件仍可复用。</p>
         ) : null}
         {cursor && (
-          <button
-            type="button"
+          <Button
             aria-label="更多来源"
-            className="ui-btn ui-btn-sm ui-btn-secondary"
+            variant="secondary"
+            size="sm"
             disabled={busy}
             onClick={() => void load(cursor ?? undefined)}
           >
             {busy ? '读取中…' : '更多来源'}
-          </button>
+          </Button>
         )}
         {error && (
           <div role="alert" className="flex flex-col items-start gap-2 text-xs text-danger">
             <p>{error}</p>
-            <button
-              type="button"
-              className="ui-btn ui-btn-sm ui-btn-secondary"
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={busy}
               onClick={() => void load(retryCursor)}
             >
               {restart ? '重新读取来源' : '重试来源'}
-            </button>
+            </Button>
           </div>
         )}
       </section>
@@ -732,23 +728,21 @@ function MediaPreview({ asset, onClose }: { asset: MediaLibraryItem; onClose(): 
       <ModalHeader title={asset.name} onClose={onClose}>
         {asset.kind === 'image' && (
           <>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary"
+            <Button
+              variant="secondary"
               aria-label="缩小"
               onClick={() => setScale((s) => Math.max(0.5, s - 0.25))}
             >
               −
-            </button>
+            </Button>
             <span className="text-xs tabular-nums">{Math.round(scale * 100)}%</span>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary"
+            <Button
+              variant="secondary"
               aria-label="放大"
               onClick={() => setScale((s) => Math.min(8, s + 0.25))}
             >
               +
-            </button>
+            </Button>
           </>
         )}
       </ModalHeader>
@@ -869,9 +863,9 @@ function MediaFailure({
       <Icon name={icon} size={24} />
       <span>{label}</span>
       {onRetry && (
-        <button type="button" className="ui-btn ui-btn-sm ui-btn-secondary" onClick={onRetry}>
+        <Button variant="secondary" size="sm" onClick={onRetry}>
           重试加载
-        </button>
+        </Button>
       )}
     </span>
   )

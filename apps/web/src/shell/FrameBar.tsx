@@ -9,6 +9,7 @@ import { useCanvas } from '../stores/canvas'
 import { useCatalog } from '../stores/catalog'
 import { useGroupRuns } from '../features/runs/groupRuns'
 import { groupCancelRequestKey, useCancelRequests } from '../features/runs/cancelRequests'
+import { Button } from '../ui/Button'
 import { Icon } from '../ui/icons'
 import { withShortcut } from '../ui/keys'
 import { Popover } from '../ui/Popover'
@@ -77,7 +78,6 @@ function FrameBarHost({ engine, remote }: { engine: Engine; remote: boolean }) {
 
   const isGroup = !!shotGroupOf(el)
   const canGroup = isGroup || hasShots(engine, el.id)
-  const btn = 'ui-bar-btn'
   return (
     <div
       role="toolbar"
@@ -86,18 +86,16 @@ function FrameBarHost({ engine, remote }: { engine: Engine; remote: boolean }) {
       style={style}
       className="ui-bar ui-bar-sm pointer-events-auto fixed z-20 w-max"
     >
-      <button
-        type="button"
-        className={btn}
+      <Button
+        variant="toolbar"
         title="修改名称并同步引用（F2）"
         onClick={() => void requestElementRename(engine, el.id)}
       >
         <Icon name="pencil" size={14} />
         重命名
-      </button>
-      <button
-        type="button"
-        className={btn}
+      </Button>
+      <Button
+        variant="toolbar"
         aria-expanded={!!palette}
         onClick={(e) => setPalette(palette ? null : e.currentTarget)}
       >
@@ -107,19 +105,17 @@ function FrameBarHost({ engine, remote }: { engine: Engine; remote: boolean }) {
           aria-hidden="true"
         />
         颜色
-      </button>
-      <button
-        type="button"
-        className={btn}
+      </Button>
+      <Button
+        variant="toolbar"
         title={`${withShortcut('解组', 'mod+shift+g')}：保留里面的元素，去掉分组框`}
         onClick={() => engine.ungroupSelection()}
       >
         <Icon name="ungroup" size={14} />
         解组
-      </button>
-      <button
-        type="button"
-        className={btn}
+      </Button>
+      <Button
+        variant="toolbar"
         aria-expanded={!!shotsAt}
         aria-pressed={isGroup}
         disabled={!canGroup}
@@ -136,7 +132,7 @@ function FrameBarHost({ engine, remote }: { engine: Engine; remote: boolean }) {
       >
         <Icon name="shotGroup" size={14} />
         分镜组
-      </button>
+      </Button>
       {remote && <div className="ui-bar-sep" />}
       {remote && (
         <>
@@ -152,9 +148,8 @@ function FrameBarHost({ engine, remote }: { engine: Engine; remote: boolean }) {
             全部重跑
           </label>
           {busy ? (
-            <button
-              type="button"
-              className={btn}
+            <Button
+              variant="toolbar"
               aria-label="停止运行"
               aria-busy={canceling}
               disabled={!group || canceling}
@@ -165,23 +160,22 @@ function FrameBarHost({ engine, remote }: { engine: Engine; remote: boolean }) {
               <span role={canceling ? 'status' : undefined}>
                 {canceling ? '正在停止整组…' : '停止运行'}
               </span>
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
-              className={btn}
+            <Button
+              variant="toolbar"
               disabled={!count}
               title={count ? undefined : '组内没有要生成的节点'}
               onClick={() => void runFrame(el.id, name, { video, force })}
             >
               <Icon name="play" size={12} />
               {`运行整组${count ? `（${count}）` : ''}`}
-            </button>
+            </Button>
           )}
-          <button type="button" className={btn} onClick={() => void save()}>
+          <Button variant="toolbar" onClick={() => void save()}>
             <Icon name="layers" size={14} />
             存为模板
-          </button>
+          </Button>
         </>
       )}
       <AnimatePresence>
@@ -194,7 +188,7 @@ function FrameBarHost({ engine, remote }: { engine: Engine; remote: boolean }) {
       <AnimatePresence>
         {palette && (
           <Popover anchor={palette} onClose={() => setPalette(null)} label="分组框颜色" width={196}>
-            <div className="grid grid-cols-5 gap-1.5 p-2">
+            <div className="grid grid-cols-5 gap-tight p-2">
               {COLORS.map((c) => (
                 <button
                   key={c.label}

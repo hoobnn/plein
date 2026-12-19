@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from 'react'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { useAgent } from './store'
 
@@ -40,13 +41,13 @@ export function AgentSelection({
       aria-label={canvasId ? '本轮画布目标' : '消息附带的画布目标'}
     >
       {(expanded ? targets : targets.slice(0, 6)).map((target) => (
-        <span key={target.id} className="ui-chip max-w-full gap-0.5 pr-0.5">
+        <span key={target.id} className="ui-chip max-w-full gap-tight pr-tight">
           <button
             type="button"
             title={target.id}
             aria-label={`${target.missing ? '已删除元素' : '定位元素'}：${target.name}`}
             disabled={target.missing}
-            className="min-w-0 truncate px-0.5 text-left"
+            className="min-w-0 truncate px-tight text-left"
             onClick={() => engine?.flyTo([target.id])}
           >
             {target.missing ? `已删除 · ${target.name}` : target.name}
@@ -65,13 +66,9 @@ export function AgentSelection({
         </span>
       ))}
       {targets.length > 6 && (
-        <button
-          type="button"
-          className="ui-btn ui-btn-xs ui-btn-quiet"
-          onClick={() => setExpanded(!expanded)}
-        >
+        <Button variant="quiet" size="xs" onClick={() => setExpanded(!expanded)}>
           {expanded ? '收起目标' : `另 ${targets.length - 6} 个元素`}
-        </button>
+        </Button>
       )}
     </div>
   )

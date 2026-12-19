@@ -23,6 +23,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { loadAssetMeta } from '../../stores/assetMeta'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
 import { sequenceSourceIdentity, sequenceTupleLabel } from './instanceModel'
@@ -85,9 +86,9 @@ export function AddFixedInstance({ engine, sequenceId, writable, onSelect }: Con
         disabled={!writable()}
         label="新增实例声音路线"
       />
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary ui-btn-xs"
+      <Button
+        variant="secondary"
+        size="xs"
         disabled={!source || !sound || !writable()}
         onClick={() => {
           if (!writable() || !sound) return
@@ -105,7 +106,7 @@ export function AddFixedInstance({ engine, sequenceId, writable, onSelect }: Con
         }}
       >
         添加独立实例
-      </button>
+      </Button>
       {error && <p role="alert">{error}</p>}
     </div>
   )
@@ -298,9 +299,9 @@ export function SequenceInstanceTools(props: Context & { row: ArrangedClip; inde
           镜头 {String(index + 1).padStart(2, '0')}
           {portLabel(row.port) && ` · ${portLabel(row.port)}`}
         </span>
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet ui-btn-xs"
+        <Button
+          variant="quiet"
+          size="xs"
           title="复制实例 ID、端口等原始信息，排查问题时使用"
           onClick={() =>
             void navigator.clipboard
@@ -309,7 +310,7 @@ export function SequenceInstanceTools(props: Context & { row: ArrangedClip; inde
           }
         >
           复制调试信息
-        </button>
+        </Button>
       </p>
       {row.segment ? (
         <>
@@ -340,54 +341,39 @@ export function SequenceInstanceTools(props: Context & { row: ArrangedClip; inde
       )}
       <div className="flex flex-wrap gap-2">
         {!row.segment && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-xs"
-            onClick={() => open('fix')}
-          >
+          <Button variant="secondary" size="xs" onClick={() => open('fix')}>
             选定候选并固定素材
-          </button>
+          </Button>
         )}
         {row.segment && (
           <>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-xs"
-              onClick={() => open('duplicate')}
-            >
+            <Button variant="secondary" size="xs" onClick={() => open('duplicate')}>
               复制独立实例
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-xs"
-              onClick={() => open('replace')}
-            >
+            </Button>
+            <Button variant="secondary" size="xs" onClick={() => open('replace')}>
               替换本实例固定素材
-            </button>
+            </Button>
           </>
         )}
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet ui-btn-xs"
-          onClick={() => open('remove')}
-        >
+        <Button variant="quiet" size="xs" onClick={() => open('remove')}>
           移除此实例
-        </button>
+        </Button>
       </div>
       {users.length > 0 && (
         <details>
           <summary>此固定段的全部使用者（{users.length}）</summary>
           {users.map((u) => (
-            <button
+            <Button
               key={`${u.sequenceId}:${u.id}`}
-              type="button"
-              className="ui-btn ui-btn-quiet ui-btn-xs block"
+              variant="quiet"
+              size="xs"
+              className="block"
               onClick={() => {
                 if (writable()) useCanvas.getState().openSequence(u.sequenceId, u.id)
               }}
             >
               {u.name} · {u.id}
-            </button>
+            </Button>
           ))}
         </details>
       )}
@@ -426,14 +412,9 @@ export function SequenceInstanceTools(props: Context & { row: ArrangedClip; inde
           onChange={setShotId}
         />
       </div>
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary ui-btn-xs"
-        disabled={!!boardId && !shotId}
-        onClick={map}
-      >
+      <Button variant="secondary" size="xs" disabled={!!boardId && !shotId} onClick={map}>
         保存本实例叙事绑定
-      </button>
+      </Button>
       <p>
         {raw.narrative
           ? `保存绑定：${raw.narrative.canvasId} / ${raw.narrative.boardId} / ${raw.narrative.shotId}${raw.narrative.historical ? '（历史，未绑定当前范围）' : ''}`
@@ -537,9 +518,8 @@ export function SequenceInstanceTools(props: Context & { row: ArrangedClip; inde
               </p>
             )}
             {error && <p role="alert">{error}</p>}
-            <button
-              type="button"
-              className="ui-btn ui-btn-primary"
+            <Button
+              variant="primary"
               disabled={
                 busy ||
                 !writable() ||
@@ -568,7 +548,7 @@ export function SequenceInstanceTools(props: Context & { row: ArrangedClip; inde
               }}
             >
               {busy ? '核对实际文件…' : '确认本次实例操作'}
-            </button>
+            </Button>
           </div>
         </Modal>
       )}
@@ -588,7 +568,7 @@ function SoundChoice({
   label: string
 }) {
   return (
-    <div className="flex flex-col gap-1.5 text-xs">
+    <div className="flex flex-col gap-tight text-xs">
       <span className="text-ink-muted">{label}</span>
       <Select
         className="ui-input"

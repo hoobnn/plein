@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../../api/client'
 import { mentionTargets, type NodeInfo } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { AnimatePresence } from '../../ui/motion'
@@ -136,27 +137,29 @@ export function PromptTools({
     <>
       <div className="flex items-center">
         {(node.capability === 'image.generate' || node.capability === 'video.generate') && (
-          <button
-            type="button"
+          <Button
             aria-label="优化提示词"
             title={!hasChat ? NO_CHAT : text.trim() ? '优化提示词：先查看建议再采用' : NO_TEXT}
             disabled={!hasChat || !text.trim()}
-            className="ui-btn ui-btn-lg ui-btn-quiet ui-icon-btn"
+            variant="quiet"
+            size="lg"
+            iconOnly
             onClick={() => void rewrite('optimize')}
           >
             <Icon name="wand" />
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
+        <Button
           aria-label="翻译提示词"
           title={!hasChat ? NO_CHAT : text.trim() ? '翻译提示词：先查看建议再采用' : NO_TEXT}
           disabled={!hasChat || !text.trim()}
-          className="ui-btn ui-btn-lg ui-btn-quiet ui-icon-btn"
+          variant="quiet"
+          size="lg"
+          iconOnly
           onClick={() => void rewrite('translate')}
         >
           <Icon name="languages" />
-        </button>
+        </Button>
       </div>
       <AnimatePresence>
         {draft && (
@@ -179,22 +182,13 @@ export function PromptTools({
                 />
               )}
               {!draft.busy && (
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-secondary"
-                  onClick={() => void rewrite(draft.mode)}
-                >
+                <Button variant="secondary" onClick={() => void rewrite(draft.mode)}>
                   重新生成建议
-                </button>
+                </Button>
               )}
-              <button
-                type="button"
-                className="ui-btn ui-btn-primary"
-                disabled={draft.busy || !draft.text.trim()}
-                onClick={adopt}
-              >
+              <Button variant="primary" disabled={draft.busy || !draft.text.trim()} onClick={adopt}>
                 采用建议
-              </button>
+              </Button>
             </ModalHeader>
             <div className="grid min-h-80 gap-4 overflow-auto p-5 compact:grid-cols-2">
               <label className="flex flex-col gap-2 text-sm">

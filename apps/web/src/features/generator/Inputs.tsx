@@ -37,6 +37,8 @@ import { selectedModel } from '../../canvas/modelParams'
 import { fieldsOf, upstreams, type NodeInfo, type Upstream } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Icon } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 import { AnimatePresence } from '../../ui/motion'
@@ -594,9 +596,9 @@ export function Inputs({
         <div className="plein-generator-input-tools flex flex-wrap items-center gap-2 pr-9">
           {hasAdds && (
             <>
-              <button
-                type="button"
-                className="ui-btn ui-btn-sm ui-btn-secondary"
+              <Button
+                variant="secondary"
+                size="sm"
                 aria-label="上传参考"
                 aria-expanded={!!addAnchor}
                 onClick={(e) => {
@@ -606,7 +608,7 @@ export function Inputs({
               >
                 <Icon name="plus" size={14} />
                 上传
-              </button>
+              </Button>
               <AnimatePresence>
                 {addAnchor && (
                   <Popover
@@ -617,27 +619,30 @@ export function Inputs({
                   >
                     <div className="flex flex-col items-stretch gap-1">
                       {media.map((port) => (
-                        <button
+                        <Button
                           key={`add-${port.id}`}
-                          type="button"
                           onClick={() => {
                             setAddAnchor(null)
                             pick(port)
                           }}
                           title={`上传${port.label}，也可以从画布上的对应素材拖线连入`}
-                          className={`ui-btn ui-btn-sm ui-btn-secondary ${port.required && !(ups.get(port.id) ?? []).length ? 'text-danger' : ''}`}
+                          size="sm"
+                          variant="secondary"
+                          className={
+                            port.required && !(ups.get(port.id) ?? []).length ? 'text-danger' : ''
+                          }
                         >
                           <Icon name="plus" size={14} />
                           {port.label}
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   </Popover>
                 )}
               </AnimatePresence>
-              <button
-                type="button"
-                className="ui-btn ui-btn-sm ui-btn-secondary"
+              <Button
+                variant="secondary"
+                size="sm"
                 aria-label="画布参考"
                 aria-expanded={!!canvasAnchor}
                 onClick={(e) => {
@@ -648,7 +653,7 @@ export function Inputs({
               >
                 <Icon name="board" size={14} />
                 画布参考
-              </button>
+              </Button>
               <AnimatePresence>
                 {canvasAnchor && (
                   <Popover
@@ -657,8 +662,8 @@ export function Inputs({
                     label="画布参考"
                     width={340}
                   >
-                    <input
-                      className="ui-input mb-2 w-full"
+                    <Input
+                      className="mb-2 w-full"
                       aria-label="搜索画布参考"
                       placeholder="搜索画布素材"
                       value={canvasQuery}
@@ -670,12 +675,12 @@ export function Inputs({
                       className="ui-scrollbar max-h-64 overflow-y-auto"
                     >
                       {candidates.map((c) => (
-                        <button
+                        <Button
                           key={`${c.sourceId}/${c.outputId}/${c.portId}`}
-                          type="button"
                           role="option"
                           aria-selected={false}
-                          className="ui-menu-item w-full"
+                          variant="menu"
+                          className="w-full"
                           onClick={() => {
                             if (
                               !media.find((p) => p.id === c.portId)?.multiple &&
@@ -709,7 +714,7 @@ export function Inputs({
                             <span className="block truncate">{c.sourceName}</span>
                             <span className="ui-menu-desc">{c.portLabel}</span>
                           </span>
-                        </button>
+                        </Button>
                       ))}
                       {!candidates.length && (
                         <p className="px-2 py-3 text-xs text-ink-subtle">没有匹配的可用素材</p>
@@ -739,7 +744,7 @@ export function Inputs({
             <div
               role="toolbar"
               aria-label="结果操作"
-              className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-0.5"
+              className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-tight"
             >
               {trailing}
             </div>
@@ -751,17 +756,17 @@ export function Inputs({
             <div
               role="status"
               data-testid="mode-mismatch"
-              className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-0.5 text-xs text-warning"
+              className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-tight text-xs text-warning"
             >
               <Icon name="warning" size={14} />
               <span className="min-w-0">
                 已连入 {idleConnected} 项参考素材，但「{VIDEO_MODE_LABELS.text}」模式不会送入模型
               </span>
               {modeSwitch.map((option) => (
-                <button
+                <Button
                   key={option.mode}
-                  type="button"
-                  className="ui-btn ui-btn-xs ui-btn-secondary"
+                  variant="secondary"
+                  size="xs"
                   onClick={() => {
                     engine.doc.undo.stopCapturing()
                     setParam(engine.doc, el.id, 'mode', option.mode)
@@ -769,7 +774,7 @@ export function Inputs({
                   }}
                 >
                   {option.label}
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -777,7 +782,7 @@ export function Inputs({
           className="plein-generator-references flex min-w-0 flex-col gap-1"
           aria-label="参考素材"
         >
-          <div className="flex items-baseline gap-2 px-0.5 text-2xs text-ink-subtle">
+          <div className="flex items-baseline gap-2 px-tight text-2xs text-ink-subtle">
             <span className="font-medium text-ink-muted">参考素材</span>
             <span>
               送入 {sentItems.length} 项{countsText ? `（${countsText}）` : ''}
@@ -796,7 +801,7 @@ export function Inputs({
               data-testid="submitted-references"
               aria-label="实际送入的参考素材"
               aria-busy={preparing}
-              className="ui-scrollbar flex items-start gap-2 overflow-x-auto pt-1 pb-0.5"
+              className="ui-scrollbar flex items-start gap-related overflow-x-auto py-tight empty:hidden"
             >
               {tiles}
               {/* 被 @ 了却一张图都没送：没有瓦片可点，留一个占位入口去选图 */}
@@ -816,9 +821,6 @@ export function Inputs({
                   </span>
                 </button>
               ))}
-              {!tiles.length && !textOnlyRoles.length && (
-                <p className="py-2 text-2xs text-ink-subtle">还没有送入模型的参考素材</p>
-              )}
             </div>
           </SortableContext>
         </section>
@@ -840,84 +842,90 @@ export function Inputs({
                     <span className="mx-1">·</span>
                     <span>{item.message}</span>
                     {item.elementId && engine.doc.has(item.elementId) && (
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-xs ui-btn-quiet ml-1"
+                      <Button
+                        variant="quiet"
+                        size="xs"
+                        className="ml-1"
                         onClick={() => locateElement(item.elementId!)}
                       >
                         定位到画布
-                      </button>
+                      </Button>
                     )}
                     {/* 连线来源的未送入项保留原有管理入口：预览、替换、排序、断开。 */}
                     {up && port && (
                       <>
-                        <button
-                          type="button"
-                          className="ui-btn ui-btn-xs ui-btn-quiet ml-1"
+                        <Button
+                          variant="quiet"
+                          size="xs"
+                          className="ml-1"
                           aria-label={`预览未送入参考「${item.name}」`}
                           title={`预览「${item.name}」`}
                           onClick={() => previewUpstream(up)}
                         >
                           <Icon name="image" size={12} />
                           预览
-                        </button>
-                        <button
-                          type="button"
-                          className="ui-btn ui-btn-xs ui-btn-quiet ml-1"
+                        </Button>
+                        <Button
+                          variant="quiet"
+                          size="xs"
+                          className="ml-1"
                           aria-label={`替换未送入参考「${item.name}」`}
                           title="从画布替换这条连线"
                           onClick={() => setReplacing({ port, edgeId: up.edgeId })}
                         >
                           <Icon name="retry" size={12} />
                           替换
-                        </button>
-                        <button
-                          type="button"
-                          className="ui-btn ui-btn-xs ui-btn-quiet ml-1"
+                        </Button>
+                        <Button
+                          variant="quiet"
+                          size="xs"
+                          className="ml-1"
                           aria-label={`上传替换未送入参考「${item.name}」`}
                           title="上传新素材替换这条连线"
                           onClick={() => pick(port, up.edgeId)}
                         >
                           <Icon name="upload" size={12} />
                           上传替换
-                        </button>
+                        </Button>
                         {port.multiple && order.length > 1 && (
                           <>
-                            <button
-                              type="button"
-                              className="ui-btn ui-btn-xs ui-btn-quiet"
+                            <Button
+                              variant="quiet"
+                              size="xs"
                               aria-label={`向前移动未送入参考「${item.name}」`}
                               disabled={at <= 0}
                               onClick={() => moveUpstream(port, up.edgeId, -1)}
                             >
                               ↑
-                            </button>
-                            <button
-                              type="button"
-                              className="ui-btn ui-btn-xs ui-btn-quiet"
+                            </Button>
+                            <Button
+                              variant="quiet"
+                              size="xs"
                               aria-label={`向后移动未送入参考「${item.name}」`}
                               disabled={at < 0 || at >= order.length - 1}
                               onClick={() => moveUpstream(port, up.edgeId, 1)}
                             >
                               ↓
-                            </button>
+                            </Button>
                           </>
                         )}
-                        <button
-                          type="button"
-                          className="ui-btn ui-btn-xs ui-btn-quiet ml-1 text-danger"
+                        <Button
+                          variant="quiet"
+                          size="xs"
+                          className="ml-1 text-danger"
                           aria-label={`断开未送入参考「${item.name}」`}
                           onClick={() => disconnect(up)}
                         >
                           <Icon name="x" size={12} />
                           断开
-                        </button>
+                        </Button>
                       </>
                     )}
                     {canRequire && item.elementId && (
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-xs ui-btn-quiet ml-1"
+                      <Button
+                        variant="quiet"
+                        size="xs"
+                        className="ml-1"
                         aria-pressed={requiredRefs.includes(item.elementId)}
                         title={
                           requiredRefs.includes(item.elementId)
@@ -928,7 +936,7 @@ export function Inputs({
                       >
                         <Icon name="star" size={12} />
                         {requiredRefs.includes(item.elementId) ? '必需' : '可选'}
-                      </button>
+                      </Button>
                     )}
                   </li>
                 )
@@ -997,17 +1005,13 @@ export function Inputs({
                 setReplacing(null)
               }}
             />
-            <button
-              type="button"
-              className="ui-btn ui-btn-quiet"
-              onClick={() => setReplacing(null)}
-            >
+            <Button variant="quiet" onClick={() => setReplacing(null)}>
               取消
-            </button>
+            </Button>
           </div>
         )}
         {texts.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-subtle">
+          <div className="flex flex-wrap items-center gap-tight text-xs text-ink-subtle">
             上游文本
             {texts.map((u) => (
               <TextChip
@@ -1157,7 +1161,7 @@ function ReferenceTile({
         transition,
         zIndex: isDragging ? 1 : undefined,
       }}
-      className={`group/tile relative flex flex-none flex-col items-start gap-0.5 text-xs text-ink-subtle ${
+      className={`group/tile relative flex flex-none flex-col items-start gap-tight text-xs text-ink-subtle ${
         group === 1 ? 'w-22' : 'w-12'
       }`}
     >
@@ -1189,7 +1193,7 @@ function ReferenceTile({
         <span
           data-token={item.token}
           data-role={item.role}
-          className="pointer-events-none absolute top-0.5 left-0.5 z-10 rounded bg-black/65 px-1 py-px text-xs font-medium whitespace-nowrap text-white tabular-nums"
+          className="pointer-events-none absolute top-0.5 left-0.5 z-10 rounded bg-black/65 px-1 py-0 text-xs font-medium whitespace-nowrap text-white tabular-nums"
         >
           {badge}
         </span>
@@ -1258,52 +1262,47 @@ function ReferenceTile({
             {origin && <p className="px-2 pb-1 text-2xs text-ink-subtle">来自：{origin}</p>}
             {draggable && onMove && (
               <>
-                <button
-                  type="button"
-                  className="ui-menu-item"
+                <Button
+                  variant="menu"
                   disabled={!canPrevious}
                   aria-label={`向前移动参考 ${index}`}
                   onClick={() => act(() => onMove(-1))}
                 >
                   <span aria-hidden="true">←</span>向前移动
-                </button>
-                <button
-                  type="button"
-                  className="ui-menu-item"
+                </Button>
+                <Button
+                  variant="menu"
                   disabled={!canNext}
                   aria-label={`向后移动参考 ${index}`}
                   onClick={() => act(() => onMove(1))}
                 >
                   <span aria-hidden="true">→</span>向后移动
-                </button>
+                </Button>
               </>
             )}
             {onReplace && (
-              <button
-                type="button"
-                className="ui-menu-item"
+              <Button
+                variant="menu"
                 aria-label={`替换参考 ${index}`}
                 onClick={() => act(onReplace)}
               >
                 <Icon name="retry" size={14} />
                 从画布替换
-              </button>
+              </Button>
             )}
             {onUpload && (
-              <button
-                type="button"
-                className="ui-menu-item"
+              <Button
+                variant="menu"
                 aria-label={`上传替换参考 ${index}`}
                 onClick={() => act(onUpload)}
               >
                 <Icon name="upload" size={14} />
                 上传替换
-              </button>
+              </Button>
             )}
             {onPickRole && role && (
-              <button
-                type="button"
-                className="ui-menu-item"
+              <Button
+                variant="menu"
                 onClick={() => {
                   const target = anchor
                   setAnchor(null)
@@ -1312,40 +1311,34 @@ function ReferenceTile({
               >
                 <Icon name="image" size={14} />
                 选择{role.name}的参考图…
-              </button>
+              </Button>
             )}
             {onToggleRequired && (
-              <button
-                type="button"
-                className="ui-menu-item"
+              <Button
+                variant="menu"
                 aria-label={required ? '取消必需参考' : '设为必需参考'}
                 onClick={() => act(onToggleRequired)}
               >
                 <Icon name="star" size={14} />
                 {required ? '取消必需参考' : '设为必需参考'}
-              </button>
+              </Button>
             )}
             {onLocate && (
-              <button
-                type="button"
-                className="ui-menu-item"
-                aria-label={`定位参考 ${index}`}
-                onClick={() => act(onLocate)}
-              >
+              <Button variant="menu" aria-label={`定位参考 ${index}`} onClick={() => act(onLocate)}>
                 <Icon name="locate" size={14} />
                 定位来源
-              </button>
+              </Button>
             )}
             {onRemove && (
-              <button
-                type="button"
-                className="ui-menu-item text-danger"
+              <Button
+                variant="menu"
+                className="text-danger"
                 aria-label={`断开「${name}」`}
                 onClick={() => act(onRemove)}
               >
                 <Icon name="x" size={14} />
                 断开参考
-              </button>
+              </Button>
             )}
           </Popover>
         )}
@@ -1368,7 +1361,7 @@ function TextChip({
   const name = up.source.name ?? '上游'
   const text = v?.type === 'text' ? v.text.trim().slice(0, 20) || '（空）' : `${name}（未生成）`
   return (
-    <span className="ui-chip group max-w-56 pr-0.5">
+    <span className="ui-chip group max-w-56 pr-tight">
       <button
         type="button"
         onClick={onLocate}

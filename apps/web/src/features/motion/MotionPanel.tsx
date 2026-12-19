@@ -36,6 +36,7 @@ import { useEngineVersion } from '../../canvas/hooks'
 import { upstreams } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { useOverlayClosing } from '../../ui/motion'
@@ -96,9 +97,8 @@ export function MotionPanel(props: NodeEditorPanelProps) {
         <ModalHeader title="动态合成参数需要修复" onClose={onClose} />
         <div className="flex flex-col gap-4 p-5">
           <p>{errorText(parsed.error)}</p>
-          <button
-            type="button"
-            className="ui-btn self-start"
+          <Button
+            className="self-start"
             disabled={engine.doc.readOnly}
             onClick={() => {
               if (
@@ -113,7 +113,7 @@ export function MotionPanel(props: NodeEditorPanelProps) {
             }}
           >
             恢复默认参数
-          </button>
+          </Button>
         </div>
       </Modal>
     )
@@ -387,28 +387,24 @@ function Editor({
         onClose={onClose}
         meta={<span className="motion-status">{status}</span>}
       >
-        <button
-          type="button"
-          className="ui-btn ui-icon-btn"
+        <Button
+          iconOnly
           aria-label="撤销动态合成编辑"
           disabled={controlsLocked || !canMotionHistory(engine.doc, id, 'undo')}
           onClick={() => history('undo')}
         >
           <Icon name="undo" />
-        </button>
-        <button
-          type="button"
-          className="ui-btn ui-icon-btn"
+        </Button>
+        <Button
+          iconOnly
           aria-label="重做动态合成编辑"
           disabled={controlsLocked || !canMotionHistory(engine.doc, id, 'redo')}
           onClick={() => history('redo')}
         >
           <Icon name="redo" />
-        </button>
+        </Button>
         {runId ? (
-          <button
-            type="button"
-            className="ui-btn"
+          <Button
             disabled={locked || canceling}
             onClick={() => {
               if (canWrite() && activeRunId(engine.doc.get(id)?.run) === runId)
@@ -416,18 +412,17 @@ function Editor({
             }}
           >
             {canceling ? '正在停止…' : '取消渲染'}
-          </button>
+          </Button>
         ) : (
-          <button
-            type="button"
-            className="ui-btn ui-btn-primary"
+          <Button
+            variant="primary"
             disabled={controlsLocked || submitting || !!missingInput || !canvasId}
             onClick={() => {
               if (canWrite() && !activeRunId(engine.doc.get(id)?.run)) void runNode(id)
             }}
           >
             {submitting ? '正在提交…' : '渲染为候选'}
-          </button>
+          </Button>
         )}
       </ModalHeader>
       {error && (
@@ -443,18 +438,14 @@ function Editor({
       {frozen && (
         <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-2 text-xs">
           <span>正在查看候选源版本</span>
-          <button type="button" className="ui-btn" onClick={() => setFrozen(null)}>
-            返回当前编辑
-          </button>
-          <button
-            type="button"
-            className="ui-btn"
+          <Button onClick={() => setFrozen(null)}>返回当前编辑</Button>
+          <Button
             disabled={locked || sourceLoading || !canViewResult(frozen.result)}
             title="用此版本的参数与原素材创建独立节点"
             onClick={restoreSource}
           >
             从此版继续编辑
-          </button>
+          </Button>
         </div>
       )}
       <div className="motion-layout">
@@ -649,9 +640,8 @@ function Editor({
                 <p className="motion-footnote">
                   位置和尺寸支持 % 或 px。编辑在离开输入框时保存；撤销与画布共用。
                 </p>
-                <button
-                  type="button"
-                  className="ui-btn self-start"
+                <Button
+                  className="self-start"
                   disabled={controlsLocked || !Object.keys(shown.overrides).length}
                   onClick={() => {
                     if (!canWrite()) return
@@ -664,7 +654,7 @@ function Editor({
                   }}
                 >
                   恢复模板文案与布局
-                </button>
+                </Button>
               </fieldset>
               {shown.template !== 'title' && (
                 <fieldset className="motion-section" disabled={controlsLocked}>
@@ -749,9 +739,8 @@ function Editor({
                           {adopted?.id === result.id ? ' · 已采用' : ''}
                         </span>
                         <div className="flex gap-2">
-                          <button
-                            type="button"
-                            className="ui-btn ui-btn-quiet"
+                          <Button
+                            variant="quiet"
                             onClick={() => {
                               if (canViewResult(result))
                                 useCanvas.getState().view({
@@ -763,10 +752,9 @@ function Editor({
                             }}
                           >
                             回看
-                          </button>
-                          <button
-                            type="button"
-                            className="ui-btn ui-btn-quiet"
+                          </Button>
+                          <Button
+                            variant="quiet"
                             disabled={locked || adopted?.id === result.id}
                             onClick={() => {
                               if (!engine.doc.readOnly && canViewResult(result))
@@ -776,16 +764,15 @@ function Editor({
                             }}
                           >
                             {adopted?.id === result.id ? '已采用' : '采用'}
-                          </button>
+                          </Button>
                           {result.value.compositionSource && (
-                            <button
-                              type="button"
-                              className="ui-btn ui-btn-quiet"
+                            <Button
+                              variant="quiet"
                               disabled={sourceLoading || closing}
                               onClick={() => void loadSource(result)}
                             >
                               查看源版本
-                            </button>
+                            </Button>
                           )}
                           {result.value.compositionSource && (
                             <a

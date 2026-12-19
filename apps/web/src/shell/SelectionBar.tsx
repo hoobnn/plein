@@ -8,6 +8,7 @@ import { LibraryAdd } from '../features/library/LibraryAdd'
 import { type MediaTarget, MediaBatchTools } from './MediaTools'
 import { useAgent } from '../features/agent/store'
 import { useCanvas } from '../stores/canvas'
+import { Button } from '../ui/Button'
 import { Icon } from '../ui/icons'
 import { withShortcut } from '../ui/keys'
 import { saveAsTemplate } from '../features/templates/actions'
@@ -22,7 +23,7 @@ export function SelectionBar({ remote }: { remote: boolean }) {
   return <SelectionBarHost engine={engine} remote={remote} />
 }
 
-/** 提示条底边（顶栏下 64 + 条高 40）再留 8 */
+/** 提示条从 --chrome-top（60px）开始，单行带操作时高 40px，下方留 12px。 */
 const TOAST_CLEAR = 112
 
 function SelectionBarHost({ engine, remote }: { engine: Engine; remote: boolean }) {
@@ -43,9 +44,9 @@ function SelectionBarHost({ engine, remote }: { engine: Engine; remote: boolean 
         </span>
       )}
       {downloads.running && (
-        <button type="button" className="ui-bar-btn" onClick={downloads.cancel}>
+        <Button variant="toolbar" onClick={downloads.cancel}>
           取消下载
-        </button>
+        </Button>
       )}
       {!downloads.running && downloads.remaining.length > 0 && (
         <>
@@ -56,13 +57,9 @@ function SelectionBarHost({ engine, remote }: { engine: Engine; remote: boolean 
           >
             {downloads.remaining.length} 个文件{downloads.cancelled ? '未下载' : '读取失败'}
           </span>
-          <button
-            type="button"
-            className="ui-bar-btn"
-            onClick={() => void downloads.start(downloads.remaining)}
-          >
+          <Button variant="toolbar" onClick={() => void downloads.start(downloads.remaining)}>
             {downloads.cancelled ? '继续下载' : '重试未下载'}（{downloads.remaining.length}）
-          </button>
+          </Button>
         </>
       )}
     </>
@@ -134,7 +131,6 @@ function SelectionBarHost({ engine, remote }: { engine: Engine; remote: boolean 
   // 模板以 Frame 为单位：先打组，再把这个组存下来
   const save = () => saveAsTemplate(engine, null, '我的模板')
 
-  const btn = 'ui-bar-btn'
   return (
     <div
       role="toolbar"
@@ -146,44 +142,40 @@ function SelectionBarHost({ engine, remote }: { engine: Engine; remote: boolean 
       <span className="ui-bar-text">已选 {ids.length}</span>
       <div className="ui-bar-sep" />
       {remote && (
-        <button
-          type="button"
-          className={btn}
+        <Button
+          variant="toolbar"
           title="打开小满，带上所选元素，说说要怎么处理"
           onClick={() => useAgent.getState().ask()}
         >
           <Icon name="wand" size={14} />
           让小满处理
-        </button>
+        </Button>
       )}
       {remote && <div className="ui-bar-sep" />}
-      <button type="button" className={btn} title="整理所选（按连线自动排布）" onClick={arrange}>
+      <Button variant="toolbar" title="整理所选（按连线自动排布）" onClick={arrange}>
         <Icon name="arrange" size={14} />
         整理
-      </button>
-      <button
-        type="button"
-        className={btn}
+      </Button>
+      <Button
+        variant="toolbar"
         title={withShortcut('打组', 'mod+g')}
         onClick={() => engine.groupSelection()}
       >
         <Icon name="group" size={14} />
         打组
-      </button>
-      <button
-        type="button"
-        className={btn}
+      </Button>
+      <Button
+        variant="toolbar"
         title={`${withShortcut('复制一份', 'mod+d')}，所选元素之间的连线一起复制`}
         onClick={() => engine.duplicateSelection()}
       >
         <Icon name="copy" size={14} />
         复制一份
-      </button>
+      </Button>
       {remote && <MediaBatchTools engine={engine} targets={media} />}
       {remote && (
-        <button
-          type="button"
-          className={btn}
+        <Button
+          variant="toolbar"
           disabled={assets.length === 0 || downloads.running}
           title={assets.length ? '下载所选元素的原文件' : '所选元素里没有图片、视频或音频'}
           onClick={download}
@@ -192,20 +184,15 @@ function SelectionBarHost({ engine, remote }: { engine: Engine; remote: boolean 
           {downloads.running
             ? `正在读取（${Math.min(downloads.done + downloads.failed + 1, downloads.total)}/${downloads.total}）`
             : `下载${assets.length ? `（${assets.length}）` : ''}`}
-        </button>
+        </Button>
       )}
       {remote && downloadControls}
       {remote && <LibraryAdd media={mediaIn(engine, ids)} variant="bar" />}
       {remote && (
-        <button
-          type="button"
-          className={btn}
-          title="打成一组并存为模板"
-          onClick={() => void save()}
-        >
+        <Button variant="toolbar" title="打成一组并存为模板" onClick={() => void save()}>
           <Icon name="layers" size={14} />
           存为模板
-        </button>
+        </Button>
       )}
     </div>
   )

@@ -1,0 +1,360 @@
+/* 输入、下拉与选择项共用同一套状态。输入框的聚焦环不参与盒模型。 */
+@layer components {
+  :is(.ui-input, .ui-select) {
+    height: var(--h-md);
+    min-width: 0;
+    border-radius: var(--radius-md);
+    padding: 0 var(--control-px-sm);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    color: var(--ink);
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--line);
+    outline: none;
+    transition:
+      box-shadow var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
+  }
+  .ui-input::placeholder {
+    color: var(--ink-subtle);
+  }
+  .ui-input:read-only:not(:disabled) {
+    color: var(--ink-muted);
+    background: transparent;
+  }
+  .ui-disclosure-chevron {
+    transition: rotate var(--dur-fast) var(--ease-standard);
+  }
+  [aria-expanded="true"] > .ui-disclosure-chevron {
+    rotate: 180deg;
+  }
+  :is(.ui-input, .ui-select):not(:disabled):hover {
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+  :is(.ui-input, .ui-select):is(:focus, [aria-expanded="true"]):not(:disabled) {
+    outline: none;
+    box-shadow:
+      inset 0 0 0 1px var(--accent),
+      var(--control-focus);
+  }
+  :is(.ui-input, .ui-select):is([aria-invalid="true"], [data-invalid], :user-invalid):not(
+      :disabled
+    ) {
+    box-shadow: inset 0 0 0 1px var(--danger);
+  }
+  :is(.ui-input, .ui-select):is([aria-invalid="true"], [data-invalid], :user-invalid):focus {
+    box-shadow:
+      inset 0 0 0 1px var(--danger),
+      0 0 0 3px var(--danger-soft);
+  }
+  :is(.ui-input, .ui-select):disabled {
+    cursor: not-allowed;
+    opacity: var(--disabled-opacity);
+  }
+  .ui-input-lg {
+    height: var(--h-lg);
+    padding-inline: var(--control-px);
+  }
+  .ui-input-xs {
+    height: var(--h-xs);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+  }
+  textarea.ui-input {
+    height: auto;
+    padding: var(--spacing-related);
+    line-height: var(--leading-note);
+  }
+  .ui-select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    width: fit-content;
+    vertical-align: middle;
+    max-width: 100%;
+    gap: var(--control-gap);
+    white-space: nowrap;
+    user-select: none;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ui-choice-label {
+    display: flex;
+    align-items: center;
+    gap: var(--control-gap);
+    min-width: 0;
+    flex: 1;
+    text-align: left;
+  }
+  .ui-choice-popup {
+    position: relative;
+    isolation: isolate;
+    pointer-events: auto;
+    max-width: var(--available-width, calc(100vw - 2 * var(--spacing-related)));
+    max-height: min(var(--pop-max-h), var(--available-height, 70vh));
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    outline: none;
+    color: var(--ink);
+    font-size: var(--text-sm);
+    transform-origin: var(--transform-origin);
+  }
+  .ui-select-popup {
+    min-width: min(
+      max(var(--anchor-width), 160px),
+      var(--available-width, calc(100vw - 2 * var(--spacing-related)))
+    );
+  }
+  .ui-choice-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: var(--h-sm);
+    width: 100%;
+    gap: var(--spacing-related);
+    padding: var(--spacing-tight) var(--spacing-page) var(--spacing-tight) var(--spacing-related);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    cursor: default;
+    user-select: none;
+    outline: none;
+    white-space: normal;
+  }
+  .ui-choice-item:is([aria-checked="true"], [aria-selected="true"]) {
+    font-weight: 500;
+  }
+  .ui-choice-item:is([data-highlighted], :focus-visible):not([data-disabled]) {
+    background: var(--hover);
+  }
+  .ui-choice-item:active:not([data-disabled]) {
+    background: var(--active);
+  }
+  .ui-choice-item:is([data-disabled], [aria-disabled="true"]) {
+    opacity: var(--disabled-opacity);
+    cursor: not-allowed;
+  }
+  .ui-choice-check {
+    position: absolute;
+    right: var(--spacing-related);
+    display: flex;
+    align-items: center;
+    pointer-events: none;
+    color: var(--ink);
+  }
+  /* 字段说明贴近所属控件。字段之间的距离由外层分组决定。 */
+  .ui-field {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--field-gap);
+  }
+  .ui-label,
+  .ui-help,
+  .ui-section-title {
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    color: var(--ink-subtle);
+  }
+  .ui-label {
+    font-weight: 500;
+    color: var(--ink-muted);
+  }
+  .ui-section-title {
+    font-weight: 600;
+  }
+  .ui-note {
+    font-size: var(--text-sm);
+    line-height: var(--leading-note);
+  }
+
+  /* Base UI 处理键盘、焦点和表单状态，视觉轨道与复选框共用选中、禁用规则。 */
+  .ui-switch {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    transition:
+      background var(--dur-fast),
+      box-shadow var(--dur-fast);
+    width: var(--switch-w);
+    height: var(--switch-h);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--ink) 22%, var(--surface));
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .ui-switch::after,
+  .ui-checkbox::after {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--spacing-tight));
+  }
+  .ui-switch-thumb {
+    position: absolute;
+    left: calc((var(--switch-h) - var(--switch-thumb)) / 2);
+    width: var(--switch-thumb);
+    height: var(--switch-thumb);
+    border-radius: 50%;
+    pointer-events: none;
+    background: white;
+    box-shadow: var(--shadow-1);
+    transition:
+      transform var(--dur-base) var(--ease-spring),
+      background var(--dur-fast);
+  }
+  .ui-switch[data-checked] {
+    background: var(--primary);
+  }
+  .ui-switch[data-checked] .ui-switch-thumb {
+    transform: translateX(calc(var(--switch-w) - var(--switch-h)));
+    background: var(--on-primary);
+  }
+  /* 现有原生单选、多选与 Base UI 使用相同状态。排除表单提交用的隐藏 input。 */
+  .ui-checkbox {
+    position: relative;
+  }
+  .ui-checkbox,
+  input:is([type="checkbox"], [type="radio"]):not([aria-hidden="true"]) {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex: none;
+    margin: 0;
+    width: var(--spacing-group);
+    height: var(--spacing-group);
+    border-radius: var(--radius-xs);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast),
+      box-shadow var(--dur-fast);
+  }
+  input[type="radio"]:not([aria-hidden="true"]) {
+    border-radius: 50%;
+  }
+  .ui-checkbox:is([data-checked], [data-indeterminate]),
+  input:is([type="checkbox"]:indeterminate, [type="checkbox"]:checked, [type="radio"]:checked):not(
+      [aria-hidden="true"]
+    ) {
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: none;
+  }
+  .ui-checkbox-indicator {
+    display: inline-flex;
+  }
+  .ui-checkbox[data-indeterminate] .ui-checkbox-indicator {
+    display: none;
+  }
+  input:is([type="checkbox"], [type="radio"]):not([aria-hidden="true"])::after {
+    content: "";
+    width: 10px;
+    height: 10px;
+    background: var(--on-accent);
+    transform: scale(0);
+    transition: transform var(--dur-base) var(--ease-spring);
+  }
+  input[type="checkbox"]:not([aria-hidden="true"]):not(:indeterminate)::after {
+    clip-path: polygon(14% 52%, 0 66%, 38% 100%, 100% 26%, 86% 12%, 38% 72%);
+  }
+  input[type="radio"]:not([aria-hidden="true"])::after {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+  }
+  input:is([type="checkbox"], [type="radio"]):not([aria-hidden="true"]):checked::after {
+    transform: scale(1);
+  }
+  .ui-checkbox[data-indeterminate]::before,
+  input[type="checkbox"]:not([aria-hidden="true"]):indeterminate::after {
+    content: "";
+    width: var(--spacing-related);
+    height: 2px;
+    background: currentColor;
+    border-radius: var(--radius-pill);
+    transform: none;
+  }
+  :is(.ui-switch, .ui-checkbox):hover:not([data-disabled]),
+  input:is([type="checkbox"], [type="radio"]):not([aria-hidden="true"]):enabled:hover {
+    box-shadow: inset 0 0 0 1px var(--ink-subtle);
+  }
+  :is(.ui-switch, .ui-checkbox, .ui-seg-item)[data-disabled],
+  input:is([type="checkbox"], [type="radio"]):not([aria-hidden="true"]):disabled {
+    opacity: var(--disabled-opacity);
+    cursor: not-allowed;
+  }
+
+  .ui-seg {
+    display: inline-flex;
+    flex: none;
+    min-width: 0;
+    max-width: 100%;
+    gap: var(--control-gap);
+    padding: var(--spacing-tight);
+    border-radius: var(--radius-lg);
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .ui-seg-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--control-gap);
+    height: var(--h-xs);
+    min-width: 0;
+    padding: 0 var(--control-px-sm);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    font-weight: 500;
+    color: var(--ink-muted);
+    white-space: nowrap;
+    transition:
+      background-color var(--dur-fast),
+      color var(--dur-fast);
+  }
+  .ui-seg-item.ui-icon-btn {
+    width: var(--h-xs);
+    padding: 0;
+  }
+  .ui-seg[data-size="lg"] > .ui-seg-item {
+    height: var(--h-sm);
+    font-size: var(--text-sm);
+  }
+  .ui-seg[data-size="lg"] > .ui-icon-btn {
+    width: var(--h-sm);
+  }
+  .ui-seg-item:is([aria-pressed="true"], :hover:not(:disabled)) {
+    color: var(--ink);
+  }
+  .ui-seg-item:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .ui-seg-block {
+    display: flex;
+    width: 100%;
+  }
+  .ui-seg-block > .ui-seg-item {
+    flex: 1 1 0;
+    padding: 0 var(--spacing-tight);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+  .ui-seg-aspect > .ui-seg-item {
+    flex-direction: column;
+    height: 48px;
+    padding: 0;
+    color: var(--ink);
+    font-size: var(--text-xs);
+  }
+  .ui-seg-aspect > .ui-seg-item > :first-child {
+    opacity: 0.72;
+    transition: opacity var(--dur-fast);
+  }
+  .ui-seg-aspect > .ui-seg-item:is(:hover, [aria-pressed="true"]) > :first-child {
+    opacity: 1;
+  }
+}

@@ -50,69 +50,28 @@ body {
   }
 }
 
-/* 复选框、单选框、滑块不用系统控件，统一成应用的样式 */
-input[type="checkbox"],
-input[type="radio"] {
-  appearance: none;
-  display: inline-grid;
-  place-content: center;
-  width: 16px;
-  height: 16px;
-  flex: none;
-  margin: 0;
-  border-radius: var(--radius-xs);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1.5px var(--line-strong);
-  cursor: pointer;
-  transition:
-    background-color var(--dur-fast),
-    box-shadow var(--dur-fast);
-}
-input[type="radio"] {
-  border-radius: 50%;
-}
-input[type="checkbox"]:hover,
-input[type="radio"]:hover {
-  box-shadow: inset 0 0 0 1.5px var(--ink-subtle);
-}
-input[type="checkbox"]:checked,
-input[type="radio"]:checked {
-  background: var(--accent);
-  box-shadow: none;
-}
-input[type="checkbox"]::after {
-  content: "";
-  width: 10px;
-  height: 10px;
-  background: var(--on-accent);
-  clip-path: polygon(14% 52%, 0 66%, 38% 100%, 100% 26%, 86% 12%, 38% 72%);
-  transform: scale(0);
-  transition: transform var(--dur-base) var(--ease-spring);
-}
-input[type="radio"]::after {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--on-accent);
-  transform: scale(0);
-  transition: transform var(--dur-base) var(--ease-spring);
-}
-input[type="checkbox"]:checked::after,
-input[type="radio"]:checked::after {
-  transform: scale(1);
-}
-input[type="checkbox"]:disabled,
-input[type="radio"]:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
 ::selection {
   background: var(--accent-soft);
 }
 
 @layer base {
+  :where(button, [role="button"], [role="checkbox"], [role="radio"], [role="switch"], select) {
+    touch-action: manipulation;
+    user-select: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  :where(button, input, textarea, select, [role="button"]):is(:disabled, [aria-disabled="true"]) {
+    cursor: not-allowed;
+  }
+  :where(input, textarea) {
+    caret-color: var(--accent);
+    accent-color: var(--accent);
+  }
+  :where(button[aria-busy="true"]) {
+    cursor: progress;
+  }
+
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;

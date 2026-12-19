@@ -6,6 +6,8 @@ import { assetUrls } from '../../api/client'
 import { useDocVersion } from '../../canvas/hooks'
 import { parseTimecode, type MediaTarget } from '../../canvas/media'
 import { loadAssetMeta } from '../../stores/assetMeta'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
 import { useMediaDeriver } from '../mediaRequests'
@@ -112,8 +114,7 @@ export function AdvancedVideo({
   const field = (key: keyof typeof defaults, label: string) => (
     <label className="ui-field">
       <span className="ui-label">{label}</span>
-      <input
-        className="ui-input"
+      <Input
         value={value(key)}
         disabled={busy}
         onChange={(event) => set(key, event.target.value)}
@@ -280,26 +281,21 @@ export function AdvancedVideo({
         )}
       </div>
       <footer className="flex justify-end gap-2 border-t border-line p-4">
-        <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>
+        <Button variant="secondary" onClick={onClose}>
           {busy ? '返回画布，后台继续' : '关闭'}
-        </button>
+        </Button>
         {busy && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
-            onClick={(event) => cancel(event.currentTarget)}
-          >
+          <Button variant="secondary" onClick={(event) => cancel(event.currentTarget)}>
             取消加工
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary"
+        <Button
+          variant="primary"
           disabled={busy || !source.asset || !valid()}
           onClick={() => void submit()}
         >
           {busy ? '处理中…' : '生成新视频'}
-        </button>
+        </Button>
       </footer>
     </Modal>
   )

@@ -1,4 +1,5 @@
 import { VIDEO_MODE_LABELS, VIDEO_MODES, type VideoMode } from '@plein/nodes'
+import { Button } from '../../ui/Button'
 import { AnimatePresence } from '../../ui/motion'
 import { useState } from 'react'
 import { Icon, type IconName } from '../../ui/icons'
@@ -33,28 +34,26 @@ export function ModePicker({
   const current = MODES[value] ?? MODES.text
   return (
     <>
-      <button
-        type="button"
+      <Button
         aria-label="生成模式"
         aria-expanded={!!anchor}
         onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
-        className="plein-generator-mode ui-btn ui-btn-menu min-w-0"
+        className="plein-generator-mode ui-btn-menu min-w-0"
       >
         <Icon name={current.icon} />
         <span className="text-sm whitespace-nowrap">
           {VIDEO_MODE_LABELS[value] ?? VIDEO_MODE_LABELS.text}
         </span>
         <Icon name="chevronDown" size={14} />
-      </button>
+      </Button>
       <AnimatePresence>
         {anchor && (
           <Popover anchor={anchor} onClose={() => setAnchor(null)} label="视频生成模式" width={280}>
             <p className="ui-section-title px-2 pt-1 pb-2">视频生成模式</p>
-            <div role="listbox" aria-label="视频生成模式" className="flex flex-col gap-0.5">
+            <div role="listbox" aria-label="视频生成模式" className="flex flex-col gap-tight">
               {VIDEO_MODES.map((m) => (
-                <button
+                <Button
                   key={m}
-                  type="button"
                   role="option"
                   aria-selected={m === value}
                   disabled={allowedModes !== undefined && !allowedModes.includes(m)}
@@ -62,7 +61,8 @@ export function ModePicker({
                     onChange(m)
                     setAnchor(null)
                   }}
-                  className="ui-menu-item items-start"
+                  variant="menu"
+                  className="items-start"
                 >
                   <Icon name={MODES[m].icon} />
                   <span className="ui-menu-text">
@@ -77,7 +77,7 @@ export function ModePicker({
                     </span>
                   </span>
                   {m === value && <Icon name="check" size={14} />}
-                </button>
+                </Button>
               ))}
             </div>
           </Popover>

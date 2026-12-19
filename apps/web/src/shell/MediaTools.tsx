@@ -20,6 +20,8 @@ import {
 } from '../canvas/media'
 import { loadAssetMeta } from '../stores/assetMeta'
 import { useCanvas } from '../stores/canvas'
+import { Button, mediaButton } from '../ui/Button'
+import { Input } from '../ui/Input'
 import { Icon } from '../ui/icons'
 import { Popover } from '../ui/Popover'
 import { AnimatePresence } from '../ui/motion'
@@ -300,12 +302,12 @@ export function MediaTools({
   const field = (key: string, label: string, placeholder: string, fallback = '') => (
     <label className="ui-field">
       <span className="ui-label">{label}</span>
-      <input
+      <Input
         ref={(input) => {
           if (input) inputs.current.set(key, input)
           else inputs.current.delete(key)
         }}
-        className="ui-input"
+
         aria-invalid={error?.key === key || undefined}
         aria-describedby={error?.key === key ? errorId : undefined}
         value={values[key] ?? fallback}
@@ -315,16 +317,16 @@ export function MediaTools({
     </label>
   )
 
-  const buttonClass = variant === 'inline' ? 'ui-btn ui-btn-sm ui-btn-quiet' : 'ui-bar-btn'
   return (
     <>
-      <button
+      <Button
         ref={(button) => {
           btnRef.current = button
           creation.trigger.current = button
         }}
-        type="button"
-        className={`${buttonClass} ui-btn-menu`}
+
+        {...mediaButton[variant]}
+        className="ui-btn-menu"
         aria-expanded={open}
         disabled={busy}
         onClick={toggle}
@@ -337,32 +339,27 @@ export function MediaTools({
         <Icon name="sliders" size={14} />
         {label}
         <Icon name="chevronDown" size={12} />
-      </button>
+      </Button>
 
       {busy && (
         <>
           <span role="status" className="ui-bar-text">
             正在加工…
           </span>
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={(event) => cancel(event.currentTarget)}
-          >
+          <Button {...mediaButton[variant]} onClick={(event) => cancel(event.currentTarget)}>
             取消加工
-          </button>
+          </Button>
         </>
       )}
 
       {creation.pending && (
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          {...mediaButton[variant]}
           disabled={creation.pending.signal.aborted}
           onClick={(event) => creation.cancel(event.currentTarget)}
         >
           {creation.pending.signal.aborted ? '取消中…' : '取消取帧'}
-        </button>
+        </Button>
       )}
       {creation.overlay}
       <AnimatePresence>
@@ -434,14 +431,14 @@ export function MediaTools({
                   <>
                     <div className="flex flex-wrap gap-1 pb-2">
                       {SPEEDS.map((s) => (
-                        <button
+                        <Button
                           key={s}
-                          type="button"
-                          className="ui-menu-item w-auto justify-center px-2 py-1"
+                          variant="menu"
+                          className="w-auto justify-center px-2 py-1"
                           onClick={() => set('speed', String(s))}
                         >
                           {s}×
-                        </button>
+                        </Button>
                       ))}
                     </div>
                     {field('speed', '倍数', '2')}
@@ -525,24 +522,24 @@ export function MediaTools({
                 )}
                 {form === 'frame' && field('at', '第几秒', '0:00')}
                 <div className="flex gap-2 pt-3">
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn-sm"
+                  <Button
+                    size="sm"
                     onClick={() => {
                       setForm(null)
                       setValues({})
                     }}
                   >
                     返回
-                  </button>
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn-sm ui-btn-primary flex-1"
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="flex-1"
                     disabled={busy || !writable || !formTargets.length}
                     onClick={() => void submit()}
                   >
                     {busy ? '处理中…' : '开始加工'}
-                  </button>
+                  </Button>
                 </div>
               </>
             ) : (
@@ -588,9 +585,8 @@ export function MediaTools({
                 <fieldset disabled={!writable} aria-label="本地处理">
                   {first.kind === 'video' && list.length === 1 && (
                     <>
-                      <button
-                        type="button"
-                        className="ui-menu-item"
+                      <Button
+                        variant="menu"
                         disabled={!caps?.ffmpeg || !caps.regionRepair}
                         title={
                           !caps?.ffmpeg
@@ -605,10 +601,9 @@ export function MediaTools({
                         }}
                       >
                         区域修补（本地插值）
-                      </button>
-                      <button
-                        type="button"
-                        className="ui-menu-item"
+                      </Button>
+                      <Button
+                        variant="menu"
                         disabled={!caps?.ffmpeg}
                         title={
                           !caps?.ffmpeg ? '本机缺少 ffmpeg' : '用另一个视频替换指定时间段的画面'
@@ -619,13 +614,12 @@ export function MediaTools({
                         }}
                       >
                         片段替换
-                      </button>
+                      </Button>
                     </>
                   )}
                   {first.kind === 'video' && list.length === 1 && (
-                    <button
-                      type="button"
-                      className="ui-menu-item"
+                    <Button
+                      variant="menu"
                       disabled={caps?.ffmpeg === false}
                       title={
                         caps?.ffmpeg === false ? '本机缺少 ffmpeg，无法检测切点与抽帧' : undefined
@@ -655,26 +649,26 @@ export function MediaTools({
                       }}
                     >
                       本地拉片
-                    </button>
+                    </Button>
                   )}
                   {actions.includes('crop') && (
-                    <button
-                      type="button"
-                      className="ui-menu-item justify-between"
+                    <Button
+                      variant="menu"
+                      className="justify-between"
                       onClick={() => {
                         setValues({ left: '0', top: '0' })
                         setForm('crop')
                       }}
                     >
                       裁剪
-                    </button>
+                    </Button>
                   )}
                   {actions.includes('rotate') &&
                     ([90, 180, 270] as const).map((angle) => (
-                      <button
+                      <Button
                         key={angle}
-                        type="button"
-                        className="ui-menu-item justify-between"
+                        variant="menu"
+                        className="justify-between"
                         onClick={() =>
                           void runAll('rotate', (t) => ({
                             op: 'rotate',
@@ -684,20 +678,20 @@ export function MediaTools({
                         }
                       >
                         旋转 {angle}° {scope('rotate')}
-                      </button>
+                      </Button>
                     ))}
                   {actions.includes('flip') && (
                     <>
-                      <button
-                        type="button"
-                        className="ui-menu-item justify-between"
+                      <Button
+                        variant="menu"
+                        className="justify-between"
                         onClick={() => void quick('flip')}
                       >
                         左右翻转 {scope('flip')}
-                      </button>
-                      <button
-                        type="button"
-                        className="ui-menu-item justify-between"
+                      </Button>
+                      <Button
+                        variant="menu"
+                        className="justify-between"
                         onClick={() =>
                           void runAll('flip', (t) => ({
                             op: 'flip',
@@ -707,65 +701,65 @@ export function MediaTools({
                         }
                       >
                         上下翻转 {scope('flip')}
-                      </button>
+                      </Button>
                     </>
                   )}
                   {actions.includes('trim') && (
-                    <button
-                      type="button"
-                      className="ui-menu-item justify-between"
+                    <Button
+                      variant="menu"
+                      className="justify-between"
                       onClick={() => {
                         setValues({ start: '0:00' })
                         setForm('trim')
                       }}
                     >
                       截取一段
-                    </button>
+                    </Button>
                   )}
                   {actions.includes('speed') && (
-                    <button
-                      type="button"
-                      className="ui-menu-item justify-between"
+                    <Button
+                      variant="menu"
+                      className="justify-between"
                       onClick={() => {
                         setValues({ speed: '2', keepPitch: 'yes' })
                         setForm('speed')
                       }}
                     >
                       变速 {scope('speed')}
-                    </button>
+                    </Button>
                   )}
                   {actions.includes('split') && (
-                    <button
-                      type="button"
-                      className="ui-menu-item justify-between"
+                    <Button
+                      variant="menu"
+                      className="justify-between"
                       onClick={() => {
                         setValues({ count: '2' })
                         setForm('split')
                       }}
                     >
                       手动切分
-                    </button>
+                    </Button>
                   )}
                   {actions.includes('separate') && (
-                    <button
-                      type="button"
-                      className="ui-menu-item justify-between"
+                    <Button
+                      variant="menu"
+                      className="justify-between"
                       onClick={() => void quick('separate')}
                     >
                       分离音频与画面 {scope('separate')}
-                    </button>
+                    </Button>
                   )}
                   {actions.includes('frame') && (
-                    <button
-                      type="button"
-                      className="ui-menu-item justify-between"
+                    <Button
+                      variant="menu"
+                      className="justify-between"
                       onClick={() => {
                         setValues({ at: '0:00' })
                         setForm('frame')
                       }}
                     >
                       抽帧成图片 {scope('frame')}
-                    </button>
+                    </Button>
                   )}
                 </fieldset>
                 {creation.menu}

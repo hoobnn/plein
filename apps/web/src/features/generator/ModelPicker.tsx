@@ -3,6 +3,8 @@ import type { ModelInfo } from '@plein/plugin-sdk'
 import type { Catalog } from '@plein/protocol'
 import { useEffect, useState } from 'react'
 import type { NodeInfo } from '../../canvas/nodes'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Icon } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 import { AnimatePresence } from '../../ui/motion'
@@ -81,14 +83,13 @@ export function ModelPicker({
   const matches = all.filter((m) => `${m.provider} ${m.title} ${m.ref}`.toLowerCase().includes(q))
 
   const railItem = (id: string, title: string, sub: string) => (
-    <button
+    <Button
       key={id}
-      type="button"
       role="tab"
       aria-selected={tab === id}
       onClick={() => setTab(id)}
       onPointerEnter={() => setTab(id)}
-      className="ui-menu-item"
+      variant="menu"
     >
       <ProviderIcon provider={id} />
       <span className="ui-menu-text">
@@ -96,7 +97,7 @@ export function ModelPicker({
         {/* 当前模型所在的平台写明「使用中」，不另加标记 */}
         <span className="ui-menu-desc truncate">{owner === id ? `使用中 · ${sub}` : sub}</span>
       </span>
-    </button>
+    </Button>
   )
   const deprecatedTag = (description?: string) => (
     <span className="ui-tag flex-none text-ink-subtle" title={description}>
@@ -129,15 +130,15 @@ export function ModelPicker({
         ? `${model?.title ?? title} 不支持结构化输出，${node.title} 需要它，请换模型或在渠道设置里开启`
         : null
     return (
-      <button
+      <Button
         key={v}
-        type="button"
         role="option"
         aria-selected={v === value}
         disabled={!!structuredProblem}
         title={structuredProblem ?? model?.description ?? description}
         onClick={() => pick(v)}
-        className="ui-menu-item items-start"
+        variant="menu"
+        className="items-start"
       >
         <ProviderIcon provider={v.slice(0, v.indexOf(':'))} />
         <span className="ui-menu-text">
@@ -158,14 +159,13 @@ export function ModelPicker({
           )}
         </span>
         {v === value && <Icon name="check" size={14} />}
-      </button>
+      </Button>
     )
   }
 
   return (
     <>
-      <button
-        type="button"
+      <Button
         aria-label="模型"
         aria-expanded={!!anchor}
         title={current?.description ?? current?.title ?? '选择模型'}
@@ -174,7 +174,7 @@ export function ModelPicker({
           setQuery('')
           setAnchor(anchor ? null : e.currentTarget)
         }}
-        className="plein-generator-model ui-btn ui-btn-menu min-w-0"
+        className="plein-generator-model ui-btn-menu min-w-0"
       >
         {current ? <ProviderIcon provider={current.provider} /> : <Icon name="sparkle" />}
         <span className="min-w-0 text-left text-sm whitespace-nowrap">
@@ -183,14 +183,14 @@ export function ModelPicker({
         {current?.remoteOnly && remoteOnlyTag()}
         {current?.deprecated && deprecatedTag(current.description)}
         <Icon name="chevronDown" size={14} />
-      </button>
+      </Button>
       <AnimatePresence>
         {anchor && (
           <Popover anchor={anchor} onClose={() => setAnchor(null)} label="选择模型" width={460}>
-            <input
+            <Input
               aria-label="搜索模型"
               placeholder="搜索平台、模型名称或 ID"
-              className="ui-input mb-2 w-full"
+              className="mb-2 w-full"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -230,7 +230,7 @@ export function ModelPicker({
                     role="tablist"
                     aria-label="平台"
                     aria-orientation="vertical"
-                    className="ui-slide ui-scrollbar flex w-40 flex-none flex-col gap-0.5 overflow-y-auto border-r border-line pr-1"
+                    className="ui-slide ui-scrollbar flex w-40 flex-none flex-col gap-tight overflow-y-auto border-r border-line pr-1"
                   >
                     <SlidePill variant="menu" />
                     {providers.map((p) => railItem(p.id, p.title, `${p.models.length} 个模型`))}
@@ -244,7 +244,7 @@ export function ModelPicker({
                     <SlideSwap
                       index={providers.indexOf(shown!)}
                       axis="y"
-                      className="flex flex-col gap-0.5"
+                      className="flex flex-col gap-tight"
                     >
                       {shown!.models.map((m) =>
                         option(`${shown!.id}:${m.id}`, m.title, m.description, m),

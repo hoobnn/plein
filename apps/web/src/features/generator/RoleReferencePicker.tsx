@@ -3,6 +3,7 @@ import { setParam } from '@plein/doc'
 import type { PreparedInput } from '@plein/protocol'
 import { useState } from 'react'
 import { assetUrls } from '../../api/client'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 import { AnimatePresence } from '../../ui/motion'
@@ -32,16 +33,16 @@ export function RoleReferencePicker({
   if (!roles.length) return null
   return (
     <>
-      <button
-        type="button"
-        className="ui-btn ui-btn-sm ui-btn-secondary"
+      <Button
+        variant="secondary"
+        size="sm"
         aria-label="角色参考图"
         aria-expanded={!!anchor}
         onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
       >
         <Icon name="image" size={14} />
         角色参考
-      </button>
+      </Button>
       <AnimatePresence>
         {anchor && (
           <RoleReferencePopover

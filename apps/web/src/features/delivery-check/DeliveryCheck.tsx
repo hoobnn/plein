@@ -6,6 +6,7 @@ import { api } from '../../api/client'
 import { readUnlessSyncPending } from '../../api/syncPending'
 import { useCanvas } from '../../stores/canvas'
 import { useSession } from '../../stores/session'
+import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 import { cancelNode, runNode } from '../runs/run'
 import {
@@ -190,28 +191,28 @@ export function DeliveryCheck({
           {error}
         </p>
       )}
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary ui-btn-sm"
+      <Button
+        variant="secondary"
+        size="sm"
         disabled={!writable || !request || pending || active.length > 0}
         onClick={() => void start()}
       >
         {pending ? '核对固定输入…' : '执行免费本地技术检查'}
-      </button>
+      </Button>
       {active.map((item) => (
         <div key={item.id} role="status">
           <p>
             {item.run?.message ??
               '本地技术检查进行中；关闭后任务继续，目标变版后报告只保留对应历史。'}
           </p>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-sm"
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={!writable}
             onClick={() => void cancelNode(item.id, item.run?.id)}
           >
             取消本地检查
-          </button>
+          </Button>
         </div>
       ))}
       {failed.slice(-1).map((item) => (

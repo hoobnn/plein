@@ -11,7 +11,7 @@ export function Group({
 }) {
   return (
     <section className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-tight">
         <h3 className="text-sm font-semibold text-ink">{title}</h3>
         {hint && <p className="ui-note text-ink-muted">{hint}</p>}
       </div>

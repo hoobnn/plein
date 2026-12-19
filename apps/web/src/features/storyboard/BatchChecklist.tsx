@@ -8,6 +8,7 @@ import type {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../../api/client'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
 import { BatchPlanDetails } from './BatchPlanDetails'
@@ -172,14 +173,13 @@ export function BatchChecklist({
           if (!busy) onClose()
         }}
       >
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           disabled={loading || busy || !online}
           onClick={() => void load()}
         >
           {loading ? '正在检查…' : '重新检查清单'}
-        </button>
+        </Button>
       </ModalHeader>
       <div className="ui-scrollbar min-h-0 overflow-auto p-5">
         <p className="mb-3 text-sm text-ink-muted">
@@ -242,17 +242,16 @@ export function BatchChecklist({
         )}
       </div>
       <footer className="flex items-center justify-end gap-3 border-t border-line p-4">
-        <button type="button" className="ui-btn ui-btn-secondary" disabled={busy} onClick={onClose}>
+        <Button variant="secondary" disabled={busy} onClick={onClose}>
           取消
-        </button>
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary"
+        </Button>
+        <Button
+          variant="primary"
           disabled={!summary?.run || loading || stale || busy || !online}
           onClick={() => void commit()}
         >
           {busy ? '正在确认…' : '确认并开始生成'}
-        </button>
+        </Button>
       </footer>
     </Modal>
   )

@@ -4,6 +4,7 @@ import { planDiffs, shotsOf, syncExpanded } from './model'
 import { type ShotRole, type SyncMode, voiceOf } from '@plein/nodes'
 import { useState } from 'react'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { storyboardLabels } from './sourceLabels'
 import { EmptyState } from '../../ui/EmptyState'
@@ -133,28 +134,25 @@ export function StoryboardSync({
     else notify(kept ? `已保留 ${kept} 处手改，这版差异记为已确认` : '已确认：节点按现状，不动参数')
   }
 
-  const btn = 'ui-btn ui-btn-secondary'
   return (
     <Modal label="计划差异" onClose={onClose} isolateKeys size="sm">
       <ModalHeader title="计划与节点的差异" onClose={onClose}>
-        <button
-          type="button"
-          className={btn}
+        <Button
+          variant="secondary"
           disabled={!rows.length || engine.doc.readOnly}
           title="节点一个字段都不改，这版差异记为已确认、不再提示"
           onClick={() => sync('keep-overrides')}
         >
           不同步，按节点现状
-        </button>
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary"
+        </Button>
+        <Button
+          variant="primary"
           disabled={!rows.length || engine.doc.readOnly}
           title="把分镜表的改动写进节点；你在节点上改过的字段保留"
           onClick={() => sync('unmodified')}
         >
           同步计划改动
-        </button>
+        </Button>
       </ModalHeader>
       <p
         data-testid="storyboard-source"

@@ -36,6 +36,7 @@ import { useCanvas } from '../stores/canvas'
 import { useCatalog } from '../stores/catalog'
 import { useLibrary } from '../features/library/store'
 import { SIDEBAR_WIDTH, type SidebarTab, useSidebar } from '../stores/sidebar'
+import { Button } from '../ui/Button'
 import { Icon } from '../ui/icons'
 import { InlineTitle } from '../ui/InlineTitle'
 import { MenuSelect } from '../ui/MenuSelect'
@@ -680,16 +681,17 @@ function Layers({ engine }: { engine: Engine }) {
           </div>
         ) : (
           <>
-            <button
+            <Button
               ref={searchButton}
-              type="button"
               aria-label="搜索"
               title="搜索"
               onClick={() => setSearching(true)}
-              className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+              variant="quiet"
+              size="sm"
+              iconOnly
             >
               <Icon name="search" />
-            </button>
+            </Button>
             <MenuSelect<TypeFilter>
               value={type}
               options={TYPE_FILTERS}
@@ -697,26 +699,28 @@ function Layers({ engine }: { engine: Engine }) {
               label="按类型筛选"
             />
             <span className="flex-1" />
-            <button
-              type="button"
+            <Button
               disabled={filtering || !frames.length}
               aria-label={allCollapsed ? '展开全部分组' : '折叠全部分组'}
               title={
                 filtering ? FILTERED_GROUP_HINT : allCollapsed ? '展开全部分组' : '折叠全部分组'
               }
               onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(frames))}
-              className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+              variant="quiet"
+              size="sm"
+              iconOnly
             >
               <Icon name={allCollapsed ? 'expandAll' : 'collapseAll'} />
-            </button>
+            </Button>
           </>
         )}
       </div>
       {searching && type !== 'all' && (
         <div className="flex flex-none px-(--panel-pad-sm) pb-2">
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-sm gap-1.5"
+          <Button
+            variant="secondary"
+            size="sm"
+            className="gap-tight"
             aria-label={`清除类型筛选：${typeLabel}`}
             onClick={() => {
               setType('all')
@@ -726,7 +730,7 @@ function Layers({ engine }: { engine: Engine }) {
             <Icon name="filter" size={12} />
             <span id={typeHintId}>类型：{typeLabel}</span>
             <Icon name="x" size={12} />
-          </button>
+          </Button>
         </div>
       )}
       <div
@@ -861,7 +865,7 @@ const LayerRow = memo(function LayerRow({
           actions.navigate(el.id, key)
         }
       }}
-      style={{ paddingLeft: 6 + depth * 20 }}
+      style={{ paddingLeft: `calc(var(--spacing-related) + ${depth} * var(--spacing-panel))` }}
       className="plein-layer group"
     >
       {el.kind === 'frame' && parent ? (
@@ -1059,14 +1063,10 @@ function Assets({ engine }: { engine: Engine | null }) {
         )}
       </div>
       <div className="flex-none px-(--panel-pad-sm) pb-3">
-        <button
-          type="button"
-          onClick={() => show('character')}
-          className="ui-btn ui-btn-sm w-full gap-1.5"
-        >
+        <Button onClick={() => show('character')} size="sm" className="w-full gap-tight">
           <Icon name="library" size={14} />
           打开资产库
-        </button>
+        </Button>
       </div>
     </>
   )

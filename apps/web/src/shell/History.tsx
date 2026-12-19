@@ -20,6 +20,7 @@ import { beginImport } from '../canvas/importProgress'
 import { importLocation, watchImportView } from '../canvas/importView'
 import { loadAssetMeta } from '../stores/assetMeta'
 import { type NoticeAction, useCanvas } from '../stores/canvas'
+import { Button } from '../ui/Button'
 import { confirmDialog } from '../ui/Dialog'
 import { shortTime } from '../ui/format'
 import { Icon, type IconName } from '../ui/icons'
@@ -388,15 +389,15 @@ function HistoryPanel({ engine }: { engine: Engine }) {
             className="w-28"
           />
         </label>
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet ui-btn-sm"
+        <Button
+          variant="quiet"
+          size="sm"
           onClick={() => setOldestFirst(!oldestFirst)}
           title="切换排序"
         >
           <Icon name={oldestFirst ? 'sortOldest' : 'sortNewest'} size={14} />
           {oldestFirst ? '最早在前' : '最新在前'}
-        </button>
+        </Button>
       </ModalHeader>
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3">
@@ -473,47 +474,34 @@ function HistoryPanel({ engine }: { engine: Engine }) {
       {(selected.length > 0 || downloads.total > 0) && (
         <footer className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3 text-sm">
           <span className="mr-1">已选 {selected.length} 项</span>
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet ui-btn-sm"
-            onClick={() => setPicked(new Set(shown.map(keyOf)))}
-          >
+          <Button variant="quiet" size="sm" onClick={() => setPicked(new Set(shown.map(keyOf)))}>
             全选
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet ui-btn-sm"
-            onClick={() => setPicked(new Set())}
-          >
+          </Button>
+          <Button variant="quiet" size="sm" onClick={() => setPicked(new Set())}>
             取消选择
-          </button>
+          </Button>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {downloads.running && (
-              <button type="button" className="ui-btn ui-btn-quiet" onClick={downloads.cancel}>
+              <Button variant="quiet" onClick={downloads.cancel}>
                 取消下载
-              </button>
+              </Button>
             )}
             {!downloads.running && downloads.remaining.length > 0 && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-quiet"
-                onClick={() => void downloads.start(downloads.remaining)}
-              >
+              <Button variant="quiet" onClick={() => void downloads.start(downloads.remaining)}>
                 {downloads.cancelled ? '继续下载' : '重试未下载'}（{downloads.remaining.length}）
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className="ui-btn ui-btn-sm ui-btn-danger"
+            <Button
+              variant="danger"
+              size="sm"
               disabled={doc.readOnly || !selected.length}
               onClick={() => void remove(selected)}
             >
               <Icon name="trash" size={14} />
               删除
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary"
+            </Button>
+            <Button
+              variant="secondary"
               disabled={downloads.running || !selected.length}
               onClick={download}
             >
@@ -521,16 +509,15 @@ function HistoryPanel({ engine }: { engine: Engine }) {
               {downloads.running
                 ? `正在读取（${Math.min(downloads.done + downloads.failed + 1, downloads.total)}/${downloads.total}）`
                 : '下载'}
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-primary"
+            </Button>
+            <Button
+              variant="primary"
               disabled={busy || !selected.length || doc.readOnly}
               onClick={() => void place()}
             >
               <Icon name="upload" />
               {busy ? '正在读取素材…' : '放到画布上'}
-            </button>
+            </Button>
           </div>
           {placeError && (
             <p role="alert" className="w-full text-xs text-danger">
@@ -572,7 +559,7 @@ function Card(props: {
   const current = load.src === props.thumb ? load : { src: props.thumb, attempt: 0, broken: false }
   if (load.src !== props.thumb) setLoad(current)
   return (
-    <li className="group relative flex flex-col gap-1.5">
+    <li className="group relative flex flex-col gap-tight">
       <div
         className={`relative aspect-square rounded-lg bg-surface-2 ${picked ? 'ring-2 ring-accent' : 'shadow-1 hover:shadow-2'}`}
       >
@@ -628,32 +615,33 @@ function Card(props: {
         </button>
         <div className="absolute right-2 bottom-2 flex flex-col items-end gap-1">
           {current.broken && (
-            <button
-              type="button"
+            <Button
               aria-label={`重新加载「${props.name}」缩略图`}
               title="只重新加载缩略图，不改变选择或采用结果"
-              className="ui-btn ui-btn-xs ui-btn-quiet"
+              variant="quiet"
+              size="xs"
               onClick={() => {
                 preview.current?.focus()
                 setLoad((old) => ({ ...old, attempt: old.attempt + 1, broken: false }))
               }}
             >
               重试
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
+          <Button
             aria-label={`删除「${props.name}」`}
             title={props.readOnly ? '当前画布只读，不能删除' : '删除这项结果'}
             disabled={props.readOnly}
-            className="ui-btn ui-btn-xs ui-btn-quiet ui-btn-danger opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+            size="xs"
+            variant="danger"
+            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
             onClick={(event) => {
               event.stopPropagation()
               props.onRemove()
             }}
           >
             <Icon name="trash" size={14} />
-          </button>
+          </Button>
         </div>
       </div>
       <input
@@ -667,7 +655,7 @@ function Card(props: {
             : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
         }`}
       />
-      <div className="min-w-0 px-0.5">
+      <div className="min-w-0 px-tight">
         <div className="truncate text-xs">{props.name}</div>
         <div className="whitespace-nowrap text-2xs text-ink-subtle">
           {shortTime(entry.result.at)}

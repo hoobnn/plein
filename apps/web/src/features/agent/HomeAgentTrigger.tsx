@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import { Mascot } from '../../ui/Mascot'
 import { useAgent } from './store'
 
@@ -7,13 +8,13 @@ export function HomeAgentTrigger() {
   const mood = useAgent((s) => s.mood)
   const unread = useAgent((s) => s.unread)
   return (
-    <button
-      type="button"
+    <Button
       data-agent-trigger
       aria-label={open ? '收起助手' : '打开助手'}
       aria-expanded={open}
       title="小满：让本机的 Claude Code / Codex 帮你操作画布"
-      className="ui-bar-btn relative"
+      variant="toolbar"
+      className="relative"
       onClick={() => useAgent.getState().toggle()}
     >
       <Mascot mood={mood} size={26} />
@@ -24,6 +25,6 @@ export function HomeAgentTrigger() {
           className="absolute top-1 right-1 size-2 rounded-full bg-accent ring-2 ring-canvas"
         />
       )}
-    </button>
+    </Button>
   )
 }

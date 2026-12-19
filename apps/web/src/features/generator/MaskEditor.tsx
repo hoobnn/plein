@@ -5,6 +5,7 @@ import { api, assetUrls } from '../../api/client'
 import { drawMask, exportMask, type MaskOp, type MaskTool, normRect } from '../../canvas/mask'
 import { loadAssetMeta } from '../../stores/assetMeta'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { LazyMotion } from '../../ui/LazyMotion'
 import { Modal, ModalHeader } from '../../ui/Modal'
@@ -359,29 +360,28 @@ export function MaskEditor({
               />
             </label>
           )}
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet ui-icon-btn"
+          <Button
+            variant="quiet"
+            iconOnly
             aria-label="撤销"
             title="撤销（⌘Z）"
             disabled={(!history.index && !draft) || frozen}
             onClick={() => travel(-1)}
           >
             <Icon name="undo" />
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet ui-icon-btn"
+          </Button>
+          <Button
+            variant="quiet"
+            iconOnly
             aria-label="重做"
             title="重做（⇧⌘Z / Ctrl+Y）"
             disabled={history.index === history.steps.length - 1 || !!draft || frozen}
             onClick={() => travel(1)}
           >
             <Icon name="redo" />
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet"
+          </Button>
+          <Button
+            variant="quiet"
             disabled={!ops.length || frozen}
             onClick={() => {
               cancelDrag()
@@ -389,15 +389,10 @@ export function MaskEditor({
             }}
           >
             清空
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-primary"
-            disabled={!ops.length || frozen}
-            onClick={() => void save()}
-          >
+          </Button>
+          <Button variant="primary" disabled={!ops.length || frozen} onClick={() => void save()}>
             {saving ? '保存中…' : '完成'}
-          </button>
+          </Button>
         </ModalHeader>
         {saveError && (
           <p role="alert" className="px-6 py-3 text-sm text-danger">
@@ -466,14 +461,14 @@ export function MaskEditor({
             >
               <h3 className="font-semibold">重绘素材加载失败</h3>
               <p className="mt-2 text-sm text-ink-muted">{loadError}</p>
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary mt-4"
+              <Button
+                variant="secondary"
+                className="mt-4"
                 disabled={closing}
                 onClick={() => setLoadAttempt((attempt) => attempt + 1)}
               >
                 重新加载
-              </button>
+              </Button>
             </div>
           ) : !ready ? (
             <div role="status" className="absolute text-sm text-ink-muted">

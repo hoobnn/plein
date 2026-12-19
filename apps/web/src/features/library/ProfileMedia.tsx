@@ -1,5 +1,6 @@
 import { PROFILE_LIMITS } from '@plein/nodes'
 import { createContext, type ReactNode, useContext, useRef, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import type { CanvasMedia } from './canvas'
 import { CanvasPick, thumb, uploadAll, UploadFeedback, useLibraryFieldFocus } from './LibraryFields'
@@ -76,10 +77,10 @@ function ProfileImage({ id, hero, onRemove }: { id: string; hero: HeroControl; o
       {failed === attempt ? (
         <div className="flex h-full flex-col items-center justify-end pb-1 text-xs text-ink-subtle">
           <span role="status">加载失败</span>
-          <button
-            type="button"
+          <Button
             aria-label="重新加载图片"
-            className="ui-btn ui-btn-quiet ui-btn-xs"
+            variant="quiet"
+            size="xs"
             onClick={(event) => {
               if (document.activeElement === event.currentTarget) group.current?.focus()
               retry(id)
@@ -87,7 +88,7 @@ function ProfileImage({ id, hero, onRemove }: { id: string; hero: HeroControl; o
           >
             <Icon name="retry" size={12} />
             重试
-          </button>
+          </Button>
         </div>
       ) : (
         <img
@@ -100,15 +101,17 @@ function ProfileImage({ id, hero, onRemove }: { id: string; hero: HeroControl; o
           }}
         />
       )}
-      <button
-        type="button"
+      <Button
         aria-label="移除"
         title="移除"
         onClick={onRemove}
-        className="ui-btn ui-btn-quiet ui-btn-xs ui-icon-btn absolute top-1 right-1 bg-float opacity-0 group-hover:opacity-100 focus:opacity-100"
+        variant="quiet"
+        size="xs"
+        iconOnly
+        className="absolute top-1 right-1 bg-float opacity-0 group-hover:opacity-100 focus:opacity-100"
       >
         <Icon name="x" size={12} />
-      </button>
+      </Button>
     </div>
   )
 }

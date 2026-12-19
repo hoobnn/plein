@@ -10,6 +10,7 @@ import { request } from '../../api/http'
 import { queryClient, queryKeys } from '../../api/query'
 import { desktop } from '../../desktop'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Switch } from '../../ui/Switch'
 import { Modal } from '../../ui/Modal'
@@ -209,14 +210,14 @@ export function LocalPlugins() {
   }
 
   const retry = (
-    <button
-      type="button"
-      className="ui-btn ui-btn-secondary self-start"
+    <Button
+      variant="secondary"
+      className="self-start"
       disabled={isFetching}
       onClick={() => void refetch()}
     >
       重试读取插件
-    </button>
+    </Button>
   )
   if (!list)
     return (
@@ -248,14 +249,9 @@ export function LocalPlugins() {
           <p role="alert" className="text-sm text-danger">
             节点目录更新失败：{catalogError}
           </p>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
-            disabled={busy !== null}
-            onClick={retryCatalog}
-          >
+          <Button variant="secondary" disabled={busy !== null} onClick={retryCatalog}>
             {busy === 'catalog' ? '正在更新目录…' : '重试更新节点目录'}
-          </button>
+          </Button>
         </div>
       )}
       {list.length === 0 ? (
@@ -304,7 +300,7 @@ export function LocalPlugins() {
                 </div>
                 {p.description && <p className="ui-note text-ink-muted">{p.description}</p>}
                 {(tags.length > 0 || what) && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-subtle">
+                  <div className="flex flex-wrap items-center gap-tight text-xs text-ink-subtle">
                     {what && <span className="mr-1">提供 {what}</span>}
                     {tags.length > 0 ? (
                       tags.map((t) => (
@@ -318,7 +314,7 @@ export function LocalPlugins() {
                   </div>
                 )}
                 {iso && (
-                  <p className="flex items-center gap-1.5 text-xs text-ink-subtle">
+                  <p className="flex items-center gap-tight text-xs text-ink-subtle">
                     <span className={`ui-tag ${iso.tone}`}>{iso.label}</span>
                     <span className="min-w-0">{iso.hint}</span>
                   </p>
@@ -330,9 +326,9 @@ export function LocalPlugins() {
                 )}
                 {p.enabled && (
                   <div>
-                    <button
-                      type="button"
-                      className="ui-btn ui-btn-xs ui-btn-quiet"
+                    <Button
+                      variant="quiet"
+                      size="xs"
                       disabled={busy !== null}
                       onClick={() =>
                         void act(p.id, () => api.reloadLocalPlugin(p.id), `已重新加载「${p.name}」`)
@@ -340,7 +336,7 @@ export function LocalPlugins() {
                     >
                       <Icon name="retry" size={12} />
                       {busy === p.id ? '加载中…' : '重新加载'}
-                    </button>
+                    </Button>
                   </div>
                 )}
               </li>
@@ -361,9 +357,8 @@ export function LocalPlugins() {
             if (file) void inspect(file)
           }}
         />
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           disabled={busy !== null || !installStatus?.available}
           onClick={() => fileInput.current?.click()}
           title={
@@ -377,24 +372,19 @@ export function LocalPlugins() {
             : busy === 'install-confirm'
               ? '正在安装…'
               : '安装插件包'}
-        </button>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        </Button>
+        <Button
+          variant="secondary"
           disabled={busy !== null}
           onClick={() => void act('scan', api.rescanLocalPlugins, '已重新扫描本机插件')}
         >
           {busy === 'scan' ? '正在扫描…' : '重新扫描'}
-        </button>
+        </Button>
         {desktop && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet"
-            onClick={() => void desktop?.openDataDir()}
-          >
+          <Button variant="quiet" onClick={() => void desktop?.openDataDir()}>
             <Icon name="folder" size={14} />
             打开数据目录
-          </button>
+          </Button>
         )}
       </div>
       {preview && (
@@ -412,7 +402,7 @@ export function LocalPlugins() {
               {preview.files} 个文件，解压后 {(preview.bytes / 1024).toFixed(1)}{' '}
               KiB。预检已检查包结构和清单，未执行插件代码；启用时才校验实际贡献。
             </p>
-            <div className="flex flex-wrap gap-1.5" aria-label="插件声明权限">
+            <div className="flex flex-wrap gap-tight" aria-label="插件声明权限">
               {permissionTags({ permissions: preview.manifest.permissions }).map((tag) => (
                 <span key={tag} className="ui-tag">
                   {tag}
@@ -437,17 +427,16 @@ export function LocalPlugins() {
             </p>
           </div>
           <footer className="flex flex-none justify-end gap-2 border-t border-line px-6 py-4">
-            <button type="button" className="ui-btn ui-btn-quiet" onClick={closePreview}>
+            <Button variant="quiet" onClick={closePreview}>
               取消
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-primary"
+            </Button>
+            <Button
+              variant="primary"
               disabled={busy === 'install-confirm'}
               onClick={() => void install()}
             >
               {busy === 'install-confirm' ? '正在安装…' : '确认安装（暂不启用）'}
-            </button>
+            </Button>
           </footer>
         </Modal>
       )}

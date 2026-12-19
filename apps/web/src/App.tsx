@@ -5,6 +5,7 @@ import { useAgent } from './features/agent/store'
 import { DesktopEvents } from './shell/DesktopEvents'
 import { useUpdate } from './shell/desktopUpdateState'
 import type { Section } from './features/settings/Settings'
+import { Button } from './ui/Button'
 import { DeferredPanel } from './ui/DeferredPanel'
 import { DialogHost } from './ui/Dialog'
 import { prefetchIdle } from './ui/idle'
@@ -224,17 +225,16 @@ function AppContent({ onOpenSettings }: { onOpenSettings(): void }) {
           无法连接 Plein{error ? `：${error}` : ''}
         </p>
         <p className="text-xs text-ink-subtle">请检查网络连接，确认 Plein 服务已启动后重试。</p>
-        <button
-          type="button"
+        <Button
           onClick={() => {
             if (!useSession.getState().refreshing) void refresh()
           }}
           disabled={refreshing}
           aria-busy={refreshing}
-          className="ui-btn ui-btn-secondary"
+          variant="secondary"
         >
           {refreshing ? '正在重试…' : '重试'}
-        </button>
+        </Button>
       </div>
     )
   }

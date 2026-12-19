@@ -9,6 +9,7 @@ import {
   VOICE_STATE_PRESETS,
   type VoiceState,
 } from '@plein/nodes'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Select } from '../../ui/Select'
 import { VoicePicker } from '../../ui/VoicePicker'
@@ -49,29 +50,28 @@ export function PeriodFields({
           item={period}
           onRename={(name) => onPatch(renamed(period, name))}
         />
-        <div className="flex flex-none gap-1 pb-0.5">
-          <button
-            type="button"
+        <div className="flex flex-none gap-1 pb-tight">
+          <Button
             aria-label="往前挪"
             title="往前挪"
             disabled={index === 0}
             onClick={() => onMove(-1)}
-            className="ui-btn ui-btn-quiet ui-icon-btn"
+            variant="quiet"
+            iconOnly
           >
             <Icon name="arrowUp" />
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             aria-label="往后挪"
             title="往后挪"
             disabled={index === profile.periods.length - 1}
             onClick={() => onMove(1)}
-            className="ui-btn ui-btn-quiet ui-icon-btn"
+            variant="quiet"
+            iconOnly
           >
             <Icon name="arrowDown" />
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             aria-label={`删除时期「${period.name}」`}
             title={
               period.outfits.length
@@ -79,10 +79,12 @@ export function PeriodFields({
                 : '删除这个时期'
             }
             onClick={onRemove}
-            className="ui-btn ui-btn-quiet ui-icon-btn hover:text-danger"
+            variant="quiet"
+            iconOnly
+            className="hover:text-danger"
           >
             <Icon name="trash" />
-          </button>
+          </Button>
         </div>
       </div>
       <label className="ui-field">
@@ -168,15 +170,16 @@ export function OutfitFields({
             onChange={onMove}
           />
         </div>
-        <button
-          type="button"
+        <Button
           aria-label={`删除服饰「${outfit.name}」`}
           title="删除这套服饰"
           onClick={onRemove}
-          className="ui-btn ui-btn-quiet ui-icon-btn mb-0.5 flex-none hover:text-danger"
+          variant="quiet"
+          iconOnly
+          className="mb-tight flex-none hover:text-danger"
         >
           <Icon name="trash" />
-        </button>
+        </Button>
       </div>
       <label className="ui-field">
         <span className="ui-label">这套服饰</span>
@@ -242,8 +245,7 @@ export function VoiceStates({
               <div className="min-w-0 flex-1">
                 <VoicePicker value={s.voice} onChange={(voice) => set(s.id, { voice })} />
               </div>
-              <button
-                type="button"
+              <Button
                 aria-label={`删除次音色「${s.name}」`}
                 title="删除"
                 onClick={() => {
@@ -252,10 +254,12 @@ export function VoiceStates({
                   focus.to(near ? `${profileControl('state', near.id)} input` : 'button.lib-preset')
                   onChange(rest)
                 }}
-                className="ui-btn ui-btn-quiet ui-icon-btn hover:text-danger"
+                variant="quiet"
+                iconOnly
+                className="hover:text-danger"
               >
                 <Icon name="x" />
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

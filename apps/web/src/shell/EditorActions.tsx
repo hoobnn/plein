@@ -1,5 +1,6 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { Menu } from '@base-ui/react/menu'
+import { Button } from '../ui/Button'
 import { AnimatePresence } from '../ui/motion'
 import { useEffect, useState } from 'react'
 import { useCanvas } from '../stores/canvas'
@@ -55,7 +56,7 @@ export function EditorActions({
   const { close } = menu
   const [phone, setPhone] = useState(() => !window.matchMedia(minWidth('sm')).matches)
   useEffect(() => {
-    const wide = window.matchMedia(minWidth('xl'))
+    const wide = window.matchMedia(minWidth('lg'))
     const viewToolbar = window.matchMedia(minWidth('sm'))
     const changed = () => {
       setPhone(!viewToolbar.matches)
@@ -121,43 +122,37 @@ export function EditorActions({
           />
         )}
       </AnimatePresence>
-      <div className="app-actions ui-bar pointer-events-auto hidden flex-none xl:flex">
+      <div className="app-actions ui-bar pointer-events-auto hidden flex-none lg:flex">
         {actions.map((action) => (
-          <button
+          <Button
             key={action.label}
-            type="button"
+            aria-label={action.label}
             onClick={action.run}
-            title={action.disabled ? action.disabledHint : action.hint}
+            title={action.disabled ? action.disabledHint : (action.hint ?? action.label)}
             disabled={action.disabled}
-            className="ui-bar-btn gap-1.5"
+            variant="toolbar"
           >
             <Icon name={action.icon} />
-            {action.label}
-          </button>
+            <span className="max-xl:hidden">{action.label}</span>
+          </Button>
         ))}
         {remote && <div className="ui-bar-sep" />}
         <ThemeToggle />
         {remote && (
           <>
             <div className="ui-bar-sep" />
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label="设置"
-              title="设置"
-              className="ui-bar-btn"
-            >
+            <Button onClick={onOpenSettings} aria-label="设置" title="设置" variant="toolbar">
               <Icon name="settings" />
-            </button>
+            </Button>
           </>
         )}
       </div>
-      <div className="app-actions ui-bar pointer-events-auto flex-none xl:hidden">
+      <div className="app-actions ui-bar pointer-events-auto flex-none lg:hidden">
         <Menu.Root
           modal={false}
           open={menu.open}
           onOpenChange={(next, details) => {
-            if (next && window.matchMedia(minWidth('xl')).matches) {
+            if (next && window.matchMedia(minWidth('lg')).matches) {
               details.cancel()
               return
             }

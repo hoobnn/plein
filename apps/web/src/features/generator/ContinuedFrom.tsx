@@ -7,6 +7,7 @@ import {
   refreshContinue,
 } from '../../canvas/continueShot'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { beginContinueRequest, continueRequestKey, useContinueRequest } from './continueRequests'
 
@@ -49,7 +50,7 @@ export function ContinuedFrom({ engine, el }: { engine: Engine; el: CanvasElemen
   }
   return (
     <div
-      className="flex min-w-0 items-center gap-1.5 px-4 pt-3 text-xs text-ink-subtle"
+      className="flex min-w-0 items-center gap-tight px-4 pt-3 text-xs text-ink-subtle"
       data-testid="continued-from"
     >
       <Icon name="continueShot" size={14} />
@@ -77,24 +78,25 @@ export function ContinuedFrom({ engine, el }: { engine: Engine; el: CanvasElemen
             <Icon name="warning" size={14} />
             <span className="truncate">首帧已旧</span>
           </span>
-          <button
-            type="button"
-            className="ui-btn ui-btn-sm ui-btn-quiet ml-auto flex-none"
+          <Button
+            variant="quiet"
+            size="sm"
+            className="ml-auto flex-none"
             disabled={busy}
             ref={continuation.trigger}
             onClick={() => void refresh()}
           >
             {busy ? '取帧中…' : '换成新画面'}
-          </button>
+          </Button>
           {busy && (
-            <button
-              type="button"
-              className="ui-btn ui-btn-sm ui-btn-quiet"
+            <Button
+              variant="quiet"
+              size="sm"
               disabled={pending.signal.aborted}
               onClick={(event) => continuation.cancel(event.currentTarget)}
             >
               {pending.signal.aborted ? '取消中…' : '取消取帧'}
-            </button>
+            </Button>
           )}
         </>
       )}

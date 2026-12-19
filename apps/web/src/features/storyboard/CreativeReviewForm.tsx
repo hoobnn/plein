@@ -20,6 +20,7 @@ export const reviewLabels: Record<CreativeReviewStatus, string> = {
   rejected: '不通过',
 }
 import { continuitySubTags, issueLabel } from './reviewTags'
+import { Button } from '../../ui/Button'
 
 const issues: ReadonlyArray<{
   tag: string
@@ -145,7 +146,7 @@ function ReviewDraft({
     <details
       open={expanded}
       onToggle={(event) => onExpanded(event.currentTarget.open)}
-      className="rounded-md border border-line px-2 py-1.5 text-xs"
+      className="rounded-md border border-line px-2 py-tight text-xs"
       data-review-node={node.id}
     >
       <summary
@@ -179,7 +180,7 @@ function ReviewDraft({
                 {issueLabel(tag)}
               </label>
               {children && (
-                <div className="ml-5 flex flex-col gap-0.5">
+                <div className="ml-5 flex flex-col gap-tight">
                   {children.map((child) => (
                     <label key={child} className="inline-flex items-center gap-1">
                       <input
@@ -213,15 +214,15 @@ function ReviewDraft({
         />
         <div className="flex flex-wrap gap-1">
           {(['usable', 'changes', 'rejected', 'pending'] as const).map((value) => (
-            <button
-              type="button"
+            <Button
               key={value}
               disabled={!writable}
-              className={`ui-btn ui-btn-xs ${value === status ? 'ui-btn-primary' : 'ui-btn-secondary'}`}
+              variant={value === status ? 'primary' : 'secondary'}
+              size="xs"
               onClick={() => save(value)}
             >
               保存为{reviewLabels[value]}
-            </button>
+            </Button>
           ))}
         </div>
         {error && (

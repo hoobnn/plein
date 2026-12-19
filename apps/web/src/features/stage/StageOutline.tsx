@@ -62,7 +62,7 @@ export function OutlineGroup({
         <h3 className="ui-section-title">{title}</h3>
         {action}
       </header>
-      <div className="flex flex-col gap-0.5">{children}</div>
+      <div className="flex flex-col gap-tight">{children}</div>
     </section>
   )
 }

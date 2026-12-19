@@ -12,6 +12,8 @@ import {
 } from '@plein/doc'
 import { useState } from 'react'
 import { useSession } from '../../stores/session'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Select } from '../../ui/Select'
 import type { GuideFacts } from './facts'
 import { ProductionGoalSummary, requirementLabels } from './ProductionGoalSummary'
@@ -53,27 +55,23 @@ export function ProductionGoalEditor({
             {heads.map((r) => (
               <div key={r.id} className="mt-2 rounded border border-line p-2">
                 <ProductionGoalSummary revision={r} />
-                <button
-                  className="ui-btn ui-btn-secondary ui-btn-sm mt-1"
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="mt-1"
                   disabled={!writable}
                   onClick={() => edit(r.content)}
                 >
                   以此版为草稿
-                </button>
+                </Button>
               </div>
             ))}
           </div>
         )}
         {!draft ? (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-sm"
-            disabled={!writable}
-            onClick={() => edit()}
-          >
+          <Button variant="secondary" size="sm" disabled={!writable} onClick={() => edit()}>
             填写或修订制作目标
-          </button>
+          </Button>
         ) : (
           <>
             <div className="ui-field">
@@ -112,13 +110,12 @@ export function ProductionGoalEditor({
                   <span className="ui-label">
                     {key === 'min' ? '最短时长（秒）' : '最长时长（秒）'}
                   </span>
-                  <input
+                  <Input
                     aria-label={key === 'min' ? '目标最短时长' : '目标最长时长'}
                     type="number"
                     min="0.01"
                     max="86400"
                     step="any"
-                    className="ui-input"
                     disabled={!writable}
                     value={draft.duration?.[key] ?? ''}
                     onChange={(e) => number(key, e.target.value)}
@@ -176,9 +173,9 @@ export function ProductionGoalEditor({
               />
             </label>
             <div className="flex gap-2">
-              <button
-                type="button"
-                className="ui-btn ui-btn-primary ui-btn-sm"
+              <Button
+                variant="primary"
+                size="sm"
                 disabled={!writable}
                 onClick={() => {
                   const current = readCurrent()
@@ -216,14 +213,10 @@ export function ProductionGoalEditor({
                 }}
               >
                 保存目标新版本
-              </button>
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary ui-btn-sm"
-                onClick={() => setDraft(null)}
-              >
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setDraft(null)}>
                 放弃本次编辑
-              </button>
+              </Button>
             </div>
           </>
         )}

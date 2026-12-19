@@ -4,6 +4,7 @@ import type { Engine, Tool } from '@plein/canvas-core'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { visibleFiles } from '../canvas/dropped'
 import { useCanvas } from '../stores/canvas'
+import { Button as Action } from '../ui/Button'
 import { Icon, type IconName } from '../ui/icons'
 import { shortcut } from '../ui/keys'
 import { MENU_H, MENU_W } from '../ui/layout'
@@ -26,18 +27,18 @@ function Button(props: {
   className?: string
 }) {
   return (
-    <button
-      type="button"
+    <Action
       title={props.hint ? `${props.label}（${props.hint}）` : props.label}
       aria-label={props.label}
       aria-pressed={props.active}
       aria-expanded={props.expanded}
       disabled={props.disabled}
       onClick={props.onClick}
-      className={`ui-bar-btn ${props.className ?? ''}`}
+      variant="toolbar"
+      className={props.className ?? ''}
     >
       {props.children}
-    </button>
+    </Action>
   )
 }
 
@@ -140,7 +141,7 @@ export function Toolbar({ canImport }: { canImport: boolean }) {
   if (!engine) return null
 
   return (
-    <div className="ui-bar pointer-events-auto gap-1.5">
+    <div className="ui-bar pointer-events-auto">
       <NodeMenu engine={engine} canImport={canImport} />
       <ToolToggle engine={engine} tool={tool} />
       {canImport && (
@@ -306,10 +307,10 @@ function ZoomMenu({ engine, zoom }: { engine: Engine; zoom: number }) {
 
 function ZoomItem(props: { label: string; hint?: string; onClick(): void }) {
   return (
-    <button type="button" onClick={props.onClick} className="ui-menu-item justify-between">
+    <Action onClick={props.onClick} variant="menu" className="justify-between">
       <span>{props.label}</span>
       {props.hint && <span className="ui-kbd">{props.hint}</span>}
-    </button>
+    </Action>
   )
 }
 

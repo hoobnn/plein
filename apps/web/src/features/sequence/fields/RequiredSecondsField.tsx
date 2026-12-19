@@ -1,5 +1,6 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { Input } from '../../../ui/Input'
 import { useOverlayClosing } from '../../../ui/motion'
 
 /** 必填秒数保留逐字草稿，回车／失焦后校验；不把清空过程当作 0。 */
@@ -45,11 +46,11 @@ export function RequiredSecondsField({
   return (
     <label className="block space-y-1 text-xs">
       <span>{label}</span>
-      <input
+      <Input
         aria-label={label}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        className="ui-input w-full"
+        className="w-full"
         type="number"
         required
         min={min}

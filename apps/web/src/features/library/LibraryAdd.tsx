@@ -10,6 +10,7 @@ import {
   selectionSeed,
 } from './canvas'
 import { useLibrary } from './store'
+import { Button, mediaButton } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 import { AnimatePresence } from '../../ui/motion'
@@ -80,12 +81,11 @@ function LibraryAddMenu({ media, variant }: LibraryAddProps) {
     }
     useLibrary.getState().show(kind, seed)
   }
-  const btn = variant === 'inline' ? 'ui-btn ui-btn-sm ui-btn-quiet' : 'ui-bar-btn'
   return (
     <>
-      <button
-        type="button"
-        className={`${btn} ui-btn-menu`}
+      <Button
+        {...mediaButton[variant]}
+        className="ui-btn-menu"
         aria-expanded={!!opened}
         aria-label="存入资产库"
         title="存入资产库：存成角色、场景、道具、风格或特效，跨画布、跨项目复用"
@@ -98,7 +98,7 @@ function LibraryAddMenu({ media, variant }: LibraryAddProps) {
         {/* 生成器第一行已经很挤，只放图标 */}
         {variant === 'bar' && '存入资产库'}
         <Icon name="chevronDown" size={12} />
-      </button>
+      </Button>
       <AnimatePresence>
         {opened && (
           <Popover
@@ -118,22 +118,22 @@ function LibraryAddMenu({ media, variant }: LibraryAddProps) {
             {LIBRARY_KINDS.map((k) => {
               const issue = librarySeedIssue(k, seedOf(media))
               return (
-                <button
+                <Button
                   key={k.id}
-                  type="button"
-                  className="ui-menu-item items-start disabled:opacity-100"
+                  variant="menu"
+                  className="items-start disabled:opacity-100"
                   disabled={!!issue}
                   title={issue ?? undefined}
                   onClick={() => pick(k.id)}
                 >
-                  <span className="mt-0.5">
+                  <span className="mt-tight">
                     <Icon name={KIND_ICONS[k.id]} size={14} />
                   </span>
                   <span className="flex min-w-0 flex-col">
                     <span className={issue ? 'text-ink-subtle' : undefined}>{k.title}</span>
                     <span className="text-xs text-ink-subtle">{issue ?? KIND_HINTS[k.id]}</span>
                   </span>
-                </button>
+                </Button>
               )
             })}
           </Popover>

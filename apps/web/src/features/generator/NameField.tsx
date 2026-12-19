@@ -1,5 +1,6 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { useEffect, useId, useState } from 'react'
+import { Button } from '../../ui/Button'
 
 /**
  * 节点名：资产卡靠它被 @ 引用；失焦或回车时写入文档。
@@ -85,12 +86,12 @@ export function NameField({
             名称已在其他位置更新为「{value}」。请选择要使用的名称。
           </p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="ui-btn ui-btn-secondary" onClick={reset}>
+            <Button variant="secondary" onClick={reset}>
               使用更新后的名称
-            </button>
-            <button type="button" className="ui-btn ui-btn-secondary" onClick={commit}>
+            </Button>
+            <Button variant="secondary" onClick={commit}>
               保留当前输入
-            </button>
+            </Button>
           </div>
         </div>
       )}

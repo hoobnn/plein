@@ -7,6 +7,7 @@ import { consumeCreationGuideRequest, OPEN_CREATION_GUIDE } from '../../canvas/d
 import { openProviderSettings } from '../../canvas/runStatus'
 import { useCatalog } from '../../stores/catalog'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Select } from '../../ui/Select'
 import { Modal } from '../../ui/Modal'
@@ -263,12 +264,13 @@ function Guide({
       }
       data-testid="creation-guide"
     >
-      <div className="flex items-center gap-2 px-3 py-2.5">
+      <div className="flex items-center gap-2 px-3 py-related">
         <Icon name="story" size={16} />
         <h2 className="min-w-0 flex-1 truncate text-sm font-medium">创作下一步</h2>
-        <button
-          type="button"
-          className="ui-btn ui-btn-ghost ui-btn-sm ui-icon-btn"
+        <Button
+          size="sm"
+          iconOnly
+          className="ui-btn-ghost"
           aria-label="收起创作引导"
           aria-expanded
           onClick={() =>
@@ -276,17 +278,17 @@ function Guide({
           }
         >
           <Icon name={presentation === 'modal' ? 'x' : 'arrowUp'} size={14} />
-        </button>
+        </Button>
       </div>
       {noTextModel && (
         <div
           role="status"
-          className="mx-3 mb-2 flex items-center gap-2 rounded-md bg-surface-2 px-2 py-1.5 text-xs text-ink-muted"
+          className="mx-3 mb-2 flex items-center gap-2 rounded-md bg-surface-2 px-2 py-tight text-xs text-ink-muted"
         >
           <span className="min-w-0 flex-1">还没有启用文本模型，剧本和分镜暂时跑不了</span>
-          <button type="button" className="ui-btn ui-btn-sm" onClick={openProviderSettings}>
+          <Button size="sm" onClick={openProviderSettings}>
             去设置启用
-          </button>
+          </Button>
         </div>
       )}
       {error && (
@@ -419,7 +421,7 @@ function Guide({
             {!online && (
               <p
                 role="status"
-                className="rounded-md bg-surface-2 px-2 py-1.5 text-xs text-ink-muted"
+                className="rounded-md bg-surface-2 px-2 py-tight text-xs text-ink-muted"
               >
                 {sync === 'cached' || sync === 'connecting' || sync === 'syncing'
                   ? '等待服务端同步，执行暂不可用'
@@ -479,9 +481,10 @@ function Guide({
                         </button>
                       )}
                       {current && step.primary && (
-                        <button
-                          type="button"
-                          className="ui-btn ui-btn-primary ui-btn-sm mt-2 w-full"
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          className="mt-2 w-full"
                           onClick={() =>
                             runAction({
                               kind: 'primary',
@@ -491,7 +494,7 @@ function Guide({
                           }
                         >
                           {step.primary.label}
-                        </button>
+                        </Button>
                       )}
                       {step.id === 'trial' && step.substeps && (
                         <ol className="mt-2 flex flex-col gap-1 border-l border-line pl-2">
@@ -503,7 +506,7 @@ function Guide({
                             >
                               <button
                                 type="button"
-                                className="flex w-full gap-1.5 rounded px-1 py-0.5 text-left text-2xs hover:bg-hover disabled:cursor-default disabled:hover:bg-transparent"
+                                className="flex w-full gap-tight rounded px-1 py-tight text-left text-2xs hover:bg-hover disabled:cursor-default disabled:hover:bg-transparent"
                                 disabled={!sub.target}
                                 onClick={() =>
                                   sub.target &&
@@ -516,7 +519,7 @@ function Guide({
                                 }
                               >
                                 <span
-                                  className={`mt-0.5 flex size-3 shrink-0 items-center justify-center rounded-full ${sub.state === 'done' ? 'bg-accent text-white' : 'bg-surface-2 text-ink-muted'}`}
+                                  className={`mt-tight flex size-3 shrink-0 items-center justify-center rounded-full ${sub.state === 'done' ? 'bg-accent text-white' : 'bg-surface-2 text-ink-muted'}`}
                                 >
                                   {sub.state === 'done' && <Icon name="check" size={12} />}
                                 </span>
@@ -565,9 +568,8 @@ function Guide({
   const entry =
     entryHost &&
     createPortal(
-      <button
-        type="button"
-        className="ui-bar-btn"
+      <Button
+        variant="toolbar"
         aria-label={open ? '收起创作引导' : '展开创作引导'}
         aria-expanded={open}
         title={next ? `创作下一步：${next.title}` : '创作下一步'}
@@ -578,7 +580,7 @@ function Guide({
         }
       >
         <Icon name="story" size={16} />
-      </button>,
+      </Button>,
       entryHost,
     )
   if (presentation === 'modal')

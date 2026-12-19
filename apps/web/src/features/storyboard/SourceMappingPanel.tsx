@@ -22,6 +22,7 @@ import {
 import { useDocVersion } from '../../canvas/hooks'
 import { useCanvas } from '../../stores/canvas'
 import { useSession } from '../../stores/session'
+import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 import {
   sourceDisplayOffset,
@@ -32,7 +33,6 @@ import {
 } from './sourceMapping'
 
 const field = 'ui-input w-full'
-const button = 'ui-btn ui-btn-secondary'
 const treatments = { retain: '保留', compress: '压缩', merge: '合并' } as const
 const states = {
   current: '当前来源与固定版一致',
@@ -185,9 +185,8 @@ export function SourceMappingPanel({
                 onChange={setInputKey}
               />
             </div>
-            <button
-              type="button"
-              className={button}
+            <Button
+              variant="secondary"
               disabled={readonly || !canvasId || input?.text === undefined || !input.text.trim()}
               onClick={() =>
                 write(() => {
@@ -209,7 +208,7 @@ export function SourceMappingPanel({
               }
             >
               固定为新版本
-            </button>
+            </Button>
           </div>
           {input?.problem && <p className="text-sm text-ink-subtle">{input.problem}</p>}
           <div className="block text-sm">
@@ -247,18 +246,16 @@ export function SourceMappingPanel({
                     ? '已显式核对本版原文'
                     : '未读：尚未声明核对本版原文'}
                 </span>
-                <button
-                  type="button"
-                  className={button}
+                <Button
+                  variant="secondary"
                   disabled={readonly || record.readSnapshotIds.includes(snapshot.id)}
                   onClick={() => write(() => markSourceRead(engine.doc, boardId, snapshot.id))}
                 >
                   我已核对本版原文
-                </button>
+                </Button>
                 {record.sources.find((s) => s.id === snapshot.sourceId)?.binding && (
-                  <button
-                    type="button"
-                    className={button}
+                  <Button
+                    variant="secondary"
                     onClick={() => {
                       const binding = record.sources.find(
                         (s) => s.id === snapshot.sourceId,
@@ -269,7 +266,7 @@ export function SourceMappingPanel({
                     }}
                   >
                     定位来源节点
-                  </button>
+                  </Button>
                 )}
               </div>
               <textarea
@@ -302,9 +299,8 @@ export function SourceMappingPanel({
                 }}
               />
               <div className="flex items-center gap-2 text-xs text-ink-subtle">
-                <button
-                  type="button"
-                  className={button}
+                <Button
+                  variant="secondary"
                   disabled={page.offset === 0}
                   onClick={() => {
                     setOffset(Math.max(0, page.offset - 8000))
@@ -312,13 +308,12 @@ export function SourceMappingPanel({
                   }}
                 >
                   上一段
-                </button>
+                </Button>
                 <span>
                   {page.offset}–{page.end} / {page.total} 字符，全文已保留
                 </span>
-                <button
-                  type="button"
-                  className={button}
+                <Button
+                  variant="secondary"
                   disabled={page.end >= page.total}
                   onClick={() => {
                     setOffset(page.end)
@@ -326,7 +321,7 @@ export function SourceMappingPanel({
                   }}
                 >
                   下一段
-                </button>
+                </Button>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Select
@@ -339,9 +334,8 @@ export function SourceMappingPanel({
                   ]}
                   onChange={(value) => setKind(value as SourceUnit['kind'])}
                 />
-                <button
-                  type="button"
-                  className={button}
+                <Button
+                  variant="secondary"
                   disabled={
                     readonly ||
                     !range ||
@@ -361,7 +355,7 @@ export function SourceMappingPanel({
                   }
                 >
                   将选中原文加入标注
-                </button>
+                </Button>
                 <span className="text-xs text-ink-subtle">
                   {range && range.end > range.start
                     ? `范围 ${range.start}–${range.end}`
@@ -413,10 +407,10 @@ export function SourceMappingPanel({
                     return (
                       unit &&
                       source && (
-                        <button
-                          type="button"
+                        <Button
                           key={link.id}
-                          className={`${button} mt-2 w-full justify-start text-left`}
+                          variant="secondary"
+                          className="mt-2 w-full justify-start text-left"
                           onClick={() => locate(unit)}
                         >
                           {source.name}
@@ -424,7 +418,7 @@ export function SourceMappingPanel({
                             ? ''
                             : '（历史版本）'}
                           ：{sourceExcerpt(source.text, unit.start, unit.end, 80)}
-                        </button>
+                        </Button>
                       )
                     )
                   })
@@ -448,13 +442,9 @@ export function SourceMappingPanel({
                     {unit.kind === 'dialogue' ? '对白' : '事件'} ·{' '}
                     {sourceUnitStatus(engine.doc, boardId, record, unit)}
                   </span>
-                  <button
-                    type="button"
-                    className={`${button} ml-auto`}
-                    onClick={() => locate(unit)}
-                  >
+                  <Button variant="secondary" className="ml-auto" onClick={() => locate(unit)}>
                     定位原文
-                  </button>
+                  </Button>
                 </div>
                 <p className="my-2 whitespace-pre-wrap">
                   {sourceExcerpt(snapshot!.text, unit.start, unit.end)}
@@ -464,14 +454,13 @@ export function SourceMappingPanel({
                     .filter((l) => l.unitId === unit.id)
                     .map((link) => (
                       <li key={link.id} className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          className={button}
+                        <Button
+                          variant="secondary"
                           disabled={!shots.some((s) => s.id === link.shotId)}
                           onClick={() => onLocateShot(link.shotId)}
                         >
                           定位镜头 {shots.find((s) => s.id === link.shotId)?.no ?? '（已删除）'}
-                        </button>
+                        </Button>
                         <span>
                           {treatments[link.treatment]}
                           {sourceLinkState(engine.doc, boardId, link) === 'changed'
@@ -480,23 +469,21 @@ export function SourceMappingPanel({
                               ? ' · 镜头已删除'
                               : ''}
                         </span>
-                        <button
-                          type="button"
-                          className={button}
+                        <Button
+                          variant="secondary"
                           disabled={readonly}
                           onClick={() =>
                             write(() => removeSourceLink(engine.doc, boardId, link.id))
                           }
                         >
                           移除关联
-                        </button>
+                        </Button>
                       </li>
                     ))}
                 </ul>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={button}
+                  <Button
+                    variant="secondary"
                     disabled={readonly || !shotId || unit.disposition === 'out_of_scope'}
                     onClick={() =>
                       write(() =>
@@ -505,10 +492,9 @@ export function SourceMappingPanel({
                     }
                   >
                     关联所选镜头
-                  </button>
-                  <button
-                    type="button"
-                    className={button}
+                  </Button>
+                  <Button
+                    variant="secondary"
                     disabled={readonly}
                     onClick={() =>
                       write(() =>
@@ -522,15 +508,14 @@ export function SourceMappingPanel({
                     }
                   >
                     {unit.disposition === 'out_of_scope' ? '纳入范围' : '标为范围外'}
-                  </button>
-                  <button
-                    type="button"
-                    className={button}
+                  </Button>
+                  <Button
+                    variant="secondary"
                     disabled={readonly}
                     onClick={() => write(() => removeSourceUnit(engine.doc, boardId, unit.id))}
                   >
                     删除标注
-                  </button>
+                  </Button>
                 </div>
               </li>
             ))}
@@ -547,9 +532,8 @@ export function SourceMappingPanel({
                 placeholder="可没有原文依据；仅记录提案，等待人工判断"
               />
             </label>
-            <button
-              type="button"
-              className={button}
+            <Button
+              variant="secondary"
               disabled={readonly || !proposal.trim()}
               onClick={() =>
                 write(() => {
@@ -565,7 +549,7 @@ export function SourceMappingPanel({
               }
             >
               保存改编提案
-            </button>
+            </Button>
             <ul aria-label="改编提案">
               {record.proposals.map((p) => (
                 <li key={p.id} className="mt-2 text-sm">

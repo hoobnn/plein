@@ -7,6 +7,7 @@ import {
 } from '../motion/api'
 import { captionPreviewTime } from './captionTime'
 import type { Playhead } from './playhead'
+import { Button } from '../../ui/Button'
 
 /** 主播放头是唯一时钟。HF只接收逐帧seek，不启动自己的播放/音频循环。 */
 export function CaptionPreview({
@@ -168,13 +169,9 @@ export function CaptionPreview({
           className="pointer-events-auto absolute inset-x-0 top-0 flex gap-2 bg-black/75 p-2 text-xs text-white"
         >
           <span>{message}</span>
-          <button
-            type="button"
-            className="ui-btn ui-btn-xs"
-            onClick={() => setRetry((value) => value + 1)}
-          >
+          <Button size="xs" onClick={() => setRetry((value) => value + 1)}>
             重试动画字幕
-          </button>
+          </Button>
         </div>
       )}
     </div>

@@ -1,4 +1,5 @@
 import type { DesktopSaved } from '@plein/protocol'
+import { Button } from '../ui/Button'
 import { AnimatePresence } from '../ui/motion'
 import { Toast } from '../ui/Toast'
 
@@ -20,16 +21,16 @@ export function DesktopSavedToast({
         <Toast
           action={
             path && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-quiet ui-btn-sm"
+              <Button
+                variant="quiet"
+                size="sm"
                 onClick={() => {
                   onShow(path)
                   onClose()
                 }}
               >
                 {showLabel}
-              </button>
+              </Button>
             )
           }
         >

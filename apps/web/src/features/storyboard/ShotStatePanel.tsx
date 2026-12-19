@@ -17,12 +17,13 @@ import {
 import { useState } from 'react'
 import { useDocVersion } from '../../canvas/hooks'
 import { useSession } from '../../stores/session'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
 import { shotsOf } from './model'
 import { continuityWriteContext, stateLabels } from './continuityModel'
 
-const button = 'ui-btn ui-btn-secondary'
 export function ShotStatePanel(props: {
   engine: Engine
   canvasId: string
@@ -141,9 +142,8 @@ export function ShotPlanForm({
             ]}
             onChange={setBranch}
           />
-          <button
-            type="button"
-            className={button}
+          <Button
+            variant="secondary"
             disabled={!current.heads.some((p) => p.id === branch)}
             onClick={() => {
               const head = current.heads.find((p) => p.id === branch)
@@ -152,13 +152,13 @@ export function ShotPlanForm({
             }}
           >
             以所选分支准备合并
-          </button>
+          </Button>
         </div>
       )}
       {current.state !== 'conflict' && (
-        <button type="button" className={button} onClick={() => load(current.plan)}>
+        <Button variant="secondary" onClick={() => load(current.plan)}>
           载入当前计划
-        </button>
+        </Button>
       )}
       <label className="block text-sm">
         镜头目的
@@ -220,9 +220,8 @@ export function ShotPlanForm({
               setBindingId('')
             }}
           />
-          <input
+          <Input
             aria-label="主体名称"
-            className="ui-input"
             value={label}
             disabled={!writable}
             onChange={(e) => setLabel(e.target.value)}
@@ -246,9 +245,8 @@ export function ShotPlanForm({
               if (value) setLabel(engine.doc.get(value)?.name ?? '')
             }}
           />
-          <button
-            type="button"
-            className={button}
+          <Button
+            variant="secondary"
             disabled={!writable || !label.trim()}
             onClick={() => {
               if (!guard()) {
@@ -276,7 +274,7 @@ export function ShotPlanForm({
             }}
           >
             添加主体
-          </button>
+          </Button>
         </div>
       </details>
       {subject && (
@@ -347,9 +345,9 @@ export function ShotPlanForm({
                             />
                           </div>
                         ) : (
-                          <input
+                          <Input
                             aria-label={`${phase === 'start' ? '起始' : '结束'}${stateLabels[field]}`}
-                            className="ui-input w-full"
+                            className="w-full"
                             disabled={inherited}
                             value={typeof value === 'string' ? value : ''}
                             onChange={(e) => change(phase, field, e.target.value)}
@@ -358,9 +356,9 @@ export function ShotPlanForm({
                         )}
                       </div>
                       {inherited && (
-                        <button
-                          type="button"
-                          className={`${button} mt-1`}
+                        <Button
+                          variant="secondary"
+                          className="mt-1"
                           onClick={() =>
                             setDraft({
                               ...draft,
@@ -375,7 +373,7 @@ export function ShotPlanForm({
                           }
                         >
                           解除此字段引用
-                        </button>
+                        </Button>
                       )}
                     </div>
                   )
@@ -416,9 +414,9 @@ export function ShotPlanForm({
           />
         </div>
         {draft.reset ? (
-          <input
+          <Input
             aria-label="重置原因"
-            className="ui-input w-full"
+            className="w-full"
             disabled={!writable}
             value={draft.reset.reason}
             onChange={(e) =>
@@ -472,9 +470,8 @@ export function ShotPlanForm({
                   </label>
                 ))}
               </div>
-              <button
-                type="button"
-                className={button}
+              <Button
+                variant="secondary"
                 disabled={!writable || !inheritFields.length}
                 onClick={() => {
                   const source = record.plans.find((p) => p.id === inheritPlanId)
@@ -498,7 +495,7 @@ export function ShotPlanForm({
                 }}
               >
                 引用所选版本的结束字段
-              </button>
+              </Button>
             </>
           )
         )}
@@ -525,9 +522,8 @@ export function ShotPlanForm({
           </li>
         ))}
       </ul>
-      <button
-        type="button"
-        className="ui-btn ui-btn-primary"
+      <Button
+        variant="primary"
         disabled={
           !writable ||
           !shot ||
@@ -554,7 +550,7 @@ export function ShotPlanForm({
         }}
       >
         保存计划新版本
-      </button>
+      </Button>
       <details className="text-sm text-ink-subtle">
         <summary>计划历史（{record.plans.filter((p) => p.shotId === shotId).length}）</summary>
         {record.plans

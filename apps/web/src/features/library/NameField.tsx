@@ -1,6 +1,7 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { type CharacterProfile, nameProblem } from '@plein/nodes'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Input } from '../../ui/Input'
 
 /**
  * 名字输入：失焦或回车时才提交，旧名记进 aliases；重名、含 / 等时就地提示，不提交。
@@ -38,9 +39,9 @@ export function NameField({
     if (!p) onRename(next)
   }
   const input = (
-    <input
+    <Input
       ref={ref}
-      className={`ui-input ${compact ? 'w-24' : ''}`}
+      className={compact ? 'w-24' : undefined}
       aria-label={label}
       aria-invalid={!!problem}
       aria-describedby={problem ? problemId : undefined}

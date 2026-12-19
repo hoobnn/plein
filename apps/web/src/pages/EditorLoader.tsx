@@ -1,4 +1,5 @@
 import { type ComponentProps, useEffect, useState } from 'react'
+import { Button } from '../ui/Button'
 
 type EditorModule = Pick<typeof import('./Editor'), 'Editor'>
 type EditorComponent = EditorModule['Editor']
@@ -46,16 +47,15 @@ export function createEditorLoader(load: () => Promise<EditorModule>) {
       return (
         <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center text-sm text-ink-muted">
           <p role="alert">工作区加载失败：{error.message}</p>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
+          <Button
+            variant="secondary"
             onClick={() => {
               setError(null)
               setAttempt((value) => value + 1)
             }}
           >
             重新打开
-          </button>
+          </Button>
         </div>
       )
     return (

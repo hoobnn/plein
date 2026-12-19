@@ -19,6 +19,8 @@ import {
 } from '../../canvas/runStatus'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { duration, relativeTime } from '../../ui/format'
 import { Icon } from '../../ui/icons'
 import { cancelGroup, cancelNode, runNode } from './run'
@@ -229,26 +231,27 @@ export function Tasks() {
                   .join(' · ')}
               </span>
             )}
-            <button
-              type="button"
+            <Button
               aria-label="刷新任务"
               title="刷新任务"
               aria-busy={query.isFetching}
               disabled={query.isFetching}
-              className="ui-btn ui-btn-quiet ui-icon-btn ml-auto"
+              variant="quiet"
+              iconOnly
+              className="ml-auto"
               onClick={() => void refetch({ cancelRefetch: false })}
             >
               {query.isFetching ? <span className="ui-spinner size-3" /> : <Icon name="retry" />}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               aria-label="关闭"
               title="关闭（Esc）"
-              className="ui-btn ui-btn-quiet ui-icon-btn"
+              variant="quiet"
+              iconOnly
               onClick={closeTasks}
             >
               <Icon name="x" />
-            </button>
+            </Button>
           </header>
           <div className="ui-scrollbar min-h-0 flex-1 overflow-y-auto px-2 py-2">
             {error && (
@@ -260,16 +263,17 @@ export function Tasks() {
                   {list ? '刷新任务失败' : '读取任务失败'}：{error}
                 </p>
                 {list && <p className="text-ink-muted">以下仍为上次读取的任务状态。</p>}
-                <button
-                  type="button"
+                <Button
                   aria-label="重新读取"
                   aria-busy={query.isFetching}
                   disabled={query.isFetching}
-                  className="ui-btn ui-btn-secondary ui-btn-xs self-start"
+                  variant="secondary"
+                  size="xs"
+                  className="self-start"
                   onClick={() => void refetch({ cancelRefetch: false })}
                 >
                   {query.isFetching ? '正在读取…' : '重新读取'}
-                </button>
+                </Button>
               </div>
             )}
             {!list ? (
@@ -367,17 +371,19 @@ function RowButton(props: {
   busy?: boolean
 }) {
   return (
-    <button
-      type="button"
+    <Button
       title={props.label}
       aria-label={props.label}
       aria-busy={props.busy || undefined}
       disabled={props.busy}
       onClick={props.onClick}
-      className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn shrink-0"
+      variant="quiet"
+      size="sm"
+      iconOnly
+      className="shrink-0"
     >
       {props.children}
-    </button>
+    </Button>
   )
 }
 
@@ -421,14 +427,14 @@ function JobRow(props: {
   return (
     <li
       data-job-id={job.id}
-      className="group flex items-start gap-2.5 rounded-md px-2 py-2 hover:bg-hover"
+      className="group flex items-start gap-block rounded-md px-2 py-2 hover:bg-hover"
     >
       {view ? (
         <span
           className={`ui-spinner mt-1 size-3 shrink-0 ${view.retrying ? 'text-warning' : job.status === 'queued' ? 'text-ink-subtle' : 'text-accent'}`}
         />
       ) : (
-        <span className={`mt-1.5 size-2 shrink-0 rounded-full ${DOT[job.status]}`} />
+        <span className={`mt-related size-2 shrink-0 rounded-full ${DOT[job.status]}`} />
       )}
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
@@ -459,23 +465,23 @@ function JobRow(props: {
           </p>
         )}
         {canceling && (
-          <p role="status" className="mt-0.5 text-xs text-ink-muted">
+          <p role="status" className="mt-tight text-xs text-ink-muted">
             正在停止任务…
           </p>
         )}
         {submitting && !active && (
-          <p role="status" className="mt-0.5 text-xs text-ink-muted">
+          <p role="status" className="mt-tight text-xs text-ink-muted">
             正在提交重试…
           </p>
         )}
         {failure && (
           <>
             {failure.detail && (
-              <p className="mt-0.5 line-clamp-2 text-xs text-ink-subtle" title={failure.detail}>
+              <p className="mt-tight line-clamp-2 text-xs text-ink-subtle" title={failure.detail}>
                 {failure.detail}
               </p>
             )}
-            <p className="mt-0.5 text-2xs text-ink-subtle">{detail}</p>
+            <p className="mt-tight text-2xs text-ink-subtle">{detail}</p>
           </>
         )}
         {recovery && (
@@ -547,7 +553,7 @@ function ActiveDetail({
         : 'text-ink-muted'
   return (
     <>
-      <p className="flex min-w-0 items-baseline gap-1.5 text-xs">
+      <p className="flex min-w-0 items-baseline gap-tight text-xs">
         <span className={`shrink-0 font-medium tabular-nums ${tone}`}>{view.label}</span>
         {view.detail && (
           <span className="truncate text-ink-subtle" title={view.detail}>
@@ -561,7 +567,7 @@ function ActiveDetail({
         </p>
       )}
       {view.step !== undefined ? (
-        <ol className="ui-run-steps mt-1.5" aria-label="进度">
+        <ol className="ui-run-steps mt-related" aria-label="进度">
           {RUN_STEPS.map((name, i) => {
             const state = i < view.step! ? 'done' : i === view.step ? 'now' : 'todo'
             const fill = state === 'now' && view.progress !== undefined ? view.progress : undefined
@@ -582,7 +588,7 @@ function ActiveDetail({
         </ol>
       ) : (
         view.elapsed !== undefined && (
-          <div className="ui-run-steps mt-1.5">
+          <div className="ui-run-steps mt-related">
             <span className="ui-run-step-bar" data-indeterminate={!view.retrying} />
           </div>
         )
@@ -628,8 +634,8 @@ function GroupRow(props: {
           .filter(Boolean)
           .join(' · ')
   return (
-    <li className="flex items-start gap-2.5 rounded-md px-2 py-2 hover:bg-hover">
-      <span className="mt-0.5 shrink-0 text-ink-subtle">
+    <li className="flex items-start gap-block rounded-md px-2 py-2 hover:bg-hover">
+      <span className="mt-tight shrink-0 text-ink-subtle">
         <Icon name="frame" size={14} />
       </span>
       <div className="min-w-0 flex-1">
@@ -649,7 +655,7 @@ function GroupRow(props: {
         </div>
         <p className="truncate text-xs text-ink-muted">{detail}</p>
         {canceling && (
-          <p role="status" className="mt-0.5 text-xs text-ink-muted">
+          <p role="status" className="mt-tight text-xs text-ink-muted">
             正在停止整组…
           </p>
         )}
@@ -657,7 +663,7 @@ function GroupRow(props: {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
-          className="mt-0.5 text-2xs text-ink-subtle hover:text-ink hover:underline"
+          className="mt-tight text-2xs text-ink-subtle hover:text-ink hover:underline"
         >
           {open ? '收起批次记录' : '批次记录'}
         </button>
@@ -695,16 +701,16 @@ function BatchItems(props: {
   return (
     <div className="mt-1 space-y-1">
       <div className="flex justify-end">
-        <button
-          type="button"
+        <Button
           aria-label="刷新批次记录"
           aria-busy={query.isFetching}
           disabled={query.isFetching}
-          className="ui-btn ui-btn-quiet ui-btn-xs"
+          variant="quiet"
+          size="xs"
           onClick={() => void query.refetch({ cancelRefetch: false })}
         >
           {query.isFetching ? '正在读取…' : '刷新记录'}
-        </button>
+        </Button>
       </div>
       {query.error && (
         <div role="alert" className="space-y-1 rounded bg-surface-2 p-2 text-2xs">
@@ -712,16 +718,16 @@ function BatchItems(props: {
             {query.data ? '刷新批次记录失败' : '读取批次记录失败'}：{query.error.message}
           </p>
           {query.data && <p className="text-ink-muted">以下仍为上次读取的批次记录。</p>}
-          <button
-            type="button"
+          <Button
             aria-label="重新读取批次记录"
             aria-busy={query.isFetching}
             disabled={query.isFetching}
-            className="ui-btn ui-btn-secondary ui-btn-xs"
+            variant="secondary"
+            size="xs"
             onClick={() => void query.refetch({ cancelRefetch: false })}
           >
             {query.isFetching ? '正在读取…' : '重新读取'}
-          </button>
+          </Button>
         </div>
       )}
       {!query.data ? (
@@ -733,9 +739,9 @@ function BatchItems(props: {
       ) : !query.data.length ? (
         <p className="text-2xs text-ink-subtle">这次运行没有批次记录</p>
       ) : (
-        <ul className="mt-1 flex flex-col gap-0.5" aria-label="批次记录">
+        <ul className="mt-1 flex flex-col gap-tight" aria-label="批次记录">
           {query.data.map((it) => (
-            <li key={it.nodeId} className="flex min-w-0 items-baseline gap-1.5 text-2xs">
+            <li key={it.nodeId} className="flex min-w-0 items-baseline gap-tight text-2xs">
               <button
                 type="button"
                 disabled={!props.doc.has(it.nodeId)}
@@ -859,7 +865,6 @@ export function RecoveryBlock(props: {
       : view.tone === 'danger'
         ? 'text-danger'
         : 'text-ink-muted'
-  const btn = 'ui-btn ui-btn-secondary ui-btn-xs'
   return (
     <div className="mt-1 flex flex-col gap-1" data-testid="job-recovery">
       <p className={`text-xs ${tone}`}>{view.title}</p>
@@ -882,40 +887,40 @@ export function RecoveryBlock(props: {
       <div className="flex flex-wrap gap-1">
         {(['submit_unknown', 'fetch_failed', 'remote_pending'].includes(r.state) ||
           !!job.submissionHistory?.length) && (
-          <button
-            type="button"
-            className={btn}
+          <Button
+            size="xs"
+            variant="secondary"
             disabled={copying}
             aria-busy={copying}
             onClick={() => void copyEvidence()}
           >
             复制核查信息
-          </button>
+          </Button>
         )}
         {actions.refetch && (
-          <button
-            type="button"
-            className={btn}
+          <Button
+            size="xs"
+            variant="secondary"
             disabled={busy}
             onClick={() => void act({ action: 'refetch' })}
           >
             {r.state === 'submit_unknown' ? '再查一次' : '重新获取'}
-          </button>
+          </Button>
         )}
         {actions.dismiss && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet ui-btn-xs"
+          <Button
+            variant="quiet"
+            size="xs"
             disabled={busy}
             onClick={() => void act({ action: 'dismiss' })}
           >
             标记已处理
-          </button>
+          </Button>
         )}
         {r.state === 'stored' && el && pick && !doc.readOnly && !isRejectedResult(el, pick) && (
-          <button
-            type="button"
-            className={btn}
+          <Button
+            size="xs"
+            variant="secondary"
             onClick={() => {
               adoptResultManually(doc, el.id, pick)
               if (canvasId)
@@ -923,48 +928,49 @@ export function RecoveryBlock(props: {
             }}
           >
             采用
-          </button>
+          </Button>
         )}
         {actions.review && el && props.latest && (
-          <button type="button" className={btn} onClick={props.onLocate}>
+          <Button size="xs" variant="secondary" onClick={props.onLocate}>
             去审查
-          </button>
+          </Button>
         )}
       </div>
       {hasAdvanced && (
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet ui-btn-xs self-start"
+        <Button
+          variant="quiet"
+          size="xs"
+          className="self-start"
           aria-expanded={advancedOpen}
           onClick={() => setAdvanced((v) => !v)}
         >
           高级选项
           <Icon name={advancedOpen ? 'chevronUp' : 'chevronDown'} size={12} />
-        </button>
+        </Button>
       )}
       {advancedOpen && (
         <div className="flex flex-wrap gap-1" role="group" aria-label="高级选项">
           {actions.attach && attach === null && (
-            <button
+            <Button
               ref={attachTrigger}
-              type="button"
-              className={btn}
+              size="xs"
+              variant="secondary"
               disabled={busy}
               onClick={() => setAttach('')}
             >
               手动填任务 ID
-            </button>
+            </Button>
           )}
           {actions.resubmit && !confirm && (
-            <button
+            <Button
               ref={confirmTrigger}
-              type="button"
-              className={btn}
+              size="xs"
+              variant="secondary"
               disabled={busy}
               onClick={() => setConfirm(true)}
             >
               {r.credentialLost ? '用当前 Key 重新提交' : '平台上没有这次任务，重新提交'}
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -990,9 +996,9 @@ export function RecoveryBlock(props: {
             if (attach.trim()) void act({ action: 'attach', remoteId: attach.trim() })
           }}
         >
-          <input
+          <Input
             ref={attachInput}
-            className="ui-input h-7 min-w-0 flex-1 text-xs"
+            className="h-7 min-w-0 flex-1 text-xs"
             placeholder={`在${r.provider ?? '平台'}后台看到的任务 ID`}
             aria-label="平台任务 ID"
             disabled={busy}
@@ -1009,24 +1015,19 @@ export function RecoveryBlock(props: {
               imeKey.current = false
             }}
           />
-          <button type="submit" className={btn} disabled={busy || !attach.trim()}>
+          <Button type="submit" size="xs" variant="secondary" disabled={busy || !attach.trim()}>
             接着取结果
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet ui-btn-xs"
-            disabled={busy}
-            onClick={cancelAttach}
-          >
+          </Button>
+          <Button variant="quiet" size="xs" disabled={busy} onClick={cancelAttach}>
             取消
-          </button>
+          </Button>
         </form>
       )}
       {confirm && (
         <div
           role="group"
           aria-label="重新提交确认"
-          className="flex flex-col gap-1 rounded-md bg-hover px-2 py-1.5"
+          className="flex flex-col gap-1 rounded-md bg-hover px-2 py-tight"
           onKeyDown={(e) => {
             if (e.key !== 'Escape' || e.defaultPrevented || composingKey(e.nativeEvent)) return
             e.preventDefault()
@@ -1039,9 +1040,9 @@ export function RecoveryBlock(props: {
               `只在确认${r.provider ?? '平台'}上没有这次任务时才重新提交；若平台其实已经在生成，会再生成一次，可能重复扣费。`}
           </p>
           <div className="flex gap-1">
-            <button
-              type="button"
-              className="ui-btn ui-btn-danger ui-btn-xs"
+            <Button
+              variant="danger"
+              size="xs"
               disabled={busy}
               onClick={() =>
                 void act({
@@ -1051,16 +1052,16 @@ export function RecoveryBlock(props: {
               }
             >
               重新提交
-            </button>
-            <button
+            </Button>
+            <Button
               ref={confirmCancel}
-              type="button"
-              className="ui-btn ui-btn-quiet ui-btn-xs"
+              variant="quiet"
+              size="xs"
               disabled={busy}
               onClick={cancelConfirm}
             >
               取消
-            </button>
+            </Button>
           </div>
         </div>
       )}

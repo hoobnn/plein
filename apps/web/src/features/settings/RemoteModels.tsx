@@ -5,6 +5,7 @@ import {
 } from '@plein/protocol'
 import { useState } from 'react'
 import { api } from '../../api/client'
+import { Button } from '../../ui/Button'
 import { fullTime, relativeTime } from '../../ui/format'
 
 /**
@@ -78,14 +79,13 @@ export function RemoteModels({
           </datalist>
         ))}
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
+          <Button
+            variant="secondary"
             disabled={busy || disabled || pending}
             onClick={() => void refresh()}
           >
             {busy ? '正在刷新…' : '刷新模型候选'}
-          </button>
+          </Button>
           <span>
             {pending
               ? '正在后台拉取模型候选，完成后自动更新'
@@ -104,14 +104,9 @@ export function RemoteModels({
   const remoteOnly = provider.models.filter((m) => m.remoteOnly).length
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary"
-        disabled={busy || disabled}
-        onClick={() => void refresh()}
-      >
+      <Button variant="secondary" disabled={busy || disabled} onClick={() => void refresh()}>
         {busy ? '正在刷新…' : '刷新模型列表'}
-      </button>
+      </Button>
       <span title={status?.fetchedAt ? fullTime(status.fetchedAt) : undefined}>
         {!status || status.fetchedAt === null
           ? '还没有从平台拉取过模型列表'

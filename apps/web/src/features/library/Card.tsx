@@ -7,6 +7,7 @@ import {
 } from '@plein/nodes'
 import type { LibraryItem } from '@plein/protocol'
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { coverOf } from './canvas'
 import { thumb } from './LibraryFields'
@@ -143,31 +144,34 @@ export function Card({
             {imageKinds} / 4 形象
           </span>
         )}
-        <button
-          type="button"
+        <Button
           aria-label={item.favorite ? '取消收藏' : '收藏'}
           aria-pressed={item.favorite}
           title={item.favorite ? '取消收藏' : '收藏'}
           disabled={favoriteBusy}
           aria-busy={favoriteBusy || undefined}
           onClick={() => void toggleFavorite()}
-          className={`ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn absolute top-2 right-2 bg-float ${
+          size="sm"
+          iconOnly
+          variant="quiet"
+          className={`absolute top-2 right-2 bg-float ${
             item.favorite
               ? 'text-warning'
               : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
           }`}
         >
           <Icon name="star" size={14} />
-        </button>
+        </Button>
         {canPlace && (
-          <button
-            type="button"
+          <Button
             onClick={onPlace}
             disabled={placing}
-            className="ui-btn ui-btn-primary ui-btn-sm lib-card-place absolute bottom-16 left-1/2"
+            variant="primary"
+            size="sm"
+            className="lib-card-place absolute bottom-16 left-1/2"
           >
             {placing ? '正在放入…' : '添加到画布'}
-          </button>
+          </Button>
         )}
       </div>
       {favoriteError && (

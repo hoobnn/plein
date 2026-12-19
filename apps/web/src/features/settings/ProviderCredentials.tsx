@@ -18,6 +18,8 @@ import type { ProviderConfigView, ProviderInfo } from '@plein/protocol'
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { usageSummary } from './credentialUsage'
 import { credentialCardDirty, type CredentialCardDraft } from './providerDirty'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 
 interface CardProps {
   provider: ProviderInfo
@@ -131,34 +133,35 @@ function CredentialCard({
       return (
         <div
           key={s.name}
-          className="flex min-w-0 items-center gap-2 rounded-md bg-surface px-2.5 py-1.5 ring-1 ring-line"
+          className="flex min-w-0 items-center gap-2 rounded-md bg-surface px-related py-tight ring-1 ring-line"
         >
           <span className="ui-label flex-none">{s.title}</span>
           <code className="min-w-0 flex-1 truncate font-mono text-xs text-ink-muted">
             {hint ?? '••••••••'}
           </code>
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet ui-btn-xs flex-none"
+          <Button
+            variant="quiet"
+            size="xs"
+            className="flex-none"
             aria-label={`更换「${name}」的${s.title}`}
             onClick={() => setEditing((current) => ({ ...current, [s.name]: true }))}
           >
             更换
-          </button>
+          </Button>
         </div>
       )
     }
     return (
-      <div key={s.name} className="flex flex-col gap-1.5">
+      <div key={s.name} className="flex flex-col gap-tight">
         <span className="ui-label">
           {s.title}
           {authNames.has(s.name) ? '' : '（可选）'}
         </span>
-        <div className="flex items-center gap-1.5">
-          <input
+        <div className="flex items-center gap-tight">
+          <Input
             type={shown[s.name] ? 'text' : 'password'}
             autoComplete="off"
-            className="ui-input min-w-0 flex-1"
+            className="min-w-0 flex-1"
             aria-label={`「${name}」的${s.title}`}
             placeholder={filled ? '已填写，留空表示不修改' : '未填写'}
             value={card.secrets[s.name] ?? ''}
@@ -166,19 +169,21 @@ function CredentialCard({
             onChange={(e) => onSecret(card.key, s.name, e.target.value.trim())}
             onKeyDown={enter}
           />
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet ui-btn-xs flex-none"
+          <Button
+            variant="quiet"
+            size="xs"
+            className="flex-none"
             aria-label={`${shown[s.name] ? '隐藏' : '显示'}「${name}」的密钥`}
             aria-pressed={!!shown[s.name]}
             onClick={() => setShown((current) => ({ ...current, [s.name]: !current[s.name] }))}
           >
             {shown[s.name] ? '隐藏' : '显示'}
-          </button>
+          </Button>
           {saved && filled && (
-            <button
-              type="button"
-              className="ui-btn ui-btn-quiet ui-btn-xs flex-none"
+            <Button
+              variant="quiet"
+              size="xs"
+              className="flex-none"
               aria-label={`取消更换「${name}」的密钥`}
               onClick={() => {
                 // 取消恢复原密钥：清掉这次的输入，回到掩码，明文状态一并复位
@@ -188,7 +193,7 @@ function CredentialCard({
               }}
             >
               取消
-            </button>
+            </Button>
           )}
         </div>
         {s.help && <span className="ui-help">{s.help}</span>}
@@ -206,14 +211,14 @@ function CredentialCard({
       data-credential={card.key}
     >
       {!compact && (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-tight">
           <span className="ui-label" aria-hidden="true">
             名称
           </span>
           <div className="flex items-center gap-2">
-            <input
+            <Input
               type="text"
-              className="ui-input min-w-0 flex-1"
+              className="min-w-0 flex-1"
               aria-label={`「${name}」的标签`}
               placeholder={saved ? saved.label : '个人 / 团队'}
               value={card.label}
@@ -223,35 +228,35 @@ function CredentialCard({
             />
             {multi && active && <span className="ui-tag">使用中</span>}
             {multi && saved && !active && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary flex-none"
+              <Button
+                variant="secondary"
+                className="flex-none"
                 aria-label={`设为使用「${name}」`}
                 onClick={() => onUse(card.key)}
               >
                 设为使用
-              </button>
+              </Button>
             )}
             {saved ? (
-              <button
-                type="button"
-                className="ui-btn ui-btn-quiet ui-btn-danger flex-none"
+              <Button
+                variant="danger"
+                className="flex-none"
                 aria-label={`删除「${name}」`}
                 onClick={() => onRemove(card.key)}
               >
                 删除
-              </button>
+              </Button>
             ) : (
               // 预填卡是新平台创建第一组的入口，不提供移除；手动加的草稿可以直接丢弃
               card.baseline === undefined && (
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-quiet flex-none"
+                <Button
+                  variant="quiet"
+                  className="flex-none"
                   aria-label={`移除「${name}」`}
                   onClick={() => onDiscard(card.key)}
                 >
                   移除
-                </button>
+                </Button>
               )
             )}
           </div>
@@ -282,15 +287,15 @@ function CredentialCard({
       )}
       {!compact && saved && multi && (
         // 多组时卡片按钮只校验这一组；有没保存的输入时先禁用
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary self-start"
+        <Button
+          variant="secondary"
+          className="self-start"
           disabled={settingsDirty || typed}
           aria-label={`校验「${name}」的连接`}
           onClick={() => onTest(card.key)}
         >
           校验连接
-        </button>
+        </Button>
       )}
     </li>
   )
@@ -421,9 +426,9 @@ export function ProviderCredentials({
       {/* 全部密钥都可选的平台没有必填区，加组入口留在可选区 */}
       {(!optional || !provider.secrets.some((s) => s.required)) &&
         (secretFilter === 'all' || savedGroups.length > 0) && (
-          <button type="button" className="ui-btn ui-btn-secondary self-start" onClick={onAdd}>
+          <Button variant="secondary" className="self-start" onClick={onAdd}>
             添加一组密钥
-          </button>
+          </Button>
         )}
     </section>
   )

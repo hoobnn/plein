@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { desktop } from '../desktop'
 import { navigate } from '../router'
 import { switchMode, useCanvas } from '../stores/canvas'
+import { Button } from '../ui/Button'
 import { DeferredPanel } from '../ui/DeferredPanel'
 import { prefetchIdle } from '../ui/idle'
 import { StaticToast } from '../ui/StaticToast'
@@ -69,16 +70,16 @@ export function DesktopEvents() {
             <StaticToast
               action={
                 saved.savePath && (
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn-quiet ui-btn-sm"
+                  <Button
+                    variant="quiet"
+                    size="sm"
                     onClick={() => {
                       void desktop?.showSavedFile(saved.savePath!)
                       setSaved(null)
                     }}
                   >
                     {desktop.platform === 'darwin' ? '在访达中显示' : '在文件夹中显示'}
-                  </button>
+                  </Button>
                 )
               }
             >

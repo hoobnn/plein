@@ -1,5 +1,6 @@
 import { type MotionParams, motionSize } from '@plein/nodes'
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Slider } from '../../ui/Slider'
 import {
@@ -165,18 +166,13 @@ export function MotionPreview({
         {state !== 'ready' && (
           <div className="motion-preview-notice" role="status">
             <span>{message}</span>
-            {state === 'error' && (
-              <button type="button" className="ui-btn" onClick={() => setRetry((v) => v + 1)}>
-                重试预览
-              </button>
-            )}
+            {state === 'error' && <Button onClick={() => setRetry((v) => v + 1)}>重试预览</Button>}
           </div>
         )}
       </div>
       <div className="motion-transport">
-        <button
-          type="button"
-          className="ui-btn ui-icon-btn"
+        <Button
+          iconOnly
           aria-label={playing ? '暂停预览' : '播放预览'}
           disabled={state !== 'ready' || !active}
           onClick={() => {
@@ -185,7 +181,7 @@ export function MotionPreview({
           }}
         >
           <Icon name={playing ? 'pause' : 'play'} />
-        </button>
+        </Button>
         <Slider
           aria-label="预览时间"
           min={0}

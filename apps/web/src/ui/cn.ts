@@ -3,6 +3,9 @@ import { extendTailwindMerge } from 'tailwind-merge'
 
 const twMerge = extendTailwindMerge({
   extend: {
+    theme: {
+      spacing: ['tight', 'related', 'block', 'group', 'panel', 'section', 'page'],
+    },
     classGroups: {
       shadow: [{ shadow: ['1', '2', '3', '4'] }],
       'font-size': [{ text: ['2xs'] }],

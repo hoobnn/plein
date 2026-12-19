@@ -3,6 +3,7 @@ import type { Capability } from '@plein/plugin-sdk'
 import type { Catalog, ProviderConfigView, ProviderInfo, ProviderTestResult } from '@plein/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
+import { Button } from '../../ui/Button'
 import { ProviderIcon } from '../../ui/ProviderIcon'
 import { Select } from '../../ui/Select'
 import { type ObjectSchema, SchemaForm } from '../../ui/SchemaForm'
@@ -652,47 +653,39 @@ export function ProviderRow({
   const actions = (
     <div className="flex flex-wrap items-center gap-2">
       {feedbackLine}
-      <button
-        type="button"
+      <Button
         disabled={locked || dirty}
         aria-describedby={dirty ? `${bodyId}-unsaved` : undefined}
         onClick={() => void runTest()}
-        className="ui-btn ui-btn-secondary"
+        variant="secondary"
       >
         校验连接
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
         disabled={locked}
         onPointerDown={blurBadNumber}
         onClick={() => save()}
-        className="ui-btn ui-btn-primary"
+        variant="primary"
       >
         保存
-      </button>
+      </Button>
     </div>
   )
   // 未配置时还没有可校验的已保存配置：只留「保存并校验」和弱化的「仅保存」
   const unconfiguredActions = (
     <div className="flex flex-wrap items-center gap-2">
       {feedbackLine}
-      <button
-        type="button"
-        disabled={locked}
-        onClick={() => save()}
-        className="ui-btn ui-btn-quiet hover:bg-hover"
-      >
+      <Button disabled={locked} onClick={() => save()} variant="quiet" className="hover:bg-hover">
         仅保存
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
         disabled={locked}
         onPointerDown={blurBadNumber}
         onClick={() => saveAndTest()}
-        className="ui-btn ui-btn-primary"
+        variant="primary"
       >
         保存并校验
-      </button>
+      </Button>
     </div>
   )
   const dirtyNote = dirty && (
@@ -769,13 +762,13 @@ export function ProviderRow({
                 {configError ?? '读取中…'}
               </p>
               {configError && (
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-secondary self-start"
+                <Button
+                  variant="secondary"
+                  className="self-start"
                   onClick={() => setLoadAttempt((attempt) => attempt + 1)}
                 >
                   重试读取配置
-                </button>
+                </Button>
               )}
             </div>
           ) : provider.configured ? (
@@ -802,15 +795,16 @@ export function ProviderRow({
           ) : (
             <>
               {provider.models.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                  <button
-                    type="button"
+                <div className="flex flex-col gap-tight">
+                  <Button
                     aria-expanded={modelsOpen}
                     onClick={() => setModelsOpen((current) => !current)}
-                    className="ui-btn ui-btn-quiet ui-btn-xs -ml-2 self-start hover:bg-hover"
+                    variant="quiet"
+                    size="xs"
+                    className="-ml-2 self-start hover:bg-hover"
                   >
                     {provider.models.length} 个模型 · {modelsOpen ? '收起' : '展开'}
-                  </button>
+                  </Button>
                   {modelsOpen && modelTags}
                 </div>
               )}
@@ -823,14 +817,15 @@ export function ProviderRow({
                 {/* 折叠入口在必填密钥下方、主操作上方：展开后填完再统一保存 */}
                 {hasMore && (
                   <div className="flex flex-col gap-3">
-                    <button
-                      type="button"
+                    <Button
                       aria-expanded={moreOpen}
                       onClick={() => setMoreOpen((current) => !current)}
-                      className="ui-btn ui-btn-quiet ui-btn-xs -ml-2 self-start hover:bg-hover"
+                      variant="quiet"
+                      size="xs"
+                      className="-ml-2 self-start hover:bg-hover"
                     >
                       更多设置
-                    </button>
+                    </Button>
                     {/* 收起用 hidden 隐藏而不卸载：数字输入的校验状态要保留到保存时 */}
                     <div ref={morePanel} hidden={!moreOpen} className="flex flex-col gap-3">
                       {credentialsForm('optional')}
@@ -890,14 +885,14 @@ export function ProviderSettings({
           {catalog && (
             <p className="text-xs text-ink-muted">当前显示上次读取的目录；已完成的保存无需重复。</p>
           )}
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary self-start"
+          <Button
+            variant="secondary"
+            className="self-start"
             disabled={updatingCatalog}
             onClick={() => void retryCatalog()}
           >
             {updatingCatalog ? '正在更新平台目录…' : '重试更新平台目录'}
-          </button>
+          </Button>
         </div>
       )}
       {!catalog && !catalogError && (

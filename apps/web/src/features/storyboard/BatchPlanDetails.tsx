@@ -1,4 +1,5 @@
 import type { StoryboardBatchPlan, StoryboardBatchRow } from '@plein/protocol'
+import { Button } from '../../ui/Button'
 
 const actions = { run: '本次生成', reuse: '沿用', blocked: '阻塞', skip: '跳过' }
 
@@ -151,14 +152,14 @@ export function BatchPlanDetails({
                 {onLocate && (
                   <td className="p-2">
                     {row.nodeId && (
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-quiet ui-btn-xs"
+                      <Button
+                        variant="quiet"
+                        size="xs"
                         disabled={busy}
                         onClick={() => onLocate(row)}
                       >
                         定位
-                      </button>
+                      </Button>
                     )}
                   </td>
                 )}

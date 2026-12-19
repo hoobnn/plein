@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Button } from './Button'
 import { LoadingPanel } from './LoadingPanel'
 
 /**
@@ -145,13 +146,9 @@ export function createDialogHost(
         {error && (
           <div className="fixed right-4 bottom-4 z-60 max-w-sm rounded-xl bg-surface p-4 text-sm shadow-4 ring-1 ring-line">
             <p role="alert">对话框加载失败：{error.message}。操作已取消，请重试操作或刷新页面。</p>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary mt-3"
-              onClick={() => setError(null)}
-            >
+            <Button variant="secondary" className="mt-3" onClick={() => setError(null)}>
               关闭提示
-            </button>
+            </Button>
           </div>
         )}
         {req && !DialogPresence && <LoadingPanel label="正在打开对话框…" />}

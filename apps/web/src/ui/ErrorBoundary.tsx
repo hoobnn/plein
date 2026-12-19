@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react'
+import { Button } from './Button'
 
 /** 动态模块失败后 React.lazy 会保留拒绝结果，刷新才能重新取得当前版本。 */
 export class ErrorBoundary extends Component<
@@ -17,16 +18,15 @@ export class ErrorBoundary extends Component<
       <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center text-sm text-ink-muted">
         <p role="alert">页面加载失败：{this.state.error.message}</p>
         <p>请刷新页面后重新打开。</p>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           onClick={() => {
             if (this.props.reload) this.props.reload()
             else window.location.reload()
           }}
         >
           刷新页面
-        </button>
+        </Button>
       </div>
     )
   }

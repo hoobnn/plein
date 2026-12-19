@@ -12,6 +12,7 @@ import { assetUrls } from '../api/client'
 import { useCanvas } from '../stores/canvas'
 import { useCatalog } from '../stores/catalog'
 import { outlineTitle } from '../canvas/outline'
+import { Button } from '../ui/Button'
 import { Icon } from '../ui/icons'
 import { Modal, ModalHeader } from '../ui/Modal'
 import { Select } from '../ui/Select'
@@ -224,42 +225,35 @@ function Review({ viewer }: { viewer: View }) {
         <ModalHeader title={name} onClose={close}>
           {candidates.length > 0 && (
             <>
-              <button
-                type="button"
+              <Button
                 aria-label="预览上一个候选"
                 disabled={candidates.length === 1 && !!result}
-                className="ui-btn ui-btn-secondary"
+                variant="secondary"
                 onClick={() => step(-1)}
               >
                 <Icon name="chevronLeft" />
-              </button>
+              </Button>
               <span className="text-xs text-ink-muted">
                 {result ? label(result) : '候选已移除'} / {candidates.length}
               </span>
-              <button
-                type="button"
+              <Button
                 aria-label="预览下一个候选"
                 disabled={candidates.length === 1 && !!result}
-                className="ui-btn ui-btn-secondary"
+                variant="secondary"
                 onClick={() => step(1)}
               >
                 <Icon name="chevronRight" />
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
                 disabled={!result || adopted || doc?.readOnly}
-                className="ui-btn ui-btn-primary"
+                variant="primary"
                 onClick={adopt}
               >
                 {adopted ? '已采用' : '采用此候选'}
-              </button>
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
-                onClick={() => act('locate')}
-              >
+              </Button>
+              <Button variant="secondary" onClick={() => act('locate')}>
                 定位来源
-              </button>
+              </Button>
             </>
           )}
         </ModalHeader>
@@ -295,19 +289,17 @@ function Review({ viewer }: { viewer: View }) {
         )}
         {kind === 'image' && (
           <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-xs">
-            <button
-              type="button"
+            <Button
               aria-label="缩小图片"
-              className="ui-btn ui-btn-secondary"
+              variant="secondary"
               onClick={() => setZoom((z) => Math.max(0.25, z / 1.25))}
             >
               −
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               aria-label="重置图片视图"
               title="重置缩放和位置"
-              className="ui-btn ui-btn-secondary"
+              variant="secondary"
               onClick={() => {
                 stopDrag()
                 setZoom(1)
@@ -315,15 +307,14 @@ function Review({ viewer }: { viewer: View }) {
               }}
             >
               {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               aria-label="放大图片"
-              className="ui-btn ui-btn-secondary"
+              variant="secondary"
               onClick={() => setZoom((z) => Math.min(8, z * 1.25))}
             >
               +
-            </button>
+            </Button>
             {candidates.some((r) => r.value.type === 'image' && r.id !== selected) && (
               <>
                 <Select
@@ -452,9 +443,8 @@ function Review({ viewer }: { viewer: View }) {
                         className="flex items-center gap-3 rounded-lg bg-float p-3 text-sm text-ink shadow-lg"
                       >
                         <p role="alert">{label}加载失败</p>
-                        <button
-                          type="button"
-                          className="ui-btn ui-btn-secondary"
+                        <Button
+                          variant="secondary"
                           aria-label={`重新加载${label}`}
                           onClick={() => {
                             focusControls()
@@ -466,7 +456,7 @@ function Review({ viewer }: { viewer: View }) {
                         >
                           <Icon name="retry" />
                           重试
-                        </button>
+                        </Button>
                       </div>
                     ),
                 )}
@@ -567,9 +557,8 @@ function ReviewMedia({
     return (
       <div className="flex flex-col items-center gap-3 text-white">
         <p role="alert">{kind === 'video' ? '视频加载失败' : '音频加载失败'}</p>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           aria-label="重新加载媒体"
           onClick={() => {
             onRetry()
@@ -579,7 +568,7 @@ function ReviewMedia({
         >
           <Icon name="retry" />
           重新加载
-        </button>
+        </Button>
       </div>
     )
   const props = {

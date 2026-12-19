@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import { queryClient, queryKeys } from '../../api/query'
 import { useAgent } from './store'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 
 /** 本机的 Claude Code、Codex：装没装、登没登录、有没有新版本，能一键更新 */
@@ -45,15 +46,14 @@ export function LocalClis() {
         </ul>
       )}
       <div>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           disabled={refreshing || isFetching}
           onClick={() => void recheck()}
         >
           <Icon name="retry" />
           {refreshing ? '检测中…' : '重新检测'}
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -105,16 +105,15 @@ function CliRow({ cli }: { cli: LocalCliInfo }) {
           )}
         </div>
         {cli.updateAvailable && cli.updateCommand && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-primary"
+          <Button
+            variant="primary"
             disabled={busy}
             title={`运行：${cli.updateCommand}`}
             onClick={() => void update()}
           >
             {busy ? <span className="ui-spinner size-4" /> : <Icon name="download" />}
             {busy ? '更新中…' : `更新到 ${cli.latest}`}
-          </button>
+          </Button>
         )}
       </div>
       {!cli.installed && <Command label="在终端里安装" command={cli.installCommand} />}
@@ -167,18 +166,18 @@ function Command({ label, command }: { label: string; command: string }) {
     }
   }
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-tight">
       <span className="text-xs text-ink-muted">{label}</span>
-      <div className="flex items-center gap-2 rounded-md bg-surface-2 py-1 pr-1 pl-2.5 ring-1 ring-line ring-inset">
+      <div className="flex items-center gap-2 rounded-md bg-surface-2 py-1 pr-1 pl-related ring-1 ring-line ring-inset">
         <code className="min-w-0 flex-1 truncate font-mono text-xs" title={command}>
           {command}
         </code>
-        <button type="button" className="ui-btn ui-btn-xs ui-btn-quiet" onClick={copy}>
+        <Button variant="quiet" size="xs" onClick={copy}>
           <Icon name={state === 'copied' ? 'check' : 'copy'} size={12} />
           <span aria-live="polite">
             {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制'}
           </span>
-        </button>
+        </Button>
       </div>
       {state === 'failed' && (
         <p role="status" className="text-xs text-danger">

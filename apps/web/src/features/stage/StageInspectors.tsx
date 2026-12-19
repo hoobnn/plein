@@ -9,6 +9,7 @@ import {
   type StageFigure,
   type StageScene,
 } from '@plein/nodes'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Field, NameField, NumberField, Section, Slider } from './StageFields'
 import { FIGURE_COLORS, FOCALS, focalHint } from './stage.utils'
@@ -26,7 +27,7 @@ export function FigureInspector(props: {
       <Section title="人物">
         <NameField value={f.name} onChange={(name) => props.onChange({ name })} />
         <Field label="颜色">
-          <span className="flex gap-1.5">
+          <span className="flex gap-tight">
             {FIGURE_COLORS.map((c) => (
               <button
                 key={c}
@@ -53,16 +54,16 @@ export function FigureInspector(props: {
       <Section title="姿态">
         <div className="stage-poses">
           {STAGE_POSES.map((p) => (
-            <button
+            <Button
               key={p.id}
-              type="button"
-              className="ui-btn ui-btn-sm ui-btn-secondary"
+              variant="secondary"
+              size="sm"
               aria-pressed={f.pose === p.id}
               data-active={f.pose === p.id || undefined}
               onClick={() => props.onChange({ pose: p.id })}
             >
               {p.label}
-            </button>
+            </Button>
           ))}
         </div>
         <Slider
@@ -79,17 +80,13 @@ export function FigureInspector(props: {
         <NumberField label="左右" value={f.x} onChange={(x) => props.onChange({ x })} />
         <NumberField label="前后" value={f.z} onChange={(z) => props.onChange({ z })} />
         <div className="flex gap-2">
-          <button
-            type="button"
-            className="ui-btn ui-btn-sm ui-btn-secondary flex-1"
-            onClick={props.onAim}
-          >
+          <Button variant="secondary" size="sm" className="flex-1" onClick={props.onAim}>
             机位对准
-          </button>
-          <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={props.onRemove}>
+          </Button>
+          <Button variant="quiet" size="sm" onClick={props.onRemove}>
             <Icon name="trash" size={14} />
             删除
-          </button>
+          </Button>
         </div>
       </Section>
     </>
@@ -134,14 +131,10 @@ export function BlockInspector(props: {
           unit="°"
           onChange={(facing) => props.onChange({ facing })}
         />
-        <button
-          type="button"
-          className="ui-btn ui-btn-sm ui-btn-quiet self-end"
-          onClick={props.onRemove}
-        >
+        <Button variant="quiet" size="sm" className="self-end" onClick={props.onRemove}>
           <Icon name="trash" size={14} />
           删除
-        </button>
+        </Button>
       </Section>
     </>
   )
@@ -160,16 +153,17 @@ export function CameraInspector(props: {
       <Section title="画幅">
         <div className="stage-aspects">
           {STAGE_ASPECTS.map((a) => (
-            <button
+            <Button
               key={a}
-              type="button"
-              className="ui-btn ui-btn-sm ui-btn-secondary tabular-nums"
+              variant="secondary"
+              size="sm"
+              className="tabular-nums"
               aria-pressed={props.scene.aspect === a}
               data-active={props.scene.aspect === a || undefined}
               onClick={() => props.onAspect(a)}
             >
               {a}
-            </button>
+            </Button>
           ))}
         </div>
       </Section>
@@ -210,13 +204,9 @@ export function CameraInspector(props: {
       {props.mode === 'free' && (
         <Section title="从这里拍">
           <p className="ui-help">把机位放到当前自由视角的位置，看向同一个点。</p>
-          <button
-            type="button"
-            className="ui-btn ui-btn-sm ui-btn-secondary"
-            onClick={props.onFromView}
-          >
+          <Button variant="secondary" size="sm" onClick={props.onFromView}>
             设为机位
-          </button>
+          </Button>
         </Section>
       )}
       <p className="ui-help">选中人物后可以「机位对准」，再在机位视角里拖动画面微调。</p>

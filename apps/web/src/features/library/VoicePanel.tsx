@@ -4,6 +4,8 @@ import type { CreateVoice, Voice } from '@plein/protocol'
 import { createContext, type ReactNode, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { api, assetUrls } from '../../api/client'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { confirmDialog, promptDialog } from '../../ui/Dialog'
 import { EmptyState } from '../../ui/EmptyState'
 import { Icon } from '../../ui/icons'
@@ -100,20 +102,12 @@ export function VoicePanel() {
       >
         {!form && (
           <>
-            <button type="button" className="ui-btn" onClick={() => setForm('design')}>
-              音色设计
-            </button>
-            <button type="button" className="ui-btn" onClick={() => setForm('register')}>
-              登记已有音色
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-primary"
-              onClick={() => setForm('clone')}
-            >
+            <Button onClick={() => setForm('design')}>音色设计</Button>
+            <Button onClick={() => setForm('register')}>登记已有音色</Button>
+            <Button variant="primary" onClick={() => setForm('clone')}>
               <Icon name="upload" />
               上传声音复刻
-            </button>
+            </Button>
           </>
         )}
       </ModalHeader>
@@ -123,9 +117,9 @@ export function VoicePanel() {
         ) : voices.isError ? (
           <p role="alert" className="text-sm text-danger">
             音色列表读取失败：{(voices.error as Error).message}
-            <button type="button" className="ui-btn ml-2" onClick={() => void voices.refetch()}>
+            <Button className="ml-2" onClick={() => void voices.refetch()}>
               重试
-            </button>
+            </Button>
           </p>
         ) : !voices.data ? (
           <p role="status" className="text-sm text-ink-muted">
@@ -138,14 +132,10 @@ export function VoicePanel() {
             title="还没有自己的音色"
             hint="用文字或角色图片设计新音色，上传人声样本复刻声音，或登记平台已有音色。复刻出的音色会出现在角色卡和配音节点的音色下拉里。"
             action={
-              <button
-                type="button"
-                className="ui-btn ui-btn-primary"
-                onClick={() => setForm('clone')}
-              >
+              <Button variant="primary" onClick={() => setForm('clone')}>
                 <Icon name="upload" />
                 上传声音复刻
-              </button>
+              </Button>
             }
           />
         ) : (
@@ -232,19 +222,17 @@ function VoiceRow({ voice }: { voice: Voice }) {
           (voice.provider === 'doubao/speech' &&
             voice.source !== 'register' &&
             !voice.previewAssetId)) && (
-          <button
-            type="button"
-            className="ui-btn"
+          <Button
             disabled={pending}
             onClick={() => void run(async () => cacheVoice(await api.refreshVoice(voice.id)))}
           >
             <Icon name="retry" />
             刷新状态
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet ui-icon-btn"
+        <Button
+          variant="quiet"
+          iconOnly
           aria-label={`重命名${voice.name}`}
           disabled={pending}
           onClick={() =>
@@ -259,10 +247,11 @@ function VoiceRow({ voice }: { voice: Voice }) {
           }
         >
           <Icon name="pencil" />
-        </button>
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet ui-icon-btn hover:text-danger"
+        </Button>
+        <Button
+          variant="quiet"
+          iconOnly
+          className="hover:text-danger"
           aria-label={`删除${voice.name}`}
           disabled={pending}
           onClick={() =>
@@ -281,7 +270,7 @@ function VoiceRow({ voice }: { voice: Voice }) {
           }
         >
           <Icon name="trash" />
-        </button>
+        </Button>
       </div>
     </li>
   )
@@ -401,11 +390,7 @@ function VoiceForm({
         icon="plug"
         title="没有支持此操作的平台"
         hint="请在设置中启用并配置豆包语音或 MiniMax。"
-        action={
-          <button type="button" className="ui-btn" onClick={onDone}>
-            返回
-          </button>
-        }
+        action={<Button onClick={onDone}>返回</Button>}
       />
     )
   return (
@@ -450,8 +435,7 @@ function VoiceForm({
         </div>
         <label className="ui-field">
           <span className="ui-label">名称</span>
-          <input
-            className="ui-input"
+          <Input
             value={name}
             maxLength={40}
             placeholder="如：林夏、旁白男声"
@@ -478,8 +462,8 @@ function VoiceForm({
         {(needsId || (mode === 'clone' && idMode === 'custom')) && (
           <label className="ui-field">
             <span className="ui-label">音色 ID{!needsId && '（可选）'}</span>
-            <input
-              className="ui-input font-mono"
+            <Input
+              className="font-mono"
               aria-label={needsId ? '音色 ID' : '音色 ID（可选）'}
               maxLength={256}
               value={voiceId}
@@ -641,10 +625,10 @@ function VoiceForm({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <button type="button" className="ui-btn" disabled={pending} onClick={onDone}>
+        <Button disabled={pending} onClick={onDone}>
           取消
-        </button>
-        <button type="submit" className="ui-btn ui-btn-primary" disabled={!ready || pending}>
+        </Button>
+        <Button type="submit" variant="primary" disabled={!ready || pending}>
           {pending
             ? stage
             : mode === 'design'
@@ -652,7 +636,7 @@ function VoiceForm({
               : mode === 'clone'
                 ? '开始复刻'
                 : '登记音色'}
-        </button>
+        </Button>
       </div>
     </form>
   )
@@ -684,23 +668,21 @@ function VoiceFile({
         onChange={(e) => onChange(e.target.files?.[0] ?? null)}
       />
       <div className="flex items-center gap-3">
-        <button type="button" className="ui-btn" onClick={() => ref.current?.click()}>
+        <Button onClick={() => ref.current?.click()}>
           {file ? '更换' : '选择'}
           {label}
-        </button>
+        </Button>
         {file && (
           <>
             <span className="truncate text-sm text-ink-muted">{file.name}</span>
-            <button
-              type="button"
-              className="ui-btn"
+            <Button
               onClick={() => {
                 onChange(null)
                 if (ref.current) ref.current.value = ''
               }}
             >
               移除
-            </button>
+            </Button>
           </>
         )}
       </div>

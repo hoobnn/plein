@@ -33,7 +33,10 @@ export function canvasBottomSpace(viewportWidth: number, left: number) {
   const available = viewportWidth - left
   // 桌面视图工具栏在剩余内容区 <=680px 时分行（底栏另有 24px 内边距）。
   if (viewportWidth >= 640 && available <= 704) {
-    const mascot = available < 360 ? 176 : 128
+    // 两行各 40px，行距 8px，上下各留 12px。助手放得下就靠右与底栏并排。
+    // 12px 左边距、269px 主工具条、56px 助手和 12px 右边距合计 349px。
+    if (available >= 356) return { mascot: 8, generator: 112 }
+    const mascot = available < 340 ? 152 : 112
     return { mascot, generator: mascot + 64 }
   }
   return available < 380 ? { mascot: 64, generator: 128 } : { mascot: 8, generator: 64 }
@@ -69,8 +72,8 @@ export interface PanelPlacement {
   pan: { x: number; y: number }
 }
 
-/** 压住节点下半部又没有平移余地时，面板至少保留的高度 */
-const PANEL_FLOOR_HEIGHT = 160
+/** 调整窗口后不再推相机，给标题、素材工具、至少两行提示词和生成按钮留出空间 */
+const PANEL_FLOOR_HEIGHT = 288
 
 /**
  * 节点生成面板的统一放置：下方放得下放下方，否则上方；两边都不够就压住节点下半部，
@@ -89,7 +92,7 @@ export function placeGeneratorPanel(input: {
 }): PanelPlacement {
   const { node, bounds } = input
   const width = Math.max(1, Math.min(input.width, bounds.right - bounds.left))
-  const height = Math.max(1, input.height)
+  const height = Math.max(1, Math.min(input.height, bounds.bottom - bounds.top))
   const minHeight = Math.min(height, PANEL_MIN_USABLE_HEIGHT)
   const centerLeft = (centre: number) =>
     Math.max(bounds.left, Math.min(centre - width / 2, bounds.right - width))

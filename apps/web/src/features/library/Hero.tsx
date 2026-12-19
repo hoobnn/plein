@@ -1,6 +1,7 @@
 import type { LibraryKindSpec } from '@plein/nodes'
 import { useState } from 'react'
 import { assetUrls } from '../../api/client'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { KIND_ICONS } from './LibraryAdd'
 
@@ -58,14 +59,13 @@ export function Hero({
         <span role="alert" className="lib-hero-empty">
           <Icon name="image" size={24} />
           <span>参考图加载失败</span>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
+          <Button
+            variant="secondary"
             onClick={() => setLayers([{ id: assetId, key: top.key + 1 }])}
           >
             <Icon name="retry" size={14} />
             重新加载参考图
-          </button>
+          </Button>
         </span>
       )}
       {assetId && (

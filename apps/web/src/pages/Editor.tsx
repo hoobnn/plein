@@ -39,6 +39,7 @@ import { MotionEditor } from '../features/motion/MotionEditor'
 import { Tasks } from '../features/runs/Tasks'
 import { ImpactPanel } from '../features/runs/ImpactPanel'
 import { Toolbar, ViewControls } from '../shell/Toolbar'
+import { Button } from '../ui/Button'
 import { Brand, isPlainClick } from '../ui/Brand'
 import { Icon } from '../ui/icons'
 import { MOD, withShortcut } from '../ui/keys'
@@ -191,7 +192,7 @@ export function Editor({
       <Board />
       {/* 侧栏是浮在画布左侧的面板：开关只滑入滑出，顶栏和画布都不动 */}
       {mode === 'flow' && <Sidebar open={sidebar} />}
-      <header className="app-titlebar app-viewbar pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-4 p-3">
+      <header className="app-titlebar app-viewbar pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-related p-block">
         <div className="app-drag ui-bar pointer-events-auto min-w-0">
           {/* 故事板没有侧栏，开关保留但禁用，切换视图时后面的按钮不挪位置 */}
           <SidebarToggle open={sidebar} disabled={mode !== 'flow'} onToggle={toggleSidebar} />
@@ -221,7 +222,7 @@ export function Editor({
             /
           </span>
           {canvas ? (
-            <div className="editor-project flex min-w-0 items-center gap-0.5">
+            <div className="editor-project flex min-w-0 items-center gap-tight">
               <ProjectSwitcher canvas={canvas} />
             </div>
           ) : source.kind === 'demo' ? (
@@ -252,16 +253,15 @@ export function Editor({
             action={
               !importing &&
               noticeAction && (
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-sm"
+                <Button
+                  size="sm"
                   onClick={() => {
                     useCanvas.getState().notify(null)
                     noticeAction.run()
                   }}
                 >
                   {noticeAction.label}
-                </button>
+                </Button>
               )
             }
           >
@@ -356,16 +356,15 @@ function SidebarToggle({
   }, [onToggle])
   const label = open ? '收起侧栏' : '展开侧栏'
   return (
-    <button
-      type="button"
+    <Button
       onClick={onToggle}
       disabled={disabled}
       aria-label={label}
       title={disabled ? '侧栏只在工作流里显示' : withShortcut(label, SIDEBAR_KEY)}
-      className="ui-bar-btn"
+      variant="toolbar"
     >
       <Icon name={open ? 'sidebarClose' : 'sidebarOpen'} />
-    </button>
+    </Button>
   )
 }
 
@@ -383,14 +382,14 @@ function SyncDot({ sync }: { sync: SyncStatus }) {
       : SYNC_HINTS[sync]
   return (
     <span
-      className={`flex min-w-0 items-center gap-1.5 px-2 text-xs ${sync === 'disconnected' ? 'text-warning' : 'text-ink-subtle'}`}
+      className={`flex min-w-0 items-center gap-tight px-2 text-xs ${sync === 'disconnected' ? 'text-warning' : 'text-ink-subtle'}`}
       title={hint}
       data-testid="sync-status"
       data-sync={sync}
       data-cache={!localCache ? 'unavailable' : cacheSaved ? 'saved' : 'saving'}
     >
       <span
-        className={`size-1.5 rounded-full ${sync === 'connected' ? 'bg-success' : sync === 'disconnected' ? 'bg-warning' : 'bg-ink-subtle'}`}
+        className={`size-1.5 flex-none rounded-full ${sync === 'connected' ? 'bg-success' : sync === 'disconnected' ? 'bg-warning' : 'bg-ink-subtle'}`}
         aria-hidden="true"
       />
       <span className={sync === 'connected' || sync === 'local' ? 'sr-only' : 'truncate'}>
@@ -443,20 +442,20 @@ const MODES = [
 function ModeSwitch() {
   const mode = useCanvas((s) => s.mode)
   return (
-    <div className="ui-slide flex gap-0.5">
+    <div className="ui-slide flex gap-tight">
       <SlidePill />
       {MODES.map((m) => (
-        <button
+        <Button
           key={m.mode}
-          type="button"
           aria-label={m.label}
           title={m.label}
           aria-pressed={mode === m.mode}
           onClick={() => switchMode(m.mode)}
-          className={`ui-bar-btn ${m.mode === mode ? 'max-sm:hidden' : ''}`}
+          variant="toolbar"
+          className={m.mode === mode ? 'max-sm:hidden' : ''}
         >
           <Icon name={m.icon} />
-        </button>
+        </Button>
       ))}
     </div>
   )

@@ -1,0 +1,258 @@
+/* 菜单、对话框、提示和空状态 */
+@layer components {
+  /* 菜单与弹层：更实的材质，4 内边距，菜单项 28 高 */
+  .ui-menu {
+    border-radius: var(--radius-lg);
+    padding: var(--spacing-tight);
+    background: var(--menu);
+    box-shadow: var(--shadow-3);
+    backdrop-filter: blur(var(--blur-menu));
+    animation: ui-pop-in var(--dur-base) var(--ease-spring);
+    transform-origin: var(--pop-origin, top left);
+  }
+  /* 弹层（ui/Popover.tsx、添加节点菜单）从锚点那一侧长出：在锚点上方就从下边缘长，反之从上边缘。
+     above / below 是手动定位的浮层；top / bottom 是 Base UI 定位器标的方向，
+     原点取定位器算出的 --transform-origin：碰撞平移或翻转后仍指向触发按钮 */
+  [data-side="above"],
+  .ui-menu[data-side="top"] {
+    --pop-origin: bottom left;
+    --pop-from: translateY(4px) scale(0.97);
+    --pop-to: translateY(2px) scale(0.98);
+  }
+  .ui-menu:is([data-side="top"], [data-side="bottom"]) {
+    --pop-origin: var(--transform-origin, top left);
+  }
+  [data-side="below"],
+  .ui-menu[data-side="bottom"] {
+    --pop-from: translateY(-4px) scale(0.97);
+    --pop-to: translateY(-2px) scale(0.98);
+  }
+  .ui-menu-label {
+    padding: var(--spacing-related) var(--spacing-related) var(--spacing-tight);
+    font-size: var(--text-2xs);
+    line-height: var(--text-2xs--line-height);
+    font-weight: 600;
+    color: var(--ink-subtle);
+  }
+  .ui-menu-item {
+    /* 悬停底色：移入立即出现，移出时淡掉，扫过一列菜单项不拖泥带水 */
+    transition: background-color var(--dur-fast) var(--ease-standard);
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: var(--spacing-related);
+    min-height: var(--h-sm);
+    padding: var(--spacing-tight) var(--spacing-related);
+    border-radius: var(--radius-md);
+    text-align: left;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    color: var(--ink);
+  }
+  .ui-menu-item:hover:not(:disabled, [aria-disabled="true"], [data-disabled]),
+  .ui-menu-item[aria-selected="true"] {
+    background: var(--hover);
+    transition-duration: 0ms;
+  }
+  .ui-menu-item[data-highlighted]:not([data-disabled]) {
+    background: var(--hover);
+    transition-duration: 0ms;
+  }
+  .ui-menu-item[aria-pressed="true"],
+  .ui-menu-item[aria-checked="true"] {
+    background: var(--active);
+  }
+  .ui-menu-item:disabled,
+  .ui-menu-item[aria-disabled="true"] {
+    opacity: var(--disabled-opacity);
+    cursor: not-allowed;
+  }
+  .ui-menu-item > svg {
+    flex-shrink: 0;
+    color: var(--ink-muted);
+  }
+  /* 两行的菜单项：名称下面一行弱色说明 */
+  .ui-menu-text {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--spacing-tight);
+  }
+  .ui-menu-desc {
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    color: var(--ink-subtle);
+  }
+  .ui-sep {
+    height: 1px;
+    margin: var(--spacing-tight) var(--spacing-related);
+    background: var(--line);
+  }
+
+  /* 提示条：顶栏下方居中。位置跟随外壳布局：顶栏下方 60、离左右 12 */
+  .ui-toast-wrap {
+    position: absolute;
+    inset-inline: 0;
+    top: var(--chrome-top);
+    z-index: 30;
+    display: flex;
+    justify-content: center;
+    padding-inline: var(--chrome-inset);
+  }
+  /* 普通消息单行 36；带操作按钮的是 40，上下 4、按钮 28、间距 12 */
+  .ui-toast {
+    display: flex;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    align-items: center;
+    min-height: var(--h-lg);
+    padding: var(--spacing-related) var(--spacing-group);
+    border-radius: var(--radius-lg);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    background: var(--menu);
+    box-shadow: var(--shadow-3);
+    backdrop-filter: blur(var(--blur-menu));
+    /* 贴在顶栏下面：从上方落下、往上收回 */
+    --pop-from: translateY(-6px);
+    --pop-to: translateY(-4px);
+    animation: ui-pop-in var(--dur-base) var(--ease-spring);
+  }
+  .ui-toast-action {
+    min-height: var(--h-xl);
+    gap: var(--spacing-block);
+    padding: var(--spacing-tight) var(--spacing-related) var(--spacing-tight) var(--spacing-group);
+  }
+
+  .ui-tooltip {
+    padding: var(--spacing-tight) var(--spacing-related);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    color: var(--on-primary);
+    background: var(--primary);
+    box-shadow: var(--shadow-2);
+    animation: ui-pop-in var(--dur-fast) var(--ease-spring);
+    transform-origin: var(--transform-origin, center);
+  }
+
+  /*
+   * 对话框内边距：确认 / 表单对话框桌面 24、窄屏 20；工作面板（Modal）统一 20。
+   * 工作面板的标题行用 .ui-dialog-head，正文由各页面按 20 排版（表格和全屏编辑器自己决定）。
+   */
+  .ui-dialog-pad {
+    padding: var(--panel-pad-lg);
+  }
+  @media (min-width: 640px) {
+    .ui-dialog-pad {
+      padding: var(--spacing-section);
+    }
+  }
+  .ui-dialog-head {
+    padding: var(--spacing-related) calc(var(--spacing) * 14) var(--spacing-related)
+      var(--panel-pad-lg);
+  }
+  /* 对话框（ui/Dialog.tsx、ui/Modal.tsx）：遮罩淡入，面板略微上浮着弹出，两者同时进行 */
+  .ui-dialog-scrim {
+    animation: ui-fade-in var(--dur-base) var(--ease-standard);
+  }
+  /* 宽度档位和统一高度（Modal 的 size / tall），w-full 在外层给出，所以窄屏自动收到视口宽度 */
+  .ui-dialog[data-size="sm"] {
+    max-width: var(--dialog-w-sm);
+  }
+  .ui-dialog[data-size="md"] {
+    max-width: var(--dialog-w-md);
+  }
+  .ui-dialog[data-size="lg"] {
+    max-width: var(--dialog-w-lg);
+  }
+  .ui-dialog[data-size="xl"] {
+    max-width: var(--dialog-w-xl);
+  }
+  .ui-dialog[data-tall] {
+    height: var(--dialog-h);
+  }
+  .ui-dialog {
+    --pop-from: translateY(6px) scale(0.985);
+    --pop-to: translateY(3px) scale(0.99);
+    animation: ui-pop-in var(--dur-slow) var(--ease-spring);
+  }
+  /* 其他弹出的浮层（任务面板等）：用 --pop-from / --pop-origin 指定从哪边进来 */
+  .ui-pop {
+    animation: ui-pop-in var(--dur-base) var(--ease-spring);
+    transform-origin: var(--pop-origin, center);
+  }
+  /* 贴着底部的提示条：从下方升起 */
+  .ui-pop-up {
+    --pop-from: translateY(8px);
+    --pop-to: translateY(6px);
+  }
+  /* 贴着右边缘的面板：从右侧滑入 */
+  .ui-pop-right {
+    --pop-origin: right center;
+    --pop-from: translateX(12px);
+    --pop-to: translateX(8px);
+  }
+
+  /* 空状态（ui/EmptyState.tsx）：图标、标题、说明、操作上下排开，居中，淡入 */
+  .ui-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--spacing-related);
+    padding: calc(var(--spacing) * 16) var(--spacing-section);
+    text-align: center;
+    color: var(--ink-subtle);
+    animation: ui-fade-in var(--dur-base) var(--ease-standard);
+  }
+  .ui-empty > svg {
+    margin-bottom: var(--spacing-tight);
+  }
+  .ui-empty-fill {
+    flex: 1;
+    min-height: 100%;
+    justify-content: center;
+  }
+  .ui-empty-compact {
+    padding: calc(var(--spacing) * 10) var(--spacing-group);
+  }
+  .ui-empty-title {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    color: var(--ink-muted);
+  }
+  .ui-empty-compact .ui-empty-title {
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+  }
+  .ui-empty-hint {
+    max-width: 28rem;
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    color: var(--ink-subtle);
+  }
+}
+
+/*
+ * Motion 浮层在退场期间标 data-plein-exiting；Base UI 自己管理挂载的弹层
+ * （下拉、菜单）标 data-ending-style，并由 Base UI 等 CSS 动画播完再卸载。
+ * 两种浮层在收起途中都不再响应指针。
+ */
+:where([data-plein-exiting], .ui-menu[data-ending-style], .ui-dialog[data-ending-style]),
+:where([data-plein-exiting], .ui-menu[data-ending-style], .ui-dialog[data-ending-style]) * {
+  pointer-events: none;
+}
+/* 对话框视口只是居中容器：退场时浮层已不响应指针，铺满屏幕的视口也不能再挡住画布上的点击。 */
+.app-dialog-viewport:has([data-plein-exiting]) {
+  pointer-events: none;
+}
+:root .ui-menu[data-ending-style],
+:root .ui-dialog[data-ending-style] {
+  animation: ui-pop-out var(--dur-exit) var(--ease-exit) forwards;
+}
+:root .ui-dialog-scrim[data-ending-style] {
+  animation: ui-fade-out var(--dur-exit) var(--ease-standard) forwards;
+}

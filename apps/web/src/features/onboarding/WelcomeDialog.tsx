@@ -7,6 +7,7 @@ import { DRAMA_START, queueStartNode, startProjectTitle } from '../../canvas/sta
 import { navigate } from '../../router'
 import { useCatalog } from '../../stores/catalog'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/icons'
 import { Modal } from '../../ui/Modal'
 import { useOverlayClosing } from '../../ui/motion'
@@ -76,19 +77,13 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
         <span className="plein-logo size-9 flex-none" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-semibold">欢迎使用 Plein</h2>
-          <p className="mt-0.5 text-sm text-ink-subtle">
+          <p className="mt-tight text-sm text-ink-subtle">
             从一句创意开始，剧本、分镜、镜头与配音在画布上铺开，和 AI Agent 一起完成你的作品。
           </p>
         </div>
-        <button
-          type="button"
-          aria-label="关闭"
-          title="关闭（Esc）"
-          onClick={dismiss}
-          className="ui-btn ui-btn-quiet ui-icon-btn"
-        >
+        <Button aria-label="关闭" title="关闭（Esc）" onClick={dismiss} variant="quiet" iconOnly>
           <Icon name="x" />
-        </button>
+        </Button>
       </header>
       <ol aria-label="步骤" className="flex flex-none items-center gap-2 px-6 pb-4 text-xs">
         {['连接模型平台', '开始创作'].map((label, i) => (
@@ -96,7 +91,7 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
             {i > 0 && <span className="h-px w-6 bg-line" aria-hidden="true" />}
             <span
               aria-current={i === step ? 'step' : undefined}
-              className={`flex items-center gap-1.5 transition-colors ${
+              className={`flex items-center gap-tight transition-colors ${
                 i === step ? 'text-ink' : 'text-ink-subtle'
               }`}
             >
@@ -185,32 +180,27 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
         {step === 0 ? (
           <>
             <span className="mr-auto text-xs text-ink-subtle">之后可以在 设置 → 模型平台 修改</span>
-            <button type="button" onClick={() => setStep(1)} className="ui-btn ui-btn-quiet">
+            <Button onClick={() => setStep(1)} variant="quiet">
               跳过
-            </button>
-            <button
-              type="button"
-              onClick={() => setStep(1)}
-              disabled={!ready.length}
-              className="ui-btn ui-btn-primary"
-            >
+            </Button>
+            <Button onClick={() => setStep(1)} disabled={!ready.length} variant="primary">
               下一步
-            </button>
+            </Button>
           </>
         ) : (
           <>
-            <button
-              type="button"
+            <Button
               onClick={() => setStep(0)}
               disabled={creating}
-              className="ui-btn ui-btn-quiet mr-auto"
+              variant="quiet"
+              className="mr-auto"
             >
               <Icon name="chevronLeft" />
               上一步
-            </button>
-            <button type="button" onClick={dismiss} className="ui-btn ui-btn-quiet">
+            </Button>
+            <Button onClick={dismiss} variant="quiet">
               先看看项目列表
-            </button>
+            </Button>
           </>
         )}
       </footer>

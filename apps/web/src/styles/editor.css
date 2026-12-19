@@ -3,8 +3,8 @@
 /* 底部工具条的“添加节点”：实心按钮 */
 .plein-add-btn {
   display: flex;
-  width: var(--h-lg);
-  height: var(--h-lg);
+  width: var(--h-md);
+  height: var(--h-md);
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-md);
@@ -29,7 +29,7 @@
 /* 添加节点菜单：单行图标 + 名称。菜单项与普通菜单同高（32） */
 .plein-add-menu {
   z-index: 30;
-  padding: 4px;
+  padding: var(--spacing-tight);
   border-radius: var(--radius-lg);
   background: var(--menu);
   box-shadow: var(--shadow-3);
@@ -45,9 +45,9 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-related);
   height: var(--h-xl);
-  padding: 0 10px;
+  padding: 0 var(--spacing-related);
   color: var(--ink-subtle);
 }
 .plein-add-search input {
@@ -62,8 +62,8 @@
   color: var(--ink-subtle);
 }
 .plein-add-section {
-  margin: 4px 8px 0;
-  padding: 8px 2px 4px;
+  margin: var(--spacing-tight) var(--spacing-related) 0;
+  padding: var(--spacing-related) var(--spacing-tight) var(--spacing-tight);
   border-top: 1px solid var(--line);
   font-size: var(--text-2xs);
   font-weight: 600;
@@ -74,8 +74,8 @@
   width: 100%;
   height: var(--h-md);
   align-items: center;
-  gap: 10px;
-  padding: 0 10px;
+  gap: var(--spacing-related);
+  padding: 0 var(--spacing-related);
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   color: var(--ink);
@@ -96,7 +96,7 @@
 .plein-create-submenu {
   position: absolute;
   z-index: 1;
-  padding: 4px;
+  padding: var(--spacing-tight);
   border-radius: var(--radius-lg);
   background: var(--menu);
   box-shadow: var(--shadow-3);
@@ -112,7 +112,22 @@
   background: var(--hover);
 }
 
-/* 顶栏名称随窗口收缩，保留旁边的视图按钮。 */
+/* 顶栏只收缩名称，常用入口固定在一行。 */
+.app-titlebar > .app-drag {
+  flex-wrap: nowrap;
+}
+@media (max-width: 639px) {
+  .app-titlebar > .app-drag > .ui-bar-sep {
+    display: none;
+  }
+  .app-titlebar > .app-drag .ui-bar-btn,
+  .app-titlebar > .app-drag [data-testid="sync-status"] {
+    padding-inline: var(--spacing-tight);
+  }
+  .app-titlebar > .app-drag .editor-project {
+    gap: 0;
+  }
+}
 .editor-project > .ui-bar-btn {
   min-width: 24px;
   flex-shrink: 1;
@@ -133,8 +148,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
-  padding: 16px 0;
+  gap: var(--spacing-related);
+  padding: var(--spacing-group) 0;
   border-bottom: 1px solid var(--line);
 }
 /* 分隔线只在条目之间，最后一条下面不画 */
@@ -171,8 +186,8 @@
   display: inline-flex;
   height: 24px;
   align-items: center;
-  gap: 4px;
-  padding: 0 10px;
+  gap: var(--spacing-tight);
+  padding: 0 var(--spacing-related);
   border-radius: var(--radius-pill);
   box-shadow: inset 0 0 0 1px var(--line);
   font-size: var(--text-xs);
@@ -183,8 +198,8 @@
   display: flex;
   width: 100%;
   align-items: flex-start;
-  gap: 10px;
-  padding: 8px;
+  gap: var(--spacing-related);
+  padding: var(--spacing-related);
   border-radius: var(--radius-md);
   text-align: left;
 }
@@ -207,9 +222,9 @@
    定位与层叠在面板组浮层上：库的面板组占据旧侧栏的位置，面板装侧栏本体。 */
 .plein-sidebar-group {
   position: absolute;
-  top: calc(var(--chrome-h) + 20px);
-  bottom: 12px;
-  left: 12px;
+  top: var(--chrome-top);
+  bottom: var(--chrome-inset);
+  left: var(--chrome-inset);
   right: 0;
   /* 卡片下方的编辑器也是 z-20，侧栏要压过它：编辑器再宽也不能挡住元素树 */
   z-index: 22;
@@ -260,9 +275,9 @@
 .plein-footer {
   container: plein-footer / inline-size;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(0, 1fr);
   align-items: end;
-  gap: 8px;
+  gap: var(--spacing-related);
 }
 /* 剩余画布放不下两条工具栏时分行，避免把尾部按钮推出窗口。 */
 @container plein-footer (max-width: 680px) {
@@ -284,7 +299,7 @@
 /* 极窄画布保持紧凑间距，避免多换一行后与助手入口重叠。 */
 @container plein-footer (max-width: 380px) {
   .plein-footer > .ui-bar {
-    gap: 2px;
+    gap: var(--spacing-tight);
   }
 }
 /* 拖宽度时不要动画，跟手 */
@@ -305,8 +320,8 @@
   z-index: 1;
   flex: none;
   width: 8px;
-  margin-left: -4px;
-  margin-right: -4px;
+  margin-left: calc(-1 * var(--spacing-tight));
+  margin-right: calc(-1 * var(--spacing-tight));
   cursor: col-resize;
   outline: none;
   pointer-events: auto;
@@ -336,7 +351,7 @@
 }
 .plein-sidebar-tab {
   height: var(--h-md);
-  padding: 0 12px;
+  padding: 0 var(--spacing-block);
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   color: var(--ink-muted);
@@ -361,8 +376,8 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 44px;
   align-items: center;
-  gap: 8px;
-  padding: 0 6px;
+  gap: var(--spacing-related);
+  padding: 0 var(--spacing-tight);
   border-radius: var(--radius-md);
   color: var(--ink);
   cursor: default;
@@ -485,7 +500,7 @@
 .settings-themes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--spacing-block);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -499,8 +514,8 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 10px;
-  padding: 8px;
+  gap: var(--spacing-related);
+  padding: var(--spacing-related);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   color: var(--ink-muted);
@@ -521,8 +536,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 0 0 2px;
+  gap: var(--spacing-tight);
+  padding: 0 0 var(--spacing-tight);
   font-size: var(--text-sm);
   font-weight: 500;
   white-space: nowrap;
@@ -598,8 +613,8 @@
   display: flex;
   height: 14%;
   align-items: center;
-  gap: 4px;
-  padding: 0 4px;
+  gap: var(--spacing-tight);
+  padding: 0 var(--spacing-tight);
 }
 .settings-theme-brand {
   width: 6px;
@@ -629,8 +644,8 @@
   display: flex;
   width: 22%;
   flex-direction: column;
-  gap: 6px;
-  padding: 7px 4px;
+  gap: var(--spacing-tight);
+  padding: var(--spacing-related) var(--spacing-tight);
 }
 .settings-theme-sidebar > .settings-theme-line:first-child {
   background: var(--preview-ink);
@@ -641,8 +656,8 @@
 .settings-theme-node {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 5px;
+  gap: var(--spacing-tight);
+  padding: var(--spacing-tight);
 }
 .settings-theme-node-text {
   top: 39%;
@@ -670,7 +685,7 @@
   right: 7%;
   width: 27%;
   height: 39%;
-  padding: 3px;
+  padding: var(--spacing-tight);
 }
 .settings-theme-node-image > span {
   position: relative;
@@ -705,7 +720,7 @@
   height: 10%;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: var(--spacing-tight);
 }
 .settings-theme-tools > span {
   width: 4px;
@@ -715,14 +730,14 @@
 }
 @container settings-content (max-width: 360px) {
   .settings-themes {
-    gap: 8px;
+    gap: var(--spacing-related);
   }
   .settings-theme {
-    gap: 8px;
-    padding: 6px;
+    gap: var(--spacing-related);
+    padding: var(--spacing-tight);
   }
   .settings-theme-caption {
-    gap: 4px;
+    gap: var(--spacing-tight);
     font-size: var(--text-xs);
   }
   .settings-theme-caption > svg {
@@ -739,13 +754,13 @@
 /* 镜头流程表格：表头固定，正文按行对齐，长提示词在独立窗口编辑。
    表头与单元格同列横向内边距一致（12），文字左右对齐 */
 .shot-flow-table th {
-  padding: 12px;
+  padding: var(--spacing-block);
   text-align: left;
   font-weight: 500;
   border-bottom: 1px solid var(--line);
 }
 .shot-flow-table td {
-  padding: 10px 12px;
+  padding: var(--spacing-related) var(--spacing-block);
   vertical-align: top;
   border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -757,11 +772,11 @@
   min-height: 64px;
 }
 .shot-flow-table td:nth-child(2) label {
-  gap: 4px;
+  gap: var(--spacing-tight);
 }
 .shot-flow-table td:nth-child(2) input {
   width: 44px;
-  padding-inline: 2px;
+  padding-inline: var(--spacing-tight);
 }
 
 .shot-flow-table th:first-child,
@@ -782,7 +797,7 @@
   bottom: 0;
   flex: none;
   height: 20px;
-  margin-top: -20px;
+  margin-top: calc(-1 * var(--spacing-panel));
   background: linear-gradient(to bottom, transparent, var(--float));
   pointer-events: none;
 }

@@ -97,7 +97,7 @@ export function Shortcuts() {
                       <span className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 text-2xs text-ink-subtle">
                         {combos.map((combo, i) => (
                           <Fragment key={combo.join()}>
-                            {i > 0 && <span className="px-0.5">/</span>}
+                            {i > 0 && <span className="px-tight">/</span>}
                             {combo.map((cap, j) => (
                               <Fragment key={cap}>
                                 {j > 0 && '+'}

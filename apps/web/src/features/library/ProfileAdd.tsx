@@ -1,6 +1,8 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { type CharacterProfile, nameProblem } from '@plein/nodes'
 import { useId, useLayoutEffect, useState } from 'react'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Icon, type IconName } from '../../ui/icons'
 import { useProfileFocus } from './profile.utils'
 
@@ -61,7 +63,7 @@ export function PresetChips({
       {...focus.props}
       role="group"
       aria-label="快捷添加"
-      className="lib-focus-region flex flex-wrap items-center gap-1.5"
+      className="lib-focus-region flex flex-wrap items-center gap-tight"
     >
       {presets.map((p) => (
         <button
@@ -89,10 +91,11 @@ export function PresetChips({
         </button>
       ) : (
         <span className="flex flex-col gap-1">
-          <input
+          <Input
             // oxlint-disable-next-line jsx-a11y/no-autofocus -- 点了「自定义」就是要马上输入
             autoFocus
-            className="ui-input ui-input-xs w-28"
+            density="xs"
+            className="w-28"
             aria-label="自定义名字"
             aria-invalid={!!problem}
             aria-describedby={problem ? problemId : undefined}
@@ -189,17 +192,19 @@ export function AddMenu({
     >
       {open ? (
         <>
-          <div className="flex items-center gap-1.5 text-xs text-ink-subtle">
+          <div className="flex items-center gap-tight text-xs text-ink-subtle">
             <Icon name={icon} size={14} />
             {label}
-            <button
-              type="button"
+            <Button
               aria-label="收起"
               onClick={collapse}
-              className="ui-btn ui-btn-quiet ui-btn-xs ui-icon-btn ml-auto"
+              variant="quiet"
+              size="xs"
+              iconOnly
+              className="ml-auto"
             >
               <Icon name="x" size={12} />
-            </button>
+            </Button>
           </div>
           <PresetChips
             profile={profile}

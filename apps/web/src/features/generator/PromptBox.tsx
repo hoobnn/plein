@@ -13,6 +13,7 @@ import {
 } from '@plein/nodes'
 import type { PreparedInput, Catalog } from '@plein/protocol'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { AnimatePresence } from '../../ui/motion'
 import { assetUrls } from '../../api/client'
@@ -429,18 +430,17 @@ export function PromptBox({
   }
   /** 候选项：按下时不让文本框失焦 */
   const option = (key: string, i: number, onClick: () => void, body: React.ReactNode) => (
-    <button
+    <Button
       key={key}
-      type="button"
       role="option"
       aria-selected={i === active}
       onPointerDown={(e) => e.preventDefault()}
       onClick={onClick}
       onPointerEnter={() => setActive(i)}
-      className="ui-menu-item"
+      variant="menu"
     >
       {body}
-    </button>
+    </Button>
   )
 
   return (
@@ -493,15 +493,17 @@ export function PromptBox({
         className={`plein-prompt-input field-sizing-content ${large ? 'max-h-[65vh] min-h-80' : 'max-h-[65vh] min-h-72'} w-full resize-none bg-transparent px-4 py-3 text-base text-ink outline-none placeholder:text-ink-subtle`}
       />
       {!large && (
-        <button
-          type="button"
+        <Button
           aria-label="放大编辑提示词"
           title="放大编辑提示词"
-          className="plein-prompt-expand ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn absolute top-2 right-4"
+          variant="quiet"
+          size="sm"
+          iconOnly
+          className="plein-prompt-expand absolute top-2 right-4"
           onClick={() => setExpanded(true)}
         >
           <Icon name="expand" size={14} />
-        </button>
+        </Button>
       )}
       <AnimatePresence>
         {expanded && (

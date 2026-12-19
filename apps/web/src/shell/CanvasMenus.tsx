@@ -7,6 +7,7 @@ import { findNode, type NodeInfo } from '../canvas/nodes'
 import { nodeRegistration } from '../canvas/node-registry'
 import { useCanvas } from '../stores/canvas'
 import { useCatalog } from '../stores/catalog'
+import { Button } from '../ui/Button'
 import { shortcut } from '../ui/keys'
 import { useDismiss } from '../ui/useDismiss'
 import { AddMenu } from './AddMenu'
@@ -163,16 +164,16 @@ function Item(props: {
   onClick(): void
 }) {
   return (
-    <button
-      type="button"
+    <Button
       role="menuitem"
       disabled={props.disabled}
       onClick={props.onClick}
-      className={`ui-menu-item justify-between ${props.danger ? 'text-danger hover:bg-danger-soft' : ''}`}
+      variant="menu"
+      className={`justify-between ${props.danger ? 'text-danger hover:bg-danger-soft' : ''}`}
     >
       <span>{props.label}</span>
       {props.hint && <span className="ui-kbd text-xs text-ink-muted">{props.hint}</span>}
-    </button>
+    </Button>
   )
 }
 
@@ -253,14 +254,14 @@ function CreateSubmenu({
   }, [open, position, focusOnOpen])
   return (
     <div className="relative">
-      <button
+      <Button
         ref={trigger}
-        type="button"
         role="menuitem"
         aria-haspopup="dialog"
         aria-expanded={open && !engine.doc.readOnly}
         disabled={engine.doc.readOnly}
-        className="ui-menu-item justify-between"
+        variant="menu"
+        className="justify-between"
         onPointerEnter={() => {
           if (!engine.doc.readOnly) setOpen(true)
         }}
@@ -275,7 +276,7 @@ function CreateSubmenu({
       >
         <span>新建节点</span>
         <Icon name="chevronRight" size={16} />
-      </button>
+      </Button>
       {open && !engine.doc.readOnly && (
         <div
           ref={panel}
@@ -296,10 +297,10 @@ function CreateSubmenu({
             }
           }}
         >
-          <button type="button" className="ui-menu-item text-ink-muted" onClick={closeSubmenu}>
+          <Button variant="menu" className="text-ink-muted" onClick={closeSubmenu}>
             <Icon name="chevronLeft" size={16} />
             新建节点
-          </button>
+          </Button>
           <AddMenu
             engine={engine}
             canImport={canImport}

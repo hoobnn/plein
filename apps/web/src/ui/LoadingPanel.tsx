@@ -1,5 +1,6 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { useEffect, useRef } from 'react'
+import { Button } from './Button'
 
 /** 异步面板的轻量反馈；加载完成后由真实面板接管焦点和交互。 */
 export function LoadingPanel({
@@ -57,13 +58,13 @@ export function LoadingPanel({
         )}
         {onClose && (
           <div className="mt-4 flex justify-end gap-2">
-            <button type="button" className="ui-btn ui-btn-quiet ui-btn-sm" onClick={onClose}>
+            <Button variant="quiet" size="sm" onClick={onClose}>
               {onRetry ? '关闭' : '取消'}
-            </button>
+            </Button>
             {onRetry && (
-              <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={onRetry}>
+              <Button variant="secondary" size="sm" onClick={onRetry}>
                 重试
-              </button>
+              </Button>
             )}
           </div>
         )}

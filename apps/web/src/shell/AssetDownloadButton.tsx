@@ -1,5 +1,6 @@
 import type { Engine } from '@plein/canvas-core'
 import { elementMedia } from '@plein/doc'
+import { Button } from '../ui/Button'
 import { Icon } from '../ui/icons'
 import { useBatchDownload } from './useBatchDownload'
 
@@ -69,15 +70,16 @@ function DownloadSession({
         )}
       </button>
       {download.running && (
-        <button
-          type="button"
-          className="ui-btn ui-btn-sm ui-btn-quiet ui-icon-btn"
+        <Button
+          variant="quiet"
+          size="sm"
+          iconOnly
           aria-label="取消下载"
           title="取消读取原文件"
           onClick={download.cancel}
         >
           <Icon name="x" size={14} />
-        </button>
+        </Button>
       )}
       {retry && (
         <span role="status" className={iconOnly ? 'sr-only' : 'text-xs text-ink-muted'}>

@@ -1,6 +1,8 @@
 import { noVoice, type VoiceRef } from '@plein/nodes'
 import type { Catalog, Voice } from '@plein/protocol'
 import { useState } from 'react'
+import { Button } from './Button'
+import { Input } from './Input'
 import { useVoices, voiceCredentialTag, voiceTraits } from '../features/library/voices'
 import { useCatalog } from '../stores/catalog'
 import { Select } from './Select'
@@ -44,7 +46,7 @@ export function VoicePicker({
   id,
   value,
   onChange,
-  inputClassName = 'ui-input',
+  inputClassName = '',
 }: {
   id?: string
   value: VoiceRef
@@ -89,14 +91,14 @@ export function VoicePicker({
   const several = new Set(listed.map((p) => p.provider)).size > 1
   const inputs = (
     <div className="flex gap-2">
-      <input
+      <Input
         className={`${inputClassName} flex-1`}
         aria-label="音色所属平台"
         placeholder="平台，如 doubao/speech"
         value={value.provider}
         onChange={(e) => onChange({ ...value, provider: e.target.value.trim() })}
       />
-      <input
+      <Input
         id={listed.length ? undefined : id}
         className={`${inputClassName} flex-1`}
         aria-label="音色 ID"
@@ -116,13 +118,9 @@ export function VoicePicker({
   const feedback = voices.isError ? (
     <p role="alert" className="text-xs text-danger">
       我的音色读取失败，当前选择已保留。
-      <button
-        type="button"
-        className="ui-btn ui-btn-quiet ui-btn-xs"
-        onClick={() => void voices.refetch()}
-      >
+      <Button variant="quiet" size="xs" onClick={() => void voices.refetch()}>
         重试
-      </button>
+      </Button>
     </p>
   ) : voices.isPending ? (
     <p role="status" className="ui-help">

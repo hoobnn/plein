@@ -15,6 +15,7 @@ import { detachShot, expandedNodes, expandShots, nextBatchRole, planDiffs, shots
 import type { StoryboardBatchRequest } from '@plein/protocol'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
 import { confirmDialog, dialogOpen } from '../../ui/Dialog'
 import { Icon } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
@@ -519,7 +520,6 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
     })
   }
 
-  const btn = 'ui-btn ui-btn-secondary'
   const planned = shots.reduce((t, s) => t + s.duration, 0)
   const goalNote = canvasId
     ? goalDurationNote(goalDurationCheck(engine.doc, canvasId, id, planned))
@@ -561,32 +561,32 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
         }
       >
         <div role="group" aria-label="分镜视图" className="flex gap-1">
-          <button
-            type="button"
-            className={mode === 'edit' && layout === 'table' ? `${btn} bg-active` : btn}
+          <Button
+            variant="secondary"
+            className={mode === 'edit' && layout === 'table' ? 'bg-active' : undefined}
             onClick={() => {
               setMode('edit')
               setLayout('table')
             }}
           >
             镜头表格
-          </button>
-          <button
-            type="button"
-            className={layout === 'cards' && mode === 'edit' ? `${btn} bg-active` : btn}
+          </Button>
+          <Button
+            variant="secondary"
+            className={layout === 'cards' && mode === 'edit' ? 'bg-active' : undefined}
             onClick={() => {
               setMode('edit')
               setLayout('cards')
             }}
           >
             详细卡片
-          </button>
+          </Button>
         </div>
         {!(mode === 'edit' && layout === 'table') && (
-          <button ref={addButton} type="button" className={btn} onClick={addShot}>
+          <Button ref={addButton} variant="secondary" onClick={addShot}>
             <Icon name="plus" />
             添加镜头
-          </button>
+          </Button>
         )}
       </ModalHeader>
       {prepOpen && (
@@ -771,15 +771,15 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                   ? '选择当前筛选镜头'
                   : '选择全部镜头'}
             </label>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-xs"
+            <Button
+              variant="secondary"
+              size="xs"
               onClick={() =>
                 setCollapsed(new Set(allCollapsed ? [] : visibleShots.map((s) => s.id)))
               }
             >
               {allCollapsed ? '展开全部镜头' : '收起全部镜头'}
-            </button>
+            </Button>
           </div>
           <div className="space-y-2">
             {visibleShots.map((s) => (
@@ -795,13 +795,9 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                 <div
                   className={`storyboard-shot-header flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 ${collapsed.has(s.id) ? '' : 'border-b border-line'}`}
                 >
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn-secondary ui-btn-xs"
-                    onClick={() => setStateShot(s.id)}
-                  >
+                  <Button variant="secondary" size="xs" onClick={() => setStateShot(s.id)}>
                     目的与起止状态
-                  </button>
+                  </Button>
                   <input
                     type="checkbox"
                     aria-label={`选择镜头 ${s.no}`}
@@ -848,7 +844,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                       onChange={(v) => patch(s.id, { shotSize: v as Shot['shotSize'] })}
                     />
                   </div>
-                  <div className="storyboard-shot-actions ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                  <div className="storyboard-shot-actions ml-auto flex shrink-0 flex-wrap items-center justify-end gap-tight">
                     {expanded.has(s.id) && <span className="ui-tag ui-tag-success">已展开</span>}
                     {s.edited && <span className="ui-tag ui-tag-accent">手改</span>}
                     {diffCount(s.id) > 0 && (
@@ -861,15 +857,17 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                         {diffCount(s.id)} 处差异
                       </button>
                     )}
-                    <button
-                      type="button"
+                    <Button
                       aria-label={`删除镜头 ${s.no}`}
                       title={expanded.has(s.id) ? '删除镜头（已展开的节点保留）' : '删除镜头'}
-                      className="ui-btn ui-btn-xs ui-btn-quiet ui-icon-btn hover:text-danger"
+                      variant="quiet"
+                      size="xs"
+                      iconOnly
+                      className="hover:text-danger"
                       onClick={() => void remove(s.id)}
                     >
                       <Icon name="trash" size={14} />
-                    </button>
+                    </Button>
                   </div>
                 </div>
                 <div
@@ -931,24 +929,24 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                   <section aria-label="生成提示词" className="min-w-0 space-y-3">
                     <div className="flex items-center justify-between gap-2 text-xs font-medium text-ink-subtle">
                       <span>生成提示词 · 可独立编辑</span>
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-secondary ui-btn-xs"
+                      <Button
+                        variant="secondary"
+                        size="xs"
                         aria-label={`镜头 ${s.no} 工作台`}
                         onClick={() =>
                           useCanvas.getState().openShotWorkbench({ boardId: id, shotId: s.id })
                         }
                       >
                         镜头工作台
-                      </button>
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-quiet ui-btn-sm"
+                      </Button>
+                      <Button
+                        variant="quiet"
+                        size="sm"
                         aria-label={`镜头 ${s.no} 控制`}
                         onClick={() => setControlShot(s.id)}
                       >
                         镜头控制
-                      </button>
+                      </Button>
                     </div>
                     <TextCell
                       value={s.imagePrompt}

@@ -11,6 +11,8 @@ import type { CharacterImageSlot, LibraryItem } from '@plein/protocol'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api } from '../../api/client'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { confirmDialog } from '../../ui/Dialog'
 import { Icon, type IconName } from '../../ui/icons'
 import { Segmented } from '../../ui/Segmented'
@@ -400,14 +402,15 @@ export function Editor({
       {kind.id === 'scene' &&
         slot.id === 'panorama' &&
         draft.images.some((image) => image.slot === 'panorama') && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-sm self-start"
+          <Button
+            variant="secondary"
+            size="sm"
+            className="self-start"
             disabled={busy || pendingUploads > 0 || !!panorama || panoramaOpening}
             onClick={() => void openPanorama()}
           >
             浏览全景与截取视角
-          </button>
+          </Button>
         )}
     </div>
   )
@@ -417,8 +420,7 @@ export function Editor({
       {!character && (
         <label className="ui-field">
           <span className="ui-label">名称</span>
-          <input
-            className="ui-input"
+          <Input
             value={draft.name}
             readOnly={readOnly}
             maxLength={60}
@@ -491,8 +493,7 @@ export function Editor({
       {kind.video && (
         <label className="ui-field">
           <span className="ui-label">适配模型</span>
-          <input
-            className="ui-input"
+          <Input
             value={draft.models}
             readOnly={readOnly}
             placeholder="仅作记录，如：Seedance 2.0，Kling 3.0"
@@ -619,16 +620,16 @@ export function Editor({
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {CHARACTER_STARTERS.map((starter) => (
-                      <button
+                      <Button
                         key={starter.id}
-                        type="button"
-                        className="ui-btn ui-btn-secondary ui-btn-sm"
+                        variant="secondary"
+                        size="sm"
                         onClick={() =>
                           patch({ name: starter.name, description: starter.description })
                         }
                       >
                         使用「{starter.name}」示例
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </section>
@@ -721,25 +722,20 @@ export function Editor({
         tabIndex={-1}
         className="lib-focus-region flex flex-none flex-wrap items-center gap-2 border-t border-line px-5 py-3"
       >
-        <button
-          type="button"
-          disabled={busy || pendingUploads > 0}
-          onClick={onBack}
-          className="ui-btn ui-btn-quiet"
-        >
+        <Button disabled={busy || pendingUploads > 0} onClick={onBack} variant="quiet">
           <Icon name="chevronLeft" />
           返回
-        </button>
+        </Button>
         {item && (
-          <button
-            type="button"
+          <Button
             onClick={() => void remove()}
             disabled={busy || pendingUploads > 0}
-            className="ui-btn ui-btn-quiet hover:text-danger"
+            variant="quiet"
+            className="hover:text-danger"
           >
             <Icon name="trash" />
             删除
-          </button>
+          </Button>
         )}
         <div className="ml-auto flex gap-2">
           {busy && (
@@ -753,43 +749,40 @@ export function Editor({
             </span>
           )}
           {readOnly ? (
-            <button
-              type="button"
+            <Button
               disabled={busy}
               onClick={(event) => {
                 parkActionFocus(event.currentTarget)
                 void save()
               }}
-              className="ui-btn ui-btn-secondary"
+              variant="secondary"
             >
               <Icon name="copy" />
               复制到我的
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
               disabled={busy || pendingUploads > 0 || (!!item && !dirty)}
               onClick={(event) => {
                 parkActionFocus(event.currentTarget)
                 void save()
               }}
-              className={`ui-btn ${placeable ? 'ui-btn-secondary' : 'ui-btn-primary'}`}
+              variant={placeable ? 'secondary' : 'primary'}
             >
               {item ? (dirty ? '保存' : '已保存') : '保存'}
-            </button>
+            </Button>
           )}
           {placeable && (
-            <button
-              type="button"
+            <Button
               disabled={busy || placing || pendingUploads > 0}
               onClick={(event) => {
                 parkActionFocus(event.currentTarget)
                 void place()
               }}
-              className="ui-btn ui-btn-primary"
+              variant="primary"
             >
               {placing ? '正在放入…' : readOnly || !dirty ? '添加到画布' : '保存并添加到画布'}
-            </button>
+            </Button>
           )}
         </div>
       </footer>

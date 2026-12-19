@@ -7,6 +7,7 @@ import { m } from 'motion/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { desktop } from '../desktop'
+import { Button } from '../ui/Button'
 import { bytes, duration, relativeTime, shortTime } from '../ui/format'
 import { Icon, type IconName } from '../ui/icons'
 import { Modal, ModalHeader } from '../ui/Modal'
@@ -196,14 +197,14 @@ export function UpdateContent({ scroll = false }: { scroll?: boolean } = {}) {
       <div className="flex flex-col gap-3 text-sm text-ink-muted">
         <p role={bridgeError ? 'alert' : 'status'}>{bridgeError ?? '正在读取更新状态…'}</p>
         {bridgeError && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary self-start"
+          <Button
+            variant="secondary"
+            className="self-start"
             disabled={!!pending}
             onClick={() => void act('read')}
           >
             重试读取
-          </button>
+          </Button>
         )}
       </div>
     )
@@ -232,7 +233,7 @@ export function UpdateContent({ scroll = false }: { scroll?: boolean } = {}) {
           aria-label="更新状态"
         >
           <div className="flex items-start gap-3">
-            <span className={`mt-0.5 ${phase === 'error' ? 'text-danger' : 'text-accent'}`}>
+            <span className={`mt-tight ${phase === 'error' ? 'text-danger' : 'text-accent'}`}>
               {phase === 'checking' ? (
                 <span className="ui-spinner size-5" />
               ) : (
@@ -301,10 +302,9 @@ export function UpdateContent({ scroll = false }: { scroll?: boolean } = {}) {
               : '自动检查更新'}
         </p>
         {action && (
-          <button
-            type="button"
+          <Button
             disabled={!!pending}
-            className={`ui-btn ${action === 'check' ? 'ui-btn-secondary' : 'ui-btn-primary'}`}
+            variant={action === 'check' ? 'secondary' : 'primary'}
             onClick={() => void act(action)}
           >
             <Icon
@@ -321,7 +321,7 @@ export function UpdateContent({ scroll = false }: { scroll?: boolean } = {}) {
                   : phase === 'error'
                     ? '重试检查'
                     : '检查更新'}
-          </button>
+          </Button>
         )}
         {phase === 'checking' && <span className="text-sm text-ink-muted">检查中…</span>}
       </div>
@@ -362,13 +362,9 @@ function UpdateSchedule({ state }: { state: DesktopUpdateState }) {
         <p role="alert" className="text-sm break-words text-danger">
           读取检查偏好失败：{error}
         </p>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary self-start"
-          onClick={() => void load()}
-        >
+        <Button variant="secondary" className="self-start" onClick={() => void load()}>
           重试读取
-        </button>
+        </Button>
       </section>
     ) : null
   // 当前环境不提供自动更新，偏好只对正式版生效，这里不让改。
@@ -498,28 +494,24 @@ function UpdateNotice({ state, onDismiss }: { state: DesktopUpdateState; onDismi
       aria-label="应用更新提醒"
     >
       <div className="flex items-start gap-2">
-        <span className="mt-0.5 text-accent">
+        <span className="mt-tight text-accent">
           <Icon name={status.icon} />
         </span>
         <div className="min-w-0 flex-1">
           <p role="status" className="text-sm font-medium">
             {status.title}
           </p>
-          <p className="mt-0.5 text-xs text-ink-muted">Plein {state.release?.version}</p>
+          <p className="mt-tight text-xs text-ink-muted">Plein {state.release?.version}</p>
         </div>
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
-          aria-label="收起更新提醒"
-          onClick={onDismiss}
-        >
+        <Button variant="quiet" size="sm" iconOnly aria-label="收起更新提醒" onClick={onDismiss}>
           <Icon name="x" size={14} />
-        </button>
+        </Button>
       </div>
       {state.phase === 'downloading' && <DownloadProgress state={state} compact />}
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary ui-btn-sm self-end"
+      <Button
+        variant="secondary"
+        size="sm"
+        className="self-end"
         onClick={() => useUpdate.setState({ open: true })}
       >
         {state.phase === 'downloaded'
@@ -527,7 +519,7 @@ function UpdateNotice({ state, onDismiss }: { state: DesktopUpdateState; onDismi
           : state.phase === 'error'
             ? '查看并重试'
             : '查看更新'}
-      </button>
+      </Button>
     </m.aside>
   )
 }

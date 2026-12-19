@@ -4,6 +4,8 @@ import * as Y from 'yjs'
 import { invalidateProjects } from '../../api/query'
 import { navigate } from '../../router'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { confirmDialog } from '../../ui/Dialog'
 import { EmptyState } from '../../ui/EmptyState'
 import { fullTime } from '../../ui/format'
@@ -256,15 +258,14 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
         onClose={close}
         meta={<span className="ui-tag">项目内保存 · 随项目包迁移</span>}
       >
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           disabled={loading || saving}
           onClick={() => setRevision((n) => n + 1)}
         >
           <Icon name="retry" />
           刷新
-        </button>
+        </Button>
       </ModalHeader>
       {canSave && (
         <form
@@ -274,29 +275,30 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
             void save()
           }}
         >
-          <label className="flex min-w-48 flex-1 flex-col gap-1.5">
+          <label className="flex min-w-48 flex-1 flex-col gap-tight">
             <span className="ui-label">检查点名称</span>
-            <input
+            <Input
               aria-label="检查点名称"
               value={name}
               maxLength={100}
               disabled={saving}
               onChange={(event) => setName(event.target.value)}
               placeholder="例如：分镜审核通过"
-              className="ui-input w-full"
+              className="w-full"
             />
           </label>
-          <button
+          <Button
             type="submit"
-            className="ui-btn ui-btn-primary disabled:bg-transparent disabled:text-ink-muted disabled:ring-1 disabled:ring-line disabled:ring-inset"
+            variant="primary"
+            className="disabled:bg-transparent disabled:text-ink-muted disabled:ring-1 disabled:ring-line disabled:ring-inset"
             disabled={saving || !name.trim()}
           >
             {saving ? (waiting ? '等待同步…' : '保存中…') : '保存当前画布'}
-          </button>
+          </Button>
           {saving && (
-            <button type="button" className="ui-btn ui-btn-secondary" onClick={cancelSave}>
+            <Button variant="secondary" onClick={cancelSave}>
               取消等待
-            </button>
+            </Button>
           )}
           {waiting && (
             <p role="status" className="w-full text-xs text-ink-subtle">
@@ -360,10 +362,10 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
                       ? ` · ${checkpoint.missingAssets.length} 个缺失`
                       : ''}
                   </p>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      className="ui-btn ui-btn-sm ui-btn-secondary"
+                  <div className="mt-3 flex flex-wrap gap-tight">
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       disabled={selected?.id === checkpoint.id && !detail && !previewError}
                       onClick={() => {
                         if (selected?.id === checkpoint.id) setPreviewRevision((n) => n + 1)
@@ -371,10 +373,10 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
                       }}
                     >
                       只读预览
-                    </button>
-                    <button
-                      type="button"
-                      className="ui-btn ui-btn-sm ui-btn-secondary"
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       disabled={
                         !!working ||
                         saving ||
@@ -384,11 +386,13 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
                       onClick={() => void restore(checkpoint)}
                     >
                       {restoring.has(checkpoint.id) ? '恢复中…' : '恢复为新画布'}
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
                       aria-label={`删除检查点 ${checkpoint.name}`}
-                      className="ui-btn ui-btn-sm ui-btn-quiet ui-icon-btn hover:text-danger"
+                      variant="quiet"
+                      size="sm"
+                      iconOnly
+                      className="hover:text-danger"
                       disabled={
                         !!working ||
                         saving ||
@@ -398,21 +402,21 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
                       onClick={() => void remove(checkpoint)}
                     >
                       <Icon name="trash" size={14} />
-                    </button>
+                    </Button>
                   </div>
                 </article>
               ))}
             </div>
           )}
           {page.nextCursor && (
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary mx-auto mt-4"
+            <Button
+              variant="secondary"
+              className="mx-auto mt-4"
               disabled={loading}
               onClick={() => void more()}
             >
               {paging ? '正在加载更多…' : '加载更多检查点'}
-            </button>
+            </Button>
           )}
         </div>
         {selected && (
@@ -424,22 +428,18 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
               <h3 className="min-w-0 flex-1 truncate font-medium max-sm:basis-full">
                 {selected.name}
               </h3>
-              <button
-                type="button"
-                className="ui-btn ui-btn-sm ui-btn-secondary"
+              <Button
+                variant="secondary"
+                size="sm"
                 disabled={!detail && !previewError}
                 onClick={() => setPreviewRevision((n) => n + 1)}
               >
                 <Icon name="retry" size={14} />
                 重新加载预览
-              </button>
-              <button
-                type="button"
-                className="ui-btn ui-btn-sm ui-btn-quiet"
-                onClick={() => setSelected(null)}
-              >
+              </Button>
+              <Button variant="quiet" size="sm" onClick={() => setSelected(null)}>
                 关闭预览
-              </button>
+              </Button>
             </div>
             {detail ? (
               <CheckpointPreview state={detail.state} />

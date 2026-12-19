@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 export function LibraryReadStatus({
   loaded,
   loading,
@@ -17,13 +18,9 @@ export function LibraryReadStatus({
       >
         <p className="w-full break-words">读取资产库失败：{error}</p>
         {loaded && <p>列表尚未更新，保留上次读取的结果。</p>}
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary ui-btn-xs"
-          onClick={() => void load()}
-        >
+        <Button variant="secondary" size="xs" onClick={() => void load()}>
           重新读取
-        </button>
+        </Button>
       </div>
     )
   if (loading)

@@ -2,6 +2,7 @@ import type { Engine } from '@plein/canvas-core'
 import { segmentUsers, shotSegmentMapping } from '@plein/capabilities'
 import { useState } from 'react'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 
 const soundLabels = {
@@ -96,9 +97,9 @@ export function ShotSegmentReferences({
               )}
             </>
           )}
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-xs"
+          <Button
+            variant="secondary"
+            size="xs"
             disabled={!!mapping.problem}
             onClick={() => {
               const state = useCanvas.getState()
@@ -119,7 +120,7 @@ export function ShotSegmentReferences({
             }}
           >
             定位此剪辑实例
-          </button>
+          </Button>
         </div>
       ))}
       {!!mapping.instances.length && (

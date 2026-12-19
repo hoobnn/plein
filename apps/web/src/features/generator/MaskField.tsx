@@ -6,6 +6,7 @@ import { assetUrls } from '../../api/client'
 import { upstreams, type Upstream } from '../../canvas/nodes'
 import { useCatalog } from '../../stores/catalog'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { AnimatePresence } from '../../ui/motion'
 import { MaskEditor } from './MaskEditor'
@@ -96,7 +97,7 @@ export function MaskField({
           />
         </button>
       ) : null}
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs">
+      <div className="flex min-w-0 flex-1 flex-col gap-tight text-xs">
         <span className="text-ink-muted">重绘区域</span>
         <span className={stale ? 'text-warning' : 'text-ink-subtle'}>
           {!assetId
@@ -109,14 +110,10 @@ export function MaskField({
         </span>
       </div>
       {assetId && !readOnly && (
-        <button
-          type="button"
-          className={`ui-btn ui-btn-sm ${mask && !stale ? 'ui-btn-secondary' : 'ui-btn-primary'}`}
-          onClick={open}
-        >
+        <Button variant={mask && !stale ? 'secondary' : 'primary'} size="sm" onClick={open}>
           <Icon name="regionEdit" size={14} />
           {mask ? '重画区域' : '画区域'}
-        </button>
+        </Button>
       )}
       <AnimatePresence>
         {editing && !conflict && assetId && (

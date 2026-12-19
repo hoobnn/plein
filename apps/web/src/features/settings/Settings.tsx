@@ -10,6 +10,7 @@ import { queryKeys } from '../../api/query'
 import { desktop } from '../../desktop'
 import { useCatalog } from '../../stores/catalog'
 import { useTheme } from '../../stores/theme'
+import { Button } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { THEME_OPTIONS } from '../../ui/ThemeToggle'
@@ -100,12 +101,12 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
         aria-label="设置分区"
         className="settings-nav ui-slide ui-scrollbar flex min-h-0 flex-none gap-1 overflow-x-auto border-b border-line bg-surface-2 p-2 sm:w-56 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-b-0 sm:p-3"
       >
-        <h2 className="hidden px-2.5 pt-1.5 pb-3 text-lg font-semibold sm:block">设置</h2>
+        <h2 className="hidden px-related pt-tight pb-3 text-lg font-semibold sm:block">设置</h2>
         <SlidePill variant="seg" />
         {sections.map((s, i) => (
           <Fragment key={s.id}>
             {s.advanced && !sections[i - 1]?.advanced && (
-              <span className="hidden px-2.5 pt-3 pb-1 text-2xs text-ink-subtle sm:block">
+              <span className="hidden px-related pt-3 pb-1 text-2xs text-ink-subtle sm:block">
                 高级
               </span>
             )}
@@ -113,7 +114,7 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
               type="button"
               aria-current={s.id === current.id ? 'page' : undefined}
               onClick={() => setSection(s.id)}
-              className={`settings-nav-item flex h-8 flex-none items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors ${
+              className={`settings-nav-item flex h-8 flex-none items-center gap-block rounded-md px-related text-sm transition-colors ${
                 s.id === current.id ? 'text-ink' : 'text-ink-muted hover:bg-hover hover:text-ink'
               }`}
             >
@@ -146,9 +147,8 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
             {current.id === 'appearance' && (
               <Group title="新手引导" hint="再看一遍首次使用引导：接入模型平台、开始第一个项目">
                 <div>
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn-secondary"
+                  <Button
+                    variant="secondary"
                     onClick={() => {
                       // 先关设置再开引导，避免两层弹窗叠在一起
                       onClose()
@@ -156,7 +156,7 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
                     }}
                   >
                     重新打开新手引导
-                  </button>
+                  </Button>
                 </div>
               </Group>
             )}
@@ -211,7 +211,7 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
                             {p.id} · {p.version}
                           </span>
                           {p.error && (
-                            <span className="mt-0.5 block text-xs break-words text-danger">
+                            <span className="mt-tight block text-xs break-words text-danger">
                               {p.error}
                             </span>
                           )}

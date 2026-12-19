@@ -1,6 +1,7 @@
 import type { CompositionSourceRef } from '@plein/plugin-sdk'
 import type { Asset } from '@plein/protocol'
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { AnimatePresence } from '../../ui/motion'
 import { Select } from '../../ui/Select'
@@ -89,9 +90,9 @@ function Picker({ choice, disabled }: { choice: Choice; disabled: boolean }) {
             label: `${source.title || '动态合成'} · 版本 ${index + 1}`,
           }))}
         />
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary self-end"
+        <Button
+          variant="primary"
+          className="self-end"
           disabled={disabled}
           onClick={() => {
             const source = choice.sources.find(
@@ -101,7 +102,7 @@ function Picker({ choice, disabled }: { choice: Choice; disabled: boolean }) {
           }}
         >
           放入此源版本
-        </button>
+        </Button>
       </div>
     </Modal>
   )

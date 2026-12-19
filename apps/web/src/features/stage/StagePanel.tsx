@@ -20,6 +20,8 @@ import type { NodeEditorPanelProps } from '../../canvas/NodeEditorHost'
 import { useDocVersion } from '../../canvas/hooks'
 import { importFiles, revealImports } from '../../canvas/import'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Icon } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { useOverlayClosing } from '../../ui/motion'
@@ -452,9 +454,8 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
         >
           Blender 插件
         </a>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           title="导出当前构图和预演关键帧，使用 Plein Blender 插件导入"
           onClick={() => {
             if (!isCurrent()) return
@@ -465,7 +466,7 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
         >
           <Icon name="download" size={16} />
           导出到 Blender
-        </button>
+        </Button>
         <input
           ref={blenderFile}
           type="file"
@@ -478,9 +479,8 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
             void importBlenderRender(file)
           }}
         />
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           title="将 Blender 导出的图片或视频添加到画布"
           disabled={locked || busy}
           onClick={() => {
@@ -488,12 +488,12 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
           }}
         >
           {blenderImport.current ? '导入中…' : '导入 Blender 渲染'}
-        </button>
+        </Button>
         {(['undo', 'redo'] as const).map((direction) => (
-          <button
+          <Button
             key={direction}
-            type="button"
-            className="ui-btn ui-btn-quiet ui-icon-btn"
+            variant="quiet"
+            iconOnly
             aria-label={direction === 'undo' ? '撤销构图操作' : '重做构图操作'}
             title={
               direction === 'undo'
@@ -504,11 +504,10 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
             onClick={() => history(direction)}
           >
             <Icon name={direction} size={16} />
-          </button>
+          </Button>
         ))}
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary"
+        <Button
+          variant="primary"
           disabled={preview !== 'ready' || busy || locked}
           aria-busy={busy}
           title="按机位截一张灰模构图，作为这个节点的新结果"
@@ -520,7 +519,7 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
             <Icon name="image" size={16} />
           )}
           截图
-        </button>
+        </Button>
       </ModalHeader>
       {readOnly && (
         <p role="status" className="ui-help px-4 py-2">
@@ -541,16 +540,17 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
           <OutlineGroup
             title="人物"
             action={
-              <button
-                type="button"
-                className="ui-btn ui-btn-xs ui-btn-quiet ui-icon-btn"
+              <Button
+                variant="quiet"
+                size="xs"
+                iconOnly
                 aria-label="添加人物"
                 title="添加人物"
                 disabled={locked || scene.figures.length >= 12}
                 onClick={addFigure}
               >
                 <Icon name="plus" size={14} />
-              </button>
+              </Button>
             }
           >
             {scene.figures.map((f) => (
@@ -690,13 +690,12 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
               {preview === 'error' ? (
                 <>
                   <p role="alert">3D 预览未能加载，请重试。若仍失败，请检查浏览器的图形加速。</p>
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn-secondary"
+                  <Button
+                    variant="secondary"
                     onClick={() => retryPreview((attempt) => attempt + 1)}
                   >
                     重试预览
-                  </button>
+                  </Button>
                 </>
               ) : (
                 <p role="status">正在加载 3D 预览…</p>
@@ -782,22 +781,22 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
       >
         {!baseScene.motion ? (
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={locked}
               onClick={() => commit((current) => recordStageKeyframe(current, 0))}
             >
               启用动态预演
-            </button>
+            </Button>
             <p className="ui-help">记录人物站位、朝向、姿态和机位，在本机预览并按时刻截图。</p>
           </div>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary ui-btn-sm"
+              <Button
+                variant="secondary"
+                size="sm"
                 disabled={closing}
                 onClick={() => {
                   view.current?.finishCamera()
@@ -807,16 +806,16 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
                 }}
               >
                 {playing ? '暂停预演' : '播放预演'}
-              </button>
+              </Button>
               <label className="flex items-center gap-2 text-xs">
                 时长（秒）
-                <input
+                <Input
                   aria-label="预演时长"
                   type="number"
                   min={1}
                   max={60}
                   step={0.1}
-                  className="ui-input w-20"
+                  className="w-20"
                   value={duration}
                   disabled={locked}
                   onChange={(event) => {
@@ -834,9 +833,9 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
                   }}
                 />
               </label>
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary ui-btn-sm"
+              <Button
+                variant="secondary"
+                size="sm"
                 disabled={
                   locked ||
                   (baseScene.motion.keyframes.length >= STAGE_KEYFRAME_LIMIT &&
@@ -847,10 +846,10 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
                 onClick={() => commit((current) => recordStageKeyframe(current, time))}
               >
                 记录当前关键帧
-              </button>
-              <button
-                type="button"
-                className="ui-btn ui-btn-quiet ui-btn-sm"
+              </Button>
+              <Button
+                variant="quiet"
+                size="sm"
                 disabled={
                   locked ||
                   baseScene.motion.keyframes.length <= 1 ||
@@ -871,17 +870,17 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
                 }
               >
                 删除当前关键帧
-              </button>
-              <button
-                type="button"
-                className="ui-btn ui-btn-quiet ui-btn-sm"
+              </Button>
+              <Button
+                variant="quiet"
+                size="sm"
                 disabled={locked}
                 onClick={() =>
                   commit((current) => ({ ...sampleStageScene(current, time), motion: undefined }))
                 }
               >
                 保留当前静态构图
-              </button>
+              </Button>
               <span className="ui-help">
                 站位、朝向、姿态和机位更新当前时刻；人物外观和场景件保持静态。
               </span>
@@ -908,16 +907,17 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
             </div>
             <div className="flex flex-wrap gap-1" aria-label="关键帧列表">
               {baseScene.motion.keyframes.map((frame) => (
-                <button
+                <Button
                   key={frame.id}
-                  type="button"
-                  className="ui-btn ui-btn-quiet ui-btn-xs tabular-nums"
+                  variant="quiet"
+                  size="xs"
+                  className="tabular-nums"
                   aria-label={`跳到 ${frame.time.toFixed(2)} 秒关键帧`}
                   aria-pressed={stageTime(baseScene, time) === frame.time}
                   onClick={() => seek(frame.time)}
                 >
                   {frame.time.toFixed(2)}s
-                </button>
+                </Button>
               ))}
             </div>
           </>

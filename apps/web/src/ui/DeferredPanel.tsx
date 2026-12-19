@@ -1,4 +1,5 @@
 import { Component, type ComponentType, type ReactNode, useEffect, useRef, useState } from 'react'
+import { Button } from './Button'
 import { LoadingPanel } from './LoadingPanel'
 
 class DeferredErrorBoundary extends Component<
@@ -94,9 +95,9 @@ export function DeferredPanel<P extends object>({
           className="ui-menu fixed right-4 bottom-4 z-60 flex items-center gap-3 p-3 text-sm shadow-3"
         >
           <span>浮层加载失败</span>
-          <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={retry}>
+          <Button variant="secondary" size="sm" onClick={retry}>
             重试
-          </button>
+          </Button>
         </div>
       </>
     )

@@ -1,5 +1,6 @@
 import { Menu } from '@base-ui/react/menu'
 import type { ShotRole } from '@plein/nodes'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { useDialogMenu } from '../../ui/useDialogMenu'
 
@@ -209,33 +210,32 @@ function PrimaryAction({
   onSync(): void
   onReview(): void
 }) {
-  const cls = 'ui-btn ui-btn-primary'
   if (!hasExpanded || nextRole === 'expand')
     return (
-      <button type="button" className={cls} disabled={!hasShots} onClick={() => onExpand('new')}>
+      <Button variant="primary" disabled={!hasShots} onClick={() => onExpand('new')}>
         <Icon name="workflow" />
         展开为镜头
-      </button>
+      </Button>
     )
   if (scopeDiffs)
     return (
-      <button type="button" className={cls} onClick={onSync}>
+      <Button variant="primary" onClick={onSync}>
         <Icon name="layers" />
         同步改动
-      </button>
+      </Button>
     )
   if (nextRole) {
     const { label, icon } = primaryBatch[nextRole]
     return (
-      <button type="button" className={cls} onClick={() => onBatch(nextRole)}>
+      <Button variant="primary" onClick={() => onBatch(nextRole)}>
         <Icon name={icon} />
         {label}
-      </button>
+      </Button>
     )
   }
   return (
-    <button type="button" className={cls} onClick={onReview}>
+    <Button variant="primary" onClick={onReview}>
       审核镜头
-    </button>
+    </Button>
   )
 }

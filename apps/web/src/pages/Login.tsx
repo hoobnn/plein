@@ -1,8 +1,8 @@
 import { type FormEvent, useRef, useState } from 'react'
 import { api, ApiError } from '../api/client'
 import { useSession } from '../stores/session'
-
-const input = 'ui-input ui-input-lg w-full'
+import { Button } from '../ui/Button'
+import { Input } from '../ui/Input'
 
 /** 登录；还没有账号时创建所有者账号 */
 export function Login({ setup }: { setup: boolean }) {
@@ -52,8 +52,9 @@ export function Login({ setup }: { setup: boolean }) {
             : '这台 Plein 需要登录才能访问。'}
         </p>
         {setup && (
-          <input
-            className={input}
+          <Input
+            density="lg"
+            className="w-full"
             placeholder="名字（可选）"
             aria-label="名字（可选）"
             autoComplete="name"
@@ -62,8 +63,9 @@ export function Login({ setup }: { setup: boolean }) {
             onChange={(e) => setName(e.target.value)}
           />
         )}
-        <input
-          className={input}
+        <Input
+          density="lg"
+          className="w-full"
           type="email"
           required
           autoComplete="email"
@@ -73,8 +75,9 @@ export function Login({ setup }: { setup: boolean }) {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
-        <input
-          className={input}
+        <Input
+          density="lg"
+          className="w-full"
           type="password"
           required
           minLength={8}
@@ -90,9 +93,9 @@ export function Login({ setup }: { setup: boolean }) {
             {error}
           </p>
         )}
-        <button type="submit" disabled={busy} className="ui-btn ui-btn-primary ui-btn-lg mt-2">
+        <Button type="submit" disabled={busy} variant="primary" size="lg" className="mt-2">
           {busy ? (setup ? '正在创建…' : '正在登录…') : setup ? '创建并进入' : '登录'}
-        </button>
+        </Button>
       </form>
     </div>
   )

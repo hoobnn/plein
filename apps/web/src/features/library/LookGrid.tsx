@@ -1,5 +1,6 @@
 import { type CharacterProfile, type ProfileLook, renamed } from '@plein/nodes'
 import { useEffect, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/icons'
 import type { CanvasMedia } from './canvas'
 import { freeName } from './freeName'
@@ -115,8 +116,7 @@ export function LookGrid({
               item={current}
               onRename={(name) => set(current.id, renamed(current, name))}
             />
-            <button
-              type="button"
+            <Button
               onClick={() => {
                 const rest = looks.filter((l) => l.id !== current.id)
                 const near = rest[Math.min(looks.indexOf(current), rest.length - 1)]
@@ -125,11 +125,12 @@ export function LookGrid({
                 setOpen(null)
                 hero.onPin(null)
               }}
-              className="ui-btn ui-btn-quiet mb-0.5 hover:text-danger"
+              variant="quiet"
+              className="mb-tight hover:text-danger"
             >
               <Icon name="trash" />
               删除
-            </button>
+            </Button>
           </div>
           <label className="ui-field">
             <span className="ui-label">描述</span>

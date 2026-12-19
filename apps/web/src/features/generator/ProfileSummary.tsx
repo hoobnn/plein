@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { saveCardToLibrary } from '../library/canvas'
 import { useCanvas } from '../../stores/canvas'
 import { useLibrary } from '../library/store'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { thumb } from '../library/LibraryFields'
 
@@ -64,15 +65,16 @@ export function ProfileSummary({ engine, el }: { engine: Engine; el: CanvasEleme
     <section aria-label="角色档案" className="flex flex-col gap-2 px-4 pt-3">
       <div className="flex items-center gap-2">
         <span className="ui-section-title">角色档案</span>
-        <button
-          type="button"
+        <Button
           disabled={busy}
           onClick={() => void open('periods')}
-          className="ui-btn ui-btn-quiet ui-btn-xs ml-auto"
+          variant="quiet"
+          size="xs"
+          className="ml-auto"
         >
           {busy ? '打开中…' : profileEmpty(profile) ? '添加时期、服饰、表情' : '编辑档案'}
           <Icon name="chevronRight" size={12} />
-        </button>
+        </Button>
       </div>
       {profileEmpty(profile) ? (
         <p className="text-xs text-ink-subtle">
@@ -81,7 +83,7 @@ export function ProfileSummary({ engine, el }: { engine: Engine; el: CanvasEleme
       ) : (
         <>
           {profile.periods.length > 0 && (
-            <ul className="flex flex-wrap gap-1.5">
+            <ul className="flex flex-wrap gap-tight">
               {profile.periods.map((p) => (
                 <li key={p.id}>
                   <button
@@ -89,7 +91,7 @@ export function ProfileSummary({ engine, el }: { engine: Engine; el: CanvasEleme
                     disabled={busy}
                     title={`${p.name}：${p.outfits.length} 套服饰${p.voiceStates.length ? `，${p.voiceStates.length} 个次音色` : ''}`}
                     onClick={() => void open('periods')}
-                    className="ui-chip lib-preset pl-0.5"
+                    className="ui-chip lib-preset pl-tight"
                   >
                     {p.images[0] ? (
                       <img

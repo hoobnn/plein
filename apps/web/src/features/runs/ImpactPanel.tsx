@@ -6,6 +6,7 @@ import { useDocVersion } from '../../canvas/hooks'
 import { storyboardLabels } from '../storyboard/sourceLabels'
 import { describeImpactRun, runImpact } from '../../canvas/groups'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { EmptyState } from '../../ui/EmptyState'
 import { relativeTime } from '../../ui/format'
 import { Icon } from '../../ui/icons'
@@ -296,14 +297,15 @@ function Panel({
         {error ? (
           <div role="alert" className="mb-3 flex items-center gap-2 text-xs text-danger">
             <span>分析失败：{error}。重新分析后再保留或重做。</span>
-            <button
-              type="button"
-              className="ui-btn ui-btn-sm ui-btn-secondary ml-auto flex-none"
+            <Button
+              variant="secondary"
+              size="sm"
+              className="ml-auto flex-none"
               disabled={refreshing}
               onClick={() => void load()}
             >
               重新分析
-            </button>
+            </Button>
           </div>
         ) : refreshing && report ? (
           <p role="status" className="mb-3 text-xs text-ink-subtle">
@@ -328,7 +330,7 @@ function Panel({
             {report.plan.length > 0 && (
               <section className="rounded-lg border border-line p-3">
                 <h3 className="ui-section-title mb-2">分镜表有没同步的改动</h3>
-                <ul className="flex flex-col gap-1.5">
+                <ul className="flex flex-col gap-tight">
                   {report.plan.map((p) => (
                     <PlanRow
                       key={`${p.storyboard}/${p.shot}`}
@@ -348,7 +350,7 @@ function Panel({
                 <p className="mb-2 text-xs text-ink-subtle">
                   序列已经跟着换了来源，原入出点保留没动；下面这些地方请在序列里看一下。
                 </p>
-                <ul className="flex flex-col gap-1.5">
+                <ul className="flex flex-col gap-tight">
                   {report.sequence.map((s) => (
                     <li
                       key={`${s.sequenceId}/${s.source}/${s.kind}`}
@@ -369,7 +371,7 @@ function Panel({
                 <h3 className="ui-section-title min-w-0 border-b border-line px-3 py-2">
                   {g.storyboard && (
                     <span
-                      className="mb-0.5 block truncate text-xs font-normal text-ink-muted"
+                      className="mb-tight block truncate text-xs font-normal text-ink-muted"
                       title={sources.get(g.storyboard) ?? '已删除的分镜'}
                     >
                       {sources.get(g.storyboard) ?? '已删除的分镜'}
@@ -398,7 +400,7 @@ function Panel({
                 <summary className="cursor-pointer text-xs text-ink-subtle">
                   保留记录（{report.decisions.length}）
                 </summary>
-                <ul className="mt-2 flex flex-col gap-1.5">
+                <ul className="mt-2 flex flex-col gap-tight">
                   {report.decisions.map((d) => {
                     const live = nodes.some((n) => n.kept?.id === d.id)
                     return (
@@ -439,33 +441,26 @@ function Panel({
             )}
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary"
-              disabled={unavailable}
-              onClick={speechOnly}
-            >
+            <Button variant="secondary" disabled={unavailable} onClick={speechOnly}>
               <Icon name="mic" />
               只改配音 / 字幕
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary"
+            </Button>
+            <Button
+              variant="secondary"
               disabled={unavailable || !keepable.length}
               title="没勾选的过期结果记为保留：不改缓存，之后输入再变会重新提示"
               onClick={() => void keep(keepable)}
             >
               保留其余{keepable.length ? `（${keepable.length}）` : ''}
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-primary"
+            </Button>
+            <Button
+              variant="primary"
               disabled={unavailable || !chosen.length}
               onClick={() => void rerun()}
             >
               <Icon name="retry" />
               重做选中的 {chosen.length} 个
-            </button>
+            </Button>
           </div>
         </footer>
       )}
@@ -512,17 +507,17 @@ function Row({
   const role = n.shot ? ROLE_LABEL[n.shot.role] : undefined
   const impact = IMPACT[n.impact]
   return (
-    <li className="flex items-start gap-3 px-3 py-2.5">
+    <li className="flex items-start gap-3 px-3 py-related">
       <input
         type="checkbox"
-        className="mt-0.5"
+        className="mt-tight"
         aria-label={`重做${role ?? n.name}`}
         disabled={busy || !selectable(n)}
         checked={checked}
         onChange={(e) => onToggle(e.target.checked)}
       />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-tight">
           <button
             type="button"
             className="truncate text-sm font-medium text-ink hover:underline"
@@ -542,7 +537,9 @@ function Row({
           )}
         </div>
         {n.causes.length > 0 && (
-          <p className="mt-0.5 text-xs text-ink-muted">{n.causes.map((c) => c.label).join('；')}</p>
+          <p className="mt-tight text-xs text-ink-muted">
+            {n.causes.map((c) => c.label).join('；')}
+          </p>
         )}
       </div>
       {n.price && (
@@ -551,25 +548,21 @@ function Row({
         </span>
       )}
       {n.kept ? (
-        <button
-          type="button"
-          className="ui-btn ui-btn-xs ui-btn-quiet flex-none"
-          disabled={busy}
-          onClick={onRevoke}
-        >
+        <Button variant="quiet" size="xs" className="flex-none" disabled={busy} onClick={onRevoke}>
           撤销保留
-        </button>
+        </Button>
       ) : (
         n.impact !== 'related' && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-xs ui-btn-quiet flex-none"
+          <Button
+            variant="quiet"
+            size="xs"
+            className="flex-none"
             disabled={busy || !n.inputHash}
             title="先留着现有结果：记下这个决定，不改缓存；输入再变会重新提示"
             onClick={onKeep}
           >
             保留
-          </button>
+          </Button>
         )
       )}
     </li>
@@ -602,15 +595,16 @@ function PlanRow({
           <span className="ml-2 text-xs text-ink-subtle">{fields} 个字段</span>
         </p>
       </div>
-      <button
-        type="button"
+      <Button
         aria-describedby={description}
         disabled={disabled}
-        className="ui-btn ui-btn-sm ui-btn-secondary flex-none"
+        variant="secondary"
+        size="sm"
+        className="flex-none"
         onClick={onOpen}
       >
         查看差异
-      </button>
+      </Button>
     </li>
   )
 }

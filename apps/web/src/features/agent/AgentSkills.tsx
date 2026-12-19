@@ -2,6 +2,8 @@ import type { AgentKind, AgentSkill, AgentSkillCatalog } from '@plein/protocol'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Icon } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { AnimatePresence } from '../../ui/motion'
@@ -31,16 +33,17 @@ export function AgentSkillsButton({
   const sessionId = useAgent((s) => s.session?.id ?? null)
   return (
     <>
-      <button
-        type="button"
-        className="ui-btn ui-btn-xs ui-btn-quiet h-6 gap-1 px-1.5 text-2xs text-ink-subtle"
+      <Button
+        variant="quiet"
+        size="xs"
+        className="h-6 gap-1 px-related text-2xs text-ink-subtle"
         aria-label="技能与画布能力"
         title="查看技能、画布工具和使用方式"
         onClick={() => setOpen(true)}
       >
         <Icon name="sparkle" size={12} />
         技能
-      </button>
+      </Button>
       <AnimatePresence>
         {open && (
           <Modal
@@ -174,26 +177,27 @@ export function SkillBrowser({
           />
         )}
         <div className="flex gap-1" role="group" aria-label="技能目录视图">
-          <button
-            type="button"
+          <Button
             aria-pressed={tab === 'skills'}
-            className={`ui-btn ui-btn-sm ${tab === 'skills' ? 'ui-btn-secondary' : 'ui-btn-quiet'}`}
+            variant={tab === 'skills' ? 'secondary' : 'quiet'}
+            size="sm"
             onClick={() => setTab('skills')}
           >
             技能
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             aria-pressed={tab === 'tools'}
-            className={`ui-btn ui-btn-sm ${tab === 'tools' ? 'ui-btn-secondary' : 'ui-btn-quiet'}`}
+            variant={tab === 'tools' ? 'secondary' : 'quiet'}
+            size="sm"
             onClick={() => setTab('tools')}
           >
             画布能力
-          </button>
+          </Button>
         </div>
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet ui-btn-sm ml-auto"
+        <Button
+          variant="quiet"
+          size="sm"
+          className="ml-auto"
           disabled={catalog.isFetching || !!pending}
           onClick={() => {
             force.current = true
@@ -201,15 +205,15 @@ export function SkillBrowser({
           }}
         >
           刷新技能
-        </button>
+        </Button>
       </div>
       <div className="flex gap-2">
-        <input
+        <Input
           aria-label="搜索技能与画布能力"
           placeholder="搜索名称、用途或工具…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="ui-input min-w-0 flex-1"
+          className="min-w-0 flex-1"
         />
         {tab === 'skills' && (
           <Select
@@ -246,7 +250,7 @@ export function SkillBrowser({
           </p>
           <div className="flex flex-col gap-2">
             {capabilities.map((cap) => (
-              <article key={cap.name} className="rounded-lg border border-line px-3 py-2.5">
+              <article key={cap.name} className="rounded-lg border border-line px-3 py-related">
                 <div className="flex items-center gap-2">
                   <h3 className="min-w-0 flex-1 text-sm font-medium">{cap.title}</h3>
                   <span className="ui-tag">{EFFECTS[cap.effect]}</span>
@@ -281,7 +285,7 @@ export function SkillBrowser({
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1">
                       <h3 className="text-sm font-medium">{skill.title}</h3>
-                      <p className="mt-0.5 text-2xs text-ink-subtle">
+                      <p className="mt-tight text-2xs text-ink-subtle">
                         {sourceLabel(skill)}
                         {skill.scope ? ` · ${skill.scope}` : ''}
                         {skill.selection === 'required' ? ' · 需要选区' : ''}
@@ -299,19 +303,20 @@ export function SkillBrowser({
                   </div>
                   <p className="mt-2 text-xs leading-relaxed text-ink-muted">{skill.description}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
+                    <Button
                       aria-label={`查看技能：${skill.title}`}
                       aria-expanded={expanded === skill.id}
-                      className="ui-btn ui-btn-quiet ui-btn-xs"
+                      variant="quiet"
+                      size="xs"
                       onClick={() => setExpanded(expanded === skill.id ? null : skill.id)}
                     >
                       查看指引与工具
-                    </button>
+                    </Button>
                     {onUse && (
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-secondary ui-btn-xs ml-auto"
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        className="ml-auto"
                         disabled={busy || !applicable || (!skill.enabled && !skill.canToggle)}
                         onClick={() => {
                           if (skill.enabled) reportUse(skill)
@@ -323,7 +328,7 @@ export function SkillBrowser({
                           : skill.enabled
                             ? '使用此技能'
                             : '启用并使用'}
-                      </button>
+                      </Button>
                     )}
                   </div>
                   {expanded === skill.id && (
@@ -376,13 +381,9 @@ function SkillDetail({
       ) : detail.error ? (
         <div role="alert">
           <p>{detail.error.message}</p>
-          <button
-            type="button"
-            className="ui-btn ui-btn-xs ui-btn-quiet mt-1"
-            onClick={() => void detail.refetch()}
-          >
+          <Button variant="quiet" size="xs" className="mt-1" onClick={() => void detail.refetch()}>
             重试读取指引
-          </button>
+          </Button>
         </div>
       ) : (
         <pre className="ui-scrollbar max-h-64 overflow-y-auto rounded-md bg-surface-2 p-3 font-sans leading-relaxed whitespace-pre-wrap break-words">

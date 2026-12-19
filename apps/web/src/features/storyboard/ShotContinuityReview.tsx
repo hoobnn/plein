@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, assetUrls } from '../../api/client'
 import { upstreams } from '../../canvas/nodes'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
 import { useStale } from '../runs/stale'
@@ -136,13 +137,9 @@ function PairReview({
             <p role="alert" className="text-danger">
               {frames.error.message}
             </p>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary"
-              onClick={() => void frames.refetch()}
-            >
+            <Button variant="secondary" onClick={() => void frames.refetch()}>
               重试抽帧
-            </button>
+            </Button>
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-3">
@@ -322,16 +319,15 @@ function CutLoop({
   return (
     <div className="rounded-lg border border-line p-4">
       <div className="mb-2 flex flex-wrap items-center gap-3 text-xs">
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           onClick={() => {
             setError('')
             setPlaying(!playing)
           }}
         >
           {playing ? '暂停回看' : '循环回看切点前后各一秒'}
-        </button>
+        </Button>
         <label className="inline-flex items-center gap-1">
           <input type="checkbox" checked={muted} onChange={(e) => setMuted(e.target.checked)} />
           静音

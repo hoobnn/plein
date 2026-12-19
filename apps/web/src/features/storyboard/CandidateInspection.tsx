@@ -16,6 +16,7 @@ import { useDocVersion } from '../../canvas/hooks'
 import { upstreams } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Select } from '../../ui/Select'
 import { describeRecovery } from '../runs/recovery'
@@ -198,9 +199,8 @@ export function CandidateInspection({
             原验收：
             {historyReview ? reviewLabels[historyReview.status] : '未记录'}
           </p>
-          <button
-            type="button"
-            className="ui-btn ui-btn-primary"
+          <Button
+            variant="primary"
             disabled={!writable() || !validNode() || historyReview?.status === 'rejected'}
             title={
               historyReview?.status === 'rejected' ? '已判为不通过，先改审片结论再采用' : undefined
@@ -215,14 +215,13 @@ export function CandidateInspection({
             }}
           >
             采用候选
-          </button>
+          </Button>
           {historyReview?.status !== 'rejected' &&
             (candidate.value.type === 'image' ||
               candidate.value.type === 'video' ||
               candidate.value.type === 'audio') && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
+              <Button
+                variant="secondary"
                 disabled={!writable() || !validNode()}
                 onClick={() => {
                   const v = candidate.value
@@ -235,27 +234,25 @@ export function CandidateInspection({
                 }}
               >
                 判为不通过
-              </button>
+              </Button>
             )}
         </>
       )}
       {generationRole && (!candidate || adopted) && (
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary"
+        <Button
+          variant="primary"
           disabled={!writable() || !validNode()}
           onClick={() => onGenerate(generationRole)}
         >
           {generationRole === 'image' ? '生成镜头图' : '生成视频'}
-        </button>
+        </Button>
       )}
       {adopted &&
         candidate &&
         !generationRole &&
         (historyReview?.status === 'changes' || historyReview?.status === 'rejected') && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-primary"
+          <Button
+            variant="primary"
             disabled={!writable() || !validNode()}
             onClick={() => {
               const role = (node.params?.source as ShotSource | undefined)?.role
@@ -263,7 +260,7 @@ export function CandidateInspection({
             }}
           >
             重新生成{roles[(node.params?.source as ShotSource | undefined)?.role ?? 'video']}
-          </button>
+          </Button>
         )}
       {adopted &&
         candidate &&
@@ -271,9 +268,8 @@ export function CandidateInspection({
         historyReview?.status !== 'changes' &&
         historyReview?.status !== 'rejected' &&
         (!historyReview || historyReview.status === 'pending') && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-primary"
+          <Button
+            variant="primary"
             disabled={!writable() || !validNode()}
             onClick={() => {
               const details = reviewContainer.current?.querySelector('details')
@@ -284,7 +280,7 @@ export function CandidateInspection({
             }}
           >
             审阅
-          </button>
+          </Button>
         )}
       {adopted && candidate && (
         <div ref={reviewContainer}>
@@ -339,9 +335,8 @@ export function CandidateInspection({
         <div role="status" className="rounded-md border border-line p-2 text-xs">
           <p>{recovery.title}</p>
           {recovery.detail && <p>{recovery.detail}</p>}
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
+          <Button
+            variant="secondary"
             onClick={() => {
               if (validNode()) {
                 onLocate()
@@ -350,19 +345,18 @@ export function CandidateInspection({
             }}
           >
             定位原节点与任务恢复
-          </button>
+          </Button>
         </div>
       )}
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary"
+      <Button
+        variant="secondary"
         onClick={() => {
           if (validNode()) onLocate()
           else setError('阶段身份已变化，未定位旧目标')
         }}
       >
         定位此阶段画布节点
-      </button>
+      </Button>
     </>
   )
 }

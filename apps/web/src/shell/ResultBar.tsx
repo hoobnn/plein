@@ -27,6 +27,8 @@ import { regionEditNode, startRegionEdit } from '../canvas/regionEdit'
 import { MaskEditor } from '../features/generator/MaskEditor'
 import { type NoticeAction, useCanvas } from '../stores/canvas'
 import { useCatalog } from '../stores/catalog'
+import { Button, buttonStyles, mediaButton } from '../ui/Button'
+import { Input } from '../ui/Input'
 import { Icon } from '../ui/icons'
 import { Popover } from '../ui/Popover'
 import { AnimatePresence } from '../ui/motion'
@@ -146,15 +148,14 @@ function ResultBarHost({ engine }: { engine: Engine }) {
       className="ui-bar ui-bar-sm ui-scrollbar pointer-events-auto fixed z-20 w-max overflow-y-auto"
     >
       {!engine.doc.readOnly && (
-        <button
-          type="button"
-          className="ui-bar-btn"
+        <Button
+          variant="toolbar"
           title="修改名称并同步引用（F2）"
           onClick={() => void requestElementRename(engine, el.id)}
         >
           <Icon name="pencil" size={14} />
           重命名
-        </button>
+        </Button>
       )}
       {analysis && analysisEntry && analysisEntry(el)}
       {engine.doc.readOnly ? (
@@ -298,15 +299,14 @@ export function ResultActions({
   }
 
   // 浮动工具条里用工具条按钮；生成器第一行用 28 高的安静按钮，两处图标都是 14
-  const btn = variant === 'inline' ? 'ui-btn ui-btn-sm ui-btn-quiet' : 'ui-bar-btn'
-  const icon = `${btn} ui-icon-btn`
+  const icon = buttonStyles({ ...mediaButton[variant], iconOnly: true })
   const image = media.kind === 'image'
   return (
     <>
       {!stage && image && imageNode && presets.length > 0 && (
-        <button
-          type="button"
-          className={`${btn} ui-btn-menu`}
+        <Button
+          {...mediaButton[variant]}
+          className="ui-btn-menu"
           aria-expanded={open?.kind === 'presets'}
           onClick={toggle('presets')}
           title="以这张图为参考，套用预设新建一个图片节点"
@@ -314,12 +314,11 @@ export function ResultActions({
           <Icon name="presets" size={14} />
           预设
           <Icon name="chevronDown" size={12} />
-        </button>
+        </Button>
       )}
       {!stage && image && videoNode && (
-        <button
-          type="button"
-          className={btn}
+        <Button
+          {...mediaButton[variant]}
           title="以这张图为首帧，新建一个视频节点"
           onClick={() =>
             deriveNode(engine, catalog, el.id, videoNode.type, {
@@ -330,23 +329,22 @@ export function ResultActions({
         >
           <Icon name="video" size={14} />
           生成视频
-        </button>
+        </Button>
       )}
       {editNode && remote && (
-        <button
-          type="button"
-          className={btn}
+        <Button
+          {...mediaButton[variant]}
           title="框选或涂抹要改的区域，只重画这块，其余保持原图"
           onClick={() => setMasking(true)}
         >
           <Icon name="regionEdit" size={14} />
           局部重绘
-        </button>
+        </Button>
       )}
       {continueNode && remote && (
-        <button
-          type="button"
-          className={`${btn} ui-btn-menu`}
+        <Button
+          {...mediaButton[variant]}
+          className="ui-btn-menu"
           aria-expanded={open?.kind === 'continue'}
           disabled={busy}
           ref={continuation.trigger}
@@ -356,22 +354,21 @@ export function ResultActions({
           <Icon name="continueShot" size={14} />
           {busy ? '取帧中…' : '续镜'}
           <Icon name="chevronDown" size={12} />
-        </button>
+        </Button>
       )}
       {busy && (
-        <button
-          type="button"
-          className={btn}
+        <Button
+          {...mediaButton[variant]}
           disabled={pending.signal.aborted}
           onClick={(event) => continuation.cancel(event.currentTarget)}
         >
           {pending.signal.aborted ? '取消中…' : '取消取帧'}
-        </button>
+        </Button>
       )}
       {!stage && image && remote && (
-        <button
-          type="button"
-          className={`${btn} ui-btn-menu`}
+        <Button
+          {...mediaButton[variant]}
+          className="ui-btn-menu"
           aria-expanded={open?.kind === 'grid'}
           onClick={toggle('grid')}
           title="把宫格图切成单张图片"
@@ -379,7 +376,7 @@ export function ResultActions({
           <Icon name="gridSplit" size={14} />
           宫格切分
           <Icon name="chevronDown" size={12} />
-        </button>
+        </Button>
       )}
       {!stage && remote && variant === 'inline' && (
         <MediaTools
@@ -389,7 +386,13 @@ export function ResultActions({
           variant="inline"
         />
       )}
-      {!stage && remote && <SourceRestoreButton engine={engine} element={el} className={btn} />}
+      {!stage && remote && (
+        <SourceRestoreButton
+          engine={engine}
+          element={el}
+          className={buttonStyles(mediaButton[variant])}
+        />
+      )}
       {!stage && remote && <LibraryAdd media={[resultActionMedia(el, media)]} variant={variant} />}
       {!stage && (remote || (image && (imageNode || videoNode)) || continueNode || editNode) && (
         <span aria-hidden="true" className="ui-bar-sep" />
@@ -405,9 +408,9 @@ export function ResultActions({
         className={icon}
         iconOnly
       />
-      <button
-        type="button"
-        className={icon}
+      <Button
+        {...mediaButton[variant]}
+        iconOnly
         aria-label="全屏查看"
         title="全屏查看"
         onClick={() => {
@@ -420,17 +423,16 @@ export function ResultActions({
         }}
       >
         <Icon name="expand" size={14} />
-      </button>
+      </Button>
 
       <AnimatePresence>
         {open?.kind === 'presets' && imageNode && (
           <Popover anchor={open.anchor} onClose={() => setOpen(null)} label="预设" width={280}>
             <div className="ui-menu-label">以这张图为参考新建</div>
             {presets.map((p) => (
-              <button
+              <Button
                 key={p.id}
-                type="button"
-                className="ui-menu-item"
+                variant="menu"
                 onClick={() => {
                   setOpen(null)
                   deriveNode(engine, catalog, el.id, imageNode.type, { preset: p })
@@ -440,7 +442,7 @@ export function ResultActions({
                   <span>{p.title}</span>
                   {p.description && <span className="ui-menu-desc">{p.description}</span>}
                 </span>
-              </button>
+              </Button>
             ))}
           </Popover>
         )}
@@ -463,16 +465,12 @@ export function ResultActions({
         {open?.kind === 'continue' && (
           <Popover anchor={open.anchor} onClose={() => setOpen(null)} label="续镜" width={260}>
             <div className="ui-menu-label">取一帧作下一个镜头的首帧</div>
-            <button
-              type="button"
-              className="ui-menu-item"
-              onClick={() => void runContinue({ last: true })}
-            >
+            <Button variant="menu" onClick={() => void runContinue({ last: true })}>
               <span className="ui-menu-text">
                 <span>从尾帧续</span>
                 <span className="ui-menu-desc">动作和画面接得最顺</span>
               </span>
-            </button>
+            </Button>
             <form
               className="flex items-end gap-2 px-2 pt-1 pb-1"
               onSubmit={(e) => {
@@ -484,16 +482,15 @@ export function ResultActions({
             >
               <label className="ui-field min-w-0 flex-1">
                 <span className="ui-label">从第几秒续</span>
-                <input
-                  className="ui-input"
+                <Input
                   value={at}
                   placeholder="播放到想要的画面再点续镜"
                   onChange={(e) => setAt(e.target.value)}
                 />
               </label>
-              <button type="submit" className="ui-btn ui-btn-sm" disabled={!at.trim()}>
+              <Button type="submit" size="sm" disabled={!at.trim()}>
                 续
-              </button>
+              </Button>
             </form>
           </Popover>
         )}
@@ -502,17 +499,17 @@ export function ResultActions({
         {open?.kind === 'grid' && (
           <Popover anchor={open.anchor} onClose={() => setOpen(null)} label="宫格切分" width={200}>
             {GRIDS.map((g) => (
-              <button
+              <Button
                 key={g.label}
-                type="button"
-                className="ui-menu-item justify-between"
+                variant="menu"
+                className="justify-between"
                 onClick={() => void split(g.rows, g.cols)}
               >
                 {g.label}
                 <span className="ui-kbd">
                   {g.rows}×{g.cols}
                 </span>
-              </button>
+              </Button>
             ))}
           </Popover>
         )}

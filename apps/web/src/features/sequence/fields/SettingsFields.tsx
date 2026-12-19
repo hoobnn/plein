@@ -1,4 +1,5 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { Segmented } from '../../../ui/Segmented'
+import type { ReactNode } from 'react'
 import { Switch } from '../../../ui/Switch'
 
 /** 检查器里的一组设置：小标题加若干行 */
@@ -52,24 +53,5 @@ export function SegBlock<T extends string>(props: {
   value: T
   onChange(v: T): void
 }) {
-  const i = props.options.findIndex((o) => o.value === props.value)
-  return (
-    <fieldset
-      aria-label={props.label}
-      className="ui-seg ui-seg-block"
-      style={{ '--seg-n': props.options.length, '--seg-i': i } as CSSProperties}
-    >
-      {props.options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          aria-pressed={o.value === props.value}
-          className="ui-seg-item"
-          onClick={() => props.onChange(o.value)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </fieldset>
-  )
+  return <Segmented layout="block" {...props} />
 }

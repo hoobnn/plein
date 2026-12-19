@@ -12,7 +12,7 @@
   pointer-events: none;
   min-width: var(--h-xs);
   height: var(--h-xs);
-  padding: 0 8px;
+  padding: 0 var(--spacing-related);
   border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
@@ -34,7 +34,7 @@
 
 .plein-md-preview {
   overflow: hidden;
-  padding: 16px;
+  padding: var(--spacing-group);
   pointer-events: none;
 }
 .plein-md-preview a {
@@ -96,8 +96,8 @@
   inset: auto 0 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 24px 10px 8px;
+  gap: var(--spacing-related);
+  padding: var(--spacing-section) var(--spacing-related) var(--spacing-related);
   color: #fff;
   background: linear-gradient(to top, rgb(0 0 0 / 0.7), transparent);
   transition: opacity var(--dur-base) var(--ease-standard);
@@ -144,7 +144,7 @@
   left: 0;
   top: 50%;
   height: 3px;
-  margin-top: -1.5px;
+  translate: 0 -50%;
   border-radius: 999px;
 }
 .plein-player-track::before {
@@ -163,7 +163,7 @@
   top: 50%;
   width: 11px;
   height: 11px;
-  margin: -5.5px 0 0 -5.5px;
+  translate: -50% -50%;
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
@@ -183,7 +183,7 @@
 }
 .plein-player-audio .plein-player-bar {
   inset: 0;
-  padding: 0 10px;
+  padding: 0 var(--spacing-related);
   color: var(--ink);
   background: none;
 }
@@ -194,8 +194,8 @@
 .plein-player-audio .plein-player-feedback {
   inset: 0 0 36px;
   flex-direction: row;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--spacing-related);
+  padding: var(--spacing-related) var(--spacing-block);
   color: var(--ink);
   background: var(--surface);
   font-size: var(--text-xs);
@@ -326,6 +326,19 @@
 }
 
 /* 生成器是阅读和输入区，使用实底隔开后方作品；位置与尺寸仍由画布引擎跟随。 */
+.plein-node-editor {
+  container: node-editor / size;
+}
+/* 极矮窗口改为整体滚动，避免固定的生成工具占满编辑区。 */
+@container node-editor (max-height: 240px) {
+  .plein-node-editor .plein-generator {
+    overflow-y: auto;
+  }
+  .plein-generator > .plein-generator-body {
+    flex: none;
+    overflow-y: visible;
+  }
+}
 .plein-generator {
   container-type: inline-size;
   background: var(--surface);
@@ -342,14 +355,14 @@
   flex-shrink: 0;
   z-index: 1;
   background: var(--surface);
-  box-shadow: 0 -1px 0 var(--line);
+  box-shadow: none;
 }
 .plein-generator-toolbar {
   display: flex;
   align-items: center;
   /* 窗口窄时一行放不下模型、参数和生成：换行排，别把控件挤出面板 */
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--spacing-related);
 }
 .plein-generator-models,
 .plein-generator-controls {
@@ -358,14 +371,14 @@
 .plein-generator-models > button {
   flex: 0 0 auto;
   height: var(--h-md);
-  padding-inline: 8px;
+  padding-inline: var(--spacing-related);
   background: transparent;
   box-shadow: none;
 }
 .plein-generator-models > .plein-generator-mode {
   border-right: 1px solid var(--line);
   border-radius: 0;
-  padding-right: 16px;
+  padding-right: var(--spacing-group);
 }
 .plein-generator-controls > div:first-child {
   flex: 1 1 auto;
@@ -373,10 +386,7 @@
 }
 .plein-generator-params {
   height: var(--h-md);
-  padding-inline: 4px;
-}
-.plein-generator-footer {
-  box-shadow: none;
+  padding-inline: var(--spacing-tight);
 }
 .plein-generator-body > :not(.plein-prompt) {
   flex-shrink: 0;
@@ -436,8 +446,8 @@
 .plein-generator-inspectors {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-block: 8px;
+  gap: var(--spacing-tight);
+  padding-block: var(--spacing-related);
   border-top: 1px solid var(--line);
 }
 .plein-generator-inspectors > * {
@@ -449,6 +459,25 @@
 .plein-generator-body > .plein-generator-inspectors {
   flex: 0 1 auto;
 }
+/* 两个收起的检查项共用一行。任一展开或显示错误时恢复整行，正文可以滚动。 */
+@container (min-width: 560px) {
+  .plein-generator-inspectors:has(.plein-shot-presets):has(
+      .plein-input-preview-toggle[aria-expanded="false"]
+    ):not(:has(details[open], [role="alert"], [role="status"])) {
+    flex-direction: row;
+    align-items: center;
+    gap: 0;
+    padding-block: var(--spacing-tight);
+  }
+  .plein-generator-inspectors:has(.plein-input-preview-toggle[aria-expanded="false"]):not(
+      :has(details[open], [role="alert"], [role="status"])
+    )
+    > .plein-shot-presets {
+    flex: none;
+    width: 34%;
+    border-right: 1px solid var(--line);
+  }
+}
 .plein-generator-inspectors > .plein-input-preview {
   display: flex;
   flex: 0 1 auto;
@@ -457,21 +486,21 @@
 .plein-input-preview-toggle {
   flex: none;
   justify-content: flex-start;
-  gap: 8px;
+  gap: var(--spacing-related);
   padding-inline: 0;
   background: transparent;
 }
 .plein-input-preview-details {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--spacing-group);
   flex: 0 1 auto;
   min-height: 96px;
   max-height: 280px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  margin-top: 8px;
-  padding: 12px;
+  margin-top: var(--spacing-related);
+  padding: var(--spacing-block);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
 }
@@ -493,7 +522,7 @@
   background: color-mix(in srgb, var(--accent) 3%, var(--surface));
 }
 .plein-prompt:not([data-large]) .plein-prompt-input {
-  padding-right: 48px;
+  padding-right: calc(var(--spacing) * 12);
 }
 .plein-prompt-expand {
   color: var(--ink-subtle);
@@ -548,7 +577,7 @@
   height: calc(var(--node-title) - 8px);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-tight);
   color: var(--ink-muted);
   font-size: var(--text-xs);
   white-space: nowrap;
@@ -589,7 +618,7 @@
   flex: none;
   display: none;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-tight);
   font-size: var(--text-2xs);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -629,10 +658,10 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 1px;
+  gap: 0;
   font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
-  padding: 2px;
+  padding: 0 var(--spacing-tight);
   border-radius: var(--radius-sm);
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
@@ -649,7 +678,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--spacing-tight);
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
@@ -690,7 +719,7 @@
 }
 
 .plein-node-body.is-text {
-  padding: 12px 16px;
+  padding: var(--spacing-block) var(--spacing-group);
   white-space: pre-wrap;
   /* 节点预览用 13/20 的紧凑阅读行高，不靠 1.6 得到小数行高 */
   line-height: var(--leading-note);
@@ -703,11 +732,11 @@
 }
 
 .plein-node-body.is-media {
-  gap: 8px;
+  gap: var(--spacing-related);
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
-  padding: 8px;
+  padding: var(--spacing-related);
 }
 
 .plein-node-empty {
@@ -717,8 +746,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  padding: 16px;
+  gap: var(--spacing-group);
+  padding: var(--spacing-group);
   text-align: center;
 }
 
@@ -740,7 +769,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--spacing-tight);
   max-width: 100%;
   font-size: var(--text-xs);
   color: var(--ink-subtle);
@@ -749,12 +778,12 @@
 .plein-node-tries-label {
   flex-basis: 100%;
   text-align: center;
-  margin-bottom: 2px;
+  margin-bottom: var(--spacing-tight);
 }
 
 .plein-node-try {
   height: 24px;
-  padding: 0 8px;
+  padding: 0 var(--spacing-related);
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
   color: var(--ink-muted);
@@ -775,8 +804,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 16px;
+  gap: var(--spacing-block);
+  padding: var(--spacing-group);
   text-align: center;
   font-size: var(--text-xs);
   color: var(--ink-muted);
@@ -792,11 +821,11 @@
 }
 
 .plein-node-running {
-  gap: 6px;
+  gap: var(--spacing-tight);
 }
 
 .plein-node-running > .ui-spinner {
-  margin-bottom: 4px;
+  margin-bottom: var(--spacing-tight);
 }
 
 .plein-node-run-label {
@@ -829,8 +858,8 @@
 /* 四步：提交 → 排队 → 生成 → 保存。走过的实心，当前这步在呼吸 */
 .plein-node-steps {
   display: flex;
-  gap: 4px;
-  margin: 4px 0 2px;
+  gap: var(--spacing-tight);
+  margin: var(--spacing-tight) 0 var(--spacing-tight);
 }
 .plein-node-steps[hidden] {
   display: none;
@@ -856,8 +885,8 @@
 .plein-node-run-foot {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
+  gap: var(--spacing-related);
+  margin-top: var(--spacing-tight);
 }
 
 .plein-node-run-time {
@@ -876,11 +905,11 @@
   margin-bottom: 0;
 }
 .plein-node-running[data-compact="true"] .plein-node-run-foot {
-  margin-top: 2px;
+  margin-top: var(--spacing-tight);
 }
 
 .plein-node-failed {
-  gap: 6px;
+  gap: var(--spacing-tight);
   color: var(--ink-muted);
   word-break: break-word;
   /* 旧媒体仍由 GPU 保留；错误说明不能随底图颜色失去对比。 */
@@ -909,13 +938,13 @@
 
 .plein-node-failed-actions {
   display: flex;
-  gap: 6px;
-  margin-top: 6px;
+  gap: var(--spacing-tight);
+  margin-top: var(--spacing-tight);
 }
 
 .plein-node-action {
   height: 24px;
-  padding: 0 10px;
+  padding: 0 var(--spacing-related);
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
   color: var(--ink);
@@ -965,8 +994,8 @@
 
 .plein-node-thumbs {
   display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
+  gap: var(--spacing-tight);
+  margin-bottom: var(--spacing-related);
   color: var(--ink-subtle);
   font-size: var(--text-xs);
 }
@@ -975,16 +1004,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  margin-bottom: 8px;
+  gap: var(--spacing-tight);
+  margin-bottom: var(--spacing-related);
   font-size: var(--text-xs);
 }
 .plein-node-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-tight);
   height: 20px;
-  padding: 0 6px;
+  padding: 0 var(--spacing-tight);
   border-radius: var(--radius-sm);
   color: var(--ink-muted);
   background: var(--surface-2);
@@ -1001,7 +1030,7 @@
 }
 
 .plein-node-shots {
-  margin: 0 0 6px;
+  margin: 0 0 var(--spacing-tight);
   padding: 0;
   list-style: none;
 }
@@ -1009,9 +1038,9 @@
 .plein-node-shots li {
   display: grid;
   grid-template-columns: 22px 34px 1fr;
-  gap: 6px;
+  gap: var(--spacing-tight);
   align-items: baseline;
-  padding: 4px 0;
+  padding: var(--spacing-tight) 0;
   font-size: var(--text-xs);
   border-bottom: 1px solid var(--line);
 }

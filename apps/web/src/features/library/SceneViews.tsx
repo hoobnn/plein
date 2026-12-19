@@ -3,6 +3,8 @@ import { type SceneView, sceneViewProblem, renamed } from '@plein/nodes'
 import { useRef, useState } from 'react'
 import type { CanvasMedia } from './canvas'
 import { SlotField } from './LibraryFields'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 
 /** 场景视角与基础图片分开保存，指定视角不会偷偷补入主图。 */
 export function SceneViews({
@@ -47,25 +49,25 @@ export function SceneViews({
       </p>
       <div className="flex flex-wrap gap-2">
         {value.map((v) => (
-          <button
+          <Button
             key={v.id}
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-sm"
+            variant="secondary"
+            size="sm"
             aria-pressed={selected === v.id}
             disabled={disabled}
             onClick={() => setSelected(v.id)}
           >
             {v.name} · {v.images.length} 图
-          </button>
+          </Button>
         ))}
-        <button
-          type="button"
+        <Button
           disabled={disabled || value.length >= 24}
-          className="ui-btn ui-btn-secondary ui-btn-sm"
+          variant="secondary"
+          size="sm"
           onClick={add}
         >
           添加视角
-        </button>
+        </Button>
       </div>
       {current && (
         <div className="flex flex-col gap-3 rounded-lg border border-line p-3">
@@ -106,17 +108,18 @@ export function SceneViews({
             onRemove={(id) => patch({ images: current.images.filter((x) => x !== id) })}
             capacity={4}
           />
-          <button
-            type="button"
+          <Button
             disabled={disabled}
-            className="ui-btn ui-btn-quiet ui-btn-sm self-start text-danger"
+            variant="quiet"
+            size="sm"
+            className="self-start text-danger"
             onClick={() => {
               onChange(value.filter((v) => v.id !== current.id))
               setSelected(null)
             }}
           >
             删除视角
-          </button>
+          </Button>
           <p className="ui-help">
             删除后，已有的该视角引用需要重新选择；已有生成结果保留。改名会保留旧名供原提示词继续引用。
           </p>
@@ -142,9 +145,8 @@ function ViewName({
   return (
     <label className="ui-field">
       <span className="ui-label">视角名称</span>
-      <input
+      <Input
         aria-label="视角名称"
-        className="ui-input"
         value={draft}
         disabled={disabled}
         aria-invalid={!!problem}

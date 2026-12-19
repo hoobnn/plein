@@ -8,6 +8,7 @@ import { findNode } from '../../canvas/nodes'
 import { loadAssetMeta } from '../../stores/assetMeta'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
 import { GeneratorPanel } from '../generator/Generator'
@@ -415,23 +416,23 @@ export function SequenceRework({
         <>
           <p>复制来源的当前输入为独立草稿，生成新候选后仅替换本实例。</p>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-xs"
+            <Button
+              variant="secondary"
+              size="xs"
               disabled={!writable()}
               onClick={() => start(true)}
             >
               {resumable ? '继续上次返工草稿' : '修改并生成候选'}
-            </button>
+            </Button>
             {resumable && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary ui-btn-xs"
+              <Button
+                variant="secondary"
+                size="xs"
                 disabled={!writable()}
                 onClick={() => start(false)}
               >
                 另起版本
-              </button>
+              </Button>
             )}
           </div>
         </>
@@ -460,9 +461,9 @@ export function SequenceRework({
                 ? '本机存储不可用，关闭或刷新后无法续接这次返工会话；草稿和任务仍在画布上，但需要重新定位。'
                 : '关闭窗口或刷新后仍会继续这份草稿与任务；不会自动重新请求生成，也不会重复扣费。'}
             </p>
-            <button
-              type="button"
-              className="ui-btn ui-btn-quiet ui-btn-xs"
+            <Button
+              variant="quiet"
+              size="xs"
               onClick={() =>
                 leave(() => {
                   if (draftId && engine.doc.has(draftId)) {
@@ -474,7 +475,7 @@ export function SequenceRework({
               }
             >
               回画布定位返工草稿
-            </button>
+            </Button>
             {draft && !draft.locked && node && writable() ? (
               <div
                 className="flex h-110 min-h-0 flex-col overflow-hidden rounded-xl border border-line"
@@ -573,24 +574,14 @@ export function SequenceRework({
               保留本实例的入出点、变速、对白、音效和字幕设置；替换后字幕需要重新核对。其他实例与来源节点采用项保持原样。
             </p>
             {sourcePinChanged && !identityChanged && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
-                disabled={!writable()}
-                onClick={confirmSourceChange}
-              >
+              <Button variant="secondary" disabled={!writable()} onClick={confirmSourceChange}>
                 我已核对当前采用的来源视频，继续此草稿
-              </button>
+              </Button>
             )}
             {staleInstance && !identityChanged && !sourcePinChanged && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
-                disabled={!writable()}
-                onClick={confirmInstanceChange}
-              >
+              <Button variant="secondary" disabled={!writable()} onClick={confirmInstanceChange}>
                 我已核对最新剪辑设置，继续此草稿
-              </button>
+              </Button>
             )}
             {error && (
               <p role="alert" className="text-sm">
@@ -598,9 +589,8 @@ export function SequenceRework({
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="ui-btn ui-btn-primary"
+              <Button
+                variant="primary"
                 disabled={
                   !chosen ||
                   !sound ||
@@ -615,15 +605,10 @@ export function SequenceRework({
                 onClick={() => void apply()}
               >
                 {busy ? '核对实际文件…' : '仅替换此剪辑实例'}
-              </button>
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
-                disabled={!writable()}
-                onClick={() => start(false)}
-              >
+              </Button>
+              <Button variant="secondary" disabled={!writable()} onClick={() => start(false)}>
                 另起版本
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
@@ -640,16 +625,11 @@ export function SequenceRework({
           <div className="space-y-3 p-4 text-sm">
             <p>本机存储不可用，关闭或离开后无法继续同一返工草稿与任务；草稿本身仍在画布上。</p>
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="ui-btn ui-btn-primary"
-                onClick={() => setPendingLeave(null)}
-              >
+              <Button variant="primary" onClick={() => setPendingLeave(null)}>
                 继续编辑
-              </button>
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
+              </Button>
+              <Button
+                variant="secondary"
                 onClick={() => {
                   const action = pendingLeave
                   setPendingLeave(null)
@@ -657,7 +637,7 @@ export function SequenceRework({
                 }}
               >
                 仍然离开
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>

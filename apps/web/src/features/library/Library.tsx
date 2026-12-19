@@ -16,6 +16,7 @@ import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { createCharacterImageDraft } from './CharacterProduction'
 import { useLibrary } from './store'
+import { Button } from '../../ui/Button'
 import { dialogOpen } from '../../ui/Dialog'
 import { Icon } from '../../ui/icons'
 import { ModalHeader } from '../../ui/Modal'
@@ -313,17 +314,16 @@ function Panel({ kind: kindId }: { kind: LibraryKind }) {
                 aria-label={`搜索${kind.title}`}
               />
             </label>
-            <button
-              type="button"
+            <Button
               onClick={() => {
                 parkFocus()
                 setEditing({ type: 'new' })
               }}
-              className="ui-btn ui-btn-primary"
+              variant="primary"
             >
               <Icon name="plus" />
               新建{kind.title}
-            </button>
+            </Button>
           </>
         )}
       </ModalHeader>
@@ -338,15 +338,15 @@ function Panel({ kind: kindId }: { kind: LibraryKind }) {
           className="mx-5 my-2 flex flex-wrap items-center gap-2 text-xs text-danger"
         >
           <span>来源项目读取失败，可重试更新名称。</span>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-xs"
+          <Button
+            variant="secondary"
+            size="xs"
             disabled={projects.isFetching}
             aria-busy={projects.isFetching}
             onClick={() => void projects.refetch()}
           >
             重试来源项目
-          </button>
+          </Button>
         </div>
       )}
       {editing ? (
@@ -390,14 +390,14 @@ function Panel({ kind: kindId }: { kind: LibraryKind }) {
                 />
               ))}
             {filtered && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-quiet ui-btn-sm"
+              <Button
+                variant="quiet"
+                size="sm"
                 onClick={clearFilters}
                 title="清空搜索和所有标签，保留当前范围"
               >
                 重置筛选
-              </button>
+              </Button>
             )}
           </div>
           <div className="ui-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-5">

@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api } from '../../api/client'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Icon } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 import { AnimatePresence } from '../../ui/motion'
@@ -113,7 +115,7 @@ export function AgentControls({
   const blocked = disabled || pending
 
   return (
-    <div className="mb-2 flex flex-col gap-1.5" aria-busy={pending}>
+    <div className="mb-2 flex flex-col gap-tight" aria-busy={pending}>
       <div className="flex min-w-0 flex-wrap items-center gap-1">
         <Select
           aria-label="对话模型"
@@ -156,17 +158,18 @@ export function AgentControls({
             className="h-7 max-w-26 text-xs"
           />
         )}
-        <button
-          type="button"
+        <Button
           aria-label="上下文管理"
           aria-expanded={!!anchor}
           title="查看上下文来源和用量"
-          className="ui-btn ui-btn-quiet ui-btn-xs ml-auto h-7 gap-1 text-ink-muted"
+          variant="quiet"
+          size="xs"
+          className="ml-auto h-7 gap-1 text-ink-muted"
           onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
         >
           <Icon name="layers" size={12} />
           {contextLabel(session?.context)}
-        </button>
+        </Button>
       </div>
       {kind !== 'builtin' && settings.model && (
         <p className="px-1 text-2xs leading-relaxed text-ink-subtle">
@@ -185,9 +188,10 @@ export function AgentControls({
                   : '当前模型已不在目录中，请重新选择。'}
           </span>
           {error && (
-            <button
-              type="button"
-              className="ui-btn ui-btn-quiet ui-btn-xs flex-none"
+            <Button
+              variant="quiet"
+              size="xs"
+              className="flex-none"
               disabled={catalog.isFetching || blocked}
               onClick={() => {
                 refreshModels.current = true
@@ -195,7 +199,7 @@ export function AgentControls({
               }}
             >
               重新读取模型
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -416,15 +420,16 @@ function ContextDetails({
         <p className="mb-2 leading-relaxed text-ink-subtle">
           重置后，从下一条消息重新开始。历史记录、画布和已提交任务保留，旧对话和摘要不再发送给模型。
         </p>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary ui-btn-sm w-full"
+        <Button
+          variant="secondary"
+          size="sm"
+          className="w-full"
           disabled={disabled}
           aria-busy={pending}
           onClick={() => void useAgent.getState().resetContext()}
         >
           重置上下文
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -450,8 +455,8 @@ function CompactTokens({
   }
   return (
     <label className="-mt-1 flex items-center justify-end gap-2 text-ink-muted">
-      <input
-        className="ui-input h-7 w-28 text-right text-xs tabular-nums"
+      <Input
+        className="h-7 w-28 text-right text-xs tabular-nums"
         inputMode="numeric"
         aria-label="压缩阈值（token）"
         value={draft}

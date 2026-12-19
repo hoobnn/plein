@@ -49,6 +49,7 @@ import { loadAssetMeta, useAssetMetas } from '../../stores/assetMeta'
 import { closeSequenceEditor, useCanvas } from '../../stores/canvas'
 import { useSession } from '../../stores/session'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Segmented } from '../../ui/Segmented'
@@ -268,26 +269,22 @@ function GuardedEditor({
   return (
     <Modal label="序列参数问题" onClose={onClose} isolateKeys size="sm">
       <ModalHeader title="序列参数需要修复" onClose={onClose}>
-        <button
-          type="button"
-          className="ui-btn"
+        <Button
           disabled={readOnly || !engine.doc.undo.undoStack.length}
           onClick={() => {
             if (canWrite()) engine.undo()
           }}
         >
           撤销
-        </button>
-        <button
-          type="button"
-          className="ui-btn"
+        </Button>
+        <Button
           disabled={readOnly || !engine.doc.undo.redoStack.length}
           onClick={() => {
             if (canWrite()) engine.redo()
           }}
         >
           重做
-        </button>
+        </Button>
       </ModalHeader>
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-5">
         <p role="alert" className="break-words">
@@ -299,9 +296,9 @@ function GuardedEditor({
         </p>
         {problem.lists && <p>无效的镜头或字幕列表会整体重置，请确认后再恢复。</p>}
         {readOnly && <p>当前画布为只读，无法恢复参数。</p>}
-        <button type="button" className="ui-btn self-start" disabled={readOnly} onClick={restore}>
+        <Button className="self-start" disabled={readOnly} onClick={restore}>
           恢复无效字段默认值
-        </button>
+        </Button>
       </div>
     </Modal>
   )
@@ -1124,27 +1121,25 @@ function Editor({
         }
       >
         {returnToBoard && (
-          <button type="button" className="ui-btn ui-btn-quiet" onClick={onClose}>
+          <Button variant="quiet" onClick={onClose}>
             返回分镜表
-          </button>
+          </Button>
         )}
         {view === 'edit' && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet"
+          <Button
+            variant="quiet"
             title="重新加载素材信息、画面、缩略图和波形，保留剪辑设置与播放位置"
             onClick={reloadPreview}
           >
             <Icon name="retry" />
             重新加载预览
-          </button>
+          </Button>
         )}
         {animatic && (
           <>
             <span className="ui-chip">样片 / 草稿</span>
-            <button
-              className="ui-btn ui-btn-quiet"
-              type="button"
+            <Button
+              variant="quiet"
               title="更新当前采用的分镜图和配音；保留样片顺序与节奏，新增镜头追加，已删除镜头移除"
               disabled={readonly}
               onClick={() => {
@@ -1152,15 +1147,11 @@ function Editor({
               }}
             >
               更新已有素材
-            </button>
+            </Button>
             {filmSequences.length === 1 && (
-              <button
-                className="ui-btn ui-btn-quiet"
-                type="button"
-                onClick={() => openFilm(filmSequences[0]!.id)}
-              >
+              <Button variant="quiet" onClick={() => openFilm(filmSequences[0]!.id)}>
                 切回成片
-              </button>
+              </Button>
             )}
             {filmSequences.length > 1 && (
               <Select
@@ -1176,9 +1167,8 @@ function Editor({
             )}
           </>
         )}
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet"
+        <Button
+          variant="quiet"
           disabled={
             packing ||
             rows.length === 0 ||
@@ -1200,11 +1190,11 @@ function Editor({
         >
           <Icon name="exportFile" />
           {packing ? '正在读取工程…' : '导出工程'}
-        </button>
+        </Button>
         {packing && (
-          <button type="button" className="ui-btn ui-btn-quiet" onClick={() => cancelProject()}>
+          <Button variant="quiet" onClick={() => cancelProject()}>
             取消工程导出
-          </button>
+          </Button>
         )}
         {filmAsset && !running && view === 'edit' && (
           <AssetDownloadButton
@@ -1215,12 +1205,12 @@ function Editor({
           />
         )}
         <span aria-hidden="true" className="ui-bar-sep" />
-        <button
-          type="button"
+        <Button
+          variant={running ? 'secondary' : 'primary'}
           className={
             running
-              ? 'ui-btn ui-btn-secondary'
-              : 'ui-btn ui-btn-primary disabled:bg-transparent disabled:text-ink-muted disabled:ring-1 disabled:ring-line disabled:ring-inset'
+              ? undefined
+              : 'disabled:bg-transparent disabled:text-ink-muted disabled:ring-1 disabled:ring-line disabled:ring-inset'
           }
           disabled={
             canceling ||
@@ -1259,7 +1249,7 @@ function Editor({
               {el?.results?.length ? '重新导出' : animatic ? '导出样片 MP4' : '导出 MP4'}
             </>
           )}
-        </button>
+        </Button>
       </ModalHeader>
       {readonly && (
         <p role="status" className="px-4 py-2 text-sm text-ink-muted">
@@ -1287,13 +1277,9 @@ function Editor({
           <div className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
             {[...new Set(metadata.errors.map((error) => error.message))].join('\n')}
           </div>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-xs mt-2"
-            onClick={reloadPreview}
-          >
+          <Button variant="secondary" size="xs" className="mt-2" onClick={reloadPreview}>
             重试素材信息
-          </button>
+          </Button>
           <p className="mt-1 text-xs text-ink-muted">重试保留剪辑设置与播放位置。</p>
         </div>
       )}

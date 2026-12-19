@@ -112,7 +112,7 @@ export function Popover({
                 maxHeight:
                   'min(var(--pop-max-h), 70vh, max(var(--available-height, 70vh), min(200px, 30vh)))',
               }}
-              className="ui-menu ui-motion ui-scrollbar pointer-events-auto flex origin-(--transform-origin) flex-col gap-2.5 overflow-y-auto rounded-lg bg-menu p-2.5 text-sm text-ink shadow-3 ring-1 ring-line outline-none"
+              className="ui-menu ui-motion ui-scrollbar pointer-events-auto flex origin-(--transform-origin) flex-col gap-related overflow-y-auto p-related text-sm text-ink outline-none"
             >
               {children}
             </Base.Popup>

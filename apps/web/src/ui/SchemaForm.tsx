@@ -6,6 +6,8 @@ import { composingKey } from '@plein/canvas-core/keyboard'
 
 import { useId, useRef, useState } from 'react'
 import { voiceOf } from '@plein/nodes'
+import { Button } from './Button'
+import { Input } from './Input'
 import { clampNumber, type NumberDraft, resolveNumberDraft } from './numberDraft'
 import { Select } from './Select'
 import { Slider } from './Slider'
@@ -203,9 +205,10 @@ export function SchemaForm({
           )
         } else {
           control = (
-            <input
+            <Input
               id={id}
-              className={field}
+              density={dense ? 'md' : 'lg'}
+              className="w-full"
               aria-label={label}
               placeholder={f.placeholder ?? (derived ? '跟随画幅' : undefined)}
               list={f.list}
@@ -422,9 +425,9 @@ function NumberControl({
         参数已更新为 {String(current ?? f.default ?? '默认')}，当前草稿尚未保存。
       </p>
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary ui-btn-sm"
+        <Button
+          variant="secondary"
+          size="sm"
           onClick={() => {
             inputRef.current?.focus()
             setDraft(null)
@@ -432,10 +435,10 @@ function NumberControl({
           }}
         >
           使用最新数值
-        </button>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary ui-btn-sm"
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
           onClick={() => {
             const input = inputRef.current
             if (input) {
@@ -445,7 +448,7 @@ function NumberControl({
           }}
         >
           保留当前数值
-        </button>
+        </Button>
       </div>
     </div>
   )

@@ -1,4 +1,5 @@
 import type { LibraryKindSpec } from '@plein/nodes'
+import { Button } from '../../ui/Button'
 import { EmptyState } from '../../ui/EmptyState'
 import { Icon } from '../../ui/icons'
 import type { Scope } from './library.utils'
@@ -36,14 +37,10 @@ export function Empty({
           : `${kind.description}。也可以在画布上选中图片${kind.video ? '或视频' : ''}，点工具条上的「存入资产库」。`
       }
       action={
-        <button
-          type="button"
-          onClick={filtered ? onClear : onCreate}
-          className="ui-btn ui-btn-secondary"
-        >
+        <Button onClick={filtered ? onClear : onCreate} variant="secondary">
           <Icon name={filtered ? 'retry' : 'plus'} />
           {filtered ? '清空搜索和筛选' : `新建${kind.title}`}
-        </button>
+        </Button>
       }
     />
   )

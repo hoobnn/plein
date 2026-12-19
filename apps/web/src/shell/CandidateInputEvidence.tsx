@@ -9,6 +9,7 @@ import { findNode } from '../canvas/nodes'
 import { InputDetails } from '../features/storyboard/InputDetails'
 import { useCanvas } from '../stores/canvas'
 import { readCandidateJob } from './candidateInput'
+import { Button } from '../ui/Button'
 
 type View = NonNullable<ReturnType<typeof useCanvas.getState>['viewer']>
 
@@ -84,14 +85,9 @@ export function CandidateInputEvidence({
     },
   })
   const retryButton = (onClick: () => void, disabled = false) => (
-    <button
-      type="button"
-      className="ui-btn ui-btn-secondary ui-btn-sm"
-      disabled={disabled}
-      onClick={onClick}
-    >
+    <Button variant="secondary" size="sm" disabled={disabled} onClick={onClick}>
       重试读取
-    </button>
+    </Button>
   )
 
   return (

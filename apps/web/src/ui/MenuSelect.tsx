@@ -12,11 +12,13 @@ export function MenuSelect<T extends string>({
   options,
   onChange,
   label,
+  disabled = false,
 }: {
   value: T
-  options: ReadonlyArray<{ value: T; label: string }>
+  options: ReadonlyArray<{ value: T; label: string; disabled?: boolean }>
   onChange(value: T): void
   label: string
+  disabled?: boolean
 }) {
   const current = options.find((o) => o.value === value)
   const menu = useDialogMenu()
@@ -38,9 +40,11 @@ export function MenuSelect<T extends string>({
         }}
         aria-label={label}
         data-slot="menu-trigger"
-        className="ui-btn ui-btn-quiet ui-btn-sm gap-1 rounded-md border border-transparent bg-transparent px-2 font-medium text-ink-muted hover:bg-hover hover:text-ink aria-expanded:bg-hover aria-expanded:text-ink"
+        disabled={disabled || !options.length}
+        title={current?.label ?? value}
+        className="ui-btn ui-btn-quiet ui-btn-sm max-w-full min-w-0"
       >
-        {current?.label}
+        <span className="truncate">{current?.label ?? value}</span>
         <span className="ui-disclosure-chevron inline-flex" aria-hidden="true">
           <Icon name="chevronDown" size={12} />
         </span>
@@ -56,19 +60,25 @@ export function MenuSelect<T extends string>({
           <Menu.Popup
             aria-label={label}
             data-slot="menu-content"
-            className="ui-menu ui-scrollbar pointer-events-auto w-40 origin-(--transform-origin) overflow-y-auto rounded-lg bg-menu p-1 text-sm text-ink shadow-3 ring-1 ring-line outline-none"
+            className="ui-menu ui-choice-popup ui-scrollbar w-48"
           >
-            <Menu.RadioGroup value={value} onValueChange={(v: T) => onChange(v)}>
+            <Menu.RadioGroup
+              value={value}
+              onValueChange={(v: T) => {
+                if (v !== value) onChange(v)
+              }}
+            >
               {options.map((o) => (
                 <Menu.RadioItem
                   key={o.value}
                   value={o.value}
                   closeOnClick
                   data-slot="menu-item"
-                  className="relative flex w-full cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-40 data-highlighted:bg-hover"
+                  disabled={o.disabled}
+                  className="ui-choice-item"
                 >
-                  <span className="flex-1 truncate">{o.label}</span>
-                  <Menu.RadioItemIndicator className="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
+                  <span className="ui-choice-label [overflow-wrap:anywhere]">{o.label}</span>
+                  <Menu.RadioItemIndicator className="ui-choice-check">
                     <Icon name="check" />
                   </Menu.RadioItemIndicator>
                 </Menu.RadioItem>

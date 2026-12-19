@@ -1,5 +1,6 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { useRef } from 'react'
+import { Button } from '../ui/Button'
 import { Icon } from '../ui/icons'
 
 export function HomeSearch({
@@ -34,17 +35,19 @@ export function HomeSearch({
         }}
       />
       {value && (
-        <button
-          type="button"
+        <Button
           aria-label={`清除${scope}搜索`}
-          className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn shrink-0"
+          variant="quiet"
+          size="sm"
+          iconOnly
+          className="shrink-0"
           onClick={() => {
             onChange('')
             input.current?.focus()
           }}
         >
           <Icon name="x" size={14} />
-        </button>
+        </Button>
       )}
     </search>
   )

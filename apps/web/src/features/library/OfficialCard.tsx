@@ -1,4 +1,5 @@
 import type { OfficialLibraryItem } from '@plein/nodes'
+import { Button } from '../../ui/Button'
 
 export function OfficialCard({
   item,
@@ -26,14 +27,15 @@ export function OfficialCard({
         </div>
       </button>
       {canPlace && (
-        <button
-          type="button"
+        <Button
           onClick={onPlace}
           disabled={placing}
-          className="ui-btn ui-btn-primary ui-btn-sm lib-card-place absolute bottom-16 left-1/2"
+          variant="primary"
+          size="sm"
+          className="lib-card-place absolute bottom-16 left-1/2"
         >
           {placing ? '正在放入…' : '添加到画布'}
-        </button>
+        </Button>
       )}
     </li>
   )

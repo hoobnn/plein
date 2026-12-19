@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { clock, type Playhead, usePlaying } from './playhead'
 
@@ -21,15 +22,15 @@ export function Transport({
     <div className="seq-transport">
       <TimeReadout playhead={playhead} total={total} />
       <div className="seq-transport-controls">
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet ui-icon-btn"
+        <Button
+          variant="quiet"
+          iconOnly
           aria-label="回到开头"
           title="回到开头（Home）"
           onClick={() => playhead.seek(0)}
         >
           <Icon name="skipBack" />
-        </button>
+        </Button>
         <button
           type="button"
           className="seq-play"
@@ -40,15 +41,15 @@ export function Transport({
         >
           <Icon name={playing ? 'pause' : 'play'} size={14} />
         </button>
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet ui-icon-btn"
+        <Button
+          variant="quiet"
+          iconOnly
           aria-label="跳到结尾"
           title="跳到结尾（End）"
           onClick={() => playhead.seek(total)}
         >
           <Icon name="skipForward" />
-        </button>
+        </Button>
       </div>
       <span className="seq-transport-note" title={note} aria-label={note} role="note">
         <Icon name="info" size={14} />

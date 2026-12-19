@@ -15,6 +15,8 @@ import {
   isContinuityTag,
   issueLabel,
 } from './reviewTags'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 
 /** 标记需修改：状态固定 changes，标签取并集，备注追加一行，不覆盖已有内容。 */
 export function markContinuityChanges(
@@ -158,13 +160,9 @@ export function ContinuityNoteForm({
         <div className="space-y-2">
           {summary}
           <p className="text-ink-subtle">{view.stageMismatch.hint}</p>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-xs"
-            onClick={onSwitchStage}
-          >
+          <Button variant="secondary" size="xs" onClick={onSwitchStage}>
             {view.stageMismatch.switchLabel}
-          </button>
+          </Button>
         </div>
       ) : !view.viewingAdopted ? (
         <div className="space-y-2">
@@ -208,9 +206,9 @@ export function ContinuityNoteForm({
               </label>
             ))}
           </fieldset>
-          <input
+          <Input
             aria-label="衔接意见备注"
-            className="ui-input w-full"
+            className="w-full"
             maxLength={CONTINUITY_NOTE_LIMIT}
             placeholder="哪里接不上，一句话写清"
             value={note}
@@ -218,29 +216,31 @@ export function ContinuityNoteForm({
             onChange={(e) => setNote(e.target.value)}
           />
           <div className="flex flex-wrap gap-1">
-            <button
-              type="button"
-              className={`ui-btn ui-btn-xs ${primary && view.viewingAdopted && !view.stageMismatch ? 'ui-btn-primary' : 'ui-btn-secondary'}`}
+            <Button
+              variant={
+                primary && view.viewingAdopted && !view.stageMismatch ? 'primary' : 'secondary'
+              }
+              size="xs"
               disabled={controlsDisabled}
               onClick={() => apply((latest) => markContinuityChanges(latest, picked, note))}
             >
               标记需修改
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-xs"
+            </Button>
+            <Button
+              variant="secondary"
+              size="xs"
               disabled={controlsDisabled || !opinion}
               title={opinion ? undefined : '当前候选没有待解决的衔接意见'}
               onClick={() => apply(resolveContinuity)}
             >
               衔接问题已解决
-            </button>
+            </Button>
           </div>
         </>
       )}
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary ui-btn-xs"
+      <Button
+        variant="secondary"
+        size="xs"
         disabled={!canReview}
         title={
           canReview
@@ -250,7 +250,7 @@ export function ContinuityNoteForm({
         onClick={onReview}
       >
         回看切点并记录观察
-      </button>
+      </Button>
       {error && (
         <p role="alert" className="text-danger">
           {error}

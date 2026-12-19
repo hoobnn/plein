@@ -13,7 +13,7 @@
 }
 .plein-shot-workspace-context {
   flex: none;
-  padding: 12px 20px;
+  padding: var(--spacing-block) var(--spacing-panel);
   border-bottom: 1px solid var(--line);
 }
 .plein-shot-workspace-context select {
@@ -30,13 +30,13 @@
   min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 20px;
+  padding: var(--spacing-panel);
 }
 .plein-shot-workspace-plan {
   border-right: 1px solid var(--line);
 }
 .plein-shot-subject {
-  padding: 6px 8px;
+  padding: var(--spacing-tight) var(--spacing-related);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface);
@@ -46,8 +46,8 @@
 .plein-shot-reference {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px;
+  gap: var(--spacing-related);
+  padding: var(--spacing-related);
   border-radius: var(--radius-md);
   text-align: left;
 }
@@ -64,7 +64,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   border-top: 1px solid var(--line);
-  padding: 12px 20px;
+  padding: var(--spacing-block) var(--spacing-panel);
 }
 .plein-shot-preview-empty {
   display: flex;
@@ -72,8 +72,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 24px;
+  gap: var(--spacing-block);
+  padding: var(--spacing-section);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--canvas);
@@ -89,10 +89,10 @@
 }
 .plein-shot-input-evidence {
   border-top: 1px solid var(--line);
-  padding-top: 12px;
+  padding-top: var(--spacing-block);
 }
 .plein-shot-input-evidence > summary {
-  margin-bottom: 12px;
+  margin-bottom: var(--spacing-block);
   font-size: var(--text-xs);
   color: var(--ink-muted);
 }
@@ -100,29 +100,29 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 16px;
+  gap: var(--spacing-group);
   min-width: 0;
   border-top: 1px solid var(--line);
-  padding: 12px 20px;
+  padding: var(--spacing-block) var(--spacing-panel);
   background: var(--surface-2);
 }
 .plein-shot-strip-items {
   display: flex;
   min-width: 0;
-  gap: 8px;
+  gap: var(--spacing-related);
   overflow-x: auto;
   overscroll-behavior: contain;
-  padding: 4px;
+  padding: var(--spacing-tight);
 }
 .plein-shot-strip-item {
   display: flex;
   width: 200px;
   flex: none;
   align-items: center;
-  gap: 12px;
+  gap: var(--spacing-block);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  padding: 8px;
+  padding: var(--spacing-related);
   background: var(--surface);
   text-align: left;
 }
@@ -173,8 +173,8 @@
   .plein-shot-strip {
     flex-direction: column;
     align-items: stretch;
-    gap: 4px;
-    padding: 8px 12px;
+    gap: var(--spacing-tight);
+    padding: var(--spacing-related) var(--spacing-block);
   }
 }
 
@@ -184,7 +184,7 @@
   min-width: 0;
   align-items: center;
   justify-content: center;
-  padding: 80px 24px 96px;
+  padding: calc(var(--spacing) * 20) var(--spacing-section) calc(var(--spacing) * 24);
   container: canvas-empty / size;
 }
 .plein-canvas-empty-content {
@@ -193,22 +193,22 @@
   max-width: 560px;
   min-width: 0;
   flex-direction: column;
-  gap: 28px;
+  gap: calc(var(--spacing) * 7);
 }
 .plein-canvas-start {
   display: grid;
   width: 100%;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--spacing-block);
 }
 .plein-canvas-start-card {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 12px;
+  gap: var(--spacing-block);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  padding: 16px;
+  padding: var(--spacing-group);
   background: var(--surface);
   transition:
     background var(--dur-fast),

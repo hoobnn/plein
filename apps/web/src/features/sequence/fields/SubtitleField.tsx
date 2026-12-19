@@ -1,5 +1,7 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { useId, useRef, useState } from 'react'
+import { Button } from '../../../ui/Button'
+import { Input } from '../../../ui/Input'
 
 /** 字幕：留空用对白的台词；失焦时写入 */
 export function SubtitleField(props: {
@@ -25,11 +27,11 @@ export function SubtitleField(props: {
   }
   return (
     <div className="space-y-2">
-      <input
+      <Input
         ref={input}
         aria-label="字幕"
         aria-describedby={conflict ? conflictId : undefined}
-        className="ui-input w-full"
+        className="w-full"
         value={draft?.text ?? props.value ?? ''}
         placeholder={props.placeholder}
         onChange={(e) => {
@@ -51,26 +53,26 @@ export function SubtitleField(props: {
             最新字幕：{current || '自动使用台词'}
           </p>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 setDraft(null)
                 input.current?.focus()
               }}
             >
               使用最新字幕
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 input.current?.focus()
                 commit(true)
               }}
             >
               保留当前字幕
-            </button>
+            </Button>
           </div>
         </div>
       )}

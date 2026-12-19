@@ -1,5 +1,6 @@
 import { clipLines, type SequenceClip, type SequenceParams, TRANSITIONS } from '@plein/nodes'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Select } from '../../ui/Select'
 import { NumberField } from './fields/NumberField'
@@ -92,26 +93,28 @@ export function ClipSettings({
           </div>
         </div>
         <span className="flex flex-none">
-          <button
-            type="button"
+          <Button
             aria-label="前移"
             title="前移一段"
-            className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+            variant="quiet"
+            size="sm"
+            iconOnly
             disabled={index === 0}
             onClick={() => onMove(index - 1)}
           >
             <Icon name="chevronLeft" size={14} />
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             aria-label="后移"
             title="后移一段"
-            className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+            variant="quiet"
+            size="sm"
+            iconOnly
             disabled={index === count - 1}
             onClick={() => onMove(index + 1)}
           >
             <Icon name="chevronRight" size={14} />
-          </button>
+          </Button>
         </span>
       </div>
       {row.pending ? (

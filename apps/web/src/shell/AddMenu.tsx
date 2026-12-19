@@ -17,6 +17,7 @@ import {
 import { useCanvas } from '../stores/canvas'
 import { useCatalog } from '../stores/catalog'
 import { useTemplates } from '../features/templates/store'
+import { Button } from '../ui/Button'
 import { Icon, type IconName } from '../ui/icons'
 import { popVariants, useOverlayMotion } from '../ui/motion'
 import { confirmDialog } from '../ui/Dialog'
@@ -401,18 +402,20 @@ export function AddMenu({
                 <span className="truncate">{item.title}</span>
               </button>
               {item.remove && (
-                <button
-                  type="button"
+                <Button
                   aria-label={`删除模板「${item.title}」`}
                   title="删除模板"
                   onClick={() => {
                     onClose()
                     item.remove!()
                   }}
-                  className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn absolute right-2 bottom-1 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                  variant="quiet"
+                  size="sm"
+                  iconOnly
+                  className="absolute right-2 bottom-1 opacity-0 group-hover:opacity-100 focus:opacity-100"
                 >
                   <Icon name="trash" size={14} />
-                </button>
+                </Button>
               )}
             </div>
           )

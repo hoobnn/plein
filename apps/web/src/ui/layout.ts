@@ -4,7 +4,7 @@
  * CSS 里的 @media 不能引用变量，手写这里的断点数字。
  */
 
-/** 断点：sm 手机窄屏 · compact 右侧面板和双栏对话框的收拢点 · lg 首页收列 · xl 顶栏展开 */
+/** 断点：sm 手机窄屏 · compact 右侧面板和双栏对话框的收拢点 · lg 首页收列、顶栏图标 · xl 顶栏文字 */
 export const BREAKPOINT = { sm: 640, compact: 900, lg: 1024, xl: 1280 } as const
 
 export type Breakpoint = keyof typeof BREAKPOINT

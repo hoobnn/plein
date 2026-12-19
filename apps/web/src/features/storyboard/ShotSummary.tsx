@@ -16,6 +16,7 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { assetUrls } from '../../api/client'
 import { submittedMedia } from '../generator/submittedMedia'
+import { Button } from '../../ui/Button'
 
 export function ShotSummary({
   engine,
@@ -56,15 +57,14 @@ export function ShotSummary({
           const asset = resolveShotAsset(engine.doc, name, shot.assetBindings?.[name])
           if (!asset)
             return (
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
+              <Button
+                variant="secondary"
                 key={name}
                 title="按名字或绑定无法唯一确定资产卡，去分镜表重新选择"
                 onClick={onChoose}
               >
                 {name} · 需要选择资产
-              </button>
+              </Button>
             )
           const matches = mentions.filter((m) => m.id === asset.id)
           // 同名未消歧或 #序号 越界时生成会被阻断，摘要不装作没看见

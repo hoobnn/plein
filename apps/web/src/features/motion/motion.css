@@ -6,17 +6,17 @@
   overflow: hidden;
 }
 .motion-properties {
-  padding: 20px;
+  padding: var(--spacing-panel);
   overflow-y: auto;
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--spacing-panel);
 }
 .motion-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--spacing-block);
   margin: 0;
   padding: 0;
   border: 0;
@@ -46,7 +46,7 @@
   border-radius: var(--radius-md);
   background: var(--surface-2);
   color: var(--ink);
-  padding: 0 10px;
+  padding: 0 var(--spacing-related);
   font-size: var(--text-sm);
   line-height: var(--text-sm--line-height);
 }
@@ -57,7 +57,7 @@
   resize: vertical;
   min-height: 60px;
   height: auto;
-  padding: 8px 10px;
+  padding: var(--spacing-related) var(--spacing-related);
   line-height: var(--leading-note);
 }
 .motion-field input[type="color"] {
@@ -67,12 +67,12 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: transparent;
-  padding: 3px;
+  padding: var(--spacing-tight);
 }
 .motion-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: var(--spacing-related);
 }
 .motion-workspace {
   min-width: 0;
@@ -86,8 +86,8 @@
   min-height: 220px;
   display: flex;
   flex-direction: column;
-  padding: 20px 24px 12px;
-  gap: 10px;
+  padding: var(--spacing-panel) var(--spacing-section) var(--spacing-block);
+  gap: var(--spacing-related);
 }
 .motion-preview-stage {
   flex: 1;
@@ -116,10 +116,10 @@
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--spacing-block);
   background: var(--menu);
   color: var(--ink);
-  padding: 24px;
+  padding: var(--spacing-section);
   text-align: center;
   font-size: var(--text-sm);
   line-height: var(--leading-note);
@@ -127,7 +127,7 @@
 .motion-transport {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--spacing-block);
   flex: none;
 }
 .motion-transport [data-slot="slider"] {
@@ -150,7 +150,7 @@
 }
 .motion-candidates {
   border-top: 1px solid var(--line);
-  padding: 12px 20px;
+  padding: var(--spacing-block) var(--spacing-panel);
   max-height: 190px;
   flex: none;
   overflow: auto;
@@ -158,25 +158,25 @@
 .motion-candidates-header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--spacing-related);
   font-size: var(--text-xs);
   line-height: var(--text-xs--line-height);
-  margin-bottom: 8px;
+  margin-bottom: var(--spacing-related);
   color: var(--ink-muted);
 }
 .motion-candidate-list {
   display: flex;
-  gap: 10px;
+  gap: var(--spacing-related);
   overflow-x: auto;
 }
 .motion-candidate {
   display: flex;
-  gap: 8px;
+  gap: var(--spacing-related);
   align-items: center;
   flex: none;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  padding: 6px;
+  padding: var(--spacing-tight);
   min-width: 190px;
 }
 .motion-candidate[data-adopted="true"] {
@@ -193,7 +193,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--spacing-tight);
   font-size: var(--text-2xs);
   line-height: var(--text-2xs--line-height);
 }
@@ -205,7 +205,7 @@
 }
 .motion-error {
   margin: 0;
-  padding: 10px 16px;
+  padding: var(--spacing-related) var(--spacing-group);
   border-bottom: 1px solid var(--line);
   font-size: var(--text-xs);
   line-height: var(--text-xs--line-height);
@@ -230,19 +230,19 @@
     border-right: 0;
     border-bottom: 1px solid var(--line);
     max-height: 42vh;
-    gap: 16px;
-    padding: 14px;
+    gap: var(--spacing-group);
+    padding: var(--spacing-block);
   }
   .motion-preview {
-    padding: 12px;
+    padding: var(--spacing-block);
     min-height: 340px;
   }
   .motion-candidates {
     max-height: 160px;
-    padding: 12px;
+    padding: var(--spacing-block);
   }
   .motion-transport {
-    gap: 8px;
+    gap: var(--spacing-related);
   }
   .motion-transport output {
     font-size: var(--text-2xs);

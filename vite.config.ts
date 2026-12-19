@@ -29,7 +29,11 @@ export default defineConfig({
       'jsx-a11y/no-static-element-interactions': 'error',
       'jsx-a11y/role-has-required-aria-props': 'error',
       'jsx-a11y/no-redundant-roles': 'error',
-      'jsx-a11y/label-has-associated-control': 'error',
+      // 这两个共享控件均在 label 内渲染真实 input。
+      'jsx-a11y/label-has-associated-control': [
+        'error',
+        { controlComponents: ['Input', 'Checkbox'] },
+      ],
       'react/button-has-type': 'error',
       'react/jsx-key': 'error',
       'no-unused-vars': [

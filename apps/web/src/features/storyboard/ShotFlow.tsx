@@ -5,6 +5,7 @@ import { planParams, SHOT_SIZES, shotPresets, type Shot } from '@plein/nodes'
 import { assetUrls } from '../../api/client'
 import { targetImages } from '../../canvas/nodes'
 import { useDocVersion } from '../../canvas/hooks'
+import { Button } from '../../ui/Button'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Icon } from '../../ui/icons'
 import { Select } from '../../ui/Select'
@@ -89,7 +90,7 @@ export function ShotFlowHeader({
             </span>
             <span>
               <span className="block text-sm font-medium">{step.title}</span>
-              <span className="mt-0.5 block text-xs text-ink-subtle">{step.subtitle}</span>
+              <span className="mt-tight block text-xs text-ink-subtle">{step.subtitle}</span>
             </span>
           </button>
         </div>
@@ -441,35 +442,33 @@ export function ShotFlow({
                     </details>
                   </td>
                   <td>
-                    <button
-                      type="button"
-                      className="ui-btn ui-btn-sm ui-btn-quiet"
-                      onClick={() => onPrompts(shot.id)}
-                    >
+                    <Button variant="quiet" size="sm" onClick={() => onPrompts(shot.id)}>
                       查看提示词
-                    </button>
+                    </Button>
                     <span className="block px-2 text-2xs text-ink-subtle">
                       {shot.imagePrompt.trim() && shot.motionPrompt.trim() ? '已补齐' : '待补齐'}
                     </span>
                   </td>
                   <td>
-                    <button
-                      type="button"
-                      className="ui-btn ui-btn-xs ui-btn-quiet"
+                    <Button
+                      variant="quiet"
+                      size="xs"
                       aria-label={`详细编辑镜头 ${shot.no}`}
                       onClick={() => onDetails(shot.id)}
                     >
                       详情
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
                       disabled={readOnly}
-                      className="ui-btn ui-btn-xs ui-btn-quiet ui-icon-btn text-ink-subtle hover:text-danger"
+                      variant="quiet"
+                      size="xs"
+                      iconOnly
+                      className="text-ink-subtle hover:text-danger"
                       aria-label={`删除镜头 ${shot.no}`}
                       onClick={() => onRemove(shot.id)}
                     >
                       <Icon name="trash" size={14} />
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -479,16 +478,10 @@ export function ShotFlow({
       </div>
       <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
         <div className="flex items-center gap-3">
-          <button
-            ref={addRef}
-            type="button"
-            className="ui-btn ui-btn-quiet"
-            disabled={readOnly}
-            onClick={onAdd}
-          >
+          <Button ref={addRef} variant="quiet" disabled={readOnly} onClick={onAdd}>
             <Icon name="plus" size={14} />
             添加镜头
-          </button>
+          </Button>
           <span className="text-xs text-ink-subtle">
             {stage === 2
               ? `${ready}/${assets.length} 项资产已有参考图`
@@ -499,9 +492,8 @@ export function ShotFlow({
         </div>
         {stage === 3 ? (
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="ui-btn ui-btn-primary"
+            <Button
+              variant="primary"
               disabled={
                 readOnly ||
                 !operationShots.some(
@@ -511,21 +503,20 @@ export function ShotFlow({
               onClick={composeMissing}
             >
               {operationPicked.size ? '本地补齐所选提示词' : '本地补齐全部提示词'}
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary"
+            </Button>
+            <Button
+              variant="secondary"
               disabled={readOnly || !shots.length}
               onClick={expanded ? onBatch : onExpand}
             >
               {expanded ? '查看视频生成清单' : '展开镜头节点'}
-            </button>
+            </Button>
           </div>
         ) : (
-          <button type="button" className="ui-btn ui-btn-primary" onClick={onNext}>
+          <Button variant="primary" onClick={onNext}>
             {stage === 1 ? '下一步：准备资产' : '下一步：合成提示词'}
             <Icon name="chevronRight" size={14} />
-          </button>
+          </Button>
         )}
       </footer>
     </>
@@ -589,9 +580,8 @@ export function ShotPromptDialog({
       </div>
       <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-line px-5 py-3">
         <span className="text-xs text-ink-subtle">本地拼接，不调用生成平台</span>
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary"
+        <Button
+          variant="primary"
           disabled={!current || engine.doc.readOnly}
           onClick={() => {
             const latest = shot()
@@ -600,7 +590,7 @@ export function ShotPromptDialog({
           }}
         >
           按当前镜头重新拼接
-        </button>
+        </Button>
       </footer>
     </Modal>
   )

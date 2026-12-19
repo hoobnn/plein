@@ -21,6 +21,7 @@ import { mentionTargets, upstreams } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { useSession } from '../../stores/session'
+import { Button } from '../../ui/Button'
 import { LazyMotion } from '../../ui/LazyMotion'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
@@ -501,24 +502,18 @@ function Workbench({
             </span>
           }
         >
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
+          <Button
+            variant="secondary"
             disabled={!active()}
             onClick={() => {
               if (active()) leave(() => useCanvas.getState().openStoryboard(boardId))
             }}
           >
             返回分镜表
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
-            disabled={!active()}
-            onClick={() => locate(boardId)}
-          >
+          </Button>
+          <Button variant="secondary" disabled={!active()} onClick={() => locate(boardId)}>
             定位分镜
-          </button>
+          </Button>
         </ModalHeader>
         <div className="plein-shot-workspace-body" data-testid="shot-workbench">
           {!shot || !currentDraft ? (
@@ -601,9 +596,8 @@ function Workbench({
                         </label>
                       ))}
                     <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-secondary"
+                      <Button
+                        variant="secondary"
                         disabled={!canWrite || changed || !draft}
                         onClick={() => {
                           if (
@@ -617,32 +611,29 @@ function Workbench({
                         }}
                       >
                         保存本镜字段
-                      </button>
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-secondary"
+                      </Button>
+                      <Button
+                        variant="secondary"
                         onClick={() => {
                           if (active()) setDraft(workbenchDraft(engine.doc, boardId, shotId))
                         }}
                       >
                         重新载入本镜
-                      </button>
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-secondary"
+                      </Button>
+                      <Button
+                        variant="secondary"
                         disabled={!canWrite}
                         onClick={() => setChild('controls')}
                       >
                         镜头控制
-                      </button>
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-secondary"
+                      </Button>
+                      <Button
+                        variant="secondary"
                         disabled={!canWrite}
                         onClick={() => setChild('sync')}
                       >
                         核对本镜计划差异
-                      </button>
+                      </Button>
                     </div>
                   </div>
                   <ShotSummary
@@ -742,16 +733,15 @@ function Workbench({
                       />
                     )}
                     {!node && (
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-primary"
+                      <Button
+                        variant="primary"
                         disabled={!canWrite}
                         onClick={() => {
                           if (writable()) setBatch({ role: 'image', reuseExisting: false })
                         }}
                       >
                         生成镜头图
-                      </button>
+                      </Button>
                     )}
                     {!!nodes.length && (
                       <details>
@@ -778,28 +768,26 @@ function Workbench({
                       <summary>更多生成选项</summary>
                       <div className="flex flex-wrap gap-2">
                         {(['image', 'video', 'speech', 'sfx'] as const).map((role) => (
-                          <button
+                          <Button
                             key={role}
-                            type="button"
-                            className="ui-btn ui-btn-secondary"
+                            variant="secondary"
                             disabled={!canWrite}
                             onClick={() => {
                               if (writable()) setBatch({ role, reuseExisting: false })
                             }}
                           >
                             本镜{roles[role]}生成清单
-                          </button>
+                          </Button>
                         ))}
-                        <button
-                          type="button"
-                          className="ui-btn ui-btn-secondary"
+                        <Button
+                          variant="secondary"
                           disabled={!canWrite}
                           onClick={() => {
                             if (writable()) setBatch({ role: 'video', reuseExisting: true })
                           }}
                         >
                           本镜视频缺项清单
-                        </button>
+                        </Button>
                       </div>
                     </details>
                     <details>
@@ -878,16 +866,16 @@ function Workbench({
                 {!!downstream.length && (
                   <div className="mt-2 flex flex-wrap gap-2">
                     {downstream.map((id) => (
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-secondary ui-btn-xs"
+                      <Button
+                        variant="secondary"
+                        size="xs"
                         key={id}
                         onClick={() =>
                           locate(id, engine.doc.get(id)?.nodeType === 'plein/sequence')
                         }
                       >
                         {engine.doc.get(id)?.name ?? id}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 )}
@@ -911,29 +899,29 @@ function Workbench({
         {shot && currentDraft && (
           <nav className="plein-shot-strip" aria-label="镜头导航">
             <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary ui-icon-btn"
+              <Button
+                variant="secondary"
+                iconOnly
                 aria-label="上一镜"
                 title="上一镜（Alt+←）"
                 disabled={currentIndex <= 0}
                 onClick={() => changeShot(shots[currentIndex - 1]!.id)}
               >
                 <Icon name="chevronLeft" />
-              </button>
+              </Button>
               <span className="text-xs text-ink-muted tabular-nums">
                 {currentIndex + 1} / {shots.length}
               </span>
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary ui-icon-btn"
+              <Button
+                variant="secondary"
+                iconOnly
                 aria-label="下一镜"
                 title="下一镜（Alt+→）"
                 disabled={currentIndex < 0 || currentIndex >= shots.length - 1}
                 onClick={() => changeShot(shots[currentIndex + 1]!.id)}
               >
                 <Icon name="chevronRight" />
-              </button>
+              </Button>
             </div>
             <div className="plein-shot-strip-items">
               {shots.map((item) => {
@@ -984,16 +972,11 @@ function Workbench({
               个镜头的草稿未保存。现在关闭会丢掉这些字段；先返回可继续编辑，或切到对应镜头点“保存本镜字段”写入正式分镜。
             </p>
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="ui-btn ui-btn-primary"
-                onClick={() => setPendingLeave(null)}
-              >
+              <Button variant="primary" onClick={() => setPendingLeave(null)}>
                 继续编辑
-              </button>
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
+              </Button>
+              <Button
+                variant="secondary"
                 onClick={() => {
                   const action = pendingLeave
                   setPendingLeave(null)
@@ -1001,7 +984,7 @@ function Workbench({
                 }}
               >
                 仍然关闭
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>

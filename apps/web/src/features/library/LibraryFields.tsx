@@ -4,6 +4,7 @@ import type { LibraryImage } from '@plein/protocol'
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
 import { api, assetUrls } from '../../api/client'
 import type { CanvasMedia } from './canvas'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 import { AnimatePresence } from '../../ui/motion'
@@ -243,8 +244,7 @@ export function SlotField({
               label={`${slot.label} ${index + 1}`}
               disabled={busy || disabled}
             />
-            <button
-              type="button"
+            <Button
               aria-label="移除"
               title="移除"
               onClick={(event) => {
@@ -252,10 +252,13 @@ export function SlotField({
                 onRemove(img.assetId)
               }}
               disabled={busy || disabled}
-              className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn absolute top-1 right-1 bg-float opacity-0 group-hover:opacity-100 focus:opacity-100"
+              variant="quiet"
+              size="sm"
+              iconOnly
+              className="absolute top-1 right-1 bg-float opacity-0 group-hover:opacity-100 focus:opacity-100"
             >
               <Icon name="x" size={12} />
-            </button>
+            </Button>
           </div>
         ))}
         {canAdd && (
@@ -334,17 +337,17 @@ export function VideoField({
       {value ? (
         <div className="flex items-start gap-2">
           <ReferenceVideo src={assetUrls.original(value)} disabled={busy || disabled} />
-          <button
-            type="button"
+          <Button
             onClick={(event) => {
               if (document.activeElement === event.currentTarget) focus.park()
               onChange(null)
             }}
             disabled={busy || disabled}
-            className="ui-btn ui-btn-quiet ui-btn-sm"
+            variant="quiet"
+            size="sm"
           >
             移除
-          </button>
+          </Button>
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">

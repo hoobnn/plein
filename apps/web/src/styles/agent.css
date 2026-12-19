@@ -275,9 +275,9 @@
   left: 12px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--spacing-tight);
   height: 22px;
-  padding: 0 8px 0 3px;
+  padding: 0 var(--spacing-related) 0 var(--spacing-tight);
   border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);

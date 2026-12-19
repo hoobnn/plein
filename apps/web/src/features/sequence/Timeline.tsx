@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { Button } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/icons'
 import { assetUrls } from '../../api/client'
 import { useOverlayClosing } from '../../ui/motion'
@@ -331,15 +332,16 @@ export function Timeline({
             : '拖动镜头换顺序，拖两边修剪，⌘ / Ctrl + 滚轮缩放'}
         </span>
         <span className="ml-auto flex items-center gap-1">
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+          <Button
+            variant="quiet"
+            size="sm"
+            iconOnly
             aria-label="缩小"
             disabled={zoom <= 1}
             onClick={() => zoomButton(zoom / 1.5)}
           >
             <Icon name="zoomOut" size={14} />
-          </button>
+          </Button>
           <Slider
             aria-label="缩放"
             className="seq-zoom"
@@ -349,25 +351,27 @@ export function Timeline({
             value={Math.log(zoom)}
             onValueChange={(value) => zoomAt(Math.exp(value))}
           />
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+          <Button
+            variant="quiet"
+            size="sm"
+            iconOnly
             aria-label="放大"
             disabled={zoom >= zoomMax}
             onClick={() => zoomButton(zoom * 1.5)}
           >
             <Icon name="zoomIn" size={14} />
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+          </Button>
+          <Button
+            variant="quiet"
+            size="sm"
+            iconOnly
             aria-label="铺满"
             title="整条铺满"
             disabled={zoom === 1}
             onClick={() => zoomButton(1)}
           >
             <Icon name="fit" size={14} />
-          </button>
+          </Button>
         </span>
       </div>
 

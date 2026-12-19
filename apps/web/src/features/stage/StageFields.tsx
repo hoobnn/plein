@@ -1,5 +1,6 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { useState } from 'react'
+import { Input } from '../../ui/Input'
 import { Slider as SliderControl } from '../../ui/Slider'
 
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -55,9 +56,9 @@ export function NumberField(props: {
   }
   return (
     <Field label={props.label}>
-      <input
+      <Input
         type="number"
-        className="ui-input w-full tabular-nums"
+        className="w-full tabular-nums"
         step={props.step ?? 0.1}
         value={draft ?? props.value}
         onChange={(e) => setDraft(e.target.value)}
@@ -78,8 +79,8 @@ export function NumberField(props: {
 export function NameField(props: { value: string; onChange(v: string): void }) {
   return (
     <Field label="名字">
-      <input
-        className="ui-input w-full"
+      <Input
+        className="w-full"
         maxLength={40}
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}

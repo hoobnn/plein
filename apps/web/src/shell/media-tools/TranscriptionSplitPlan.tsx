@@ -14,6 +14,7 @@ import { findNode } from '../../canvas/nodes'
 import { deriveNode } from '../../canvas/presets'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 import { useOverlayClosing } from '../../ui/motion'
 import { transcriptionSourceMatches, transcriptionSplitPlan } from '../audioSegments'
@@ -206,14 +207,9 @@ export function TranscriptionSplitPlan({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-medium">按语音分句准备区间</h4>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary ui-btn-xs"
-          disabled={!writable()}
-          onClick={create}
-        >
+        <Button variant="secondary" size="xs" disabled={!writable()} onClick={create}>
           创建语音识别草稿
-        </button>
+        </Button>
       </div>
       <p className="ui-help">
         使用当前音频已采用的识别时间戳，导入后可手动编辑；创建草稿不自动识别或切分。
@@ -262,9 +258,10 @@ export function TranscriptionSplitPlan({
             </p>
           )}
           {plan && (
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm self-start"
+            <Button
+              variant="secondary"
+              size="sm"
+              className="self-start"
               disabled={!writable()}
               onClick={() => {
                 if (live.current.binding !== binding || !writable() || !candidateCurrent(chosen!))
@@ -273,7 +270,7 @@ export function TranscriptionSplitPlan({
               }}
             >
               使用识别区间{plan.issue ? '（需编辑）' : ''}
-            </button>
+            </Button>
           )}
         </>
       ) : (
@@ -282,14 +279,15 @@ export function TranscriptionSplitPlan({
           {loaded?.skipped ? '来源无法确认的结果不会用于切分。' : ''}
         </p>
       )}
-      <button
-        type="button"
-        className="ui-btn ui-btn-quiet ui-btn-xs self-start"
+      <Button
+        variant="quiet"
+        size="xs"
+        className="self-start"
         disabled={loading || !sourceCurrent()}
         onClick={() => setRetry((value) => value + 1)}
       >
         重新读取识别结果
-      </button>
+      </Button>
       {error && (
         <p role="alert" className="text-xs text-danger">
           {error}

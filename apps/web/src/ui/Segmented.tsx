@@ -1,5 +1,7 @@
-import { cva } from 'class-variance-authority'
+import { Toggle } from '@base-ui/react/toggle'
+import { ToggleGroup } from '@base-ui/react/toggle-group'
 import type { ReactNode } from 'react'
+import { cn } from './cn'
 import { Icon, type IconName } from './icons'
 import { SlidePill } from './Slide'
 
@@ -7,35 +9,15 @@ export interface SegmentedOption<T extends string> {
   value: T
   label: string
   icon?: IconName
-  /** 跟在文字后面的弱色补充（如数量） */
+  glyph?: ReactNode
   extra?: ReactNode
+  disabled?: boolean
 }
 
-const itemVariants = cva(
-  'ui-seg-item inline-flex shrink-0 items-center justify-center gap-1 rounded-lg text-sm font-medium text-ink whitespace-nowrap transition-colors hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40',
-  {
-    variants: {
-      size: {
-        md: 'h-md min-w-8 px-2.5',
-        lg: 'h-lg min-w-9 px-2.5',
-      },
-      iconOnly: {
-        true: 'px-0',
-        false: '',
-      },
-    },
-    compoundVariants: [
-      { size: 'md', iconOnly: true, class: 'w-8' },
-      { size: 'lg', iconOnly: true, class: 'w-9' },
-    ],
-    defaultVariants: { size: 'md', iconOnly: false },
-  },
-)
+// 默认画质等选项的值可以是空字符串，Base UI 会把空值视为未指定。
+const optionKey = (value: string) => 'option:' + value
 
-/**
- * Nova toggle-group 风格的分段控件：保留 fieldset/button、aria-pressed 和选中底色滑动。
- * iconOnly 时只显示图标，文字作为无障碍名称和悬停提示；size="lg" 是 36 高，放在面板标题旁。
- */
+/** 共享单选分段。方向键移动焦点，空格或回车切换，重复按选中项保留当前选择。 */
 export function Segmented<T extends string>({
   label,
   options,
@@ -44,8 +26,8 @@ export function Segmented<T extends string>({
   iconOnly = false,
   size = 'md',
   disabled = false,
+  layout = 'inline',
 }: {
-  /** 无障碍名称 */
   label: string
   options: ReadonlyArray<SegmentedOption<NoInfer<T>>>
   value: T
@@ -53,32 +35,42 @@ export function Segmented<T extends string>({
   iconOnly?: boolean
   size?: 'md' | 'lg'
   disabled?: boolean
+  layout?: 'inline' | 'block' | 'aspect'
 }) {
   return (
-    <fieldset
+    <ToggleGroup
       aria-label={label}
       disabled={disabled}
+      value={[optionKey(value)]}
+      onValueChange={([key]) => {
+        const next = options.find((o) => optionKey(o.value) === key)
+        if (next && !next.disabled && next.value !== value) onChange(next.value)
+      }}
       data-slot="toggle-group"
       data-size={size}
-      className="ui-seg ui-slide group/toggle-group m-0 flex w-fit items-center gap-2 rounded-lg bg-transparent p-0 shadow-none disabled:cursor-not-allowed disabled:opacity-40"
+      className={cn(
+        'ui-seg ui-slide',
+        layout !== 'inline' && 'ui-seg-block',
+        layout === 'aspect' && 'ui-seg-aspect',
+      )}
     >
-      <SlidePill variant="toggle" />
+      <SlidePill variant="seg" />
       {options.map((o) => (
-        <button
+        <Toggle
           key={o.value}
-          type="button"
-          aria-pressed={value === o.value}
+          value={optionKey(o.value)}
+          disabled={disabled || o.disabled}
           aria-label={iconOnly ? o.label : undefined}
-          title={iconOnly ? o.label : undefined}
-          onClick={() => onChange(o.value)}
+          title={o.label}
           data-slot="toggle-group-item"
-          className={itemVariants({ size, iconOnly })}
+          className={cn('ui-seg-item', iconOnly && 'ui-icon-btn')}
         >
           {o.icon && <Icon name={o.icon} size={14} />}
-          {!iconOnly && o.label}
+          {o.glyph}
+          {!iconOnly && <span className="truncate tabular-nums">{o.label}</span>}
           {o.extra !== undefined && <span className="text-ink-subtle tabular-nums">{o.extra}</span>}
-        </button>
+        </Toggle>
       ))}
-    </fieldset>
+    </ToggleGroup>
   )
 }

@@ -15,6 +15,7 @@ import { formatTimecode } from '../../canvas/media'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { useSession } from '../../stores/session'
+import { Button } from '../../ui/Button'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
 import { analysisManifest } from '../shot-analysis/model'
@@ -365,14 +366,13 @@ export function AiAnalysisPanel({
                     }}
                   />
                 </label>
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-secondary"
+                <Button
+                  variant="secondary"
                   disabled={readonly || busy || !model || !picked.size || picked.size > 3}
                   onClick={() => void makePlan()}
                 >
                   建立所选逐镜计划（零调用）
-                </button>
+                </Button>
               </div>
             )}
           </>
@@ -386,14 +386,9 @@ export function AiAnalysisPanel({
               本计划 {plan.length} 个作业／计划调用单元；作业自动重新执行
               0。模型调用沿宿主当前超时设置（默认 30 分钟）。
             </p>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary"
-              disabled={readonly || busy}
-              onClick={() => void preview()}
-            >
+            <Button variant="secondary" disabled={readonly || busy} onClick={() => void preview()}>
               预检实际输入与费用
-            </button>
+            </Button>
             {previews.map((row) => {
               const params = row.input.params
               const price = aiModels(catalog, false).find(
@@ -421,9 +416,8 @@ export function AiAnalysisPanel({
                 </div>
               )
             })}
-            <button
-              type="button"
-              className="ui-btn ui-btn-primary"
+            <Button
+              variant="primary"
               disabled={
                 readonly ||
                 busy ||
@@ -433,11 +427,10 @@ export function AiAnalysisPanel({
               onClick={() => void run()}
             >
               确认运行本计划（可能计费）
-            </button>
+            </Button>
             {active && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
+              <Button
+                variant="secondary"
                 disabled={readonly}
                 onClick={() => {
                   stop.current = true
@@ -446,7 +439,7 @@ export function AiAnalysisPanel({
                 }}
               >
                 取消当前并停止后续提交
-              </button>
+              </Button>
             )}
           </section>
         )}
@@ -506,9 +499,8 @@ export function AiAnalysisPanel({
             归纳仅读取所选 {chosen.length}{' '}
             份文字草稿；没有选择的镜头与整片声音/运动均未知。请另建归纳计划并独立确认。
           </p>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
+          <Button
+            variant="secondary"
             disabled={readonly || busy || !chosen.length || chosen.length > 3 || !summaryModel}
             onClick={() =>
               void action(() => {
@@ -527,10 +519,10 @@ export function AiAnalysisPanel({
             }
           >
             建立独立归纳计划（零调用）
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ml-2"
+          </Button>
+          <Button
+            variant="secondary"
+            className="ml-2"
             disabled={readonly || busy || !chosen.length || chosen.length > 3}
             onClick={() =>
               void action(() => {
@@ -544,7 +536,7 @@ export function AiAnalysisPanel({
             }
           >
             转为独立可编辑分镜草稿
-          </button>
+          </Button>
         </section>
         <section aria-label="独立归纳结果" className="space-y-2">
           {summaries.map((result) => {

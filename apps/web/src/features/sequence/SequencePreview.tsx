@@ -15,6 +15,7 @@ import type { Playhead } from './playhead'
 import { previewScene } from './scene'
 import { SubtitleLayer, type SubtitleMode } from './SubtitleLayer'
 import { Transport } from './Transport'
+import { Button } from '../../ui/Button'
 import { useOverlayClosing } from '../../ui/motion'
 
 /**
@@ -187,16 +188,16 @@ export function SequencePreview({
               : '字幕样式加载失败，已使用近似样式预览。'}
           </span>
           {subMode === 'fallback' && (
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-xs"
+            <Button
+              variant="secondary"
+              size="xs"
               onClick={() => {
                 setSubMode('loading')
                 setSubtitleAttempt((attempt) => attempt + 1)
               }}
             >
               重试字幕预览
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -206,13 +207,9 @@ export function SequencePreview({
           className="flex shrink-0 items-center justify-between gap-2 px-3 py-2 text-xs text-danger"
         >
           <span>预览素材读取失败，画面或声音可能不完整。</span>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-xs"
-            onClick={() => engine.current?.retryFailed()}
-          >
+          <Button variant="secondary" size="xs" onClick={() => engine.current?.retryFailed()}>
             重试失败素材
-          </button>
+          </Button>
         </div>
       )}
       <Transport playhead={playhead} total={total} note={note} />
@@ -261,7 +258,7 @@ function PlaybackOverlay({
           <span
             className={`whitespace-pre-line text-center text-white ${
               subtitleStyle === '底框'
-                ? 'rounded-xs bg-black/40 px-2 py-0.5 text-sm'
+                ? 'rounded-xs bg-black/40 px-2 py-tight text-sm'
                 : subtitleStyle === '醒目'
                   ? 'text-base font-semibold [text-shadow:0_0_3px_#000,0_0_3px_#000,0_0_3px_#000]'
                   : 'text-sm [text-shadow:0_0_2px_#000,0_0_2px_#000]'

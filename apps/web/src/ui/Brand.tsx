@@ -13,7 +13,7 @@ export function Brand({
     <a
       href={routeHash({ name: 'home' })}
       onClick={onClick}
-      className="app-brand ui-bar-btn gap-2 px-2.5 font-semibold text-ink"
+      className="app-brand ui-bar-btn gap-2 px-related font-semibold text-ink"
     >
       <span className="plein-logo size-5" aria-hidden="true" />
       <span className={compactOnMobile ? 'max-sm:sr-only' : undefined}>Plein</span>

@@ -14,6 +14,7 @@ import { assetUrls } from '../../api/client'
 import { AssetDownloadButton } from '../../shell/AssetDownloadButton'
 import { useCanvas } from '../../stores/canvas'
 import { useSession } from '../../stores/session'
+import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 import { CreativeReviewForm } from '../storyboard/CreativeReviewForm'
 import { DeliveryCheck } from '../delivery-check/DeliveryCheck'
@@ -392,14 +393,9 @@ export function DeliveryReview({
           }}
           disabled={readonly}
         />
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
-          disabled={!text.trim() || readonly}
-          onClick={add}
-        >
+        <Button variant="secondary" disabled={!text.trim() || readonly} onClick={add}>
           在当前时间添加意见
-        </button>
+        </Button>
         {record.notes.map((note) => (
           <div className="space-y-1 rounded border border-line p-2 text-xs" key={note.id}>
             <button
@@ -457,9 +453,8 @@ export function DeliveryReview({
             </div>
           </div>
         ))}
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary"
+        <Button
+          variant="primary"
           disabled={unresolved > 0 || readonly}
           onClick={() => {
             const confirm = !record.confirmedAt
@@ -477,7 +472,7 @@ export function DeliveryReview({
               : record.kind === 'animatic'
                 ? '确认此版草稿已审阅'
                 : '确认此版本可交付'}
-        </button>
+        </Button>
         <p className="ui-help">
           {record.historical
             ? '保留原文件、原始出处和曾有的人工结论，当前范围须重新导出后审阅。'
@@ -562,9 +557,9 @@ function DeliveryVideoAttempt({
       {failed && (
         <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-danger">
           <span>实际 MP4 加载失败，请重新加载后继续回看。</span>
-          <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={onRetry}>
+          <Button variant="secondary" size="sm" onClick={onRetry}>
             重新加载实际 MP4
-          </button>
+          </Button>
         </div>
       )}
     </>

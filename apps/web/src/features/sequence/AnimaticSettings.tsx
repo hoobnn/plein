@@ -1,5 +1,6 @@
 import type { AnimaticShot } from '@plein/nodes'
 import { RequiredSecondsField } from './fields/RequiredSecondsField'
+import { Button } from '../../ui/Button'
 
 export function AnimaticSettings({
   shot,
@@ -37,22 +38,12 @@ export function AnimaticSettings({
       ))}
       <p className="ui-help">超出镜头时长的对白会按镜头边界裁切，请在预览中检查节奏。</p>
       <div className="flex gap-2">
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet"
-          disabled={index === 0}
-          onClick={() => onMove(index - 1)}
-        >
+        <Button variant="quiet" disabled={index === 0} onClick={() => onMove(index - 1)}>
           前移
-        </button>
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet"
-          disabled={index === count - 1}
-          onClick={() => onMove(index + 1)}
-        >
+        </Button>
+        <Button variant="quiet" disabled={index === count - 1} onClick={() => onMove(index + 1)}>
           后移
-        </button>
+        </Button>
       </div>
     </div>
   )

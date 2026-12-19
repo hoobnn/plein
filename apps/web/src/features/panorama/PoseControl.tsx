@@ -1,5 +1,6 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { useEffect, useState } from 'react'
+import { Input } from '../../ui/Input'
 import { Slider } from '../../ui/Slider'
 
 export function PoseControl({
@@ -39,14 +40,14 @@ export function PoseControl({
           className="min-w-0 flex-1"
           onValueChange={onChange}
         />
-        <input
+        <Input
           type="number"
           aria-label={label}
           min={min}
           max={max}
           value={draft}
           disabled={disabled}
-          className="ui-input w-20"
+          className="w-20"
           onChange={(event) => {
             const text = event.target.value
             setDraft(text)

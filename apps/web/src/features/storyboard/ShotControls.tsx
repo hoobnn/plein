@@ -5,6 +5,8 @@ import { useDocVersion } from '../../canvas/hooks'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { useSession } from '../../stores/session'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
 import {
@@ -187,9 +189,8 @@ export function ShotControls({
               {inputs.map(([key, label, placeholder]) => (
                 <label key={key} className="ui-field">
                   <span className="ui-label">{label}</span>
-                  <input
+                  <Input
                     aria-label={label}
-                    className="ui-input"
                     value={controls[key]}
                     disabled={!writable || (role === 'image' && key === 'cameraMotion')}
                     maxLength={1000}
@@ -215,14 +216,9 @@ export function ShotControls({
                 />
               </div>
             </div>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary"
-              disabled={!writable}
-              onClick={generate}
-            >
+            <Button variant="secondary" disabled={!writable} onClick={generate}>
               生成提示词草稿
-            </button>
+            </Button>
             {draft && (
               <section aria-label="控制草稿" className="space-y-3">
                 {stale && (
@@ -320,14 +316,13 @@ export function ShotControls({
                     资产引用仍按实际绑定解析。已展开节点的手改参数通过原有计划差异面板保留或同步。
                   </p>
                 </details>
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-primary"
+                <Button
+                  variant="primary"
                   disabled={!writable || stale || !fields.length}
                   onClick={adopt}
                 >
                   采用勾选字段
-                </button>
+                </Button>
               </section>
             )}
           </>

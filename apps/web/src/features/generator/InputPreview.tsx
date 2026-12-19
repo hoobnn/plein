@@ -5,6 +5,7 @@ import type { InputIssue, PreparedInput } from '@plein/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../../api/client'
 import { fieldsOf, type NodeInfo } from '../../canvas/nodes'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { useCanvas } from '../../stores/canvas'
 import { previewInputKey } from './previewKey'
@@ -291,13 +292,9 @@ export function InputPreview({
       <p className="min-w-0 flex-1">
         本机改动还没有同步到服务端，正在等同步完成；下面是上次读取的输入，暂不能生成。
       </p>
-      <button
-        type="button"
-        className="ui-btn ui-btn-xs ui-btn-secondary flex-none"
-        onClick={onRetry}
-      >
+      <Button variant="secondary" size="xs" className="flex-none" onClick={onRetry}>
         重新读取
-      </button>
+      </Button>
     </div>
   ) : error ? (
     <div role="alert" className="flex items-start gap-2 text-xs text-warning">
@@ -305,13 +302,9 @@ export function InputPreview({
         读取实际输入失败：{error}。
         {data ? '下面是上次读取的输入，尚未确认当前状态。' : '尚未取得实际输入。'}
       </p>
-      <button
-        type="button"
-        className="ui-btn ui-btn-xs ui-btn-secondary flex-none"
-        onClick={onRetry}
-      >
+      <Button variant="secondary" size="xs" className="flex-none" onClick={onRetry}>
         重新读取实际输入
-      </button>
+      </Button>
     </div>
   ) : loading ? (
     <p role="status" className="text-xs text-ink-subtle">
@@ -355,11 +348,12 @@ export function InputPreview({
       aria-busy={loading}
     >
       {status}
-      <button
-        type="button"
+      <Button
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="plein-input-preview-toggle ui-btn ui-btn-quiet ui-btn-sm w-full"
+        variant="quiet"
+        size="sm"
+        className="plein-input-preview-toggle w-full"
       >
         <span className="flex-none">实际输入</span>
         <span className="truncate text-ink-subtle">{previewSummary(data)}</span>
@@ -372,7 +366,7 @@ export function InputPreview({
         <span className={`ml-auto flex-none transition-transform ${open ? 'rotate-180' : ''}`}>
           <Icon name="chevronDown" size={14} />
         </span>
-      </button>
+      </Button>
       {open && (
         <div className="plein-input-preview-details ui-scrollbar text-xs">
           {!loading && !error && data.blocked.length > 0 && (
@@ -387,12 +381,13 @@ export function InputPreview({
           )}
           <div className="flex min-w-0 flex-col gap-3">
             {data.prompt && (
-              <section className="flex flex-col gap-1.5">
+              <section className="flex flex-col gap-tight">
                 <h4 className="ui-section-title flex items-center gap-2">
                   最终提示词
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn-xs ui-btn-quiet ml-auto"
+                  <Button
+                    variant="quiet"
+                    size="xs"
+                    className="ml-auto"
                     aria-label="复制最终提示词"
                     onClick={() => {
                       void navigator.clipboard
@@ -403,28 +398,28 @@ export function InputPreview({
                   >
                     <Icon name="copy" size={12} />
                     复制
-                  </button>
+                  </Button>
                 </h4>
                 <p
                   data-testid="final-prompt"
-                  className="ui-scrollbar max-h-40 overflow-y-auto rounded-md bg-surface-2 px-2.5 py-2 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]"
+                  className="ui-scrollbar max-h-40 overflow-y-auto rounded-md bg-surface-2 px-related py-2 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]"
                 >
                   {data.prompt}
                 </p>
               </section>
             )}
             {(params.length > 0 || nested.length > 0 || data.voice) && (
-              <section className="flex flex-wrap items-center gap-1.5">
+              <section className="flex flex-wrap items-center gap-tight">
                 <h4 className="ui-section-title mr-1">有效参数</h4>
                 {data.voice && (
-                  <span className="ui-chip h-auto max-w-full min-h-(--h-xs) py-0.5">
+                  <span className="ui-chip h-auto max-w-full min-h-(--h-xs) py-tight">
                     <span className="ui-scrollbar min-w-0 max-h-24 overflow-y-auto whitespace-pre-wrap break-all">
                       音色 {data.voice.voiceId}
                     </span>
                   </span>
                 )}
                 {params.map(([k, v]) => (
-                  <span key={k} className="ui-chip h-auto max-w-full min-h-(--h-xs) py-0.5">
+                  <span key={k} className="ui-chip h-auto max-w-full min-h-(--h-xs) py-tight">
                     <span className="ui-scrollbar min-w-0 max-h-24 overflow-y-auto whitespace-pre-wrap break-all">
                       {fields.get(k)?.title ?? k}{' '}
                       {fields.get(k)?.labels?.[String(v)] ??
@@ -441,13 +436,13 @@ export function InputPreview({
                 {nested.map(({ key, rows }) => (
                   <details
                     key={key}
-                    className="w-full rounded-md bg-surface-2 px-2.5 py-1.5 text-ink-subtle"
+                    className="w-full rounded-md bg-surface-2 px-related py-tight text-ink-subtle"
                   >
                     <summary className="cursor-pointer text-ink">
                       {fields.get(key)?.title ?? key}
                       <span className="ml-1">（{rows.length} 项）</span>
                     </summary>
-                    <dl className="mt-1 flex flex-col gap-0.5">
+                    <dl className="mt-1 flex flex-col gap-tight">
                       {rows.map(([label, value]) => (
                         <div key={label} className="flex min-w-0 gap-2">
                           <dt className="flex-none text-ink-subtle">{label}</dt>

@@ -1,4 +1,5 @@
 import type { ShotScene } from './prepModel'
+import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 
 export function StoryboardPrepFilter({
@@ -41,9 +42,9 @@ export function StoryboardPrepFilter({
         />
       </div>
       {onScenePrep && (
-        <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={onScenePrep}>
+        <Button variant="secondary" size="sm" onClick={onScenePrep}>
           场景准备
-        </button>
+        </Button>
       )}
       <label className="flex items-center gap-2">
         <input

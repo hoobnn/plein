@@ -3,6 +3,7 @@ import type { Engine } from '@plein/canvas-core'
 import type { CanvasElement } from '@plein/doc'
 import { useCanvas } from '../../stores/canvas'
 import { useFollow } from '../../canvas/hooks'
+import { Button } from '../../ui/Button'
 import { AnimatePresence } from '../../ui/motion'
 
 export type AiAnalysisTarget =
@@ -44,13 +45,12 @@ export function AiAnalysisEntry({ engine, el }: { engine: Engine; el: CanvasElem
   return (
     style && (
       <div ref={ref} style={style} className="ui-bar fixed z-30">
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           onClick={() => useCanvas.getState().openAiAnalysis({ kind: 'node', nodeId: el.id })}
         >
           查看 AI 分析与预检
-        </button>
+        </Button>
       </div>
     )
   )

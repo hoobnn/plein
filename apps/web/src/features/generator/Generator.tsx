@@ -24,6 +24,7 @@ import { cancelRequestKey, useCancelRequests } from '../runs/cancelRequests'
 import { runRequestKey, useRunRequests } from '../runs/runRequests'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
 import { withShortcut } from '../../ui/keys'
 import { mediaOf } from '../../canvas/grid'
 import { ResultActions } from '../../shell/ResultBar'
@@ -53,13 +54,13 @@ import { saveElementName } from '../../canvas/rename'
 import { Icon } from '../../ui/icons'
 
 /** 生成节点需要提示词和输入预览；只有入口的节点使用紧凑面板。 */
-const EDITOR_W = 960
-const EDITOR_H = 440
+const EDITOR_W = 840
+const EDITOR_H = 360
 const ASSET_EDITOR_W = 720
 const INLINE_EDITOR_W = 640
 /** 面板离左右浮层、顶栏的间距（--chrome-inset）与顶栏占用高度（--chrome-top） */
 const PANEL_INSET = 12
-const PANEL_TOP = 64
+const PANEL_TOP = 60
 /** 需要平移相机时的等待时间：略长于双击间隔，让双击先完成 */
 const PAN_DELAY_MS = 320
 
@@ -74,9 +75,9 @@ if (typeof window !== 'undefined') {
   window.addEventListener('blur', () => heldPointers.clear())
 }
 /** 默认面板高度随窗口增长的上限：再大的窗口也留出上半屏看画布。 */
-const EDITOR_MAX_H = 720
-/** 默认面板高度随窗口增长的比例：小窗口也至少留出 1/4 给画布。 */
-const EDITOR_WINDOW_RATIO = 0.75
+const EDITOR_MAX_H = 512
+/** 正常窗口为作品保留超过半屏的空间，长提示词可单独展开。 */
+const EDITOR_WINDOW_RATIO = 0.44
 
 export function Generator() {
   const engine = useCanvas((s) => s.engine)
@@ -153,7 +154,7 @@ function NodeBelow({
     const desired = size.grow
       ? Math.max(
           size.height,
-          Math.min(Math.round(window.innerHeight * EDITOR_WINDOW_RATIO), EDITOR_MAX_H),
+          Math.min(Math.round((window.innerHeight * EDITOR_WINDOW_RATIO) / 4) * 4, EDITOR_MAX_H),
         )
       : size.height
     return placeGeneratorPanel({
@@ -246,15 +247,17 @@ function NodeBelow({
       data-pending={armed ? undefined : ''}
       style={armed ? style : { ...style, opacity: 0 }}
     >
-      <button
-        type="button"
-        className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn absolute top-2 right-3 z-10"
+      <Button
+        variant="quiet"
+        size="sm"
+        iconOnly
+        className="absolute top-2 right-3 z-10"
         aria-label="关闭节点编辑器"
         title={`关闭${title}编辑器`}
         onClick={() => engine.selection.set([])}
       >
         <Icon name="x" size={14} />
-      </button>
+      </Button>
       {children}
     </aside>
   )
@@ -480,9 +483,10 @@ export function GeneratorPanel({
           iconOnly
         />
       )}
-      <button
-        type="button"
-        className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+      <Button
+        variant="quiet"
+        size="sm"
+        iconOnly
         aria-label="全屏查看"
         title="全屏查看"
         onClick={() =>
@@ -495,7 +499,7 @@ export function GeneratorPanel({
         }
       >
         <Icon name="expand" size={14} />
-      </button>
+      </Button>
     </>
   ) : null
 
@@ -664,17 +668,18 @@ export function GeneratorPanel({
         )}
         {pure && Object.keys(rest).length > 0 && (
           <div className="px-4 pb-3">
-            <button
-              type="button"
+            <Button
               onClick={() => setMore(!more)}
-              className="ui-btn ui-btn-quiet ui-btn-sm -ml-2.5"
+              variant="quiet"
+              size="sm"
+              className="-ml-related"
               aria-expanded={more}
             >
               {more ? '收起设置' : '更多设置'}
               <span className={`transition-transform ${more ? 'rotate-180' : ''}`}>
                 <Icon name="chevronDown" size={14} />
               </span>
-            </button>
+            </Button>
             {more && (
               <div className="pt-2">
                 <SchemaForm
@@ -794,21 +799,22 @@ export function GeneratorPanel({
                     catalog={catalog}
                   />
                 )}
-                <button
-                  type="button"
+                <Button
                   onClick={requestRun}
                   disabled={runDisabled}
                   aria-busy={canceling || awaitingAcceptance}
                   title={blockReason ?? (running ? runLabel : withShortcut(runLabel, 'mod+enter'))}
                   aria-label={runLabel}
-                  className={`ui-btn ui-icon-btn size-8 shrink-0 rounded-lg ${running ? 'ui-btn-secondary' : 'ui-btn-primary'}`}
+                  variant={running ? 'secondary' : 'primary'}
+                  iconOnly
+                  className="size-8 shrink-0 rounded-lg"
                 >
                   {canceling || awaitingAcceptance ? (
                     <span className="ui-spinner size-3" />
                   ) : (
                     <Icon name={running ? 'stop' : 'arrowUp'} size={running ? 14 : 16} />
                   )}
-                </button>
+                </Button>
               </div>
             </div>
           </div>

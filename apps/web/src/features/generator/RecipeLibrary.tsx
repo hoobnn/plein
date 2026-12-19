@@ -6,6 +6,8 @@ import { focusGenerator } from '../../canvas/presets'
 import type { NodeInfo } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Icon } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { AnimatePresence } from '../../ui/motion'
@@ -105,9 +107,9 @@ export function RecipeLibrary({
   return (
     <>
       <div>
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet ui-btn-sm"
+        <Button
+          variant="quiet"
+          size="sm"
           onClick={() => {
             const current = engine.doc.get(el.id)
             if (!current || engine.doc.readOnly) return
@@ -130,7 +132,7 @@ export function RecipeLibrary({
         >
           <Icon name="presets" size={14} />
           创作配方
-        </button>
+        </Button>
       </div>
       <AnimatePresence>
         {opened && (
@@ -140,12 +142,12 @@ export function RecipeLibrary({
               <p className="ui-help flex-none">
                 先选做法，再编辑草稿。保留当前模型，不会自动生成。
               </p>
-              <input
+              <Input
                 aria-label="搜索创作配方"
                 placeholder="搜索用途、名称或来源"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                className="ui-input flex-none"
+                className="flex-none"
               />
               {error && (
                 <p role="alert" className="text-sm text-danger">
@@ -168,7 +170,7 @@ export function RecipeLibrary({
                       {guide && (
                         <div className="rounded-lg bg-surface-2 p-3">
                           <div
-                            className={`grid ${guide.cells.length === 4 ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5`}
+                            className={`grid ${guide.cells.length === 4 ? 'grid-cols-2' : 'grid-cols-3'} gap-tight`}
                             aria-label={`${preset.title}结构示意`}
                           >
                             {guide.cells.map((cell) => (
@@ -212,14 +214,14 @@ export function RecipeLibrary({
                           </pre>
                         )}
                       </details>
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-secondary mt-auto self-start"
+                      <Button
+                        variant="secondary"
+                        className="mt-auto self-start"
                         disabled={busy}
                         onClick={() => void adopt(preset)}
                       >
                         套用「{preset.title}」到草稿
-                      </button>
+                      </Button>
                     </article>
                   )
                 })}

@@ -25,6 +25,7 @@ import { useDocVersion, useSelectionVersion } from '../../canvas/hooks'
 import { existingTargets, useAgentTargets } from './targets'
 import { useCanvas } from '../../stores/canvas'
 import { useSession } from '../../stores/session'
+import { Button } from '../../ui/Button'
 import { shortTime } from '../../ui/format'
 import { Icon } from '../../ui/icons'
 import { Mascot } from '../../ui/Mascot'
@@ -426,26 +427,20 @@ function AgentPanel({
         <div className="ml-auto flex items-center">
           {canvasId && <SessionMenu />}
           {canvasId && (
-            <button
-              type="button"
+            <Button
               aria-label="新对话"
               title="新对话"
-              className="ui-btn ui-btn-quiet ui-icon-btn"
+              variant="quiet"
+              iconOnly
               disabled={!session && !historyError && !selectionError}
               onClick={() => useAgent.getState().reset()}
             >
               <Icon name="plus" />
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            aria-label="关闭"
-            title="关闭（Esc）"
-            className="ui-btn ui-btn-quiet ui-icon-btn"
-            onClick={onClose}
-          >
+          <Button aria-label="关闭" title="关闭（Esc）" variant="quiet" iconOnly onClick={onClose}>
             <Icon name="x" />
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -463,13 +458,14 @@ function AgentPanel({
           <pre className="mt-2 rounded-md bg-surface-2 px-3 py-2 text-left text-xs text-ink">
             {'npm i -g @anthropic-ai/claude-code\nnpm i -g @openai/codex'}
           </pre>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-sm mt-3"
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-3"
             onClick={() => void loadStatus(true)}
           >
             重新检测
-          </button>
+          </Button>
         </Notice>
       ) : !canvasId ? (
         <Notice>打开一块画布，我就能帮你搭工作流、生成素材，或者修改不满意的片段。</Notice>
@@ -491,9 +487,9 @@ function AgentPanel({
                   : `读取历史对话失败：${historyError}`}
               </p>
               <div className="flex gap-2">
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-secondary ui-btn-sm"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={(e) => {
                     const input = e.currentTarget.closest('aside')?.querySelector('textarea')
                     if (selectionError) void useAgent.getState().select(selectionError.id)
@@ -502,11 +498,11 @@ function AgentPanel({
                   }}
                 >
                   重新读取
-                </button>
+                </Button>
                 {selectionError && session && (
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn-quiet ui-btn-sm"
+                  <Button
+                    variant="quiet"
+                    size="sm"
                     onClick={(e) => {
                       const input = e.currentTarget.closest('aside')?.querySelector('textarea')
                       useAgent.getState().cancelSelection()
@@ -514,11 +510,11 @@ function AgentPanel({
                     }}
                   >
                     返回原对话
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-quiet ui-btn-sm"
+                <Button
+                  variant="quiet"
+                  size="sm"
                   onClick={(e) => {
                     const input = e.currentTarget.closest('aside')?.querySelector('textarea')
                     useAgent.getState().reset()
@@ -526,7 +522,7 @@ function AgentPanel({
                   }}
                 >
                   开始新对话
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
@@ -546,12 +542,13 @@ function AgentPanel({
               <span className="min-w-0 flex-1">
                 {reconnecting ? '正在重新连接对话…' : connectionError}
               </span>
-              <button
-                type="button"
+              <Button
                 aria-label="重新连接"
                 aria-busy={reconnecting}
                 disabled={reconnecting || !!selecting}
-                className="ui-btn ui-btn-secondary ui-btn-xs flex-none"
+                variant="secondary"
+                size="xs"
+                className="flex-none"
                 onClick={(e) => {
                   const input = e.currentTarget.closest('aside')?.querySelector('textarea')
                   useAgent.getState().reconnect()
@@ -559,7 +556,7 @@ function AgentPanel({
                 }}
               >
                 {reconnecting ? '连接中…' : '重新连接'}
-              </button>
+              </Button>
             </div>
           )}
           {error && (
@@ -601,17 +598,17 @@ function SessionMenu() {
   }, [anchor, sessions.length])
   return (
     <>
-      <button
-        type="button"
+      <Button
         aria-label="历史对话"
         title="历史对话"
         aria-expanded={!!anchor}
-        className="ui-btn ui-btn-quiet ui-icon-btn"
+        variant="quiet"
+        iconOnly
         disabled={sessions.length === 0}
         onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
       >
         <Icon name="history" />
-      </button>
+      </Button>
       <AnimatePresence>
         {anchor && (
           <Popover
@@ -631,7 +628,7 @@ function SessionMenu() {
                     type="button"
                     disabled={!!removing[s.id]}
                     aria-pressed={s.id === session?.id}
-                    className="min-w-0 flex-1 px-2.5 py-2 text-left"
+                    className="min-w-0 flex-1 px-related py-2 text-left"
                     onClick={() => {
                       setAnchor(null)
                       void select(s.id)
@@ -648,17 +645,19 @@ function SessionMenu() {
                       {s.status === 'running' && ' · 进行中'}
                     </span>
                   </button>
-                  <button
-                    type="button"
+                  <Button
                     aria-label={`删除对话：${s.title}`}
                     disabled={!!removing[s.id]}
                     aria-busy={!!removing[s.id]}
                     title="删除对话"
-                    className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn mr-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    variant="quiet"
+                    size="sm"
+                    iconOnly
+                    className="mr-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                     onClick={() => void remove(s.id)}
                   >
                     <Icon name="trash" size={14} />
-                  </button>
+                  </Button>
                 </div>
               ))}
             </div>
@@ -700,7 +699,7 @@ export function Transcript({
       // 面板铺满高度，开场白和建议贴着输入框，不悬在中间
       <div className="flex flex-1 flex-col justify-end gap-3 p-4">
         <p className="px-1 text-sm text-ink-muted">{intro}</p>
-        <div className="flex w-full flex-col gap-1.5">
+        <div className="flex w-full flex-col gap-tight">
           <SuggestionList />
         </div>
       </div>
@@ -755,16 +754,17 @@ function TurnStatusCard({ turn }: { turn: AgentTurnSummary }) {
           : '继续前会核对画布和已有任务。'}
       </p>
       <p className="mt-1">对话结束不代表生成任务失败，已提交的任务不会自动重发。</p>
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary ui-btn-sm mt-2"
+      <Button
+        variant="secondary"
+        size="sm"
+        className="mt-2"
         onClick={() => {
           useCanvas.getState().toggleTasks(true)
           useAgent.getState().toggle(false)
         }}
       >
         查看任务
-      </button>
+      </Button>
     </div>
   )
 }
@@ -840,7 +840,7 @@ function PlanRow({ item }: { item: Extract<AgentItem, { type: 'plan' }> }) {
 
   return (
     <div
-      className={`plein-agent-approval plein-agent-plan flex flex-col gap-2 rounded-lg px-3 py-2.5 text-xs ring-1 ring-inset ${pending ? 'bg-accent-soft/50 text-ink ring-accent/40' : 'text-ink ring-line'}`}
+      className={`plein-agent-approval plein-agent-plan flex flex-col gap-2 rounded-lg px-3 py-related text-xs ring-1 ring-inset ${pending ? 'bg-accent-soft/50 text-ink ring-accent/40' : 'text-ink ring-line'}`}
       data-status={item.status}
       aria-busy={busy}
     >
@@ -856,7 +856,7 @@ function PlanRow({ item }: { item: Extract<AgentItem, { type: 'plan' }> }) {
           </span>
         )}
       </div>
-      <ol className="flex flex-col gap-1.5">
+      <ol className="flex flex-col gap-tight">
         {item.steps.map((step, i) => (
           <li
             // oxlint-disable-next-line react/no-array-index-key -- 步骤按序号定位，不会重排
@@ -865,7 +865,7 @@ function PlanRow({ item }: { item: Extract<AgentItem, { type: 'plan' }> }) {
             data-status={step.status}
             style={{ '--i': i } as React.CSSProperties}
           >
-            <span className="plein-plan-mark mt-px flex size-4 flex-none items-center justify-center rounded-full">
+            <span className="plein-plan-mark mt-0 flex size-4 flex-none items-center justify-center rounded-full">
               {step.status === 'doing' ? (
                 <span className="ui-spinner size-3" />
               ) : step.status === 'done' ? (
@@ -881,23 +881,13 @@ function PlanRow({ item }: { item: Extract<AgentItem, { type: 'plan' }> }) {
         ))}
       </ol>
       {pending && (
-        <div className="flex justify-end gap-1.5">
-          <button
-            type="button"
-            className="ui-btn ui-btn-xs ui-btn-quiet"
-            disabled={busy}
-            onClick={() => void decide(false)}
-          >
+        <div className="flex justify-end gap-tight">
+          <Button variant="quiet" size="xs" disabled={busy} onClick={() => void decide(false)}>
             不用了
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-xs ui-btn-primary"
-            disabled={busy}
-            onClick={() => void decide(true)}
-          >
+          </Button>
+          <Button variant="primary" size="xs" disabled={busy} onClick={() => void decide(true)}>
             同意并执行
-          </button>
+          </Button>
         </div>
       )}
     </div>
@@ -938,18 +928,19 @@ function ApprovalRow({ item }: { item: Extract<AgentItem, { type: 'approval' }> 
           {item.reason}
         </span>
         {ids.length > 0 && engine && (
-          <button
-            type="button"
+          <Button
             aria-label="在画布上查看"
             title="在画布上查看"
-            className="ui-btn ui-btn-xs ui-btn-quiet ui-icon-btn"
+            variant="quiet"
+            size="xs"
+            iconOnly
             onClick={() => {
               const live = existingTargets(engine.doc, ids)
               if (live.length) engine.flyTo(live)
             }}
           >
             <Icon name="locate" size={14} />
-          </button>
+          </Button>
         )}
       </div>
       {item.storyboardBatch && (
@@ -961,23 +952,13 @@ function ApprovalRow({ item }: { item: Extract<AgentItem, { type: 'approval' }> 
         </details>
       )}
       {pending && (
-        <div className="flex justify-end gap-1.5">
-          <button
-            type="button"
-            className="ui-btn ui-btn-xs ui-btn-quiet"
-            disabled={busy}
-            onClick={() => void decide(false)}
-          >
+        <div className="flex justify-end gap-tight">
+          <Button variant="quiet" size="xs" disabled={busy} onClick={() => void decide(false)}>
             跳过
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-xs ui-btn-primary"
-            disabled={busy}
-            onClick={() => void decide(true)}
-          >
+          </Button>
+          <Button variant="primary" size="xs" disabled={busy} onClick={() => void decide(true)}>
             允许
-          </button>
+          </Button>
         </div>
       )}
     </div>
@@ -1000,7 +981,7 @@ function ChangesRow({ item }: { item: Extract<AgentItem, { type: 'changes' }> })
 
   return (
     <div
-      className={`plein-agent-changes flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs ring-1 ring-line ring-inset ${item.undone ? 'text-ink-subtle' : 'text-ink-muted'}`}
+      className={`plein-agent-changes flex items-center gap-2 rounded-lg px-related py-tight text-xs ring-1 ring-line ring-inset ${item.undone ? 'text-ink-subtle' : 'text-ink-muted'}`}
       onPointerEnter={() => {
         const live = existingTargets(engine?.doc, shown)
         if (!item.undone && live.length) engine?.flash(live)
@@ -1013,11 +994,12 @@ function ChangesRow({ item }: { item: Extract<AgentItem, { type: 'changes' }> })
         {item.undone && item.runs > 0 && ' · 已提交的任务和费用记录保留'}
       </span>
       {!item.undone && shown.length > 0 && engine && (
-        <button
-          type="button"
+        <Button
           aria-label="在画布上查看改动"
           title="在画布上查看改动"
-          className="ui-btn ui-btn-xs ui-btn-quiet ui-icon-btn"
+          variant="quiet"
+          size="xs"
+          iconOnly
           onClick={() => {
             const live = existingTargets(engine.doc, shown)
             if (!live.length) return
@@ -1026,12 +1008,12 @@ function ChangesRow({ item }: { item: Extract<AgentItem, { type: 'changes' }> })
           }}
         >
           <Icon name="locate" size={14} />
-        </button>
+        </Button>
       )}
       {item.undoable && !item.undone && (
-        <button
-          type="button"
-          className="ui-btn ui-btn-xs ui-btn-secondary"
+        <Button
+          variant="secondary"
+          size="xs"
           disabled={busy || running || selecting}
           aria-busy={busy}
           aria-label="撤销这一轮"
@@ -1039,7 +1021,7 @@ function ChangesRow({ item }: { item: Extract<AgentItem, { type: 'changes' }> })
           onClick={() => void useAgent.getState().undoTurn(item.turn)}
         >
           {busy ? '正在撤销…' : '撤销这一轮'}
-        </button>
+        </Button>
       )}
     </div>
   )
@@ -1104,7 +1086,7 @@ function ToolRow({ item }: { item: Extract<AgentItem, { type: 'tool' }> }) {
         </span>
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-left hover:text-ink"
+          className="flex min-w-0 flex-1 items-center gap-tight text-left hover:text-ink"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
           disabled={!item.output}
@@ -1113,11 +1095,12 @@ function ToolRow({ item }: { item: Extract<AgentItem, { type: 'tool' }> }) {
           {detail && <span className="truncate text-ink-subtle">{detail}</span>}
         </button>
         {target && engine && (
-          <button
-            type="button"
+          <Button
             aria-label="在画布上定位"
             title="在画布上定位"
-            className="ui-btn ui-btn-xs ui-btn-quiet ui-icon-btn"
+            variant="quiet"
+            size="xs"
+            iconOnly
             onClick={() => {
               if (!engine.doc.get(target.id)) return
               engine.selection.set([target.id])
@@ -1125,11 +1108,11 @@ function ToolRow({ item }: { item: Extract<AgentItem, { type: 'tool' }> }) {
             }}
           >
             <Icon name="locate" size={14} />
-          </button>
+          </Button>
         )}
       </div>
       {open && item.output && (
-        <pre className="ui-scrollbar mt-1 ml-6 max-h-48 overflow-auto rounded-md bg-surface-2 px-2.5 py-2 text-2xs whitespace-pre-wrap text-ink-muted">
+        <pre className="ui-scrollbar mt-1 ml-6 max-h-48 overflow-auto rounded-md bg-surface-2 px-related py-2 text-2xs whitespace-pre-wrap text-ink-muted">
           {item.output}
         </pre>
       )}
@@ -1218,7 +1201,7 @@ function Composer({ canvasId, running }: { canvasId: string; running: boolean })
       />
       {skill && (
         <div className="mb-2 flex">
-          <span className="ui-chip max-w-full pr-0.5">
+          <span className="ui-chip max-w-full pr-tight">
             <Icon name="sparkle" size={12} />
             <span className="truncate">
               技能：{skill.title}
@@ -1237,7 +1220,7 @@ function Composer({ canvasId, running }: { canvasId: string; running: boolean })
       )}
       {selected > 0 && withSelection && selectedIds.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-1">
-          <span className="ui-chip pr-0.5">
+          <span className="ui-chip pr-tight">
             <Icon name="cursor" size={12} />
             带上选中的 {selectedIds.length} 个元素
             <button
@@ -1285,30 +1268,32 @@ function Composer({ canvasId, running }: { canvasId: string; running: boolean })
           }}
         />
         {running && (
-          <button
-            type="button"
+          <Button
             aria-label="停止"
             aria-busy={stopping}
             disabled={stopping || selecting}
             title="停止"
-            className="ui-btn ui-btn-lg ui-btn-secondary ui-icon-btn"
+            variant="secondary"
+            size="lg"
+            iconOnly
             onClick={() => void useAgent.getState().stop()}
           >
             <Icon name="stop" size={14} />
-          </button>
+          </Button>
         )}
         {(!running || !local) && (
-          <button
-            type="button"
+          <Button
             aria-label="发送"
             title={running ? '发送（排队，下一步交给小满）' : '发送（Enter）'}
-            className="ui-btn ui-btn-lg ui-btn-primary ui-icon-btn"
+            variant="primary"
+            size="lg"
+            iconOnly
             disabled={!text.trim() || sending || selecting || configuring || historyBlocked}
             aria-busy={sending}
             onClick={submit}
           >
             <Icon name="arrowUp" size={16} />
-          </button>
+          </Button>
         )}
       </div>
       {sending && (
@@ -1332,22 +1317,23 @@ function Composer({ canvasId, running }: { canvasId: string; running: boolean })
           selectionCount={selectedIds.length}
           disabled={running || sending || selecting || configuring || historyBlocked}
         />
-        <button
-          type="button"
+        <Button
           aria-pressed={plan}
           title="先列出计划，你同意后小满再动手"
-          className={`ui-btn ui-btn-xs ui-btn-quiet h-6 gap-1 px-1.5 text-2xs ${plan ? 'text-accent' : 'text-ink-subtle'}`}
+          size="xs"
+          variant="quiet"
+          className={`h-6 gap-1 px-related text-2xs ${plan ? 'text-accent' : 'text-ink-subtle'}`}
           onClick={() => useAgent.getState().setPlan(!plan)}
         >
           <Icon name="tasks" size={12} />
           先出计划
-        </button>
+        </Button>
         <Select
           aria-label="确认方式"
           value={approval}
           options={APPROVAL_OPTIONS}
           onChange={(v) => useAgent.getState().setApproval(v as AgentApprovalMode)}
-          className="h-6 border-transparent pl-1.5 text-2xs text-ink-subtle hover:bg-hover"
+          className="h-6 border-transparent pl-related text-2xs text-ink-subtle hover:bg-hover"
         />
         {local && (
           <Select
@@ -1355,7 +1341,7 @@ function Composer({ canvasId, running }: { canvasId: string; running: boolean })
             value={access}
             options={ACCESS_OPTIONS}
             onChange={(v) => useAgent.getState().setAccess(v as AgentAccess)}
-            className={`h-6 border-transparent pl-1.5 text-2xs hover:bg-hover ${access === 'full' ? 'text-warning' : 'text-ink-subtle'}`}
+            className={`h-6 border-transparent pl-related text-2xs hover:bg-hover ${access === 'full' ? 'text-warning' : 'text-ink-subtle'}`}
           />
         )}
       </div>

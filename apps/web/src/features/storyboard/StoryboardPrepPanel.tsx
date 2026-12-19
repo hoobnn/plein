@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import type { PrepIssue, StoryboardPrep } from './prepModel'
 
@@ -72,10 +73,10 @@ export function StoryboardPrepPanel({
           <ul className="space-y-1 px-2 pb-2">
             {issues.map((issue) => (
               <li key={issue.id}>
-                <button
-                  type="button"
+                <Button
                   aria-label={`定位准备项：${issue.label}`}
-                  className="ui-btn ui-btn-quiet h-auto min-h-8 w-full flex-col items-start gap-0.5 px-2 py-1.5 text-left"
+                  variant="quiet"
+                  className="h-auto min-h-8 w-full flex-col items-start gap-tight px-2 py-tight text-left"
                   onClick={() => onLocate(issue)}
                 >
                   <span className="flex flex-wrap items-center gap-2">
@@ -88,7 +89,7 @@ export function StoryboardPrepPanel({
                       {issue.detail}
                     </span>
                   )}
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

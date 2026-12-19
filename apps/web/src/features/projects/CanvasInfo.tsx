@@ -1,6 +1,7 @@
 import type { Canvas } from '@plein/protocol'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 import { AnimatePresence } from '../../ui/motion'
@@ -48,12 +49,12 @@ export function CanvasInfo({ query }: { query: UseQueryResult<Canvas> }) {
   const label = error ? (query.data ? '画布信息刷新失败' : '画布信息加载失败') : '画布信息正在加载'
   return (
     <>
-      <button
-        type="button"
+      <Button
         aria-label={label}
         aria-expanded={!!anchor}
         title={`${label}，点击查看`}
-        className={`ui-bar-btn gap-1.5 ${error ? 'text-danger' : ''}`}
+        variant="toolbar"
+        className={error ? 'text-danger' : ''}
         onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
       >
         {query.isFetching ? (
@@ -62,7 +63,7 @@ export function CanvasInfo({ query }: { query: UseQueryResult<Canvas> }) {
           <Icon name="warning" size={14} />
         )}
         <span>{error ? (query.data ? '信息未更新' : '信息未加载') : '读取信息…'}</span>
-      </button>
+      </Button>
       <AnimatePresence>
         {anchor && (
           <Popover
@@ -87,15 +88,16 @@ export function CanvasInfo({ query }: { query: UseQueryResult<Canvas> }) {
                   ? '继续使用已加载的信息，项目相关操作仍可使用。可重试读取最新信息。'
                   : '画布内容仍可编辑；项目筛选、默认素材归属和检查点在信息读取成功后恢复。'}
               </p>
-              <button
-                type="button"
+              <Button
                 aria-label="重新加载画布信息"
-                className="ui-btn ui-btn-secondary ui-btn-sm self-start"
+                variant="secondary"
+                size="sm"
+                className="self-start"
                 disabled={query.isFetching}
                 onClick={() => void reload()}
               >
                 {query.isFetching ? '正在读取…' : '重新加载'}
-              </button>
+              </Button>
             </div>
           </Popover>
         )}

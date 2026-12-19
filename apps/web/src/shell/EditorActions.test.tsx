@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { act, fireEvent, renderApp, resetStoreAfterEach, screen, waitFor } from '../testing/render'
 import { mockMatchMedia } from '../testing/browser'
+import { minWidth } from '../ui/layout'
 import { EditorActions } from './EditorActions'
 import { useTheme } from '../stores/theme'
 import { useCheckpoints } from '../features/checkpoints/store'
@@ -42,9 +43,9 @@ it('紧凑工具可打开设置、切换主题，恢复宽窗口后清理菜单�
   await user.click(screen.getByRole('menuitem', { name: '设置' }))
   expect(settings).toHaveBeenCalledTimes(1)
   await user.click(trigger)
-  act(() => media.set('(min-width: 1280px)', true))
+  act(() => media.set(minWidth('lg'), true))
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
-  act(() => media.set('(min-width: 1280px)', false))
+  act(() => media.set(minWidth('lg'), false))
   expect(screen.queryByRole('menu')).toBeNull()
   await user.click(trigger)
   trigger.focus()

@@ -9,6 +9,7 @@ import {
   defaultUpdatesSelection,
   libraryCardKey as key,
 } from './updatesRead'
+import { Button } from '../../ui/Button'
 
 const labels: Record<LibrarySyncField, string> = {
   name: '名称',
@@ -93,9 +94,8 @@ export function LibraryUpdatesPanel({ item }: { item: LibraryItem }) {
   }
   return (
     <section className="rounded-xl border border-line p-3" aria-label="跨画布资产更新">
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary"
+      <Button
+        variant="secondary"
         onClick={() => {
           if (!open) setRead(pendingUpdatesRead)
           setOpen((value) => !value)
@@ -103,7 +103,7 @@ export function LibraryUpdatesPanel({ item }: { item: LibraryItem }) {
         aria-expanded={open}
       >
         查看画布中的版本
-      </button>
+      </Button>
       {notice && (
         <p role="status" className="mt-2 text-xs text-ink-muted">
           {notice}
@@ -114,9 +114,8 @@ export function LibraryUpdatesPanel({ item }: { item: LibraryItem }) {
           <p className="text-xs text-ink-subtle">
             保存设定后，在这里选择要同步的画布与字段。固定的卡片保留当前设定和参考素材。
           </p>
-          <button
-            type="button"
-            className="ui-btn ui-btn-sm"
+          <Button
+            size="sm"
             disabled={busy || read.loading}
             onClick={() => {
               setNotice('')
@@ -124,7 +123,7 @@ export function LibraryUpdatesPanel({ item }: { item: LibraryItem }) {
             }}
           >
             刷新差异
-          </button>
+          </Button>
           {!ready && !error && (
             <p role="status" className="text-xs text-ink-subtle">
               正在读取差异…
@@ -178,24 +177,24 @@ export function LibraryUpdatesPanel({ item }: { item: LibraryItem }) {
                     </div>
                   </details>
                 ))}
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-sm ui-btn-quiet mt-2"
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  className="mt-2"
                   disabled={busy}
                   onClick={() => void apply(card.pinned ? 'unpin' : 'keep', card)}
                 >
                   {card.pinned ? '解除固定' : '固定当前版本'}
-                </button>
+                </Button>
               </div>
             ))}
-            <button
-              type="button"
-              className="ui-btn ui-btn-primary"
+            <Button
+              variant="primary"
               disabled={busy || !Object.values(selection).some((value) => value.length)}
               onClick={() => void apply('update')}
             >
               {busy ? '同步中…' : '同步选中的字段'}
-            </button>
+            </Button>
           </fieldset>
           {error && (
             <p ref={errorRef} role="alert" className="text-sm text-danger">

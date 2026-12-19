@@ -5,6 +5,7 @@ import * as Y from 'yjs'
 import { assetUrls } from '../../api/client'
 import { canvasTheme, useTheme } from '../../stores/theme'
 import { followPreviewCamera } from './previewCamera'
+import { Button } from '../../ui/Button'
 
 function decode(value: string) {
   const binary = atob(value)
@@ -131,14 +132,9 @@ export function CheckpointPreview({ state }: { state: string }) {
     >
       <div className="flex flex-none items-center justify-between border-b border-line bg-surface px-3 py-2 text-xs">
         <span>只读预览 · 拖动与缩放查看</span>
-        <button
-          type="button"
-          className="ui-btn ui-btn-xs ui-btn-secondary"
-          disabled={!ready}
-          onClick={() => fitRef.current?.()}
-        >
+        <Button variant="secondary" size="xs" disabled={!ready} onClick={() => fitRef.current?.()}>
           适应画布
-        </button>
+        </Button>
       </div>
       <div ref={host} className="relative min-h-0 flex-1 touch-none overflow-hidden">
         <div ref={overlay} className="pointer-events-none absolute top-0 left-0 origin-top-left" />

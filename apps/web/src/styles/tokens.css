@@ -194,6 +194,17 @@
   --default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* 同一字段 / 同一操作组 / 一组内容 / 相邻分组 / 独立分区。CSS 和 Tailwind 共用一把尺。 */
+@theme static {
+  --spacing-tight: var(--spacing);
+  --spacing-related: calc(var(--spacing) * 2);
+  --spacing-block: calc(var(--spacing) * 3);
+  --spacing-group: calc(var(--spacing) * 4);
+  --spacing-panel: calc(var(--spacing) * 5);
+  --spacing-section: calc(var(--spacing) * 6);
+  --spacing-page: calc(var(--spacing) * 8);
+}
+
 /* 高度：shadow-1 静止的卡片 · 2 浮动工具条和面板 · 3 菜单和弹层 · 4 对话框（数值随主题切换） */
 @utility shadow-1 {
   box-shadow: var(--shadow-1);
@@ -238,13 +249,13 @@
   width: var(--panel-w-lg);
   max-width: calc(100% - 2 * var(--chrome-inset));
 }
-/* 创作引导浮在右上：顶栏之下，底部留 86 给底部工具条 */
+/* 创作引导浮在顶栏下方，给两行底部工具条留出 88px。 */
 @utility max-h-guide {
-  max-height: calc(100% - var(--chrome-top) - 86px);
+  max-height: calc(100% - var(--chrome-top) - 88px);
 }
 
 :root {
-  /* 控件高度：xs 24 · sm 28 · md 32（默认）· lg 36（工具条按钮）· xl 40 */
+  /* 控件高度：xs 24 · sm 28 · md 32（默认）· lg 36（页面操作）· xl 40 */
   --h-xs: 24px;
   --h-sm: 28px;
   --h-md: 32px;
@@ -252,15 +263,22 @@
   --h-xl: 40px;
   /* 小控件：键帽、标签、徽标、移除按钮、加载圈 */
   --h-2xs: 20px;
-  /* Nova 开关：32 × 18.4，圆钮 16；圆钮尺寸直接用 size-4。 */
-  --switch-w: 32px;
-  --switch-h: 18.4px;
+  --switch-w: var(--h-md);
+  --switch-h: var(--h-2xs);
+  --switch-thumb: var(--spacing-group);
+  --disabled-opacity: 0.46;
+  --danger-fill: #c52732;
+  --on-danger: #ffffff;
   /* 表单字段内部：标签、控件、说明之间的间距。字段之间用 12（紧凑表单）/ 16（普通表单） */
-  --field-gap: 6px;
+  --field-gap: var(--spacing-tight);
+  --control-gap: var(--spacing-tight);
+  --control-px: var(--spacing-block);
+  --control-px-sm: var(--spacing-related);
+  --control-focus: 0 0 0 3px var(--accent-soft);
   /* 面板内边距：紧凑侧栏 12 · 普通面板 16 · 大型工作对话框 20。项目打包框的 20–24 由 .ui-dialog-pad 写 */
-  --panel-pad-sm: 12px;
-  --panel-pad: 16px;
-  --panel-pad-lg: 20px;
+  --panel-pad-sm: var(--spacing-block);
+  --panel-pad: var(--spacing-group);
+  --panel-pad-lg: var(--spacing-panel);
   /*
    * 右侧浮层面板宽度三档：sm 提醒条 · md 任务、创作引导 · lg 助手。
    * 编辑器相机内缩、首页留白都读这三个值（JS 侧在 ui/layout.ts，数值由测试保证一致）。
@@ -283,10 +301,10 @@
   --dialog-w-lg: 1120px;
   --dialog-w-xl: 1440px;
   --dialog-h: min(850px, 100%);
-  /* 布局：浮动外框离视口边 12，顶栏 44，之下的浮层从 64 开始 */
-  --chrome-inset: 12px;
-  --chrome-h: 44px;
-  --chrome-top: 64px;
+  /* 布局：浮动外框离视口边 12，顶栏 40，与下面的浮层留出 8 */
+  --chrome-inset: var(--spacing-block);
+  --chrome-h: var(--h-xl);
+  --chrome-top: calc(var(--chrome-inset) + var(--chrome-h) + var(--spacing-related));
   /*
    * 动效时长：fast 悬停和颜色 · base 菜单和弹层弹出 · slow 对话框和面板 · move 侧栏、封面这类大块位移
    * exit 是所有浮层的退场：比进场快，配 --ease-exit 加速离开。

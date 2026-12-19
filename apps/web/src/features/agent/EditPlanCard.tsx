@@ -12,6 +12,7 @@ import {
   stepsFor,
 } from '@plein/protocol'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { useAgent } from './store'
 import { existingTargets, useAgentTargets } from './targets'
@@ -179,7 +180,7 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
       ref={root}
       role="group"
       aria-label={`修改方案：${plan.summary}`}
-      className={`plein-agent-approval plein-edit-plan flex flex-col gap-2 rounded-lg px-3 py-2.5 text-xs ring-1 ring-inset ${pending ? 'bg-accent-soft/50 text-ink ring-accent/40' : 'text-ink ring-line'}`}
+      className={`plein-agent-approval plein-edit-plan flex flex-col gap-2 rounded-lg px-3 py-related text-xs ring-1 ring-inset ${pending ? 'bg-accent-soft/50 text-ink ring-accent/40' : 'text-ink ring-line'}`}
       data-status={plan.status}
       data-revising={revising || undefined}
       aria-busy={locked || undefined}
@@ -203,18 +204,19 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
           {revising ? '重新检查方案…' : `${status}：${plan.summary}`}
         </span>
         {ids.length > 0 && engine && (
-          <button
-            type="button"
+          <Button
             aria-label="在画布上查看"
             title="在画布上查看"
-            className="ui-btn ui-btn-xs ui-btn-quiet ui-icon-btn"
+            variant="quiet"
+            size="xs"
+            iconOnly
             onClick={() => {
               const live = existingTargets(engine.doc, ids)
               if (live.length) engine.flyTo(live)
             }}
           >
             <Icon name="locate" size={14} />
-          </button>
+          </Button>
         )}
       </div>
       <ul className="plein-edit-plan-body flex flex-col gap-2">
@@ -245,18 +247,19 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
               {t.changes.map((c) => {
                 const open = editing?.nodeId === t.nodeId && editing.key === c.key
                 return (
-                  <div key={c.key} className="plein-edit-change flex flex-col gap-0.5 leading-4">
+                  <div key={c.key} className="plein-edit-change flex flex-col gap-tight leading-4">
                     <span className="flex min-h-5 items-center gap-1 text-ink-subtle">
                       <span className="min-w-0 flex-1 truncate">{c.label}</span>
                       {pending && included && !open && (
-                        <span className="plein-edit-tools flex gap-0.5">
+                        <span className="plein-edit-tools flex gap-tight">
                           {editable(c) && (
-                            <button
-                              type="button"
+                            <Button
                               aria-label={`改${c.label}`}
                               data-edit-field={`${t.nodeId}/${c.key}`}
                               title="改成别的写法"
-                              className="ui-btn ui-btn-xs ui-btn-quiet ui-icon-btn"
+                              variant="quiet"
+                              size="xs"
+                              iconOnly
                               disabled={locked}
                               onClick={() => {
                                 setError(null)
@@ -268,20 +271,21 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
                               }}
                             >
                               <Icon name="pencil" size={12} />
-                            </button>
+                            </Button>
                           )}
-                          <button
-                            type="button"
+                          <Button
                             aria-label={`不改${c.label}`}
                             title={changeCount > 1 ? '不改这一项' : '方案里只剩这一项'}
-                            className="ui-btn ui-btn-xs ui-btn-quiet ui-icon-btn"
+                            variant="quiet"
+                            size="xs"
+                            iconOnly
                             disabled={locked || changeCount <= 1}
                             onClick={() =>
                               void revise({ nodeId: t.nodeId, key: c.key, drop: true })
                             }
                           >
                             <Icon name="x" size={12} />
-                          </button>
+                          </Button>
                         </span>
                       )}
                     </span>
@@ -290,7 +294,7 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
                     </span>
                     {open ? (
                       <form
-                        className="flex flex-col gap-1.5"
+                        className="flex flex-col gap-tight"
                         onSubmit={(e) => {
                           e.preventDefault()
                           void revise({ nodeId: t.nodeId, key: c.key, value: editing.draft })
@@ -298,7 +302,7 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
                       >
                         <textarea
                           aria-label={`${c.label}改成`}
-                          className="ui-input h-24 py-1.5 text-xs leading-4"
+                          className="ui-input h-24 py-tight text-xs leading-4"
                           value={editing.draft}
                           maxLength={20_000}
                           // oxlint-disable-next-line jsx-a11y/no-autofocus -- 点了编辑才出现，直接接着写
@@ -329,23 +333,24 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
                             }
                           }}
                         />
-                        <span className="flex justify-end gap-1.5">
-                          <button
-                            type="button"
-                            className="ui-btn ui-btn-xs ui-btn-quiet"
+                        <span className="flex justify-end gap-tight">
+                          <Button
+                            variant="quiet"
+                            size="xs"
                             disabled={revising}
                             onClick={() => closeEditing()}
                           >
                             取消
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="submit"
-                            className="ui-btn ui-btn-xs ui-btn-secondary"
+                            variant="secondary"
+                            size="xs"
                             disabled={revising || editing.draft === c.after}
                             title="按新写法重新检查参考、要重做的节点和费用（⌘↵）"
                           >
                             重新检查
-                          </button>
+                          </Button>
                         </span>
                       </form>
                     ) : (
@@ -381,7 +386,7 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
       {pending && plan.steps.length > 0 && (
         <div className="flex flex-col gap-1">
           <span className="text-ink-subtle">批准后会运行</span>
-          <ul className="flex flex-col gap-0.5">
+          <ul className="flex flex-col gap-tight">
             {plan.steps.map((s) => {
               const reached = s.targets.some((t) => chosen.has(t))
               return (
@@ -442,7 +447,7 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
       </dl>
       {pending && (
         <>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md bg-surface-2 px-2 py-1.5 text-ink-muted">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md bg-surface-2 px-2 py-tight text-ink-muted">
             {(['text', 'images', 'full'] as const).map((scope) => (
               <div key={scope} className="contents">
                 <dt className="text-ink-subtle">{SCOPE_LABELS[scope]}</dt>
@@ -450,42 +455,37 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
               </div>
             ))}
           </dl>
-          <div className="flex flex-wrap justify-end gap-1.5">
-            <button
-              type="button"
-              className="ui-btn ui-btn-xs ui-btn-quiet"
-              disabled={locked}
-              onClick={() => void decide(false)}
-            >
+          <div className="flex flex-wrap justify-end gap-tight">
+            <Button variant="quiet" size="xs" disabled={locked} onClick={() => void decide(false)}>
               不用了
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-xs ui-btn-secondary"
+            </Button>
+            <Button
+              variant="secondary"
+              size="xs"
               disabled={locked || editing !== null}
               title="只把文字改动写进画布，不调用平台"
               onClick={() => void decide(true, 'text')}
             >
               只改文字
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-xs ui-btn-secondary"
+            </Button>
+            <Button
+              variant="secondary"
+              size="xs"
               disabled={locked || editing !== null || imageSteps.length === 0}
               title={costText(est('images'))}
               onClick={() => void decide(true, 'images')}
             >
               只出候选图
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-xs ui-btn-primary"
+            </Button>
+            <Button
+              variant="primary"
+              size="xs"
               disabled={locked || editing !== null}
               title={costText(est('full'))}
               onClick={() => void decide(true, 'full')}
             >
               执行完整方案
-            </button>
+            </Button>
           </div>
         </>
       )}

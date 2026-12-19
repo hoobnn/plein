@@ -2,6 +2,7 @@ import type { DesktopBridge, DesktopDataDirectory } from '@plein/protocol'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Group } from './SettingsGroup'
+import { Button } from '../../ui/Button'
 
 export function DataDirectorySettings({ desktop }: { desktop: DesktopBridge }) {
   const location = useQuery({
@@ -34,44 +35,36 @@ export function DataDirectorySettings({ desktop }: { desktop: DesktopBridge }) {
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void run(desktop.openDataDir)}
-            className="ui-btn ui-btn-secondary"
-          >
+          <Button disabled={busy} onClick={() => void run(desktop.openDataDir)} variant="secondary">
             打开数据目录
-          </button>
+          </Button>
           {current &&
             !current.fixedReason &&
             (current.pending ? (
               <>
-                <button
-                  type="button"
+                <Button
                   disabled={busy}
                   onClick={() => void run(desktop.restartForDataMigration)}
-                  className="ui-btn ui-btn-primary"
+                  variant="primary"
                 >
                   重启并迁移
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
                   disabled={busy}
                   onClick={() => void run(desktop.cancelDataMigration)}
-                  className="ui-btn ui-btn-quiet"
+                  variant="quiet"
                 >
                   取消迁移
-                </button>
+                </Button>
               </>
             ) : (
-              <button
-                type="button"
+              <Button
                 disabled={busy}
                 onClick={() => void run(desktop.chooseDataDirectory)}
-                className="ui-btn ui-btn-secondary"
+                variant="secondary"
               >
                 更改数据目录…
-              </button>
+              </Button>
             ))}
         </div>
         {current?.fixedReason && <p className="ui-note">{current.fixedReason}</p>}

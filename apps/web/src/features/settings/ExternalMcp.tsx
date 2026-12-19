@@ -9,6 +9,8 @@ import {
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import { queryClient, queryKeys } from '../../api/query'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Icon } from '../../ui/icons'
 import { Segmented } from '../../ui/Segmented'
 
@@ -128,14 +130,14 @@ export function ExternalMcp() {
         <p role="alert" className="text-sm text-danger">
           读取连接状态失败：{loadError.message}
         </p>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary self-start"
+        <Button
+          variant="secondary"
+          className="self-start"
           disabled={isFetching}
           onClick={() => void refetch()}
         >
           {isFetching ? '正在重试…' : '重试'}
-        </button>
+        </Button>
       </div>
     ) : (
       <p role="status" className="text-sm text-ink-subtle">
@@ -154,14 +156,10 @@ export function ExternalMcp() {
             >
               {text}
             </pre>
-            <button
-              type="button"
-              className="ui-btn ui-btn-xs ui-btn-secondary absolute top-2 right-2"
-              onClick={copy}
-            >
+            <Button variant="secondary" size="xs" className="absolute top-2 right-2" onClick={copy}>
               <Icon name={copied ? 'check' : 'copy'} size={12} />
               {copied ? '已复制' : '复制'}
-            </button>
+            </Button>
           </div>
           <p className="ui-note text-ink-muted">
             令牌只显示这一次，拿着它就能操作你的画布，不要发给别人。Plein 的端口变了要重新配置。
@@ -185,8 +183,7 @@ export function ExternalMcp() {
       <div className="flex flex-col gap-2">
         <label className="flex items-center gap-2 text-sm">
           <span className="text-ink-muted">名称</span>
-          <input
-            className="ui-input"
+          <Input
             value={name}
             maxLength={40}
             aria-label="令牌名称"
@@ -198,7 +195,7 @@ export function ExternalMcp() {
           {EXTERNAL_MCP_SCOPES.map((scope) => (
             <label
               key={scope}
-              className="flex items-center gap-1.5 text-sm"
+              className="flex items-center gap-tight text-sm"
               title={SCOPE_LABELS[scope].hint}
             >
               <input
@@ -213,8 +210,8 @@ export function ExternalMcp() {
         {canRun && (
           <label className="flex items-center gap-2 text-sm">
             <span className="text-ink-muted">每天最多调用运行工具</span>
-            <input
-              className="ui-input w-20"
+            <Input
+              className="w-20"
               inputMode="numeric"
               placeholder="不限"
               value={dailyRunLimit}
@@ -237,32 +234,28 @@ export function ExternalMcp() {
                   : ''}
                 {t.lastUsedAt ? ` · 最近使用 ${new Date(t.lastUsedAt).toLocaleString()}` : ''}
               </span>
-              <button
-                type="button"
-                className="ui-btn ui-btn-xs ui-btn-quiet ml-auto"
+              <Button
+                variant="quiet"
+                size="xs"
+                className="ml-auto"
                 disabled={busy}
                 aria-label={`撤销令牌 ${t.name}`}
                 onClick={() => void revokeOne(t.id)}
               >
                 撤销
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
       )}
       <div className="flex gap-2">
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
-          disabled={busy || scopes.length === 0}
-          onClick={issue}
-        >
+        <Button variant="secondary" disabled={busy || scopes.length === 0} onClick={issue}>
           {status.enabled ? '新增令牌' : '生成连接令牌'}
-        </button>
+        </Button>
         {status.enabled && (
-          <button type="button" className="ui-btn ui-btn-quiet" disabled={busy} onClick={revoke}>
+          <Button variant="quiet" disabled={busy} onClick={revoke}>
             关闭全部
-          </button>
+          </Button>
         )}
       </div>
     </div>

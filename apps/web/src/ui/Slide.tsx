@@ -4,7 +4,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
  * 同级切换的滑动动画：
  * - SlidePill：放进一组按钮的容器里，选中底色从上一项滑到当前项（宽度不等、横排竖排都行）；
  * - SlideSwap：切换出来的内容按切换方向滑入。
- * 两者都尊重「减少动态效果」（见 controls.css 的 .ui-slide-*）。
+ * 两者都尊重「减少动态效果」（见 transitions.css 的 .ui-slide-*）。
  */
 
 /** 组里的选中项：分段、工具条用 aria-pressed，页签用 aria-selected，导航用 aria-current */

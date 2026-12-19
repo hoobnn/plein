@@ -22,7 +22,7 @@ export function InputDetails({ input }: { input: PreparedInput }) {
       </p>
       <p className="whitespace-pre-wrap break-words">{input.prompt ?? '提示词未记录'}</p>
       {sent.length > 0 && (
-        <ul aria-label="实际送入的参考素材" className="space-y-0.5 text-ink-subtle">
+        <ul aria-label="实际送入的参考素材" className="space-y-tight text-ink-subtle">
           {sent.map((ref) => (
             <li key={`${ref.index}:${ref.assetId}:${ref.role ?? ''}`} className="break-all">
               {ref.role ? ROLE_LABEL[ref.role] : ref.token} · {ref.name}
@@ -42,7 +42,7 @@ export function InputDetails({ input }: { input: PreparedInput }) {
       {unsent.length > 0 && (
         <details>
           <summary className="cursor-pointer">未送入 · {unsent.length}</summary>
-          <ul className="space-y-0.5">
+          <ul className="space-y-tight">
             {unsent.map((item) => (
               <li
                 key={`${item.reason}:${item.elementId ?? ''}:${item.assetId ?? ''}:${item.name}`}

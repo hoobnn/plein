@@ -15,6 +15,38 @@ import {
 
 // DOM 状态由相邻组件测试覆盖；此处只保留实际布局、命中、原生输入和编辑器集成。
 test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
+  test('编辑中收窄窗口，提示词、模型和参数仍能直接点到', async ({ page }) => {
+    await newProject(page)
+    await addNode(page, '生成图片')
+    const panel = page.getByTestId('generator')
+    const prompt = panel.getByRole('textbox', { name: '提示词', exact: true })
+    await prompt.fill('雨后街道')
+    for (const [width, height] of [
+      [1024, 680],
+      [780, 550],
+    ] as const) {
+      await page.setViewportSize({ width, height })
+      await expect(prompt).toHaveValue('雨后街道')
+      for (const control of [
+        prompt,
+        panel.getByRole('button', { name: '模型', exact: true }),
+        panel.getByRole('button', { name: '参数', exact: true }),
+      ]) {
+        // click 会先滚动到目标，直接命中测试才能发现被底栏遮挡或折出编辑区的控件。
+        await expect
+          .poll(() =>
+            control.evaluate((el) => {
+              const rect = el.getBoundingClientRect()
+              return el.contains(
+                document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+              )
+            }),
+          )
+          .toBe(true)
+      }
+    }
+  })
+
   test('缩放输入法先处理候选键，普通 Escape 再关浮层', async ({ page }) => {
     await newProject(page)
     await page.getByRole('button', { name: '缩放选项' }).click()

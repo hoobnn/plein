@@ -56,23 +56,23 @@
   }
 
   /*
-   * 工具条：外框 12 圆角、4 内边距；里面的按钮 8 圆角。
-   * 默认 44 高（36 的按钮），.ui-bar-sm 是 40 高（32 的按钮），用于贴着元素的上下文工具条。
+   * 工具条：外框 10 圆角、4 内边距；里面的按钮 8 圆角。
+   * 默认 40 高（32 的按钮），.ui-bar-sm 是 36 高（28 的按钮），用于贴着元素的上下文工具条。
    */
   .ui-bar {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 2px;
+    gap: var(--control-gap);
     min-height: var(--chrome-h);
-    padding: 4px;
+    padding: var(--spacing-tight);
     border-radius: var(--radius-lg);
     background: var(--float);
     box-shadow: var(--shadow-2);
     backdrop-filter: blur(var(--blur-float));
   }
   .ui-bar-sm {
-    min-height: var(--h-xl);
+    min-height: var(--h-lg);
   }
   /* 同样尺寸但不带底色：首页顶栏，和画布顶栏对齐 */
   .ui-bar-bare {
@@ -85,10 +85,10 @@
     flex: none;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    height: var(--h-lg);
-    min-width: var(--h-lg);
-    padding: 0 8px;
+    gap: var(--control-gap);
+    height: var(--h-md);
+    min-width: var(--h-md);
+    padding: 0 var(--spacing-related);
     border-radius: var(--radius-md);
     font-size: var(--text-sm);
     line-height: var(--text-sm--line-height);
@@ -100,36 +100,37 @@
       scale var(--dur-fast) var(--ease-spring);
   }
   .ui-bar-sm .ui-bar-btn {
-    height: var(--h-md);
-    min-width: var(--h-md);
-    padding: 0 10px;
+    height: var(--h-sm);
+    min-width: var(--h-sm);
+    padding: 0 var(--control-px-sm);
     font-size: var(--text-xs);
     line-height: var(--text-xs--line-height);
   }
   /* 只有图标的工具条按钮加 ui-icon-btn 变方形。不用 :has(> svg:only-child)：
      它不看文字节点，图标加文字的按钮也会被去掉内边距 */
-  .ui-bar-sm .ui-bar-btn.ui-icon-btn {
+  .ui-bar-btn.ui-icon-btn {
+    width: auto;
     padding: 0;
   }
-  .ui-bar-btn:hover {
+  .ui-bar-btn:hover:not(:disabled) {
     background: var(--hover);
     color: var(--ink);
   }
-  .ui-bar-btn:active,
+  .ui-bar-btn:active:not(:disabled),
   .ui-bar-btn[aria-pressed="true"],
   .ui-bar-btn[aria-expanded="true"] {
     background: var(--active);
     color: var(--ink);
   }
   .ui-bar-btn:disabled {
-    pointer-events: none;
-    opacity: 0.3;
+    cursor: not-allowed;
+    opacity: var(--disabled-opacity);
   }
   .ui-bar-sep {
     flex: none;
     width: 1px;
     height: 16px;
-    margin: 0 4px;
+    margin: 0 var(--spacing-tight);
     background: var(--line);
   }
   /* 工具条里的复选项：和按钮同高，文字弱色、悬停变实 */
@@ -137,9 +138,9 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 8px;
+    gap: var(--spacing-related);
     height: var(--h-md);
-    padding: 0 10px;
+    padding: 0 var(--control-px-sm);
     font-size: var(--text-xs);
     line-height: var(--text-xs--line-height);
     color: var(--ink-muted);
@@ -151,7 +152,7 @@
     color: var(--ink);
   }
   .ui-bar-text {
-    padding: 0 8px;
+    padding: 0 var(--spacing-related);
     font-size: var(--text-xs);
     line-height: var(--text-xs--line-height);
     color: var(--ink-subtle);
@@ -163,9 +164,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: var(--control-gap);
     height: var(--h-md);
-    padding: 0 12px;
+    padding: 0 var(--control-px);
     border-radius: var(--radius-md);
     font-size: var(--text-sm);
     line-height: var(--text-sm--line-height);
@@ -178,8 +179,7 @@
       scale var(--dur-fast) var(--ease-spring);
   }
   /* 键盘焦点环：贴着按钮边缘、半透明，弹窗打开时落在关闭按钮上也不抢眼；输入框另有自己的聚焦样式 */
-  .ui-btn:focus-visible,
-  .ui-bar-btn:focus-visible {
+  :is(.ui-btn, .ui-bar-btn, .ui-seg-item, .ui-switch, .ui-checkbox, .ui-menu-item):focus-visible {
     outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
     outline-offset: 0;
   }
@@ -190,17 +190,24 @@
   .ui-btn[aria-expanded="true"] {
     background: var(--active);
   }
+  :is(.ui-btn, .ui-bar-btn, .ui-menu-item) > svg {
+    flex: none;
+    pointer-events: none;
+  }
   /* 禁用：不响应悬停，保持各自的底色（次要按钮有底，其余透明） */
   .ui-btn:disabled,
   .ui-btn:disabled:hover {
     cursor: not-allowed;
-    opacity: 0.4;
+    opacity: var(--disabled-opacity);
     background: transparent;
+  }
+  :is(.ui-btn, .ui-bar-btn)[aria-busy="true"]:disabled {
+    cursor: progress;
   }
   .ui-btn-quiet {
     color: var(--ink-muted);
   }
-  .ui-btn-quiet:hover {
+  .ui-btn-quiet:hover:not(:disabled) {
     color: var(--ink);
   }
   .ui-btn-primary {
@@ -239,35 +246,35 @@
     background: transparent;
   }
   .ui-btn-danger-solid {
-    background: var(--danger);
-    color: #ffffff;
+    background: var(--danger-fill);
+    color: var(--on-danger);
     font-weight: 500;
   }
   .ui-btn-danger-solid:hover {
-    background: color-mix(in srgb, var(--danger) 88%, black);
+    background: color-mix(in srgb, var(--danger-fill) 88%, black);
   }
   .ui-btn-danger-solid:disabled,
   .ui-btn-danger-solid:disabled:hover {
-    background: var(--danger);
+    background: var(--danger-fill);
   }
   /* 尺寸：xs 24（行内、卡片里的小按钮）· sm 28（面板里的次要操作）· 默认 32 · lg 36（页面主操作） */
   .ui-btn-xs {
     height: var(--h-xs);
-    gap: 4px;
-    padding: 0 8px;
+    gap: var(--spacing-tight);
+    padding: 0 var(--spacing-related);
     border-radius: var(--radius-sm);
     font-size: var(--text-xs);
     line-height: var(--text-xs--line-height);
   }
   .ui-btn-sm {
     height: var(--h-sm);
-    padding: 0 10px;
+    padding: 0 var(--control-px-sm);
     font-size: var(--text-xs);
     line-height: var(--text-xs--line-height);
   }
   .ui-btn-lg {
     height: var(--h-lg);
-    padding: 0 16px;
+    padding: 0 var(--spacing-group);
   }
   .ui-icon-btn {
     width: var(--h-md);
@@ -284,461 +291,9 @@
   }
   /* 打开菜单的按钮：内容左右对称收紧，末尾的下拉箭头用弱色 */
   .ui-btn-menu {
-    padding: 0 8px 0 10px;
+    padding: 0 var(--control-px-sm);
   }
   .ui-btn-menu > svg:last-child {
-    color: var(--ink-subtle);
-  }
-
-  .ui-input,
-  .ui-select {
-    height: var(--h-md);
-    min-width: 0;
-    border-radius: var(--radius-md);
-    padding: 0 10px;
-    font-size: var(--text-sm);
-    line-height: var(--text-sm--line-height);
-    color: var(--ink);
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px var(--line);
-    outline: none;
-    transition: box-shadow var(--dur-fast) var(--ease-standard);
-  }
-  .ui-input::placeholder {
-    color: var(--ink-subtle);
-  }
-  .ui-disclosure-chevron {
-    transition: rotate var(--dur-fast) var(--ease-standard);
-  }
-  [aria-expanded="true"] > .ui-disclosure-chevron {
-    rotate: 180deg;
-  }
-  .ui-input:hover,
-  .ui-select:hover {
-    box-shadow: inset 0 0 0 1px var(--line-strong);
-  }
-  .ui-input:focus-visible,
-  .ui-select:focus-visible {
-    outline: none;
-  }
-  .ui-input:focus,
-  .ui-select:focus {
-    box-shadow:
-      inset 0 0 0 1px var(--accent),
-      0 0 0 3px var(--accent-soft);
-  }
-  /* 错误字段在悬停和聚焦时也保留校验提示。 */
-  .ui-input[aria-invalid="true"],
-  .ui-select[aria-invalid="true"] {
-    box-shadow: inset 0 0 0 1px var(--danger);
-  }
-  .ui-input[aria-invalid="true"]:focus,
-  .ui-select[aria-invalid="true"]:focus {
-    box-shadow:
-      inset 0 0 0 1px var(--danger),
-      0 0 0 3px var(--danger-soft);
-  }
-  /* 对话框和设置页这类表单里用 36 高 */
-  .ui-input-lg,
-  .ui-select.ui-input-lg {
-    height: var(--h-lg);
-  }
-  /* 表格、列表行内编辑用 24 高的紧凑输入；默认 32，表单对话框 36 */
-  .ui-input-xs,
-  .ui-select.ui-input-xs {
-    height: var(--h-xs);
-    padding: 0 8px;
-    border-radius: var(--radius-sm);
-    font-size: var(--text-xs);
-    line-height: var(--text-xs--line-height);
-  }
-  .ui-select.ui-input-xs {
-    padding-right: 24px;
-    background-position: right 8px center;
-  }
-  textarea.ui-input {
-    height: auto;
-    padding: 8px 10px;
-    line-height: var(--leading-note);
-  }
-  .ui-select {
-    appearance: none;
-    padding-right: 28px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238e8e96' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 10px center;
-    cursor: pointer;
-  }
-
-  /* 表单字段：标签在上，说明在下，间距 6（--field-gap） */
-  .ui-field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--field-gap);
-  }
-  .ui-label {
-    font-size: var(--text-xs);
-    line-height: var(--text-xs--line-height);
-    font-weight: 500;
-    color: var(--ink-muted);
-  }
-  .ui-help {
-    font-size: var(--text-xs);
-    line-height: var(--text-xs--line-height);
-    color: var(--ink-subtle);
-  }
-  /* 区块小标题：对话框和面板里分组用 */
-  .ui-section-title {
-    font-size: var(--text-xs);
-    line-height: var(--text-xs--line-height);
-    font-weight: 600;
-    color: var(--ink-subtle);
-  }
-  /* 多行说明：13/20。短说明仍用 .ui-help（12/16） */
-  .ui-note {
-    font-size: var(--text-sm);
-    line-height: var(--leading-note);
-  }
-
-  /* 分段控件：凹槽 8 圆角、2 内边距，里面的项 6 圆角；选中项浮起 */
-  .ui-seg {
-    display: inline-flex;
-    gap: 2px;
-    margin: 0;
-    padding: 2px;
-    border: 0;
-    border-radius: var(--radius-md);
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px var(--line);
-  }
-  .ui-seg-item {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: var(--h-xs);
-    min-width: var(--h-xs);
-    padding: 0 10px;
-    border-radius: var(--radius-sm);
-    font-size: var(--text-xs);
-    line-height: var(--text-xs--line-height);
-    color: var(--ink-muted);
-    white-space: nowrap;
-    transition:
-      background-color var(--dur-fast) var(--ease-standard),
-      color var(--dur-fast) var(--ease-standard);
-  }
-  .ui-seg-item:hover {
-    color: var(--ink);
-  }
-  .ui-seg-item[aria-pressed="true"] {
-    background: var(--surface);
-    color: var(--ink);
-    box-shadow: var(--shadow-1);
-  }
-  :root[data-theme="dark"] .ui-seg-item[aria-pressed="true"] {
-    background: var(--surface-3);
-  }
-  /* 铺满一行的大分段：参数面板里选分辨率、张数；项等分，32 高。
-     选中底色是一块滑块，按 --seg-n（项数）和 --seg-i（选中序号，-1 为无）平移过去 */
-  .ui-seg-block {
-    position: relative;
-    display: flex;
-    width: 100%;
-    isolation: isolate;
-  }
-  .ui-seg-block::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    top: 2px;
-    bottom: 2px;
-    left: 2px;
-    width: calc((100% - 4px - (var(--seg-n, 1) - 1) * 2px) / var(--seg-n, 1));
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    box-shadow: var(--shadow-1);
-    transform: translateX(calc(max(var(--seg-i, 0), 0) * (100% + 2px)));
-    transition:
-      transform var(--dur-slow) var(--ease-spring),
-      opacity var(--dur-fast) var(--ease-standard);
-  }
-  :root[data-theme="dark"] .ui-seg-block::before {
-    background: var(--surface-3);
-  }
-  .ui-seg-block[data-seg-empty]::before {
-    opacity: 0;
-  }
-  .ui-seg-block > .ui-seg-item {
-    flex: 1 1 0;
-    min-width: 0;
-    height: var(--h-md);
-    padding: 0 4px;
-    font-size: var(--text-sm);
-    line-height: var(--text-sm--line-height);
-  }
-  /* 加 :root 压过上面深色主题的选中底色，底色交给滑块 */
-  :root .ui-seg-block > .ui-seg-item[aria-pressed="true"] {
-    background: transparent;
-    box-shadow: none;
-  }
-  /* 图标在上、文字在下的高分段：选画幅 */
-  .ui-seg-block.ui-seg-tall > .ui-seg-item {
-    flex-direction: column;
-    gap: 4px;
-    height: 48px;
-  }
-  /* 画幅：项多（最多 9 个）且窄，文字用正文色、略加粗，未选中的靠图标变淡区分 */
-  .ui-seg-block.ui-seg-aspect > .ui-seg-item {
-    padding: 0;
-    color: var(--ink);
-    font-weight: 500;
-  }
-  .ui-seg-block.ui-seg-aspect > .ui-seg-item > :first-child {
-    opacity: 0.72;
-    transition: opacity var(--dur-fast) var(--ease-standard);
-  }
-  .ui-seg-block.ui-seg-aspect > .ui-seg-item:hover > :first-child,
-  .ui-seg-block.ui-seg-aspect > .ui-seg-item[aria-pressed="true"] > :first-child {
-    opacity: 1;
-  }
-
-  /* 菜单与弹层：更实的材质，12 圆角、4 内边距，菜单项 8 圆角、32 高 */
-  .ui-menu {
-    border-radius: var(--radius-lg);
-    padding: 4px;
-    background: var(--menu);
-    box-shadow: var(--shadow-3);
-    backdrop-filter: blur(var(--blur-menu));
-    animation: ui-pop-in var(--dur-base) var(--ease-spring);
-    transform-origin: var(--pop-origin, top left);
-  }
-  /* 弹层（ui/Popover.tsx、添加节点菜单）从锚点那一侧长出：在锚点上方就从下边缘长，反之从上边缘。
-     above / below 是手动定位的浮层；top / bottom 是 Base UI 定位器标的方向，
-     原点取定位器算出的 --transform-origin：碰撞平移或翻转后仍指向触发按钮 */
-  [data-side="above"],
-  .ui-menu[data-side="top"] {
-    --pop-origin: bottom left;
-    --pop-from: translateY(4px) scale(0.97);
-    --pop-to: translateY(2px) scale(0.98);
-  }
-  .ui-menu:is([data-side="top"], [data-side="bottom"]) {
-    --pop-origin: var(--transform-origin, top left);
-  }
-  [data-side="below"],
-  .ui-menu[data-side="bottom"] {
-    --pop-from: translateY(-4px) scale(0.97);
-    --pop-to: translateY(-2px) scale(0.98);
-  }
-  .ui-menu-label {
-    padding: 8px 8px 4px;
-    font-size: var(--text-2xs);
-    line-height: var(--text-2xs--line-height);
-    font-weight: 600;
-    color: var(--ink-subtle);
-  }
-  .ui-menu-item {
-    /* 悬停底色：移入立即出现，移出时淡掉，扫过一列菜单项不拖泥带水 */
-    transition: background-color var(--dur-fast) var(--ease-standard);
-    display: flex;
-    width: 100%;
-    align-items: center;
-    gap: 10px;
-    min-height: var(--h-md);
-    padding: 6px 8px;
-    border-radius: var(--radius-md);
-    text-align: left;
-    font-size: var(--text-sm);
-    line-height: var(--text-sm--line-height);
-    color: var(--ink);
-  }
-  .ui-menu-item:hover,
-  .ui-menu-item[aria-selected="true"] {
-    background: var(--hover);
-    transition-duration: 0ms;
-  }
-  .ui-menu-item[data-highlighted] {
-    background: var(--hover);
-    transition-duration: 0ms;
-  }
-  .ui-select-popup {
-    min-width: min(max(var(--anchor-width), 160px), var(--available-width, calc(100vw - 16px)));
-    max-width: var(--available-width, calc(100vw - 16px));
-    /* 下方剩不到五项的高度时不再压扁，溢出让定位器翻到上方；矮窗口里最低高度随视口收小 */
-    max-height: min(var(--pop-max-h), max(var(--available-height), min(168px, 40vh)));
-  }
-  .ui-menu-item[aria-pressed="true"],
-  .ui-menu-item[aria-checked="true"] {
-    background: var(--active);
-  }
-  .ui-menu-item:disabled,
-  .ui-menu-item[aria-disabled="true"] {
-    opacity: 0.4;
-  }
-  .ui-menu-item > svg {
-    flex-shrink: 0;
-    color: var(--ink-muted);
-  }
-  /* 两行的菜单项：名称下面一行弱色说明 */
-  .ui-menu-text {
-    display: flex;
-    min-width: 0;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .ui-menu-desc {
-    font-size: var(--text-xs);
-    line-height: var(--text-xs--line-height);
-    color: var(--ink-subtle);
-  }
-  .ui-sep {
-    height: 1px;
-    margin: 4px 8px;
-    background: var(--line);
-  }
-
-  /* 提示条：顶栏下方居中。位置跟随外壳布局：顶栏下方 64、离左右 12 */
-  .ui-toast-wrap {
-    position: absolute;
-    inset-inline: 0;
-    top: var(--chrome-top);
-    z-index: 30;
-    display: flex;
-    justify-content: center;
-    padding-inline: var(--chrome-inset);
-  }
-  /* 普通消息单行 36；带操作按钮的是 40，上下 4、按钮 28、间距 12 */
-  .ui-toast {
-    display: flex;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    align-items: center;
-    min-height: var(--h-lg);
-    padding: 8px 16px;
-    border-radius: var(--radius-lg);
-    font-size: var(--text-sm);
-    line-height: var(--text-sm--line-height);
-    background: var(--menu);
-    box-shadow: var(--shadow-3);
-    backdrop-filter: blur(var(--blur-menu));
-    /* 贴在顶栏下面：从上方落下、往上收回 */
-    --pop-from: translateY(-6px);
-    --pop-to: translateY(-4px);
-    animation: ui-pop-in var(--dur-base) var(--ease-spring);
-  }
-  .ui-toast-action {
-    min-height: var(--h-xl);
-    gap: 12px;
-    padding: 4px 8px 4px 16px;
-  }
-
-  .ui-tooltip {
-    padding: 4px 8px;
-    border-radius: var(--radius-sm);
-    font-size: var(--text-xs);
-    line-height: var(--text-xs--line-height);
-    color: var(--on-primary);
-    background: var(--primary);
-    box-shadow: var(--shadow-2);
-    animation: ui-pop-in var(--dur-fast) var(--ease-spring);
-    transform-origin: var(--transform-origin, center);
-  }
-
-  /*
-   * 对话框内边距：确认 / 表单对话框桌面 24、窄屏 20；工作面板（Modal）统一 20。
-   * 工作面板的标题行用 .ui-dialog-head，正文由各页面按 20 排版（表格和全屏编辑器自己决定）。
-   */
-  .ui-dialog-pad {
-    padding: var(--panel-pad-lg);
-  }
-  @media (min-width: 640px) {
-    .ui-dialog-pad {
-      padding: 24px;
-    }
-  }
-  .ui-dialog-head {
-    padding: 10px 56px 10px var(--panel-pad-lg);
-  }
-  /* 对话框（ui/Dialog.tsx、ui/Modal.tsx）：遮罩淡入，面板略微上浮着弹出，两者同时进行 */
-  .ui-dialog-scrim {
-    animation: ui-fade-in var(--dur-base) var(--ease-standard);
-  }
-  /* 宽度档位和统一高度（Modal 的 size / tall），w-full 在外层给出，所以窄屏自动收到视口宽度 */
-  .ui-dialog[data-size="sm"] {
-    max-width: var(--dialog-w-sm);
-  }
-  .ui-dialog[data-size="md"] {
-    max-width: var(--dialog-w-md);
-  }
-  .ui-dialog[data-size="lg"] {
-    max-width: var(--dialog-w-lg);
-  }
-  .ui-dialog[data-size="xl"] {
-    max-width: var(--dialog-w-xl);
-  }
-  .ui-dialog[data-tall] {
-    height: var(--dialog-h);
-  }
-  .ui-dialog {
-    --pop-from: translateY(6px) scale(0.985);
-    --pop-to: translateY(3px) scale(0.99);
-    animation: ui-pop-in var(--dur-slow) var(--ease-spring);
-  }
-  /* 其他弹出的浮层（任务面板等）：用 --pop-from / --pop-origin 指定从哪边进来 */
-  .ui-pop {
-    animation: ui-pop-in var(--dur-base) var(--ease-spring);
-    transform-origin: var(--pop-origin, center);
-  }
-  /* 贴着底部的提示条：从下方升起 */
-  .ui-pop-up {
-    --pop-from: translateY(8px);
-    --pop-to: translateY(6px);
-  }
-  /* 贴着右边缘的面板：从右侧滑入 */
-  .ui-pop-right {
-    --pop-origin: right center;
-    --pop-from: translateX(12px);
-    --pop-to: translateX(8px);
-  }
-
-  /* 空状态（ui/EmptyState.tsx）：图标、标题、说明、操作上下排开，居中，淡入 */
-  .ui-empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    padding: 64px 24px;
-    text-align: center;
-    color: var(--ink-subtle);
-    animation: ui-fade-in var(--dur-base) var(--ease-standard);
-  }
-  .ui-empty > svg {
-    margin-bottom: 4px;
-  }
-  .ui-empty-fill {
-    flex: 1;
-    min-height: 100%;
-    justify-content: center;
-  }
-  .ui-empty-compact {
-    padding: 40px 16px;
-  }
-  .ui-empty-title {
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    font-size: var(--text-sm);
-    line-height: var(--text-sm--line-height);
-    color: var(--ink-muted);
-  }
-  .ui-empty-compact .ui-empty-title {
-    font-size: var(--text-xs);
-    line-height: var(--text-xs--line-height);
-  }
-  .ui-empty-hint {
-    max-width: 28rem;
-    font-size: var(--text-xs);
-    line-height: var(--text-xs--line-height);
     color: var(--ink-subtle);
   }
 
@@ -749,7 +304,7 @@
     justify-content: center;
     height: var(--h-2xs);
     min-width: var(--h-2xs);
-    padding: 0 6px;
+    padding: 0 var(--spacing-tight);
     border-radius: var(--radius-xs);
     font-family: var(--font-sans);
     font-size: var(--text-2xs);
@@ -775,9 +330,9 @@
   .ui-chip {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--spacing-tight);
     height: var(--h-xs);
-    padding: 0 8px;
+    padding: 0 var(--spacing-related);
     border-radius: var(--radius-sm);
     font-size: var(--text-xs);
     line-height: var(--text-xs--line-height);
@@ -786,7 +341,7 @@
     box-shadow: inset 0 0 0 1px var(--line);
   }
 
-  /* 标签里的移除按钮：20 见方，标签右内边距收到 2（pr-0.5），圆角按同心 6 − 2 = 4 */
+  /* 标签里的移除按钮：20 见方，标签右内边距 4 */
   /* 可点的标签：镜头条这类单选下拉，选中后亮起 */
   .ui-chip-btn {
     cursor: pointer;
@@ -835,7 +390,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: var(--spacing-tight);
     width: 96px;
     height: 96px;
     border-radius: var(--radius-lg);
@@ -849,7 +404,7 @@
     color: var(--ink);
   }
   .ui-drop-tile:disabled {
-    opacity: 0.4;
+    opacity: var(--disabled-opacity);
   }
 
   /* 状态标签：20 高、无描边，颜色表示状态；和图片上的 .ui-badge 同尺寸。
@@ -859,9 +414,9 @@
     flex: none;
     max-width: 100%;
     align-items: center;
-    gap: 4px;
+    gap: var(--spacing-tight);
     height: var(--h-2xs);
-    padding: 0 6px;
+    padding: 0 var(--spacing-tight);
     border-radius: var(--radius-sm);
     font-size: var(--text-2xs);
     line-height: 1;
@@ -890,10 +445,10 @@
   .ui-badge {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--spacing-tight);
     height: var(--h-2xs);
     min-width: var(--h-2xs);
-    padding: 0 6px;
+    padding: 0 var(--spacing-tight);
     border-radius: var(--radius-sm);
     font-size: var(--text-2xs);
     line-height: 1;
@@ -933,295 +488,20 @@
   }
 }
 
-/* ── 同级切换的滑动动画（ui/Slide.tsx） ──────────────── */
-@layer components {
-  /* 选中底色滑块：容器加 .ui-slide，滑块按选中项的位置和尺寸平移、伸缩 */
-  .ui-slide {
-    position: relative;
-    isolation: isolate;
-  }
-  .ui-slide-pill {
-    position: absolute;
-    top: 0;
-    left: 0;
-    z-index: -1;
-    pointer-events: none;
-    border-radius: var(--radius-md);
-  }
-  .ui-slide-pill[data-ready] {
-    transition:
-      transform var(--dur-slow) var(--ease-spring),
-      width var(--dur-slow) var(--ease-spring),
-      height var(--dur-slow) var(--ease-spring),
-      opacity var(--dur-fast) var(--ease-standard);
-  }
-  .ui-slide-pill[data-hidden] {
-    opacity: 0;
-  }
-  .ui-slide-pill-bar,
-  .ui-slide-pill-tab {
-    background: var(--active);
-  }
-  .ui-slide-pill-seg {
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    box-shadow: var(--shadow-1);
-  }
-  .ui-slide-pill-toggle {
-    border-radius: var(--radius-lg);
-    background: var(--hover);
-  }
-  :root[data-theme="dark"] .ui-slide-pill-seg {
-    background: var(--surface-3);
-  }
-  .ui-slide-pill-menu {
-    background: var(--hover);
-  }
-  .ui-slide-pill-accent {
-    background: var(--accent-soft);
-    box-shadow: inset 0 0 0 1px var(--accent);
-  }
-  /* 选中项自己的底色交给滑块，只保留文字颜色 */
-  :root
-    .ui-slide
-    > :is(
-      [aria-pressed="true"],
-      [aria-selected="true"],
-      [aria-current]:not([aria-current="false"])
-    ) {
-    background: transparent;
-    box-shadow: none;
-  }
-
-  /* 内容切换：从切换方向滑入并淡入 */
-  .ui-slide-swap[data-slide-from] {
-    animation: ui-slide-in var(--dur-slow) var(--ease-spring) both;
-  }
-  .ui-slide-swap[data-slide-from="next"][data-slide-axis="x"] {
-    --slide-from: translateX(24px);
-  }
-  .ui-slide-swap[data-slide-from="prev"][data-slide-axis="x"] {
-    --slide-from: translateX(-24px);
-  }
-  .ui-slide-swap[data-slide-from="next"][data-slide-axis="y"] {
-    --slide-from: translateY(16px);
-  }
-  .ui-slide-swap[data-slide-from="prev"][data-slide-axis="y"] {
-    --slide-from: translateY(-16px);
-  }
-}
-
-@keyframes ui-slide-in {
-  from {
-    opacity: 0;
-    transform: var(--slide-from);
-  }
-}
-
-/* 工作流 ↔ 故事板：整页按方向滑动交叉淡化（View Transitions），顶栏不参与，选中滑块自己滑 */
-.app-viewbar {
-  view-transition-name: app-viewbar;
-}
-::view-transition-old(app-viewbar) {
-  display: none;
-}
-::view-transition-new(app-viewbar) {
-  animation: none;
-}
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: var(--dur-move);
-  animation-timing-function: var(--ease-spring);
-}
-:root[data-view-slide="next"]::view-transition-old(root) {
-  animation-name: ui-view-out-left;
-}
-:root[data-view-slide="next"]::view-transition-new(root) {
-  animation-name: ui-view-in-right;
-}
-:root[data-view-slide="prev"]::view-transition-old(root) {
-  animation-name: ui-view-out-right;
-}
-:root[data-view-slide="prev"]::view-transition-new(root) {
-  animation-name: ui-view-in-left;
-}
-@keyframes ui-view-out-left {
-  to {
-    opacity: 0;
-    transform: translateX(-48px);
-  }
-}
-@keyframes ui-view-out-right {
-  to {
-    opacity: 0;
-    transform: translateX(48px);
-  }
-}
-@keyframes ui-view-in-right {
-  from {
-    opacity: 0;
-    transform: translateX(48px);
-  }
-}
-@keyframes ui-view-in-left {
-  from {
-    opacity: 0;
-    transform: translateX(-48px);
-  }
-}
-
-/* 资产卡 ↔ 档案（morphView）：封面长成大图，其余内容短促交叉淡化 */
-:root[data-view-morph]::view-transition-group(app-morph) {
-  animation-duration: var(--dur-move);
-  animation-timing-function: var(--ease-spring);
-}
-:root[data-view-morph]::view-transition-image-pair(app-morph) {
-  overflow: hidden;
-  border-radius: var(--radius-lg);
-}
-:root[data-view-morph]::view-transition-old(app-morph),
-:root[data-view-morph]::view-transition-new(app-morph) {
-  height: 100%;
-  object-fit: cover;
-  animation-duration: var(--dur-slow);
-}
-:root[data-view-morph]::view-transition-old(root),
-:root[data-view-morph]::view-transition-new(root) {
-  animation-duration: var(--dur-base);
-  animation-timing-function: var(--ease-standard);
-  animation-name: ui-fade-out;
-}
-:root[data-view-morph]::view-transition-new(root) {
-  animation-name: ui-fade-in;
-}
-
-/* 首页 ↔ 画布（zoomView）：卡片封面放大成整个编辑器，Logo 和右侧操作区滑到新位置，其余淡入淡出 */
-:root[data-view-zoom] .app-stage {
-  view-transition-name: app-stage;
-}
-:root[data-view-zoom] .app-brand {
-  view-transition-name: app-brand;
-}
-:root[data-view-zoom] .app-actions {
-  view-transition-name: app-actions;
-}
-/* 顶栏其余部分跟着画布一起缩放，不单独截 */
-:root[data-view-zoom] .app-viewbar {
-  view-transition-name: none;
-}
-:root[data-view-zoom]::view-transition-group(*) {
-  animation-duration: var(--dur-move);
-  animation-timing-function: var(--ease-spring);
-}
-:root[data-view-zoom]::view-transition-image-pair(app-stage) {
-  overflow: hidden;
-  animation: ui-view-stage-radius var(--dur-move) var(--ease-spring) both;
-}
-:root[data-view-zoom="leave"]::view-transition-image-pair(app-stage) {
-  animation-direction: reverse;
-}
-:root[data-view-zoom]::view-transition-old(app-stage),
-:root[data-view-zoom]::view-transition-new(app-stage) {
-  height: 100%;
-  object-fit: cover;
-}
-/* 旧画面被拉伸得最厉害，趁形变刚开始就淡掉，免得看到放大糊掉的卡片 */
-:root[data-view-zoom]::view-transition-old(app-stage) {
-  animation: ui-fade-out var(--dur-fast) var(--ease-exit) both;
-}
-:root[data-view-zoom]::view-transition-new(app-stage) {
-  animation: ui-fade-in var(--dur-base) var(--ease-standard) both;
-}
-/* 从扁按钮长出来：不拉伸按钮的画面，画布直接从按钮的位置长大 */
-:root[data-view-zoom-shape="rect"]::view-transition-old(app-stage) {
-  animation: none;
-  opacity: 0;
-}
-:root[data-view-zoom-shape="rect"]::view-transition-new(app-stage) {
-  animation-duration: var(--dur-fast);
-}
-/* 回首页时卡片不在视口里：画布直接缩小淡出 */
-:root[data-view-zoom]::view-transition-old(app-stage):only-child {
-  animation: ui-view-recede var(--dur-base) var(--ease-exit) both;
-}
-/* 像穿过首页进入画布：首页放大一点淡出；回来时首页从放大处落回 */
-:root[data-view-zoom]::view-transition-old(root) {
-  animation: ui-view-pass var(--dur-base) var(--ease-exit) both;
-}
-:root[data-view-zoom]::view-transition-new(root) {
-  animation: ui-view-pass-in var(--dur-move) var(--ease-spring) both;
-}
-@keyframes ui-view-stage-radius {
-  from {
-    border-radius: calc(var(--radius-xl) - 6px);
-  }
-  to {
-    border-radius: 0;
-  }
-}
-@keyframes ui-view-recede {
-  to {
-    opacity: 0;
-    transform: scale(0.98);
-  }
-}
-@keyframes ui-view-pass {
-  to {
-    opacity: 0;
-    transform: scale(1.03);
-  }
-}
-@keyframes ui-view-pass-in {
-  from {
-    opacity: 0;
-    transform: scale(1.03);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ui-slide-pill[data-ready] {
-    transition: none;
-  }
-  .ui-slide-swap[data-slide-from] {
-    animation: none;
-  }
-}
-
-/*
- * Motion 浮层在退场期间标 data-plein-exiting；Base UI 自己管理挂载的弹层
- * （下拉、菜单）标 data-ending-style，并由 Base UI 等 CSS 动画播完再卸载。
- * 两种浮层在收起途中都不再响应指针。
- */
-:where([data-plein-exiting], .ui-menu[data-ending-style], .ui-dialog[data-ending-style]),
-:where([data-plein-exiting], .ui-menu[data-ending-style], .ui-dialog[data-ending-style]) * {
-  pointer-events: none;
-}
-/* 对话框视口只是居中容器：退场时浮层已不响应指针，铺满屏幕的视口也不能再挡住画布上的点击。 */
-.app-dialog-viewport:has([data-plein-exiting]) {
-  pointer-events: none;
-}
-:root .ui-menu[data-ending-style],
-:root .ui-dialog[data-ending-style] {
-  animation: ui-pop-out var(--dur-exit) var(--ease-exit) forwards;
-}
-:root .ui-dialog-scrim[data-ending-style] {
-  animation: ui-fade-out var(--dur-exit) var(--ease-standard) forwards;
-}
-
 /*
  * 外部调用的四步进度（任务面板）：提交 → 排队 → 生成 → 保存。
  * 走过的实心；当前这步知道进度时按进度填满，不知道时一段光来回流动；没到的只留轨道。
  */
 .ui-run-steps {
   display: flex;
-  gap: 3px;
+  gap: var(--spacing-tight);
 }
 
 .ui-run-steps > li {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--spacing-tight);
   min-width: 0;
 }
 

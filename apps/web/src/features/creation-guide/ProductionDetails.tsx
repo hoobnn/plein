@@ -12,6 +12,8 @@ import { shotsOf } from '@plein/capabilities'
 import { planVersion } from '@plein/nodes'
 import { useState } from 'react'
 import { useSession } from '../../stores/session'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Select } from '../../ui/Select'
 import type { GuideFacts } from './facts'
 
@@ -55,9 +57,9 @@ export function ProductionDetails({
       className="flex flex-col gap-2 border-t border-line pt-2 text-2xs"
     >
       {!confirmation && validRows && productionContentSnapshot(board) && (
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary ui-btn-sm"
+        <Button
+          variant="secondary"
+          size="sm"
           disabled={!writable}
           onClick={() => {
             const current = readCurrent()
@@ -76,7 +78,7 @@ export function ProductionDetails({
           }}
         >
           我已人工核对这份分镜
-        </button>
+        </Button>
       )}
       <details>
         <summary className="cursor-pointer text-ink-muted">说明</summary>
@@ -140,9 +142,8 @@ export function ProductionDetails({
           </div>
           <label className="ui-field">
             <span className="ui-label">决策对象</span>
-            <input
+            <Input
               aria-label="决策对象"
-              className="ui-input"
               disabled={!writable}
               maxLength={120}
               value={subject}
@@ -151,9 +152,8 @@ export function ProductionDetails({
           </label>
           <label className="ui-field">
             <span className="ui-label">本次选择</span>
-            <input
+            <Input
               aria-label="本次选择"
-              className="ui-input"
               disabled={!writable}
               maxLength={2000}
               value={value}
@@ -171,9 +171,9 @@ export function ProductionDetails({
               onChange={(event) => setNote(event.target.value)}
             />
           </label>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-sm"
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={!writable || !subject.trim() || !value.trim()}
             onClick={() => {
               const current = readCurrent()
@@ -196,7 +196,7 @@ export function ProductionDetails({
             }}
           >
             保存为新修订
-          </button>
+          </Button>
           <ul aria-label="制作决策历史" className="flex flex-col gap-2">
             {decisions.map((record) => (
               <li key={record.id} className="break-words text-ink-subtle">

@@ -5,6 +5,7 @@ import type { CharacterImageSlot, LibraryItem } from '@plein/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, api, assetUrls } from '../../api/client'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { AnimatePresence } from '../../ui/motion'
@@ -81,9 +82,9 @@ function CharacterImageArchiveAction({
   }
   return (
     <>
-      <button
-        type="button"
-        className="ui-btn ui-btn-quiet ui-btn-sm"
+      <Button
+        variant="quiet"
+        size="sm"
         aria-label="归档到角色"
         aria-busy={preparing}
         disabled={preparing}
@@ -92,7 +93,7 @@ function CharacterImageArchiveAction({
       >
         <Icon name="library" size={14} />
         {preparing ? '读取角色…' : '归档到角色'}
-      </button>
+      </Button>
       <AnimatePresence>
         {item && (
           <ArchiveDialog
@@ -229,30 +230,24 @@ export function ArchiveDialog({
           </p>
         )}
         {conflicted && (
-          <button
-            type="button"
-            className="ui-btn self-start"
-            disabled={refreshing}
-            onClick={() => void reload()}
-          >
+          <Button className="self-start" disabled={refreshing} onClick={() => void reload()}>
             <Icon name="retry" size={14} />
             {refreshing ? '读取中…' : '重新读取角色'}
-          </button>
+          </Button>
         )}
       </div>
       <footer className="flex flex-none justify-end gap-2 border-t border-line px-5 py-3">
-        <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>
+        <Button variant="secondary" onClick={onClose}>
           关闭
-        </button>
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary"
+        </Button>
+        <Button
+          variant="primary"
           disabled={busy || conflicted}
           aria-busy={busy}
           onClick={() => void confirm()}
         >
           {busy ? '正在归档…' : conflicted ? '请重新核对' : '确认归档'}
-        </button>
+        </Button>
       </footer>
     </Modal>
   )

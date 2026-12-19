@@ -9,10 +9,11 @@ import {
   type ShotDialogue,
 } from '@plein/nodes'
 import { useEffect, useId, useRef, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 
 const inputClass =
-  'w-full resize-none rounded-md bg-transparent px-2 py-1.5 text-sm outline-none ring-1 ring-transparent hover:ring-line focus:bg-surface-2 focus:ring-accent'
+  'w-full resize-none rounded-md bg-transparent px-2 py-tight text-sm outline-none ring-1 ring-transparent hover:ring-line focus:bg-surface-2 focus:ring-accent'
 const dialogueText = (line: ShotDialogue) =>
   line.character ? `${line.character}：${line.line}` : line.line
 
@@ -181,40 +182,40 @@ export function DialogueCell({
           )}
           {!compact && lines.length > 0 && (
             <div className="flex gap-1">
-              <button
-                type="button"
-                className="ui-btn ui-btn-xs ui-btn-quiet"
+              <Button
+                variant="quiet"
+                size="xs"
                 aria-label={`上移第 ${i + 1} 句`}
                 disabled={i === 0}
                 onClick={() => move(line.id!, -1)}
               >
                 上移
-              </button>
-              <button
-                type="button"
-                className="ui-btn ui-btn-xs ui-btn-quiet"
+              </Button>
+              <Button
+                variant="quiet"
+                size="xs"
                 aria-label={`下移第 ${i + 1} 句`}
                 disabled={i === lines.length - 1}
                 onClick={() => move(line.id!, 1)}
               >
                 下移
-              </button>
-              <button
-                type="button"
-                className="ui-btn ui-btn-xs ui-btn-quiet"
+              </Button>
+              <Button
+                variant="quiet"
+                size="xs"
                 aria-label={`删除第 ${i + 1} 句`}
                 onClick={() => remove(line.id!)}
               >
                 删除
-              </button>
+              </Button>
             </div>
           )}
         </div>
       ))}
       {!compact && (
-        <button
-          type="button"
-          className="ui-btn ui-btn-xs ui-btn-quiet"
+        <Button
+          variant="quiet"
+          size="xs"
           onClick={() => {
             const id = newDialogueId()
             structure((current) => [...current, { id, character: '', line: '' }])
@@ -222,7 +223,7 @@ export function DialogueCell({
           }}
         >
           添加台词
-        </button>
+        </Button>
       )}
     </div>
   )
@@ -289,26 +290,26 @@ function DialogueInput({
             {value || '（空）'}
           </p>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 reset()
                 input.current?.focus()
               }}
             >
               使用最新台词
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 commit()
                 input.current?.focus()
               }}
             >
               保留当前台词
-            </button>
+            </Button>
           </div>
         </div>
       )}

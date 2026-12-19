@@ -15,6 +15,8 @@ import {
 import { useState } from 'react'
 import { useDocVersion } from '../../canvas/hooks'
 import { useSession } from '../../stores/session'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Select } from '../../ui/Select'
 import {
   certaintyLabels,
@@ -159,9 +161,9 @@ export function ShotObservationForm({
               />
             </div>
           ) : (
-            <input
+            <Input
               aria-label={`${phase === 'start' ? '起始' : '结束'}观察值`}
-              className="ui-input w-full"
+              className="w-full"
               value={value}
               onChange={(e) => setValue(e.target.value)}
             />
@@ -236,9 +238,8 @@ export function ShotObservationForm({
             </div>
           )
         )}
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           disabled={!canSave}
           onClick={() => {
             const userId = continuityWriteContext(engine, canvasId, boardId, isCurrent)
@@ -291,7 +292,7 @@ export function ShotObservationForm({
           }}
         >
           保存独立观察
-        </button>
+        </Button>
       </fieldset>
       {error && (
         <p role="alert" className="text-danger">

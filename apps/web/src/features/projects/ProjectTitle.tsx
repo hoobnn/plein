@@ -1,6 +1,7 @@
 import type { Project } from '@plein/protocol'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 import { AnimatePresence } from '../../ui/motion'
@@ -54,16 +55,16 @@ export function ProjectTitle({
   const label = error ? (query.data ? '项目信息刷新失败' : '项目信息加载失败') : '项目信息正在加载'
   return (
     <>
-      <button
+      <Button
         ref={trigger}
-        type="button"
         aria-label={unavailable ? label : undefined}
         aria-expanded={unavailable || anchor ? !!anchor : undefined}
         onClick={(event) =>
           unavailable ? setAnchor(anchor ? null : event.currentTarget) : onRename()
         }
         title={unavailable ? `${label}，点击查看` : '重命名项目'}
-        className={`ui-bar-btn max-w-44 font-medium ${error ? 'text-danger' : 'text-ink'}`}
+        variant="toolbar"
+        className={`max-w-44 font-medium ${error ? 'text-danger' : 'text-ink'}`}
       >
         {unavailable &&
           (query.isFetching ? (
@@ -74,7 +75,7 @@ export function ProjectTitle({
         <span className="truncate">
           {query.data?.title ?? (error ? '项目未加载' : '读取项目…')}
         </span>
-      </button>
+      </Button>
       <AnimatePresence>
         {anchor && (
           <Popover
@@ -100,26 +101,26 @@ export function ProjectTitle({
                   : '画布内容仍可编辑，项目信息恢复后可继续重命名项目。'}
               </p>
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
+                <Button
                   aria-label="重新加载项目信息"
-                  className="ui-btn ui-btn-secondary ui-btn-sm"
+                  variant="secondary"
+                  size="sm"
                   disabled={query.isFetching}
                   onClick={() => void reload()}
                 >
                   {query.isFetching ? '正在读取…' : '重新加载'}
-                </button>
+                </Button>
                 {query.data && (
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn-secondary ui-btn-sm"
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={() => {
                       setAnchor(null)
                       onRename()
                     }}
                   >
                     重命名项目
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>

@@ -9,6 +9,7 @@ import {
 } from 'react'
 import type { ReferenceIdentity } from '@plein/plugin-sdk'
 import { assetUrls } from '../../api/client'
+import { Button } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 
@@ -130,9 +131,10 @@ export function MentionPicker({
           />
         </div>
         {category && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-sm ui-btn-quiet justify-start"
+          <Button
+            variant="quiet"
+            size="sm"
+            className="justify-start"
             onClick={() => {
               setCategory(null)
               setSearch('')
@@ -141,7 +143,7 @@ export function MentionPicker({
           >
             <Icon name="chevronLeft" size={14} />
             {CATEGORIES.find((c) => c.id === category)!.label}
-          </button>
+          </Button>
         )}
         <div role="listbox" aria-label="引用资产" className="ui-scrollbar max-h-72 overflow-y-auto">
           {home && items.length > 0 && (
@@ -150,13 +152,12 @@ export function MentionPicker({
             </div>
           )}
           {items.map((item, i) => (
-            <button
+            <Button
               key={item.key}
-              type="button"
               role="option"
               aria-selected={i === active}
               disabled={item.disabled}
-              className="ui-menu-item"
+              variant="menu"
               title={`${item.name} · ${item.description}`}
               onPointerDown={(e) => e.preventDefault()}
               onPointerEnter={() => setActive(i)}
@@ -177,18 +178,17 @@ export function MentionPicker({
                 <span className="truncate">{item.name}</span>
                 <span className="ui-menu-desc truncate">{item.description}</span>
               </span>
-            </button>
+            </Button>
           ))}
           {home && (
             <>
               <div className="ui-menu-label">素材引用</div>
               {CATEGORIES.map((c, i) => (
-                <button
+                <Button
                   key={c.id}
-                  type="button"
                   role="option"
                   aria-selected={active === items.length + i}
-                  className="ui-menu-item"
+                  variant="menu"
                   onPointerDown={(e) => e.preventDefault()}
                   onPointerEnter={() => setActive(items.length + i)}
                   onClick={() => choose(items.length + i)}
@@ -196,7 +196,7 @@ export function MentionPicker({
                   <Icon name={c.icon} />
                   <span className="flex-1">{c.label}</span>
                   <Icon name="chevronRight" size={14} />
-                </button>
+                </Button>
               ))}
             </>
           )}

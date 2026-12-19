@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { assetUrls } from '../../api/client'
 import { useDocVersion } from '../../canvas/hooks'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { EmptyState } from '../../ui/EmptyState'
 import { Icon } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
@@ -116,14 +117,9 @@ function ScenePrepContent({ engine, sceneId }: { engine: Engine; sceneId: string
         onClose={close}
       >
         {model.views.length > 0 && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary ui-btn-sm"
-            disabled={opening}
-            onClick={() => void editViews()}
-          >
+          <Button variant="secondary" size="sm" disabled={opening} onClick={() => void editViews()}>
             {opening ? '打开中…' : '编辑视角'}
-          </button>
+          </Button>
         )}
       </ModalHeader>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -157,14 +153,9 @@ function ScenePrepContent({ engine, sceneId }: { engine: Engine; sceneId: string
               title="还没有命名视角"
               fill
               action={
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-primary"
-                  disabled={opening}
-                  onClick={() => void editViews()}
-                >
+                <Button variant="primary" disabled={opening} onClick={() => void editViews()}>
                   {opening ? '打开中…' : '编辑视角'}
-                </button>
+                </Button>
               }
             />
           ) : (
@@ -252,10 +243,10 @@ function ShotList({
           <button
             type="button"
             title="打开镜头工作台，核对提示词与起止状态"
-            className="flex w-full items-start gap-3 rounded-lg border border-line bg-surface px-3 py-2.5 text-left transition-colors hover:border-accent hover:bg-accent-soft"
+            className="flex w-full items-start gap-3 rounded-lg border border-line bg-surface px-3 py-related text-left transition-colors hover:border-accent hover:bg-accent-soft"
             onClick={() => onOpen(shot)}
           >
-            <span className="min-w-0 flex-1 space-y-1.5">
+            <span className="min-w-0 flex-1 space-y-related">
               <span className="block text-sm font-medium">
                 {shot.boardName} · 镜头 {shot.no}
               </span>

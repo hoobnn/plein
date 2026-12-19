@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api/client'
 import { navigate } from '../router'
+import { Button } from '../ui/Button'
 
 // 离开再返回时，复用已发出的创建请求，避免空项目出现多张首画布。
 const creating = new Map<string, ReturnType<typeof api.createCanvas>>()
@@ -47,16 +48,15 @@ export function ProjectOpen({ id }: { id: string }) {
         <>
           <p role="alert">打不开这个项目：{error.message}</p>
           {error.retryable && (
-            <button
-              type="button"
-              className="ui-btn ui-btn-primary"
+            <Button
+              variant="primary"
               onClick={() => {
                 setError(null)
                 setRevision((value) => value + 1)
               }}
             >
               重新打开
-            </button>
+            </Button>
           )}
         </>
       ) : (

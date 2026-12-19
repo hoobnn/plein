@@ -2,6 +2,7 @@ import { composingKey } from '@plein/canvas-core/keyboard'
 import { Dialog } from '@base-ui/react/dialog'
 import { m } from 'motion/react'
 import { type ReactNode, useEffect, useRef } from 'react'
+import { Button } from './Button'
 import { cn } from './cn'
 import { Icon } from './icons'
 import {
@@ -206,16 +207,18 @@ export function ModalHeader({
           {children}
         </div>
       )}
-      <button
-        type="button"
+      <Button
         aria-label="关闭"
         title="关闭（Esc）"
         disabled={closeDisabled}
         onClick={onClose}
-        className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn absolute top-2 right-2"
+        variant="quiet"
+        size="sm"
+        iconOnly
+        className="absolute top-2 right-2"
       >
         <Icon name="x" />
-      </button>
+      </Button>
     </header>
   )
 }

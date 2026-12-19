@@ -2,6 +2,7 @@ import { CHARACTER_IMAGE_SLOTS, type LibrarySlot } from '@plein/nodes'
 import type { CharacterImageSlot, LibraryImage } from '@plein/protocol'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { assetUrls } from '../../api/client'
+import { Button } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/icons'
 import { Select } from '../../ui/Select'
 import type { CanvasMedia } from './canvas'
@@ -188,8 +189,7 @@ export function CharacterAssets({
                     <span className="text-xs text-ink-subtle">原分类：{image.slot}</span>
                   )}
                 </div>
-                <button
-                  type="button"
+                <Button
                   aria-label={`移除其他参考 ${index + 1}`}
                   disabled={busy}
                   onClick={(event) => {
@@ -202,10 +202,11 @@ export function CharacterAssets({
                     change((current) => current.filter((entry) => entry !== image))
                     if (selected === image.assetId) onSelect(null)
                   }}
-                  className="ui-btn ui-btn-quiet ui-icon-btn"
+                  variant="quiet"
+                  iconOnly
                 >
                   <Icon name="x" size={14} />
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -366,11 +367,11 @@ function CharacterAssetTile({
         <p>{slot.hint}</p>
         <div className="lib-character-tile-actions">
           {failedImage === imageKey && (
-            <button
-              type="button"
+            <Button
               disabled={busy || disabled}
               aria-label={`重新加载${slot.label}`}
-              className="ui-btn ui-btn-quiet ui-btn-xs"
+              variant="quiet"
+              size="xs"
               onClick={(event) => {
                 if (document.activeElement === event.currentTarget) preview.current?.focus()
                 setImageRevision((revision) => revision + 1)
@@ -378,11 +379,10 @@ function CharacterAssetTile({
             >
               <Icon name="retry" size={12} />
               重新加载
-            </button>
+            </Button>
           )}
           {onProduce && (
-            <button
-              type="button"
+            <Button
               disabled={busy || !canProduce}
               title={
                 canProduce
@@ -390,22 +390,23 @@ function CharacterAssetTile({
                   : '先打开一张可编辑画布'
               }
               onClick={onProduce}
-              className="ui-btn ui-btn-secondary ui-btn-xs"
+              variant="secondary"
+              size="xs"
             >
               <Icon name="wand" size={12} />
               制作这类图片
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
+          <Button
             disabled={busy || disabled}
             title={blocked ?? undefined}
             onClick={() => input.current?.click()}
-            className="ui-btn ui-btn-quiet ui-btn-xs"
+            variant="quiet"
+            size="xs"
           >
             <Icon name="upload" size={12} />
             {busy ? '上传中' : assetId ? '替换' : '上传'}
-          </button>
+          </Button>
           <CanvasPick
             disabled={busy || disabled}
             compact
@@ -417,14 +418,15 @@ function CharacterAssetTile({
             onPick={selectImage}
           />
           {assetId && (
-            <button
-              type="button"
+            <Button
               disabled={busy || disabled}
               onClick={onRemove}
-              className="ui-btn ui-btn-quiet ui-btn-xs text-ink-subtle"
+              variant="quiet"
+              size="xs"
+              className="text-ink-subtle"
             >
               移除
-            </button>
+            </Button>
           )}
         </div>
         <UploadFeedback value={feedback} />

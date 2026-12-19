@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { api } from '../api/client'
 import { queryKeys } from '../api/query'
 import { routeHash } from '../router'
+import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { fullTime, relativeTime } from '../ui/format'
 import { Icon } from '../ui/icons'
@@ -46,14 +47,14 @@ function CanvasPicker({ project, onClose }: { project: Project; onClose(): void 
             <span className="text-danger">
               {data ? '画布列表刷新失败' : '画布列表加载失败'}：{error.message}
             </span>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={isFetching}
               onClick={() => void refetch()}
             >
               重新读取
-            </button>
+            </Button>
           </div>
         )}
         {!data && !error && (

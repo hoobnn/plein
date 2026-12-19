@@ -16,6 +16,7 @@ import { useDocVersion } from '../../canvas/hooks'
 import { describeFailure, openProviderSettings } from '../../canvas/runStatus'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
+import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 import { cancelNode, runNode } from '../runs/run'
 import { cancelRequestKey, useCancelRequests } from '../runs/cancelRequests'
@@ -113,9 +114,9 @@ export function StoryboardReview({
             className="ui-input"
           />
         </div>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary ui-btn-xs"
+        <Button
+          variant="secondary"
+          size="xs"
           disabled={!pending}
           onClick={() => {
             setFilter('pending')
@@ -123,7 +124,7 @@ export function StoryboardReview({
           }}
         >
           下一待审
-        </button>
+        </Button>
         <span className="text-ink-subtle">
           已确认可用{' '}
           {
@@ -140,14 +141,14 @@ export function StoryboardReview({
         {jobs.isError && (
           <div role="alert" className="flex items-center gap-2 text-danger">
             镜头任务读取失败
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-xs"
+            <Button
+              variant="secondary"
+              size="xs"
               disabled={jobs.isFetching}
               onClick={() => void jobs.refetch()}
             >
               {jobs.isFetching ? '正在重试…' : '重试'}
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -207,28 +208,30 @@ export function StoryboardReview({
                     <p className="mt-1 text-xs text-ink-muted">
                       创作验收：{reviewLabels[shotReviewStatus(nodes, shot)]}
                     </p>
-                    <button
-                      type="button"
-                      className="ui-btn ui-btn-secondary ui-btn-xs mt-2"
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      className="mt-2"
                       onClick={() =>
                         useCanvas.getState().openShotWorkbench({ boardId, shotId: shot.id })
                       }
                     >
                       打开镜头工作台
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
                       disabled={!canCompare}
                       title={
                         canCompare
                           ? '比较上一镜尾帧与当前镜首帧，循环回看切点'
                           : '需要相邻两镜都有采用的视频'
                       }
-                      className="ui-btn ui-btn-secondary ui-btn-xs mt-2"
+                      variant="secondary"
+                      size="xs"
+                      className="mt-2"
                       onClick={() => previous && setPair({ before: previous.id, after: shot.id })}
                     >
                       与上一镜连续性审看
-                    </button>
+                    </Button>
                     <div className="mt-2 flex gap-1">
                       {refs.map((u) => {
                         const v = u.value
@@ -294,13 +297,9 @@ export function StoryboardReview({
                                     />
                                   </button>
                                 ) : v?.type === 'audio' ? (
-                                  <button
-                                    type="button"
-                                    className="ui-btn ui-btn-secondary"
-                                    onClick={() => preview(node)}
-                                  >
+                                  <Button variant="secondary" onClick={() => preview(node)}>
                                     {role === 'sfx' ? '试听音效' : '试听配音'}
-                                  </button>
+                                  </Button>
                                 ) : (
                                   <span className="text-xs text-ink-subtle">尚无采用结果</span>
                                 )}
@@ -325,13 +324,14 @@ export function StoryboardReview({
                                       <p className="mt-1 break-words">{failure.detail}</p>
                                     )}
                                     {failure.settings && (
-                                      <button
-                                        type="button"
-                                        className="ui-btn ui-btn-secondary ui-btn-xs mt-2"
+                                      <Button
+                                        variant="secondary"
+                                        size="xs"
+                                        className="mt-2"
                                         onClick={openProviderSettings}
                                       >
                                         打开模型平台设置
-                                      </button>
+                                      </Button>
                                     )}
                                   </div>
                                 )}
@@ -341,13 +341,13 @@ export function StoryboardReview({
                                   stale={stale.has(node.id)}
                                 />
                                 <div className="flex gap-2">
-                                  <button
-                                    type="button"
-                                    className="ui-btn ui-btn-secondary ui-btn-xs"
+                                  <Button
+                                    variant="secondary"
+                                    size="xs"
                                     onClick={() => locate(node.id)}
                                   >
                                     定位
-                                  </button>
+                                  </Button>
                                   {!recovery && canvasId && !engine.doc.readOnly && (
                                     <ShotRunButton
                                       canvasId={canvasId}
@@ -430,17 +430,17 @@ function ShotRunButton({
   )
   if (activeId)
     return (
-      <button
+      <Button
         key={`cancel:${activeId}`}
-        type="button"
-        className="ui-btn ui-btn-secondary ui-btn-xs"
+        variant="secondary"
+        size="xs"
         disabled={canceling}
         onClick={() => {
           if (useCanvas.getState().canvasId === canvasId) void cancelNode(node.id, activeId)
         }}
       >
         {canceling ? '正在取消…' : '取消生成'}
-      </button>
+      </Button>
     )
   const submit = async () => {
     const state = useCanvas.getState()
@@ -461,10 +461,10 @@ function ShotRunButton({
   }
   const waiting = submitting || (!!local && !local.id)
   return (
-    <button
+    <Button
       key={`generate:${run?.id ?? ''}`}
-      type="button"
-      className="ui-btn ui-btn-secondary ui-btn-xs"
+      variant="secondary"
+      size="xs"
       disabled={!ready || waiting}
       onClick={() => void submit()}
     >
@@ -475,6 +475,6 @@ function ShotRunButton({
           : node.run?.status === 'failed'
             ? '重试此项'
             : '生成此项'}
-    </button>
+    </Button>
   )
 }

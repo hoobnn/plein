@@ -11,6 +11,8 @@ import {
 } from '@plein/nodes'
 import type { LibraryItem } from '@plein/protocol'
 import { api, ApiError, assetUrls } from '../../api/client'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
 import { useSession } from '../../stores/session'
@@ -287,13 +289,13 @@ export default function PanoramaDialog({
           )}
         </div>
         {!source && !loading && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary self-start"
+          <Button
+            variant="secondary"
+            className="self-start"
             onClick={() => setRetry((value) => value + 1)}
           >
             重新读取全景
-          </button>
+          </Button>
         )}
         <div className="grid gap-4 sm:grid-cols-3">
           {control('yaw', '朝向（度）', -180, 180)}
@@ -313,9 +315,8 @@ export default function PanoramaDialog({
         />
         <label className="ui-field">
           <span className="ui-label">视角名称</span>
-          <input
+          <Input
             aria-label="视角名称"
-            className="ui-input"
             value={name}
             maxLength={20}
             disabled={busy || !writable}
@@ -360,18 +361,17 @@ export default function PanoramaDialog({
         )}
       </div>
       <footer className="flex justify-end gap-2 border-t border-line px-5 py-3">
-        <button type="button" className="ui-btn ui-btn-secondary" onClick={close}>
+        <Button variant="secondary" onClick={close}>
           {busy ? '取消截图' : '关闭'}
-        </button>
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary"
+        </Button>
+        <Button
+          variant="primary"
           disabled={busy || !writable || loading || !source || !!nameProblem || conflicted || full}
           aria-busy={busy}
           onClick={() => void capture()}
         >
           {busy ? '正在保存视角…' : conflicted ? '请重新核对场景' : '保存为命名视角'}
-        </button>
+        </Button>
       </footer>
     </Modal>
   )

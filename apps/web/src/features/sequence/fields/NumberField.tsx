@@ -1,5 +1,7 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { useId, useRef, useState } from 'react'
+import { Button } from '../../../ui/Button'
+import { Input } from '../../../ui/Input'
 
 /** 秒数输入：失焦或回车时写入，清空表示用默认值 */
 export function NumberField(props: {
@@ -45,7 +47,7 @@ export function NumberField(props: {
   return (
     <span className="block space-y-1">
       <span className="seq-number">
-        <input
+        <Input
           ref={inputRef}
           type="number"
           aria-label={props.label}
@@ -58,7 +60,7 @@ export function NumberField(props: {
           min={0}
           step={0.1}
           max={props.max}
-          className="ui-input w-full tabular-nums"
+          className="w-full tabular-nums"
           value={draft?.text ?? (props.value === undefined ? '' : String(props.value))}
           placeholder={props.placeholder}
           onChange={(e) => {
@@ -90,9 +92,9 @@ export function NumberField(props: {
             设置已更新为 {String(current ?? '默认')}，当前草稿尚未保存。
           </span>
           <span className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 setDraft(null)
                 setError(false)
@@ -100,10 +102,10 @@ export function NumberField(props: {
               }}
             >
               使用最新数值
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 const input = inputRef.current
                 if (input) {
@@ -113,7 +115,7 @@ export function NumberField(props: {
               }}
             >
               保留当前数值
-            </button>
+            </Button>
           </span>
         </span>
       )}

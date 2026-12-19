@@ -12,6 +12,8 @@ import { useCatalog } from '../../stores/catalog'
 import { ModelPicker } from '../generator/ModelPicker'
 import type { RecoverJobOptions, SubtitleRecognitionInfo } from '@plein/protocol'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 
 /** 字幕草稿：用户刚输入的文字，以及这次编辑有没有写进文档 */
 type SubtitleDraft = { text: string; saved: boolean }
@@ -170,17 +172,12 @@ export function SubtitleEditor({
           />
         </div>
       )}
-      <button type="button" className="ui-btn ui-btn-secondary" disabled={busy} onClick={onBuild}>
+      <Button variant="secondary" disabled={busy} onClick={onBuild}>
         {track ? '按当前台词重建字幕（替换手改）' : '按当前台词创建字幕'}
-      </button>
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary"
-        disabled={busy}
-        onClick={onRecognize}
-      >
+      </Button>
+      <Button variant="secondary" disabled={busy} onClick={onRecognize}>
         {busy ? '识别中…' : '识别全部对白并重建字幕'}
-      </button>
+      </Button>
       <p className="ui-help">
         识别模型 {params.model || '尚未选择'}{' '}
         的当前账户权限尚未验证；配置或连接检查不能证明语音识别已授权。识别可能计费，相同音频和模型复用已保存结果。重建会替换手改字幕；本地导出已有字幕不调用识别。
@@ -264,9 +261,9 @@ export function SubtitleEditor({
                   </div>
                 )
               })}
-              <button
-                type="button"
-                className="ui-btn ui-btn-quiet ui-btn-sm"
+              <Button
+                variant="quiet"
+                size="sm"
                 onClick={() =>
                   onChange({
                     ...track,
@@ -286,7 +283,7 @@ export function SubtitleEditor({
                 }
               >
                 新增字幕
-              </button>
+              </Button>
             </section>
           )
         })}
@@ -314,11 +311,11 @@ function SubtitleTimeInput({
     draft !== null && (!draft.trim() || !Number.isFinite(Number(draft)) || Number(draft) < 0)
   return (
     <>
-      <input
+      <Input
         type="number"
         min={0}
         step={0.01}
-        className="ui-input w-full"
+        className="w-full"
         value={draft ?? value}
         aria-label={label}
         aria-invalid={invalidDraft || invalid || undefined}
@@ -399,54 +396,45 @@ function RecognitionRecovery({
       <p className="text-sm">{info.recovery.note}</p>
       {info.recovery.remoteId && <p className="ui-help">平台任务 ID：{info.recovery.remoteId}</p>}
       {info.recovery.refetchable && (
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           disabled={busy}
           onClick={() => onRecover({ action: 'refetch' })}
         >
           重新获取识别结果
-        </button>
+        </Button>
       )}
       {credentialLost && !credentialConfirm && (
-        <button
+        <Button
           ref={currentKeyTrigger}
-          type="button"
-          className="ui-btn ui-btn-secondary"
+          variant="secondary"
           disabled={busy}
           onClick={(event) => openConfirm(event.currentTarget)}
         >
           用当前 Key 重新提交
-        </button>
+        </Button>
       )}
       {credentialLost && (
-        <button
-          type="button"
-          className="ui-btn ui-btn-quiet"
-          disabled={busy}
-          onClick={() => onRecover({ action: 'dismiss' })}
-        >
+        <Button variant="quiet" disabled={busy} onClick={() => onRecover({ action: 'dismiss' })}>
           标记已处理
-        </button>
+        </Button>
       )}
       {unknown && (
         <>
           {info.recovery.attachable && (
             <>
-              <input
-                className="ui-input"
+              <Input
                 aria-label="字幕识别平台任务 ID"
                 value={remoteId}
                 onChange={(e) => setRemoteId(e.target.value)}
               />
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
+              <Button
+                variant="secondary"
                 disabled={busy || !remoteId.trim()}
                 onClick={() => onRecover({ action: 'attach', remoteId: remoteId.trim() })}
               >
                 关联任务并续查
-              </button>
+              </Button>
             </>
           )}
           <label className="flex items-start gap-2 text-sm">
@@ -457,9 +445,8 @@ function RecognitionRecovery({
             />
             我已在平台核查，确认未受理；重新提交可能计费
           </label>
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
+          <Button
+            variant="secondary"
             disabled={busy || !confirmed}
             onClick={(event) =>
               credentialLost
@@ -468,7 +455,7 @@ function RecognitionRecovery({
             }
           >
             确认未受理，重新提交识别
-          </button>
+          </Button>
         </>
       )}
       {credentialConfirm && (
@@ -476,29 +463,22 @@ function RecognitionRecovery({
           role="group"
           aria-label="重新提交识别确认"
           aria-describedby={confirmDescription}
-          className="flex flex-col gap-2 rounded-md bg-hover px-2 py-1.5"
+          className="flex flex-col gap-2 rounded-md bg-hover px-2 py-tight"
         >
           <p id={confirmDescription} className="text-sm">
             {confirmation}
           </p>
           <div className="flex gap-2">
-            <button
-              type="button"
-              className="ui-btn ui-btn-danger"
+            <Button
+              variant="danger"
               disabled={busy}
               onClick={() => onRecover({ action: 'resubmit', credentialChange: true }, true)}
             >
               重新提交识别
-            </button>
-            <button
-              ref={confirmCancel}
-              type="button"
-              className="ui-btn ui-btn-quiet"
-              disabled={busy}
-              onClick={cancelConfirm}
-            >
+            </Button>
+            <Button ref={confirmCancel} variant="quiet" disabled={busy} onClick={cancelConfirm}>
               取消
-            </button>
+            </Button>
           </div>
         </div>
       )}

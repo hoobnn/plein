@@ -18,6 +18,7 @@ import { ProfileSummary } from '../features/generator/ProfileSummary'
 import { shotsOf } from '../features/storyboard/model'
 import { useCanvas } from '../stores/canvas'
 import type { Upstream } from './nodes'
+import { Button } from '../ui/Button'
 
 /** 双击节点时打开编辑器的上下文 */
 export interface EditorContext {
@@ -91,13 +92,13 @@ const AI_ANALYSIS_EDITOR: NodeRegistration = {
     lockedEntry: ({ engine, el }) => <AiAnalysisEntry engine={engine} el={el} />,
     content: ({ el }) => (
       <div className="p-4">
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary w-full"
+        <Button
+          variant="secondary"
+          className="w-full"
           onClick={() => useCanvas.getState().openAiAnalysis({ kind: 'node', nodeId: el.id })}
         >
           查看 AI 分析与预检
-        </button>
+        </Button>
       </div>
     ),
   },
@@ -111,13 +112,13 @@ const REGISTRY = new Map<string, NodeRegistration>([
       editor: {
         panel: ({ el }) => (
           <div className="px-4 pt-4">
-            <button
-              type="button"
+            <Button
               onClick={() => useCanvas.getState().openStoryboard(el.id)}
-              className="ui-btn ui-btn-secondary w-full"
+              variant="secondary"
+              className="w-full"
             >
               编辑分镜表（{shotsOf(el).length} 个镜头）
-            </button>
+            </Button>
           </div>
         ),
       },
@@ -130,13 +131,13 @@ const REGISTRY = new Map<string, NodeRegistration>([
       editor: {
         panel: ({ el, ups }) => (
           <div className="px-4 pt-4">
-            <button
-              type="button"
+            <Button
               onClick={() => useCanvas.getState().openSequence(el.id)}
-              className="ui-btn ui-btn-secondary w-full"
+              variant="secondary"
+              className="w-full"
             >
               编辑序列（{ups.get('clips')?.length ?? 0} 段镜头）
-            </button>
+            </Button>
           </div>
         ),
       },
@@ -149,13 +150,13 @@ const REGISTRY = new Map<string, NodeRegistration>([
       editor: {
         panel: ({ el }) => (
           <div className="px-4 pt-4">
-            <button
-              type="button"
+            <Button
               onClick={() => useCanvas.getState().openSequence(el.id)}
-              className="ui-btn ui-btn-secondary w-full"
+              variant="secondary"
+              className="w-full"
             >
               编辑节奏样片
-            </button>
+            </Button>
           </div>
         ),
       },
@@ -169,13 +170,13 @@ const REGISTRY = new Map<string, NodeRegistration>([
         size: { width: STAGE_EDITOR_W, height: STAGE_EDITOR_H },
         panel: ({ el }) => (
           <div className="flex flex-col gap-2 px-4 pt-4">
-            <button
-              type="button"
+            <Button
               onClick={() => useCanvas.getState().openStage(el.id)}
-              className="ui-btn ui-btn-secondary w-full"
+              variant="secondary"
+              className="w-full"
             >
               打开 3D 构图
-            </button>
+            </Button>
             <p className="ui-help">
               {stageSnapshotsOf(el.params).length
                 ? `已截 ${stageSnapshotsOf(el.params).length} 张，下游用当前采用的那张；改场景后要重新截图才会更新`
@@ -195,26 +196,22 @@ const REGISTRY = new Map<string, NodeRegistration>([
       editor: {
         panel: ({ el }) => (
           <div className="px-4 pt-4">
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary w-full"
+            <Button
+              variant="secondary"
+              className="w-full"
               onClick={() => useCanvas.getState().openShotAnalysis(el.id)}
             >
               打开拉片清单
-            </button>
+            </Button>
           </div>
         ),
       },
       // 锁定 / 只读的拉片节点没有生成器：结果条上给同一个入口
       result: {
         lockedEntry: (el) => (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
-            onClick={() => useCanvas.getState().openShotAnalysis(el.id)}
-          >
+          <Button variant="secondary" onClick={() => useCanvas.getState().openShotAnalysis(el.id)}>
             查看拉片清单
-          </button>
+          </Button>
         ),
       },
     },

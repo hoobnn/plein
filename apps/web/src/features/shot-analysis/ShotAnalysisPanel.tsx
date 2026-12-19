@@ -12,6 +12,7 @@ import { readUnlessSyncPending } from '../../api/syncPending'
 import { useDocVersion } from '../../canvas/hooks'
 import { formatTimecode } from '../../canvas/media'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { EmptyState } from '../../ui/EmptyState'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
@@ -144,23 +145,17 @@ export function ShotAnalysisPanel({
         onClose={onClose}
       >
         {busy ? (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
-            disabled={readOnly}
-            onClick={() => void cancelNode(id)}
-          >
+          <Button variant="secondary" disabled={readOnly} onClick={() => void cancelNode(id)}>
             取消处理
-          </button>
+          </Button>
         ) : (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
+          <Button
+            variant="secondary"
             disabled={readOnly}
             onClick={() => void start({ cutPlan: undefined, clips: false, audio: false })}
           >
             重新检测切点
-          </button>
+          </Button>
         )}
       </ModalHeader>
       <div className="min-h-0 overflow-y-auto p-4 sm:p-6">
@@ -198,21 +193,20 @@ export function ShotAnalysisPanel({
               }}
             />
             {report && (
-              <button
-                type="button"
-                className="ui-btn ui-btn-secondary"
+              <Button
+                variant="secondary"
                 disabled={readOnly || busy}
                 onClick={() => adoptResultManually(engine.doc, id, report.result.id)}
               >
                 采用此清单
-              </button>
+              </Button>
             )}
           </div>
         )}
         {report ? (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary mb-4"
+          <Button
+            variant="secondary"
+            className="mb-4"
             onClick={() =>
               useCanvas
                 .getState()
@@ -220,7 +214,7 @@ export function ShotAnalysisPanel({
             }
           >
             可选 AI 分析与分镜草稿（默认关闭）
-          </button>
+          </Button>
         ) : null}
         {report ? (
           <Report
@@ -238,14 +232,9 @@ export function ShotAnalysisPanel({
             hint="连入一段本地视频，点击检测。关键帧、视频片段和原音轨都会保存为新素材。"
             action={
               !busy && (
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-primary"
-                  disabled={readOnly}
-                  onClick={() => void start()}
-                >
+                <Button variant="primary" disabled={readOnly} onClick={() => void start()}>
                   检测切点
-                </button>
+                </Button>
               )
             }
           />
@@ -359,17 +348,11 @@ function Report({
             />
             提取原音轨
           </label>
-          <button
-            type="button"
-            className="ui-btn ui-btn-primary"
-            disabled={disabled}
-            onClick={() => void run()}
-          >
+          <Button variant="primary" disabled={disabled} onClick={() => void run()}>
             按这些切点处理
-          </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet"
+          </Button>
+          <Button
+            variant="quiet"
             disabled={disabled}
             onClick={() => {
               setCuts(
@@ -383,7 +366,7 @@ function Report({
             }}
           >
             重新载入切点
-          </button>
+          </Button>
         </div>
       </div>
       {error && (
@@ -392,27 +375,24 @@ function Report({
         </p>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        <Button
+          variant="secondary"
           onClick={() => setPicked(new Set(manifest.scenes.map((scene) => scene.id)))}
         >
           全选镜头
-        </button>
-        <button type="button" className="ui-btn ui-btn-quiet" onClick={() => setPicked(new Set())}>
+        </Button>
+        <Button variant="quiet" onClick={() => setPicked(new Set())}>
           清空选择
-        </button>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        </Button>
+        <Button
+          variant="secondary"
           disabled={disabled || !selectedIds.length}
           onClick={() => place('frames')}
         >
           放入关键帧
-        </button>
-        <button
-          type="button"
-          className="ui-btn ui-btn-secondary"
+        </Button>
+        <Button
+          variant="secondary"
           disabled={
             disabled ||
             !selectedIds.some((scene) => manifest.scenes.find((item) => item.id === scene)?.clip)
@@ -420,16 +400,11 @@ function Report({
           onClick={() => place('clips')}
         >
           放入视频片段
-        </button>
+        </Button>
         {manifest.audio && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-secondary"
-            disabled={disabled}
-            onClick={() => place('audio')}
-          >
+          <Button variant="secondary" disabled={disabled} onClick={() => place('audio')}>
             放入原音轨
-          </button>
+          </Button>
         )}
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

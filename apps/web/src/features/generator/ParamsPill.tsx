@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { parseAspect } from '@plein/doc'
 import { aspectLabel, type FieldSchema } from '../../canvas/nodes'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 import { AnimatePresence } from '../../ui/motion'
 import { type ObjectSchema, SchemaForm } from '../../ui/SchemaForm'
+import { Segmented } from '../../ui/Segmented'
 import { Slider } from '../../ui/Slider'
 import { AspectGlyph, AutoAspectGlyph } from './AspectGlyph'
 
@@ -69,12 +71,11 @@ export function ParamsPill({
   const ratio = aspect ? parseAspect(params[aspect]) : null
   return (
     <>
-      <button
-        type="button"
+      <Button
         aria-label="参数"
         aria-expanded={!!anchor}
         onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
-        className="plein-generator-params ui-btn ui-btn-menu min-w-0 max-w-full"
+        className="plein-generator-params ui-btn-menu min-w-0 max-w-full"
       >
         {ratio ? (
           <AspectGlyph ratio={ratio} size={16} />
@@ -83,7 +84,7 @@ export function ParamsPill({
         ) : (
           <Icon name="sliders" />
         )}
-        <span className="min-w-0 text-left text-sm whitespace-nowrap tabular-nums">
+        <span title={summary} className="min-w-0 truncate text-left text-sm tabular-nums">
           {summary || '参数'}
         </span>
         {audio && (
@@ -92,11 +93,11 @@ export function ParamsPill({
           </span>
         )}
         <Icon name="chevronDown" size={14} />
-      </button>
+      </Button>
       <AnimatePresence>
         {anchor && (
           <Popover anchor={anchor} onClose={() => setAnchor(null)} label="参数" width={392}>
-            <div className="flex flex-col gap-4 p-(--panel-pad)">
+            <div className="flex flex-col gap-block p-tight">
               {fields.map(([k, f]) => (
                 <ParamControl
                   key={k}
@@ -122,13 +123,14 @@ export function ParamsPill({
                       </span>
                     </button>
                     {more && options && (
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn-xs ui-btn-secondary flex-none"
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        className="flex-none"
                         onClick={() => options.onChange({})}
                       >
                         恢复模型默认参数
-                      </button>
+                      </Button>
                     )}
                   </div>
                   {more && (
@@ -166,12 +168,6 @@ export function ParamsPill({
   )
 }
 
-/** 等分分段的滑块定位：项数与选中序号交给 CSS 算位置 */
-const segSlider = (n: number, i: number) => ({
-  style: { '--seg-n': n, '--seg-i': i } as React.CSSProperties,
-  'data-seg-empty': i < 0 ? '' : undefined,
-})
-
 /** 参数面板里的一个参数：画幅用形状按钮，少量选项用分段按钮，范围用滑块 */
 function ParamControl({
   name,
@@ -187,88 +183,39 @@ function ParamControl({
   onChange(v: unknown): void
 }) {
   const label = field.title ?? name
-  const segment = (key: string, pressed: boolean, onClick: () => void, body: React.ReactNode) => (
-    <button
-      key={key}
-      type="button"
-      aria-pressed={pressed}
-      onClick={onClick}
-      className="ui-seg-item"
-    >
-      {body}
-    </button>
-  )
   let control: React.ReactNode
   if (field.widget === 'audio') {
     const on = (value ?? field.default) !== false
     control = (
-      <fieldset aria-label={label} className="ui-seg ui-seg-block" {...segSlider(2, on ? 0 : 1)}>
-        {segment(
-          'on',
-          on,
-          () => onChange(true),
-          <>
-            <Icon name="sound" size={14} />
-            有声
-          </>,
-        )}
-        {segment(
-          'off',
-          !on,
-          () => onChange(false),
-          <>
-            <Icon name="mute" size={14} />
-            无声
-          </>,
-        )}
-      </fieldset>
-    )
-  } else if (field.enum && aspect) {
-    control = (
-      <fieldset
-        aria-label={label}
-        className="ui-seg ui-seg-block ui-seg-tall ui-seg-aspect"
-        {...segSlider(
-          field.enum.length,
-          field.enum.findIndex((o) => String(value) === String(o)),
-        )}
-      >
-        {field.enum.map((o) =>
-          segment(
-            String(o),
-            String(value) === String(o),
-            () => onChange(o),
-            <>
-              {o === 'auto' ? (
-                <AutoAspectGlyph size={20} />
-              ) : (
-                <AspectGlyph ratio={parseAspect(o) ?? 1} size={20} />
-              )}
-              <span className="tabular-nums">{aspectLabel(o)}</span>
-            </>,
-          ),
-        )}
-      </fieldset>
+      <Segmented
+        layout="block"
+        label={label}
+        value={on ? 'on' : 'off'}
+        onChange={(v) => onChange(v === 'on')}
+        options={[
+          { value: 'on', icon: 'sound', label: '有声' },
+          { value: 'off', icon: 'mute', label: '无声' },
+        ]}
+      />
     )
   } else if (field.enum) {
+    const values = field.enum
     control = (
-      <fieldset
-        aria-label={label}
-        className="ui-seg ui-seg-block"
-        {...segSlider(
-          field.enum.length,
-          field.enum.findIndex((o) => String(value ?? '') === String(o)),
-        )}
-      >
-        {field.enum.map((o) =>
-          segment(
-            String(o),
-            String(value ?? '') === String(o),
-            () => onChange(o),
-            field.labels?.[String(o)] ?? (String(o) || '默认'),
+      <Segmented
+        layout={aspect ? 'aspect' : 'block'}
+        label={label}
+        value={String(value ?? '')}
+        options={values.map((o) => ({
+          value: String(o),
+          label: aspect ? aspectLabel(o) : (field.labels?.[String(o)] ?? (String(o) || '默认')),
+          glyph: !aspect ? undefined : o === 'auto' ? (
+            <AutoAspectGlyph size={20} />
+          ) : (
+            <AspectGlyph ratio={parseAspect(o) ?? 1} size={20} />
           ),
-        )}
-      </fieldset>
+        }))}
+        onChange={(key) => onChange(values.find((o) => String(o) === key))}
+      />
     )
   } else {
     const min = field.minimum ?? 1
@@ -276,15 +223,16 @@ function ParamControl({
     const n = Number(value ?? field.default ?? min)
     control =
       max - min <= 5 ? (
-        <fieldset
-          aria-label={label}
-          className="ui-seg ui-seg-block"
-          {...segSlider(max - min + 1, n >= min && n <= max ? n - min : -1)}
-        >
-          {Array.from({ length: max - min + 1 }, (_, i) => min + i).map((v) =>
-            segment(String(v), n === v, () => onChange(v), v),
-          )}
-        </fieldset>
+        <Segmented
+          label={label}
+          layout="block"
+          value={String(n)}
+          onChange={(v) => onChange(Number(v))}
+          options={Array.from({ length: max - min + 1 }, (_, i) => ({
+            value: String(min + i),
+            label: String(min + i),
+          }))}
+        />
       ) : (
         <div className="flex items-center gap-3">
           <Slider
@@ -304,7 +252,7 @@ function ParamControl({
       )
   }
   return (
-    <div className="flex flex-col gap-2">
+    <div className="ui-field">
       <span className="ui-section-title">{label.replace(/（.*）/, '')}</span>
       {control}
     </div>

@@ -17,6 +17,7 @@ import { useState } from 'react'
 import { findNode, mentionTargets, type NodeInfo, nodeElement } from '../../canvas/nodes'
 import { freeSpotRight } from '../../canvas/presets'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 import { AnimatePresence } from '../../ui/motion'
@@ -106,14 +107,17 @@ export function ShotPresets({
   const move = state.picks['camera.move']
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5 px-4" data-testid="shot-presets">
+    <div
+      className="plein-shot-presets flex min-w-0 flex-col gap-tight px-4"
+      data-testid="shot-presets"
+    >
       <details
         className="group/presets"
         onToggle={(e) => {
           if (!e.currentTarget.open) setOpen(null)
         }}
       >
-        <summary className="flex cursor-pointer list-none items-center gap-1.5 py-1 text-xs text-ink-subtle hover:text-ink [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center gap-tight py-1 text-xs text-ink-subtle hover:text-ink [&::-webkit-details-marker]:hidden">
           <span className="transition-transform group-open/presets:rotate-90">
             <Icon name="chevronRight" size={12} />
           </span>
@@ -164,7 +168,7 @@ export function ShotPresets({
       </details>
       {conflicts.map((c) => (
         <p key={c} className="flex items-start gap-1 text-xs text-warning">
-          <span className="mt-0.5 shrink-0">
+          <span className="mt-tight shrink-0">
             <Icon name="warning" size={12} />
           </span>
           {c}
@@ -194,10 +198,9 @@ export function ShotPresets({
             )}
             <div className="ui-menu-label">{LABELS[open.slot]}</div>
             {current.map((p) => (
-              <button
+              <Button
                 key={p.id}
-                type="button"
-                className="ui-menu-item"
+                variant="menu"
                 aria-pressed={picked === p.id}
                 onClick={() => {
                   change({ picks: { [open.slot]: picked === p.id ? null : p.id } })
@@ -209,27 +212,25 @@ export function ShotPresets({
                   <span className="ui-menu-desc">{p.description ?? p.template}</span>
                 </span>
                 {picked === p.id && <Icon name="check" size={14} />}
-              </button>
+              </Button>
             ))}
             {picked && (
               <>
                 <div className="ui-sep" />
-                <button
-                  type="button"
-                  className="ui-menu-item"
+                <Button
+                  variant="menu"
                   onClick={() => {
                     change({ picks: { [open.slot]: null } })
                     setOpen(null)
                   }}
                 >
                   不指定{LABELS[open.slot]}
-                </button>
+                </Button>
               </>
             )}
             {open.slot === 'style' && picked && (
-              <button
-                type="button"
-                className="ui-menu-item"
+              <Button
+                variant="menu"
                 onClick={() => {
                   const p = presets.find((x) => x.id === picked)
                   if (p) saveStyleCard(p.title, p.template)
@@ -239,7 +240,7 @@ export function ShotPresets({
                   <span>存为风格卡</span>
                   <span className="ui-menu-desc">之后连入参考图，用 @ 引用</span>
                 </span>
-              </button>
+              </Button>
             )}
           </Popover>
         )}

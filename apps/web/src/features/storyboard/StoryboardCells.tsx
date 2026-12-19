@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useCanvas } from '../../stores/canvas'
 import { mentionTargets } from '../../canvas/nodes'
+import { Button } from '../../ui/Button'
 import { MentionTextarea } from '../../ui/MentionTextarea'
 const cell =
-  'resize-none rounded-md bg-transparent px-2 py-1.5 text-ink outline-none ring-1 ring-transparent transition-shadow hover:ring-line focus:bg-surface-2 focus:ring-accent'
+  'resize-none rounded-md bg-transparent px-2 py-tight text-ink outline-none ring-1 ring-transparent transition-shadow hover:ring-line focus:bg-surface-2 focus:ring-accent'
 
 /** 保留清空、负号等输入草稿，文档里的时长始终符合镜头约束。 */
 export function DurationCell({
@@ -108,9 +109,9 @@ export function TextCell({
       >
         {label}
         {foldable && (
-          <button
-            type="button"
-            className="ui-btn ui-btn-quiet ui-btn-xs"
+          <Button
+            variant="quiet"
+            size="xs"
             aria-expanded={unfolded || conflict}
             onClick={() => {
               pinned.current = !unfolded
@@ -118,7 +119,7 @@ export function TextCell({
             }}
           >
             {unfolded ? '收起' : '展开全文'}
-          </button>
+          </Button>
         )}
       </div>
       <MentionTextarea
@@ -163,26 +164,26 @@ export function TextCell({
             {value || '（空）'}
           </p>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 reset()
                 input.current?.focus()
               }}
             >
               使用最新内容
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary ui-btn-sm"
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 commit()
                 input.current?.focus()
               }}
             >
               保留当前输入
-            </button>
+            </Button>
           </div>
         </div>
       )}

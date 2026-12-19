@@ -5,6 +5,7 @@ import { assetUrls } from '../api/client'
 import { useEngineVersion } from '../canvas/hooks'
 import { arrangeShots, collageShots, reorderShot, unsetShotGroup } from '../canvas/shotGroup'
 import { useCanvas } from '../stores/canvas'
+import { Button } from '../ui/Button'
 import { Icon } from '../ui/icons'
 import { Segmented } from '../ui/Segmented'
 
@@ -98,24 +99,26 @@ export function ShotGroupPanel({
                   )}
                   <span className="truncate text-sm">{el.name ?? `镜头 ${i + 1}`}</span>
                 </button>
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-quiet ui-icon-btn ui-btn-sm"
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  iconOnly
                   aria-label={`${el.name ?? `镜头 ${i + 1}`}上移`}
                   disabled={i === 0}
                   onClick={() => reorderShot(engine, frameId, el.id, i - 1)}
                 >
                   <Icon name="arrowUp" size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-quiet ui-icon-btn ui-btn-sm"
+                </Button>
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  iconOnly
                   aria-label={`${el.name ?? `镜头 ${i + 1}`}下移`}
                   disabled={i === n - 1}
                   onClick={() => reorderShot(engine, frameId, el.id, i + 1)}
                 >
                   <Icon name="arrowDown" size={14} />
-                </button>
+                </Button>
               </li>
             )
           })}
@@ -124,7 +127,7 @@ export function ShotGroupPanel({
         <p className="px-3 py-2 text-sm text-ink-subtle">组里还没有图片，拖几张进来就会编号</p>
       )}
       <div className="ui-sep" />
-      <div className="flex items-center gap-2 px-2 py-1.5">
+      <div className="flex items-center gap-2 px-2 py-tight">
         {colOptions.length > 1 && (
           <Segmented
             label="列数"
@@ -133,37 +136,37 @@ export function ShotGroupPanel({
             onChange={(v) => arrangeShots(engine, frameId, Number(v))}
           />
         )}
-        <button
-          type="button"
-          className="ui-btn ui-btn-sm ml-auto"
+        <Button
+          size="sm"
+          className="ml-auto"
           disabled={!n}
           title="按编号顺序排成网格，图片大小不变"
           onClick={() => arrangeShots(engine, frameId, cols)}
         >
           <Icon name="arrange" size={14} />
           按顺序排列
-        </button>
+        </Button>
       </div>
       <div className="flex items-center gap-2 px-2 pt-1 pb-2">
         <label className="ui-bar-check">
           <input type="checkbox" checked={numbers} onChange={(e) => setNumbers(e.target.checked)} />
           印序号
         </label>
-        <button
-          type="button"
-          className="ui-btn ui-btn-primary ui-btn-sm ml-auto"
+        <Button
+          variant="primary"
+          size="sm"
+          className="ml-auto"
           disabled={n < 2 || busy}
           title={n < 2 ? '至少要两张图' : '按顺序拼成一张大图，原图不动'}
           onClick={() => void collage()}
         >
           <Icon name="collage" size={14} />
           {busy ? '拼图中…' : '拼成大图'}
-        </button>
+        </Button>
       </div>
       <div className="ui-sep" />
-      <button
-        type="button"
-        className="ui-menu-item"
+      <Button
+        variant="menu"
         onClick={() => {
           unsetShotGroup(engine, frameId)
           onClose()
@@ -173,7 +176,7 @@ export function ShotGroupPanel({
           <span>取消分镜组</span>
           <span className="ui-menu-desc">只去掉编号，图片都留着</span>
         </span>
-      </button>
+      </Button>
     </div>
   )
 }

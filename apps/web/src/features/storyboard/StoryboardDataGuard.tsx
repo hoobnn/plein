@@ -3,6 +3,7 @@ import { setParam } from '@plein/doc'
 import type { ReactNode } from 'react'
 import { useEngineVersion } from '../../canvas/hooks'
 import { useCanvas } from '../../stores/canvas'
+import { Button } from '../../ui/Button'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { restoreStoryboardRow, storyboardDataProblem } from './dataRecovery'
 
@@ -54,26 +55,22 @@ export function StoryboardDataGuard({
   return (
     <Modal label="分镜数据问题" onClose={onClose} isolateKeys size="sm">
       <ModalHeader title="分镜数据需要修复" onClose={onClose}>
-        <button
-          type="button"
-          className="ui-btn"
+        <Button
           disabled={readOnly || !engine.doc.undo.undoStack.length}
           onClick={() => {
             if (current()) engine.undo()
           }}
         >
           撤销
-        </button>
-        <button
-          type="button"
-          className="ui-btn"
+        </Button>
+        <Button
           disabled={readOnly || !engine.doc.undo.redoStack.length}
           onClick={() => {
             if (current()) engine.redo()
           }}
         >
           重做
-        </button>
+        </Button>
       </ModalHeader>
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-5">
         <p role="alert" className="break-words">
@@ -87,14 +84,14 @@ export function StoryboardDataGuard({
         {problem.kind === 'list' ? (
           <>
             <p>重置会将损坏的镜头列表清空，可通过撤销恢复原始数据。</p>
-            <button
-              type="button"
-              className="ui-btn ui-btn-secondary self-start"
+            <Button
+              variant="secondary"
+              className="self-start"
               disabled={readOnly}
               onClick={() => restore()}
             >
               重置镜头列表
-            </button>
+            </Button>
           </>
         ) : (
           <ul className="flex flex-col gap-4">
@@ -114,14 +111,9 @@ export function StoryboardDataGuard({
                 {row.fields.includes('assetBindings') && (
                   <p>该行无效的元素绑定会清除，请重新核对引用。</p>
                 )}
-                <button
-                  type="button"
-                  className="ui-btn ui-btn-secondary"
-                  disabled={readOnly}
-                  onClick={() => restore(row.index)}
-                >
+                <Button variant="secondary" disabled={readOnly} onClick={() => restore(row.index)}>
                   恢复第 {row.index + 1} 行无效字段
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

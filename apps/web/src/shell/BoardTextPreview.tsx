@@ -42,7 +42,7 @@ export function BoardTextPreview({
   return (
     <span
       ref={root}
-      className="mt-0.5 line-clamp-2 text-xs leading-relaxed break-words whitespace-pre-line text-ink-subtle"
+      className="mt-tight line-clamp-2 text-xs leading-relaxed break-words whitespace-pre-line text-ink-subtle"
     >
       {mentionParts(text, targets).map((part) =>
         part.mention ? (

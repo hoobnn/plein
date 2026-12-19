@@ -11,6 +11,7 @@ import { useAssetMeta } from '../stores/assetMeta'
 import { switchMode, useCanvas } from '../stores/canvas'
 import { useCatalog } from '../stores/catalog'
 import { useStale } from '../features/runs/stale'
+import { Button } from '../ui/Button'
 import { Icon } from '../ui/icons'
 import { MenuSelect } from '../ui/MenuSelect'
 import { EmptyState } from '../ui/EmptyState'
@@ -177,15 +178,16 @@ function BoardColumn({
         </span>
         <span className="flex-1" />
         <MenuSelect<Filter> value={filter} options={FILTERS} onChange={onFilter} label="筛选" />
-        <button
-          type="button"
+        <Button
           onClick={onExpand}
           aria-label={expanded ? '还原分栏' : '展开此栏'}
           title={expanded ? '还原分栏' : '展开此栏'}
-          className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+          variant="quiet"
+          size="sm"
+          iconOnly
         >
           <Icon name={expanded ? 'collapse' : 'expand'} size={14} />
-        </button>
+        </Button>
       </header>
       <ul
         className={`ui-scrollbar min-h-0 flex-1 overflow-y-auto px-5 pb-5 ${
@@ -411,11 +413,11 @@ function MediaItem({
         )}
       </button>
       {current.broken && (
-        <button
-          type="button"
+        <Button
           aria-label={`重新加载「${title}」缩略图`}
           title="只重新加载缩略图，不改变采用结果"
-          className="ui-btn ui-btn-secondary ui-btn-sm"
+          variant="secondary"
+          size="sm"
           onClick={() => {
             preview.current?.focus()
             setLoad((old) => ({ ...old, attempt: old.attempt + 1, broken: false }))
@@ -423,10 +425,10 @@ function MediaItem({
         >
           <Icon name="retry" size={14} />
           重试缩略图
-        </button>
+        </Button>
       )}
       {(chips.length > 0 || status) && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-tight">
           {chips.map((c, i) => (
             <span key={c} className="board-chip" title={i === 0 && model ? '所用模型' : undefined}>
               {i === 0 && model && <Icon name="sparkle" size={12} />}

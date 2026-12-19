@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useEngineVersion, useFollow } from '../canvas/hooks'
 import { canvasBottomSpace } from '../canvas/floatingPanel'
 import { useCanvas } from '../stores/canvas'
+import { Button } from '../ui/Button'
 import { Icon } from '../ui/icons'
 import { AnimatePresence, popUpVariants, useOverlayMotion } from '../ui/motion'
 
@@ -88,16 +89,15 @@ function Bar({
     <m.div
       role="status"
       {...useOverlayMotion(popUpVariants)}
-      className="ui-bar ui-bar-sm ui-pop ui-pop-up ui-motion pointer-events-auto gap-3 pr-1.5 pl-4"
+      className="ui-bar ui-bar-sm ui-pop ui-pop-up ui-motion pointer-events-auto gap-3 pr-related pl-4"
     >
       {/* 与带操作的提示条共用 40 高、28 按钮、12 间距；文字折行时自然增高 */}
       <span className="min-w-0">
         {readOnly ? '当前只读，暂时无法还原' : `已整理 ${arranged.count} 个元素`}
       </span>
       <div className="flex items-center gap-1">
-        <button
-          type="button"
-          className="ui-btn ui-btn-sm"
+        <Button
+          size="sm"
           disabled={readOnly}
           onClick={() => {
             arranged.revert()
@@ -105,16 +105,17 @@ function Bar({
           }}
         >
           还原
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           aria-label="关闭整理提示"
           title="关闭整理提示"
-          className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn"
+          variant="quiet"
+          size="sm"
+          iconOnly
           onClick={onDone}
         >
           <Icon name="x" size={14} />
-        </button>
+        </Button>
       </div>
     </m.div>
   )

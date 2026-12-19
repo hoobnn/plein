@@ -7,6 +7,7 @@ import {
   type SourceUnit,
 } from '@plein/doc'
 import { useState } from 'react'
+import { Button } from '../../ui/Button'
 
 export function SourceQuotes({
   engine,
@@ -56,9 +57,9 @@ export function SourceQuotes({
                   </p>
                 </details>
                 {entry?.binding && (status === 'current' || status === 'changed') && (
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn-secondary ui-btn-xs"
+                  <Button
+                    variant="secondary"
+                    size="xs"
                     onClick={() => {
                       const now = sourceMapOf(engine.doc, boardId).sources.find(
                         (s) => s.id === entry.id,
@@ -76,7 +77,7 @@ export function SourceQuotes({
                     }}
                   >
                     定位当前绑定来源
-                  </button>
+                  </Button>
                 )}
                 <UnitQuote key={`${source.id}:${unit.id}`} source={source} unit={unit} />
               </>
@@ -99,22 +100,22 @@ function UnitQuote({ source, unit }: { source: SourceSnapshot; unit: SourceUnit 
       <p>
         显示原文 [{page.offset},{Math.min(page.end, unit.end)})，本映射至 {unit.end}
       </p>
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary ui-btn-xs"
+      <Button
+        variant="secondary"
+        size="xs"
         disabled={offset <= unit.start}
         onClick={() => setOffset(Math.max(unit.start, offset - 8000))}
       >
         上一段原文
-      </button>
-      <button
-        type="button"
-        className="ui-btn ui-btn-secondary ui-btn-xs"
+      </Button>
+      <Button
+        variant="secondary"
+        size="xs"
         disabled={page.end >= unit.end}
         onClick={() => setOffset(page.end)}
       >
         下一段原文
-      </button>
+      </Button>
     </div>
   )
 }

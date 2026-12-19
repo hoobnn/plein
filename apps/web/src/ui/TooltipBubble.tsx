@@ -53,7 +53,7 @@ export function TooltipBubble({
             >
               <Base.Popup
                 role="tooltip"
-                className="ui-tooltip pointer-events-none inline-flex max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs break-words text-on-primary shadow-none"
+                className="ui-tooltip pointer-events-none inline-flex max-w-xs origin-(--transform-origin) items-center gap-tight rounded-md bg-primary px-3 py-tight text-xs break-words text-on-primary shadow-none"
               >
                 {current.text}
               </Base.Popup>

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 
 interface ThumbnailProps {
@@ -71,17 +72,18 @@ export function ReferenceThumbnail({
         )}
       </button>
       {failed && (
-        <button
-          type="button"
+        <Button
           aria-label={`重新加载${label}`}
-          className="ui-btn ui-btn-xs ui-btn-quiet lib-hero-thumb-retry"
+          variant="quiet"
+          size="xs"
+          className="lib-hero-thumb-retry"
           onClick={() => {
             setAttempt((n) => n + 1)
             select.current?.focus()
           }}
         >
           重试
-        </button>
+        </Button>
       )}
     </div>
   )
@@ -172,15 +174,16 @@ function ThumbnailAttempt({
         content
       )}
       {failed && (
-        <button
-          type="button"
+        <Button
           aria-label={`重新加载${label}`}
           disabled={disabled}
           onClick={(event) => onRetry(event.currentTarget)}
-          className="ui-btn ui-btn-xs ui-btn-quiet absolute inset-x-0 bottom-0.5 mx-auto w-fit"
+          variant="quiet"
+          size="xs"
+          className="absolute inset-x-0 bottom-0.5 mx-auto w-fit"
         >
           重试
-        </button>
+        </Button>
       )}
       {selected && (
         <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-ink">
@@ -242,15 +245,15 @@ function VideoAttempt({
         className="flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-lg bg-surface-2 p-3 text-sm text-ink-subtle"
       >
         <span>视频加载失败</span>
-        <button
+        <Button
           ref={retry}
-          type="button"
           disabled={disabled}
           onClick={(event) => onRetry(event.currentTarget)}
-          className="ui-btn ui-btn-secondary ui-btn-sm"
+          variant="secondary"
+          size="sm"
         >
           重新加载参考视频
-        </button>
+        </Button>
       </div>
     )
   // oxlint-disable jsx-a11y/media-has-caption -- 用户参考视频没有可用字幕轨

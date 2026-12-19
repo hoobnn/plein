@@ -23,6 +23,8 @@ import {
 import { MaskEditor } from '../../features/generator/MaskEditor'
 import { useCanvas } from '../../stores/canvas'
 import { creationScopeReason, mediaCreationCatalog } from './catalog'
+import { Button } from '../../ui/Button'
+import { Input } from '../../ui/Input'
 
 export function useCreationTools(
   engine: Engine,
@@ -145,15 +147,9 @@ export function useCreationTools(
   }
   const note = (text: string) => <p className="ui-help px-2 pb-2">{text}</p>
   const button = (text: string, run: () => void, disabled = false, title?: string) => (
-    <button
-      type="button"
-      className="ui-menu-item"
-      disabled={!!reason || disabled}
-      title={reason ?? title}
-      onClick={run}
-    >
+    <Button variant="menu" disabled={!!reason || disabled} title={reason ?? title} onClick={run}>
       {text}
-    </button>
+    </Button>
   )
   const menu = (
     <>
@@ -253,12 +249,7 @@ export function useCreationTools(
           )}
           <label className="ui-field px-2">
             <span className="ui-label">续镜时间（秒或时间码）</span>
-            <input
-              className="ui-input"
-              aria-label="续镜时间"
-              value={at}
-              onChange={(e) => setAt(e.target.value)}
-            />
+            <Input aria-label="续镜时间" value={at} onChange={(e) => setAt(e.target.value)} />
           </label>
           {button(
             '从指定时间续镜',
