@@ -1,5 +1,6 @@
-import { copyFile, constants } from 'node:fs/promises'
-import { basename, dirname, extname, join } from 'node:path'
+import { copyFile, constants, mkdtemp, rm } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
+import { tmpdir } from 'node:os'
 import type { Page, Request } from 'playwright-core'
 import { z } from 'zod'
 import type { PublishSource } from '../media-provider'
@@ -213,34 +214,39 @@ export async function publishFile(
   if (existing) return existing
   if (completed || !atProject(page, target))
     throw new KlingError('可灵原发布记录已变化，请核对线上项目。')
-  const path = join(dirname(source.path), filename)
-  await copyFile(source.path, path, constants.COPYFILE_EXCL)
-  const [chooser] = await Promise.all([
-    page.waitForEvent('filechooser'),
-    page.locator('.canvas-side-toolbar button[aria-label="本地上传"]').click(),
-  ])
-  if (!atProject(page, target)) throw changed()
-  // A placeholder card can be saved before the upload completes. Keep the original page alive
-  // until the editor saves the material and only confirm a matching file in a fresh snapshot.
-  let sawFile = false
-  const [receipt] = await Promise.all([
-    page.waitForResponse(
-      (r) => {
-        if (
-          !isResponse(r, graphPath + 'ops') ||
-          new URL(r.url()).searchParams.get('graphId') !== target
-        )
-          return false
-        const body = r.request().postData() ?? ''
-        sawFile ||= body.includes(marker)
-        return sawFile && body.includes('materialId')
-      },
-      { timeout: 120_000 },
-    ),
-    chooser.setFiles(path),
-  ])
-  await readData(receipt)
-  const verified = find(await openGraph(page, target))
-  if (!verified) throw new KlingError('可灵素材上传尚未得到确认，请先刷新项目核对。')
-  return verified
+  const dir = await mkdtemp(join(tmpdir(), 'plein-kling-upload-'))
+  try {
+    const path = join(dir, filename)
+    await copyFile(source.path, path, constants.COPYFILE_EXCL)
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.locator('.canvas-side-toolbar button[aria-label="本地上传"]').click(),
+    ])
+    if (!atProject(page, target)) throw changed()
+    // A placeholder card can be saved before the upload completes. Keep the original page alive
+    // until the editor saves the material and only confirm a matching file in a fresh snapshot.
+    let sawFile = false
+    const [receipt] = await Promise.all([
+      page.waitForResponse(
+        (r) => {
+          if (
+            !isResponse(r, graphPath + 'ops') ||
+            new URL(r.url()).searchParams.get('graphId') !== target
+          )
+            return false
+          const body = r.request().postData() ?? ''
+          sawFile ||= body.includes(marker)
+          return sawFile && body.includes('materialId')
+        },
+        { timeout: 120_000 },
+      ),
+      chooser.setFiles(path),
+    ])
+    await readData(receipt)
+    const verified = find(await openGraph(page, target))
+    if (!verified) throw new KlingError('可灵素材上传尚未得到确认，请先刷新项目核对。')
+    return verified
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 }

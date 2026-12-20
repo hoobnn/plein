@@ -446,10 +446,10 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
             <PublishMedia
               busy={busy}
               onPublish={(localAssetId) => {
-                const ref = { provider: preview.provider, target: preview.target }
+                const ref = writeTarget(preview)
                 void run('正在上传素材…', async (signal) => {
                   setPreview(null)
-                  const receipt = await publishMedia(canvasId, ref, localAssetId)
+                  const receipt = await publishMedia(canvasId, ref, localAssetId, signal)
                   await refreshAfter(ref, signal, `素材已保存到线上节点 ${receipt.nodeId}`, {
                     localId: null,
                     remoteId: receipt.nodeId,

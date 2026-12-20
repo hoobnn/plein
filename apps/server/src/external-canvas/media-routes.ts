@@ -120,6 +120,7 @@ export function externalMediaRoutes(
         owner = c.var.principal.id
       return queue.run(ref, async () => {
         const target = (await provider.resolveTarget?.(ref.target)) ?? ref.target
+        if (req.data.expectTarget !== undefined && target !== req.data.expectTarget) throw stale()
         if (action === 'upload' && target !== ref.target)
           throw new SelectionChanged('目标项目或空间已变化，请重新选择。')
         return await assets.activity.run(async () => {

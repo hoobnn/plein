@@ -8,6 +8,8 @@ import { Select } from '../../ui/Select'
 
 import { listMedia } from './import-selection'
 
+type PublishTarget = ExternalTarget & { expectTarget?: string }
+
 const mediaKey = (item: RemoteMedia) => JSON.stringify([item.nodeId, item.assetId])
 
 export function MediaTransfer({
@@ -256,9 +258,14 @@ export function PublishMedia({
   )
 }
 
-export function publishMedia(canvasId: string, target: ExternalTarget, localAssetId: string) {
-  return request<{ nodeId: string; assetId: string }>(
-    externalMediaPath(canvasId, 'publish'),
-    json('POST', { ...target, localAssetId }),
-  )
+export function publishMedia(
+  canvasId: string,
+  target: PublishTarget,
+  localAssetId: string,
+  signal?: AbortSignal,
+) {
+  return request<{ nodeId: string; assetId: string }>(externalMediaPath(canvasId, 'publish'), {
+    ...json('POST', { ...target, localAssetId }),
+    signal,
+  })
 }

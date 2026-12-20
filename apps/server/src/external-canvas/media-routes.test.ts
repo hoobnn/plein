@@ -46,6 +46,7 @@ async function setup(resolveTarget?: ExternalMediaProvider['resolveTarget']) {
       return { nodeId: 'node_published', assetId: op }
     },
   )
+  const canvasProvider: ExternalMediaProvider = { listMedia, download, publish, resolveTarget }
   const app = new Hono<AuthEnv>()
   app.use('*', async (c, next) => {
     c.set('principal', { id: c.req.header('owner') ?? 'local', role: 'owner' })
@@ -55,7 +56,7 @@ async function setup(resolveTarget?: ExternalMediaProvider['resolveTarget']) {
     '/',
     externalMediaRoutes(server.db, server.rooms, server.assets, 1024 * 1024, {
       'jimeng-novel': { listMedia, download, replace, resolveTarget },
-      'jimeng-canvas': { listMedia, download, publish },
+      'jimeng-canvas': canvasProvider,
     }),
   )
   const call = (
@@ -291,4 +292,22 @@ it('上传后回执丢失时复用持久操作身份，再次导出只核验已�
     expect(await res.json()).toEqual({ nodeId: 'node_published', assetId: op })
     expect(f.publish.mock.calls.at(-1)?.slice(2)).toEqual([op, completed])
   }
+})
+
+it('发布素材时校验预览确认的解析目标，避免默认空间切换后误发同号项目', async () => {
+  const canvasTarget = '5f2d3acb-ffbd-4b8d-afcd-158617e2da47'
+  const f = await setup(async (target) => (target === canvasTarget ? '7/' + target : target))
+  const imported = await f.call('import')
+  const { assetId } = (await imported.json()) as { assetId: string }
+  const input = {
+    provider: 'jimeng-canvas',
+    target: canvasTarget,
+    localAssetId: assetId,
+    expectTarget: '8/' + canvasTarget,
+  }
+  expect((await f.call('publish', input)).status).toBe(409)
+  expect(f.publish).not.toHaveBeenCalled()
+  const ok = await f.call('publish', { ...input, expectTarget: '7/' + canvasTarget })
+  expect(ok.status).toBe(200)
+  expect(f.publish.mock.calls.at(-1)?.[0]).toBe('7/' + canvasTarget)
 })

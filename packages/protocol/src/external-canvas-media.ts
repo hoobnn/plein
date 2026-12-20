@@ -31,6 +31,7 @@ export const ExternalMediaReplace = ExternalMediaImport.extend({
   localAssetId: z.string().regex(/^[a-f0-9]{64}$/),
 })
 export const ExternalMediaPublish = ExternalTarget.extend({
+  expectTarget: ExternalTarget.shape.target.optional(),
   localAssetId: ExternalMediaReplace.shape.localAssetId,
 })
 export const ExternalMediaLookup = ExternalMediaPublish.pick({ localAssetId: true })

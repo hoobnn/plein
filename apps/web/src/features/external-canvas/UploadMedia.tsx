@@ -7,7 +7,7 @@ import {
   type ExternalTarget,
 } from '@plein/protocol'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import { json, request } from '../../api/http'
 import { useCanvas } from '../../stores/canvas'
@@ -36,16 +36,27 @@ function UploadSession({ canvasId, assetId, name, className }: Props & { canvasI
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const active = useRef<AbortController | null>(null)
+  useEffect(
+    () => () => {
+      active.current?.abort()
+      active.current = null
+    },
+    [],
+  )
   async function send(destination: Destination) {
-    if (busy) return
+    if (busy || active.current) return
+    const controller = new AbortController()
+    active.current = controller
     setBusy(true)
     setError('')
     const { provider, target, title } = destination
     try {
-      const receipt = await request<ExternalMediaReceipt>(
-        externalMediaPath(canvasId, 'upload'),
-        json('POST', { provider, target, localAssetId: assetId }),
-      )
+      const receipt = await request<ExternalMediaReceipt>(externalMediaPath(canvasId, 'upload'), {
+        ...json('POST', { provider, target, localAssetId: assetId }),
+        signal: controller.signal,
+      })
+      controller.signal.throwIfAborted()
       cache.setQueryData(key, destination)
       setOpen(false)
       const text =
@@ -54,11 +65,13 @@ function UploadSession({ canvasId, assetId, name, className }: Props & { canvasI
           : `${canvasChannels[provider].label}「${title}」 · ${receipt.scope === 'canvas' ? receipt.assetId : receipt.resourceId}`
       useCanvas.getState().notify(`素材已上传到${text}`)
     } catch (err) {
+      if (controller.signal.aborted) return
       const message = err instanceof Error ? err.message : '上传失败，请核对线上项目'
       setError(message)
       if (!open) useCanvas.getState().notify(message)
     } finally {
-      setBusy(false)
+      if (!controller.signal.aborted) setBusy(false)
+      if (active.current === controller) active.current = null
     }
   }
   const label = last
