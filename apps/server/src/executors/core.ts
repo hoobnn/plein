@@ -20,6 +20,7 @@ import {
   speechNode,
   StoryboardDraft,
   stageNode,
+  subjectNode,
   motionNode,
   storyboardNode,
   styleNode,
@@ -362,6 +363,9 @@ const style = defineExecutor(styleNode, async ({ inputs }) => ({
 const effect = defineExecutor(effectNode, async ({ inputs }) => ({
   videos: inputAssets(inputs, 'references').map((a) => ({ type: 'video' as const, ...a })),
 }))
+const subject = defineExecutor(subjectNode, async ({ inputs }) => ({
+  images: inputAssets(inputs, 'references').map((a) => ({ type: 'image' as const, ...a })),
+}))
 
 /**
  * 3D 构图：截图由网页渲染后作为节点结果写入，下游直接读结果；
@@ -513,6 +517,7 @@ export const coreServerPlugin = defineServerPlugin(corePlugin, {
     prop,
     style,
     effect,
+    subject,
     storyboard,
     sequence,
     animaticExecutor,

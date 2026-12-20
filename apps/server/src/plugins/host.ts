@@ -76,6 +76,8 @@ import {
   recordOutputs,
   restoreOutputs,
   type RunNodeOptions,
+  type ExternalExecutionContext,
+  type ExternalSyncBinding,
   SHUTDOWN,
   shutdownOnly,
   stageOf,
@@ -417,6 +419,8 @@ export class PluginHost {
       onDelta?: (text: string) => void
       /** 调用记录与这次调用的键，见 CallJournal */
       journal?: { store: CallJournal; key: string }
+      execution?: ExternalExecutionContext
+      onExternalSync?: (binding: ExternalSyncBinding) => void
     },
   ): Promise<ProviderCallResult> {
     const journal = opts.journal
@@ -592,6 +596,8 @@ export class PluginHost {
           credentialFingerprint,
           credentialLabel,
           credentialVoice,
+          execution: opts.execution,
+          onExternalSync: opts.onExternalSync,
         })
         if (onDelta) ctx.stream = (d) => onDelta(d.text)
       }
@@ -999,6 +1005,8 @@ export class PluginHost {
       credentialLabel?: string
       credentialVoice?: string
       voiceName?: string
+      execution?: ExternalExecutionContext
+      onExternalSync?: (binding: ExternalSyncBinding) => void
     },
   ): ProviderContext {
     const { def, plugin } = this.registry.providers.get(id)!
@@ -1060,6 +1068,8 @@ export class PluginHost {
       log: (message, data) => this.log(plugin, message, data),
       files: { read: (ref) => this.media.readAsset(manifest, ownerId, ref) },
       ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+      ...(opts.execution ? { execution: opts.execution } : {}),
+      ...(opts.onExternalSync ? { onExternalSync: opts.onExternalSync } : {}),
     }
   }
 
@@ -1173,6 +1183,8 @@ export class PluginHost {
           store: opts.journal,
           key: (capability, model, input) => callKey(capability, model, input),
         },
+        execution: opts.execution,
+        onExternalSync: opts.onExternalSync,
       }),
     }
 
@@ -1226,6 +1238,8 @@ export class PluginHost {
         store: CallJournal
         key: (capability: string, model: string, input: unknown) => string
       }
+      execution?: ExternalExecutionContext
+      onExternalSync?: (binding: ExternalSyncBinding) => void
     },
   ): Pick<ExecutorContext, 'providers' | 'assets' | 'media'> {
     const { ownerId, signal } = opts
@@ -1241,6 +1255,8 @@ export class PluginHost {
               store: opts.journal.store,
               key: opts.journal.key(capability, model, input),
             },
+            execution: opts.execution,
+            onExternalSync: opts.onExternalSync,
           }),
         models: (capability) => this.models(capability),
       },

@@ -48,7 +48,14 @@ import type {
 } from '@plein/protocol'
 import { sleep } from '../plugins/limiter'
 import { type PluginHost } from '../plugins/host'
-import { type CallRecord, NodeRunError, SHUTDOWN, stageOf } from '../plugins/provider-protocol'
+import {
+  type CallRecord,
+  type ExternalSyncBinding,
+  NodeRunError,
+  SHUTDOWN,
+  stageOf,
+} from '../plugins/provider-protocol'
+import { linkStore } from '../external-canvas/store'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
 import { fillModels, modelEntry } from './models'
@@ -172,7 +179,7 @@ export class NodeRuns implements BatchHost {
   }
 
   constructor(
-    db: DB,
+    private db: DB,
     readonly rooms: Rooms,
     private host: PluginHost,
     opts: NodeRunsOptions = {},
@@ -1599,6 +1606,18 @@ export class NodeRuns implements BatchHost {
       ownerId: a.ownerId,
       signal,
       journal: this.store.journal(a.id, a.ownerId),
+      execution: { canvasId: a.canvasId, nodeId: a.nodeId, runId: a.id },
+      onExternalSync: (binding: ExternalSyncBinding) => {
+        linkStore(this.db, a.canvasId).save({
+          canvasId: a.canvasId,
+          provider: binding.provider,
+          target: binding.target,
+          localId: a.nodeId,
+          remoteId: binding.remoteId,
+          operationId: binding.operationId,
+          baseline: { title: binding.title, text: binding.text },
+        })
+      },
       onProgress: (progress, message) => {
         const now = Date.now()
         if (now - lastProgress < PROGRESS_INTERVAL_MS) return

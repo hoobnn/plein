@@ -59,6 +59,10 @@ export function runCli(binary: string, args: string[]): Promise<string> {
     args[1] === 'download' &&
     ((binary === 'dreamina-canvas' && args[0] === 'resource') ||
       (binary === 'jimeng-novel' && args[0] === 'node'))
+  // Generation commands can legitimately wait several minutes. Keep the short
+  // default for metadata and sync calls, while allowing the official CLIs to
+  // finish a user-triggered generation instead of killing it after one minute.
+  const waiting = args.includes('--wait')
   const path = [
     process.env.PATH,
     join(homedir(), '.local', 'bin'),
@@ -73,7 +77,11 @@ export function runCli(binary: string, args: string[]): Promise<string> {
       args,
       {
         env: { ...process.env, PATH: path },
-        timeout: downloading || (args[0] === 'resource' && args[1] === 'upload') ? 180_000 : 60_000,
+        timeout: waiting
+          ? 15 * 60_000
+          : downloading || (args[0] === 'resource' && args[1] === 'upload')
+            ? 180_000
+            : 60_000,
         maxBuffer: 16 * 1024 * 1024,
         windowsHide: true,
       },

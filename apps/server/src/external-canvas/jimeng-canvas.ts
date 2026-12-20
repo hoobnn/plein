@@ -162,7 +162,9 @@ function projectedText(node: DraftNode, references: ReturnType<typeof projectedR
   return node.generation?.prompt ?? node.description ?? ''
 }
 
-function subjectType(value: string | undefined) {
+function subjectType(
+  value: string | undefined,
+): 'character' | 'prop' | 'scene' | 'style' | 'unknown' {
   const normalized = value?.toLowerCase()
   if (normalized === 'character' || normalized === 'role' || normalized === '人物')
     return 'character'

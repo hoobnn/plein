@@ -225,7 +225,25 @@ export interface RunNodeOptions {
   onProgress?(fraction: number, message?: string): void
   /** 执行器调模型时阶段变化（排队、提交、生成、下载结果） */
   onStage?(stage: CallStage): void
+  /** 外部画布运行器在远端节点落地后回传绑定信息。 */
+  onExternalSync?(binding: ExternalSyncBinding): void
+  execution?: ExternalExecutionContext
   journal?: CallJournal
+}
+
+export interface ExternalExecutionContext {
+  canvasId: string
+  nodeId: string
+  runId: string
+}
+
+export interface ExternalSyncBinding {
+  provider: 'jimeng-canvas' | 'jimeng-novel'
+  target: string
+  remoteId: string
+  operationId: string
+  title: string
+  text: string
 }
 
 export const toError = (err: unknown): ProviderError => {
