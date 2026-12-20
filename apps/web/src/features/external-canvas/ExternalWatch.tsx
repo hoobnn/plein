@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
-import type { ExternalTarget } from '@plein/protocol'
+import { ExternalTarget, type ExternalTarget as ExternalTargetValue } from '@plein/protocol'
 import { api } from '../../api/client'
 import { useCanvas } from '../../stores/canvas'
 import { Button } from '../../ui/Button'
@@ -9,9 +9,53 @@ import { Switch } from '../../ui/Switch'
 export type SyncDirection = 'both' | 'pull' | 'push'
 interface Watch {
   canvasId: string
-  target: ExternalTarget
+  target: ExternalTargetValue
   direction?: SyncDirection
   expectTarget?: string
+}
+
+const watchKey = (canvasId: string) => `plein.external-canvas.watch.${canvasId}`
+
+function readWatch(canvasId: string): Watch | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(watchKey(canvasId)) ?? 'null') as {
+      target?: unknown
+      direction?: unknown
+      expectTarget?: unknown
+    } | null
+    const target = ExternalTarget.safeParse(raw?.target)
+    if (!target.success) return null
+    const direction = ['both', 'pull', 'push'].includes(String(raw?.direction))
+      ? (raw?.direction as SyncDirection)
+      : 'both'
+    return {
+      canvasId,
+      target: target.data,
+      direction,
+      ...(typeof raw?.expectTarget === 'string' ? { expectTarget: raw.expectTarget } : {}),
+    }
+  } catch {
+    return null
+  }
+}
+
+function saveWatch(watch: Watch) {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(watchKey(watch.canvasId), JSON.stringify(watch))
+  } catch {
+    // Storage can be unavailable in private or embedded browser contexts.
+  }
+}
+
+function forgetWatch(canvasId: string) {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(watchKey(canvasId))
+  } catch {
+    // Storage can be unavailable in private or embedded browser contexts.
+  }
 }
 
 const useWatch = create<{ active: Watch | null; message: string }>(() => ({
@@ -19,8 +63,10 @@ const useWatch = create<{ active: Watch | null; message: string }>(() => ({
   message: '',
 }))
 
-export function useSyncDirection(canvasId: string, target: ExternalTarget) {
-  const [choice, setChoice] = useState<SyncDirection>('both')
+export function useSyncDirection(canvasId: string, target: ExternalTargetValue) {
+  const [choice, setChoice] = useState<SyncDirection>(
+    () => readWatch(canvasId)?.direction ?? 'both',
+  )
   const active = useWatch((s) => s.active)
   const watching =
     active?.canvasId === canvasId &&
@@ -29,7 +75,11 @@ export function useSyncDirection(canvasId: string, target: ExternalTarget) {
   const direction = watching ? (active.direction ?? 'both') : choice
   function changeDirection(next: SyncDirection) {
     setChoice(next)
-    if (watching) useWatch.setState({ active: { ...active, direction: next }, message: '' })
+    if (watching) {
+      const updated = { ...active, direction: next }
+      useWatch.setState({ active: updated, message: '' })
+      saveWatch(updated)
+    }
   }
   return { direction, changeDirection }
 }
@@ -69,6 +119,11 @@ export async function syncLinked(watch: Watch, signal: AbortSignal) {
 
 export function ExternalWatcher({ canvasId }: { canvasId: string }) {
   const active = useWatch((s) => s.active)
+  useEffect(() => {
+    if (active?.canvasId === canvasId) return
+    const stored = readWatch(canvasId)
+    if (stored) useWatch.setState({ active: stored, message: '' })
+  }, [active?.canvasId, canvasId])
   useEffect(
     () => () => {
       if (useWatch.getState().active?.canvasId === canvasId)
@@ -126,7 +181,7 @@ export function ExternalWatchControl({
   resolvedTarget,
 }: {
   canvasId: string
-  target?: ExternalTarget
+  target?: ExternalTargetValue
   direction: SyncDirection
   resolvedTarget?: string
 }) {
@@ -143,7 +198,7 @@ export function ExternalWatchControl({
       <div>
         <p className="text-sm font-medium">编辑时同步已关联节点</p>
         <p className="text-xs text-ink-muted">
-          每 30 秒按所选方向传递单侧修改，冲突留待核对。离开此画布即停止。
+          每 30 秒按所选方向传递单侧修改，冲突留待核对。离开画布会暂停，重新进入后恢复。
         </p>
         {watching && (
           <p className="mt-1 text-xs text-ink-muted wrap-anywhere">
@@ -154,7 +209,10 @@ export function ExternalWatchControl({
           <Button
             variant="quiet"
             size="sm"
-            onClick={() => useWatch.setState({ active: null, message: '' })}
+            onClick={() => {
+              useWatch.setState({ active: null, message: '' })
+              forgetWatch(canvasId)
+            }}
           >
             停止当前同步
           </Button>
@@ -164,14 +222,27 @@ export function ExternalWatchControl({
       <Switch
         label="编辑时同步已关联节点"
         checked={enabled}
-        onChange={(next) =>
+        onChange={(next) => {
           useWatch.setState({
             active: next
-              ? { canvasId, target: shown, direction, expectTarget: resolvedTarget ?? shown.target }
+              ? {
+                  canvasId,
+                  target: shown,
+                  direction,
+                  expectTarget: resolvedTarget ?? shown.target,
+                }
               : null,
             message: '',
           })
-        }
+          if (next)
+            saveWatch({
+              canvasId,
+              target: shown,
+              direction,
+              expectTarget: resolvedTarget ?? shown.target,
+            })
+          else forgetWatch(canvasId)
+        }}
       />
     </div>
   )

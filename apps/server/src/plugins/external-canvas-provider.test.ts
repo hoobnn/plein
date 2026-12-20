@@ -28,6 +28,12 @@ describe('外部画布运行平台', () => {
       'novel-speech',
       'novel-music',
     ])
+    expect(jimengCanvasCliProvider).toMatchObject({
+      idempotent: true,
+      limits: { concurrency: 1 },
+    })
+    expect(jimengNovelCliProvider).toMatchObject({ limits: { concurrency: 1 } })
+    expect(jimengNovelCliProvider.idempotent).toBeUndefined()
   })
 
   it('没有积分上限时不调用 CLI，也不提交外部任务', async () => {

@@ -29,6 +29,7 @@ export interface ExternalMediaProvider {
     target: string,
     media: RemoteMedia,
     destination: string,
+    signal?: AbortSignal,
   ): Promise<void | { size: number; sha256: string }>
   /** Source has been verified by the service and belongs to the authenticated owner. */
   replace?(target: string, media: RemoteMedia, source: string): Promise<string>

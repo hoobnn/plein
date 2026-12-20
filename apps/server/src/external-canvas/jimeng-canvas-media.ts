@@ -60,27 +60,35 @@ function mediaChoices(nodes: DraftNode[]) {
   return result
 }
 
-async function upload(target: string, source: PublishSource, operationId: string) {
+async function upload(
+  target: string,
+  source: PublishSource,
+  operationId: string,
+  signal?: AbortSignal,
+) {
   checkTarget(target)
   const uploaded = z
     .object({ resourceId, mediaType: z.string(), sourceProjectId: z.string().optional() })
     .parse(
-      await call([
-        'resource',
-        'upload',
-        '--project-id',
-        target,
-        '--resource-id',
-        operationId,
-        '--file',
-        source.path,
-        '--type',
-        source.kind,
-        '--name',
-        source.title,
-        '--import-kind',
-        source.importKind ?? 'local_upload',
-      ]),
+      await call(
+        [
+          'resource',
+          'upload',
+          '--project-id',
+          target,
+          '--resource-id',
+          operationId,
+          '--file',
+          source.path,
+          '--type',
+          source.kind,
+          '--name',
+          source.title,
+          '--import-kind',
+          source.importKind ?? 'local_upload',
+        ],
+        signal,
+      ),
     )
   checkProject(uploaded.sourceProjectId, target)
   if (uploaded.resourceId !== operationId || uploaded.mediaType.toLowerCase() !== source.kind)
@@ -152,11 +160,14 @@ export const jimengCanvasMedia: ExternalMediaProvider = {
     checkTarget(target)
     return mediaChoices(await readNodes(target, ids, undefined, true))
   },
-  async download(target, media, destination) {
+  async download(target, media, destination, signal?: AbortSignal) {
     checkTarget(target)
     const id = resourceId.parse(media.assetId)
     const receipt = downloadReceipt.parse(
-      await call(['resource', 'download', id, '--project-id', target, '--output', destination]),
+      await call(
+        ['resource', 'download', id, '--project-id', target, '--output', destination],
+        signal,
+      ),
     )
     if (receipt.resourceId !== id || receipt.path !== destination)
       throw new Error('即梦素材下载回执与选定资源不一致。')

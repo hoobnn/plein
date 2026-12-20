@@ -23,7 +23,12 @@ import { jimengCanvasMedia } from '../external-canvas/jimeng-canvas-media'
 import { parseNovelTarget } from '../external-canvas/targets'
 import { runCli } from '../external-canvas/cli'
 import { operationUuid } from '../external-canvas/jimeng-canvas-media'
-import type { ExternalExecutionContext, ExternalSyncBinding } from './provider-protocol'
+import {
+  SHUTDOWN,
+  unknownSubmit,
+  type ExternalExecutionContext,
+  type ExternalSyncBinding,
+} from './provider-protocol'
 
 /**
  * Official canvas CLIs are deliberately exposed as ordinary Plein providers.
@@ -166,20 +171,23 @@ async function uploadCanvasReferences(
         sourceProjectId: z.string().optional(),
       })
       .parse(
-        await call([
-          'resource',
-          'upload',
-          '--project-id',
-          target,
-          '--resource-id',
-          id,
-          '--file',
-          path,
-          '--type',
-          ref.mime.includes('video') ? 'video' : ref.mime.includes('audio') ? 'audio' : 'image',
-          '--import-kind',
-          'local_upload',
-        ]),
+        await call(
+          [
+            'resource',
+            'upload',
+            '--project-id',
+            target,
+            '--resource-id',
+            id,
+            '--file',
+            path,
+            '--type',
+            ref.mime.includes('video') ? 'video' : ref.mime.includes('audio') ? 'audio' : 'image',
+            '--import-kind',
+            'local_upload',
+          ],
+          ctx.signal,
+        ),
       )
     if (result.sourceProjectId && result.sourceProjectId.toLowerCase() !== target.toLowerCase())
       throw new ProviderError('unavailable', '外部画布上传素材时返回了其他项目。')
@@ -192,8 +200,9 @@ async function downloadCanvasOutputs(
   target: string,
   nodeId: string,
   dir: string,
+  signal?: AbortSignal,
 ): Promise<ProviderOutput[]> {
-  const [node] = await readNodes(target, [nodeId])
+  const [node] = await readNodes(target, [nodeId], undefined, false, signal)
   if (!node) throw new ProviderError('unavailable', '外部画布节点已消失，无法读取结果。')
   const outputs: ProviderOutput[] = []
   for (const resource of node.resources ?? []) {
@@ -210,6 +219,7 @@ async function downloadCanvasOutputs(
         title: resource.name ?? node.title ?? '',
       },
       destination,
+      signal,
     )
     outputs.push({
       type: 'file',
@@ -230,6 +240,7 @@ async function runCanvas(req: ProviderRequest, ctx: ProviderContext): Promise<Pr
   const options = optionsOf(canvasOptions, extra)
   checkTarget(options.target)
   const dir = await mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'plein-jimeng-runtime-'))
+  let generationStarted = false
   try {
     const refs = [
       ...(Array.isArray(input.references) ? (input.references as AssetRef[]) : []),
@@ -308,8 +319,9 @@ async function runCanvas(req: ProviderRequest, ctx: ProviderContext): Promise<Pr
       if (options.voiceId) args.push('--voice-id', options.voiceId)
     }
     for (const resource of resourceIds) args.push('--ref', `res:${resource}`)
-    await call(args)
-    const outputs = await downloadCanvasOutputs(options.target, nodeId, dir)
+    generationStarted = true
+    await call(args, ctx.signal)
+    const outputs = await downloadCanvasOutputs(options.target, nodeId, dir, ctx.signal)
     notifyExternal(
       ctx,
       {
@@ -326,6 +338,11 @@ async function runCanvas(req: ProviderRequest, ctx: ProviderContext): Promise<Pr
     )
     return outputs
   } catch (error) {
+    if (ctx.signal.aborted && ctx.signal.reason !== SHUTDOWN) {
+      if (generationStarted)
+        throw unknownSubmit('即梦全能画布', '任务取消时无法确认远端是否已受理', error)
+      throw new ProviderError('cancelled', '已取消', { cause: error })
+    }
     if (error instanceof ProviderError) throw error
     throw new ProviderError('unavailable', `即梦全能画布生成失败：${(error as Error).message}`)
   } finally {
@@ -346,6 +363,7 @@ async function novelEstimate(
   req: ProviderRequest,
   input: Record<string, unknown>,
   options: z.infer<typeof novelOptions>,
+  signal?: AbortSignal,
 ) {
   const ceiling = options.creditCeiling
   if (!ceiling)
@@ -376,7 +394,7 @@ async function novelEstimate(
     const encoded = typeof value === 'string' ? value : JSON.stringify(value)
     if (encoded !== undefined) args.push('--param', `${key}=${encoded}`)
   }
-  const raw = JSON.parse(await runCli('jimeng-novel', args)) as {
+  const raw = JSON.parse(await runCli('jimeng-novel', args, signal)) as {
     status?: string
     data?: { total?: unknown; unknownCount?: unknown }
     error?: { message?: string }
@@ -397,8 +415,9 @@ async function runNovel(req: ProviderRequest, ctx: ProviderContext): Promise<Pro
   const input = req.input as unknown as Record<string, unknown>
   const options = optionsOf(novelOptions, input.extra)
   const dir = await mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'plein-jimeng-novel-runtime-'))
+  let generationStarted = false
   try {
-    await novelEstimate(req, input, options)
+    await novelEstimate(req, input, options, ctx.signal)
     const refs = [
       ...(Array.isArray(input.references) ? (input.references as AssetRef[]) : []),
       ...(input.firstFrame ? [input.firstFrame as AssetRef] : []),
@@ -454,7 +473,8 @@ async function runNovel(req: ProviderRequest, ctx: ProviderContext): Promise<Pro
       const suffix = extname(path)
       args.push(suffix === '.mp4' ? '--video' : suffix === '.mp3' ? '--audio' : '--image', path)
     }
-    const raw = await runCli('jimeng-novel', args)
+    generationStarted = true
+    const raw = await runCli('jimeng-novel', args, ctx.signal)
     let remoteId: string | undefined
     try {
       const envelope = JSON.parse(raw) as { data?: { nodeId?: unknown } }
@@ -502,6 +522,11 @@ async function runNovel(req: ProviderRequest, ctx: ProviderContext): Promise<Pro
     }
     return outputs
   } catch (error) {
+    if (ctx.signal.aborted && ctx.signal.reason !== SHUTDOWN) {
+      if (generationStarted)
+        throw unknownSubmit('即梦短剧画布', '任务取消时无法确认远端是否已受理', error)
+      throw new ProviderError('cancelled', '已取消', { cause: error })
+    }
     if (error instanceof ProviderError) throw error
     throw new ProviderError('unavailable', `即梦短剧生成失败：${(error as Error).message}`)
   } finally {
@@ -573,6 +598,10 @@ export const jimengCanvasCliProvider = defineProvider({
   description: '通过官方 dreamina-canvas CLI 生成，并把结果和参考素材同步到同一外部项目。',
   settings: z.object({}),
   secrets: [],
+  limits: { concurrency: 1 },
+  // node/update/submit IDs are derived from Plein's stable journal key.
+  // A retry after an ambiguous CLI exit therefore updates the same remote node.
+  idempotent: true,
   models: models('canvas', '即梦全能画布', canvasOptions),
   async test() {
     await runCli('dreamina-canvas', ['auth', 'status', '--non-interactive', '--format', 'json'])
@@ -588,6 +617,10 @@ export const jimengNovelCliProvider = defineProvider({
   description: '通过官方 jimeng-novel CLI 生成，并把结果写入短剧项目后回传 Plein。',
   settings: z.object({}),
   secrets: [],
+  // The one-shot generate-* commands create a fresh node on every invocation.
+  // Keep concurrency bounded, but leave ambiguous submissions for manual recovery
+  // instead of claiming that a retry is safe.
+  limits: { concurrency: 1 },
   models: models('novel', '即梦短剧画布', novelOptions),
   async test() {
     await runCli('jimeng-novel', ['status', '--full', '-j'])

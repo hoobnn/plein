@@ -72,3 +72,13 @@ it('不拼接跨通道的片段来构造认证状态', async () => {
   )
   expect(err).toMatchObject({ authCode: undefined, authReason: undefined })
 })
+
+it('把取消信号传给外部 CLI 子进程', async () => {
+  const controller = new AbortController()
+  exec.mockImplementationOnce((_bin, _args, options, done) => {
+    expect((options as { signal?: AbortSignal }).signal).toBe(controller.signal)
+    done(null as unknown as Error, 'ok', '')
+    return {}
+  })
+  await expect(runCli('dreamina-canvas', ['version'], controller.signal)).resolves.toBe('ok')
+})

@@ -53,7 +53,7 @@ function cliFailure(message: string, streams: string[]) {
 
 const binaries = new Set(['jimeng-novel', 'dreamina-canvas'])
 
-export function runCli(binary: string, args: string[]): Promise<string> {
+export function runCli(binary: string, args: string[], signal?: AbortSignal): Promise<string> {
   if (!binaries.has(binary)) throw new Error('未知画布 CLI')
   const downloading =
     args[1] === 'download' &&
@@ -84,6 +84,7 @@ export function runCli(binary: string, args: string[]): Promise<string> {
             : 60_000,
         maxBuffer: 16 * 1024 * 1024,
         windowsHide: true,
+        ...(signal ? { signal } : {}),
       },
       (error, stdout, stderr) => {
         if (!error) return resolve(stdout)

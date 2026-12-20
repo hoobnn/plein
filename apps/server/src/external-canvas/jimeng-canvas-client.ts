@@ -76,8 +76,8 @@ export type DraftNode = z.infer<typeof nodeSchema>
 
 export const changed = () => new Error('即梦画布在读取期间发生变化，请刷新预览。')
 
-export async function call(args: string[]): Promise<unknown> {
-  const raw = await runCli(binary, [...args, '--non-interactive', '--format', 'json'])
+export async function call(args: string[], signal?: AbortSignal): Promise<unknown> {
+  const raw = await runCli(binary, [...args, '--non-interactive', '--format', 'json'], signal)
   return envelope.parse(JSON.parse(raw)).data
 }
 
@@ -97,15 +97,19 @@ export async function readNodes(
   ids: string[],
   version?: number,
   allowMissing = false,
+  signal?: AbortSignal,
 ) {
   const detail = showSchema.parse(
-    await call([
-      'node',
-      'show',
-      '--project-id',
-      target,
-      ...ids.flatMap((id) => ['--node-id', nodeId.parse(id)]),
-    ]),
+    await call(
+      [
+        'node',
+        'show',
+        '--project-id',
+        target,
+        ...ids.flatMap((id) => ['--node-id', nodeId.parse(id)]),
+      ],
+      signal,
+    ),
   )
   checkProject(detail.projectId, target)
   if (version !== undefined && detail.draftVersion !== version) throw changed()
