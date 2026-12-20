@@ -77,8 +77,11 @@ export function runCli(binary: string, args: string[], signal?: AbortSignal): Pr
       args,
       {
         env: { ...process.env, PATH: path },
+        // Keep a small grace period beyond the CLI's --wait value. Without it,
+        // a task finishing exactly at 900 seconds could be killed before the CLI
+        // returns its query-result identifiers.
         timeout: waiting
-          ? 15 * 60_000
+          ? 16 * 60_000
           : downloading || (args[0] === 'resource' && args[1] === 'upload')
             ? 180_000
             : 60_000,

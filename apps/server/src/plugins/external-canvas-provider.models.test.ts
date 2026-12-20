@@ -1,0 +1,99 @@
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { ProviderContext } from '@plein/plugin-sdk'
+import { runCli } from '../external-canvas/cli'
+import { jimengCanvasCliProvider, jimengNovelCliProvider } from './external-canvas-provider'
+
+vi.mock('../external-canvas/cli', () => ({ runCli: vi.fn() }))
+
+function context(): ProviderContext<Record<string, never>> {
+  return {
+    settings: {},
+    secret: () => undefined,
+    fetch,
+    signal: new AbortController().signal,
+    log: vi.fn(),
+    files: { read: vi.fn() },
+  } as unknown as ProviderContext<Record<string, never>>
+}
+
+describe('外部画布模型目录', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('读取短剧模型并过滤脚本模型', async () => {
+    vi.mocked(runCli).mockResolvedValueOnce(
+      JSON.stringify({
+        status: 'success',
+        data: {
+          models: [
+            { key: 'seedream_x', modelId: 'seedream_x', name: '图片 X', kind: 'image' },
+            { key: 'seedance_x', modelId: 'seedance_x', name: '视频 X', kind: 'video' },
+            { key: 'script_x', modelId: 'script_x', name: '脚本 X', kind: 'text' },
+          ],
+        },
+      }),
+    )
+    await expect(jimengNovelCliProvider.listRemoteModels?.(context())).resolves.toEqual([
+      { id: 'seedream_x', name: '图片 X', kind: 'image' },
+      { id: 'seedance_x', name: '视频 X', kind: 'video' },
+    ])
+    expect(runCli).toHaveBeenCalledWith(
+      'jimeng-novel',
+      ['model', 'list', '-j', '--full'],
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('合并全能画布各媒体类型并去重', async () => {
+    vi.mocked(runCli)
+      .mockResolvedValueOnce(
+        JSON.stringify({ ok: true, data: { items: [{ model: 'shared', displayName: '共享' }] } }),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          ok: true,
+          data: { items: [{ model: 'video_x', displayName: '视频 X' }] },
+        }),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          ok: true,
+          data: { items: [{ model: 'shared', displayName: '共享音频' }] },
+        }),
+      )
+    await expect(jimengCanvasCliProvider.listRemoteModels?.(context())).resolves.toEqual([
+      { id: 'shared', name: '共享', kind: 'image' },
+      { id: 'video_x', name: '视频 X', kind: 'video' },
+    ])
+    expect(vi.mocked(runCli)).toHaveBeenCalledTimes(3)
+  })
+
+  it('读取短剧 CLI 生成的嵌套产物目录', async () => {
+    vi.mocked(runCli).mockImplementation(async (_binary, args) => {
+      if (args[0] === 'credit')
+        return JSON.stringify({ status: 'success', data: { total: 1, unknownCount: 0 } })
+      const out = args[args.indexOf('--out') + 1]!
+      await mkdir(join(out, 'E01'), { recursive: true })
+      await writeFile(join(out, 'E01', 'S01.mp4'), Buffer.from('video'))
+      return JSON.stringify({ status: 'success', data: { nodeId: 'node-1' } })
+    })
+    await expect(
+      jimengNovelCliProvider.submit(
+        {
+          capability: 'image.generate',
+          model: 'novel-image',
+          input: {
+            prompt: '测试短剧',
+            references: [],
+            extra: { target: '123', creditCeiling: 10 },
+          },
+        },
+        context(),
+      ),
+    ).resolves.toMatchObject({
+      state: 'succeeded',
+      outputs: [{ kind: 'video', name: 'E01/S01.mp4' }],
+    })
+  })
+})

@@ -34,6 +34,7 @@ describe('外部画布运行平台', () => {
     })
     expect(jimengNovelCliProvider).toMatchObject({ limits: { concurrency: 1 } })
     expect(jimengNovelCliProvider.idempotent).toBeUndefined()
+    expect(typeof jimengNovelCliProvider.poll).toBe('function')
   })
 
   it('没有积分上限时不调用 CLI，也不提交外部任务', async () => {
