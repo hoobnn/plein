@@ -63,6 +63,8 @@ overrides:
   tar: 8.0.5
   # electron-builder 的 builder-util 锁 cross-spawn 7.0.6，Windows 上的命令 / 参数注入修复在 7.1.0
   "cross-spawn@<7.1.0": 7.1.2
+  # electron-builder 与 electron-updater 锁 semver 7.7.x，ReDoS 修复在 7.8.6
+  "semver@>=7.0.0 <7.8.6": 7.8.6
 patchedDependencies:
   temp@0.9.4: patches/temp@0.9.4.patch
   pixi.js@8.23.0: patches/pixi.js@8.23.0.patch
