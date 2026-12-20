@@ -709,8 +709,19 @@ async function runNovel(
       args.push(suffix === '.mp4' ? '--video' : suffix === '.mp3' ? '--audio' : '--image', path)
     }
     generationStarted = true
-    const raw = await runCli('jimeng-novel', args, ctx.signal)
-    const envelope = parseNovelEnvelope(raw)
+    let raw: string
+    try {
+      raw = await runCli('jimeng-novel', args, ctx.signal)
+    } catch (error) {
+      if (ctx.signal.aborted) throw error
+      throw unknownSubmit('即梦短剧画布', 'CLI 未返回生成结果', error)
+    }
+    let envelope: NovelEnvelope
+    try {
+      envelope = parseNovelEnvelope(raw)
+    } catch (error) {
+      throw unknownSubmit('即梦短剧画布', 'CLI 返回了无法核对的生成结果', error)
+    }
     if (envelope.status === 'running') {
       const pending = novelPendingFromEnvelope(envelope, options.target, title, text, operation)
       if (!pending)

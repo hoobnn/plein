@@ -113,4 +113,24 @@ describe('外部画布模型目录', () => {
     vi.mocked(runCli).mockRejectedValueOnce(new Error('network down'))
     await expect(jimengNovelCliProvider.poll?.(remoteId, context())).rejects.toThrow('network down')
   })
+
+  it('生成 CLI 在提交后断网时标记状态未知', async () => {
+    vi.mocked(runCli)
+      .mockResolvedValueOnce(JSON.stringify({ status: 'success', data: { total: 1 } }))
+      .mockRejectedValueOnce(new Error('request timeout'))
+    await expect(
+      jimengNovelCliProvider.submit(
+        {
+          capability: 'image.generate',
+          model: 'novel-image',
+          input: {
+            prompt: '测试短剧',
+            references: [],
+            extra: { target: '123', creditCeiling: 10 },
+          },
+        },
+        context(),
+      ),
+    ).rejects.toMatchObject({ code: 'unknown', outcome: 'unknown' })
+  })
 })
