@@ -191,6 +191,7 @@ function parseNovelEnvelope(raw: string): NovelEnvelope {
     throw new ProviderError(
       'unavailable',
       `即梦短剧返回了无法解析的结果：${(error as Error).message}`,
+      { retryable: true },
     )
   }
 }
@@ -616,6 +617,9 @@ async function pollNovel(remoteId: string, ctx: ProviderContext) {
     return { state: 'succeeded' as const, outputs: result }
   } catch (error) {
     if (ctx.signal.aborted) throw error
+    // CLI/network failures do not prove that the remote task failed. Let the
+    // host keep the pending journal so a later retry queries the same run.
+    if (!(error instanceof ProviderError) || error.retryable) throw error
     const normalized =
       error instanceof ProviderError
         ? error

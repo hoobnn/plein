@@ -96,4 +96,21 @@ describe('外部画布模型目录', () => {
       outputs: [{ kind: 'video', name: 'E01/S01.mp4' }],
     })
   })
+
+  it('查询网络失败时保留可恢复任务而不伪报远端失败', async () => {
+    const remoteId =
+      'plein-jimeng-novel:v1:' +
+      Buffer.from(
+        JSON.stringify({
+          target: '123',
+          threadId: 'thread-1',
+          runId: 'run-1',
+          title: '测试',
+          text: '测试',
+          operation: 'operation-1',
+        }),
+      ).toString('base64url')
+    vi.mocked(runCli).mockRejectedValueOnce(new Error('network down'))
+    await expect(jimengNovelCliProvider.poll?.(remoteId, context())).rejects.toThrow('network down')
+  })
 })
