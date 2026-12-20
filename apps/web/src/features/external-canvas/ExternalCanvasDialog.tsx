@@ -179,13 +179,17 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
     const ref = { provider: preview.provider, target: preview.target }
     void run('正在更新…', async (signal) => {
       setPreview(null)
-      await api.externalCanvasApply(canvasId, {
-        ...writeTarget(preview),
-        rowId: entry.rowId,
-        revision: entry.revision,
-        action,
-        ...options,
-      })
+      await api.externalCanvasApply(
+        canvasId,
+        {
+          ...writeTarget(preview),
+          rowId: entry.rowId,
+          revision: entry.revision,
+          action,
+          ...options,
+        },
+        signal,
+      )
       await refreshAfter(ref, signal, `已完成「${actionLabel(entry, action)}」`)
     })
   }
@@ -223,7 +227,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
     if (direction === 'pull' || !preview || media.nodeId !== row?.remoteId) return
     void run('正在替换线上素材…', async (signal) => {
       setPreview(null)
-      await transferMedia(canvasId, mediaTarget(preview), media, localAssetId)
+      await transferMedia(canvasId, mediaTarget(preview), media, localAssetId, signal)
       await refreshAfter(
         { provider: preview.provider, target: preview.target },
         signal,

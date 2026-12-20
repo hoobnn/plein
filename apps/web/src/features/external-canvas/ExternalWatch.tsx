@@ -104,14 +104,18 @@ export async function syncLinked(watch: Watch, signal: AbortSignal) {
       attention++
       continue
     }
-    await api.externalCanvasApply(canvasId, {
-      provider: preview.provider,
-      target: preview.target,
-      ...(preview.resolvedTarget && { expectTarget: preview.resolvedTarget }),
-      action,
-      rowId: row.rowId,
-      revision: row.revision,
-    })
+    await api.externalCanvasApply(
+      canvasId,
+      {
+        provider: preview.provider,
+        target: preview.target,
+        ...(preview.resolvedTarget && { expectTarget: preview.resolvedTarget }),
+        action,
+        rowId: row.rowId,
+        revision: row.revision,
+      },
+      signal,
+    )
     applied++
   }
   return { applied, attention }

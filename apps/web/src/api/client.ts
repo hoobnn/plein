@@ -132,10 +132,17 @@ export const api = {
     }),
   externalCanvasPreview: (canvasId: string, body: ExternalTarget, signal?: AbortSignal) =>
     synced<ExternalPreview>(canvasId, API.externalCanvas(canvasId, 'preview'), body, signal),
-  externalCanvasPullNew: (canvasId: string, body: ExternalPullNew & { expectTarget?: string }) =>
-    synced<{ imported: number }>(canvasId, API.externalCanvas(canvasId, 'pull-new'), body),
-  externalCanvasApply: (canvasId: string, body: ExternalApply & { expectTarget?: string }) =>
-    synced<void>(canvasId, API.externalCanvas(canvasId, 'apply'), body),
+  externalCanvasPullNew: (
+    canvasId: string,
+    body: ExternalPullNew & { expectTarget?: string },
+    signal?: AbortSignal,
+  ) =>
+    synced<{ imported: number }>(canvasId, API.externalCanvas(canvasId, 'pull-new'), body, signal),
+  externalCanvasApply: (
+    canvasId: string,
+    body: ExternalApply & { expectTarget?: string },
+    signal?: AbortSignal,
+  ) => synced<void>(canvasId, API.externalCanvas(canvasId, 'apply'), body, signal),
   storyboardBatchPreview: (canvasId: string, boardId: string, body: StoryboardBatchRequest) =>
     synced<StoryboardBatchPlan>(canvasId, API.storyboardBatchPreview(canvasId, boardId), body),
   storyboardBatchCommit: (canvasId: string, boardId: string, token: string) =>

@@ -9,18 +9,19 @@ import {
   type RemoteMedia,
 } from '@plein/protocol'
 import { api } from '../../api/client'
-import { json, request, send } from '../../api/http'
+import { json, request } from '../../api/http'
 
 export async function transferMedia(
   canvasId: string,
   ref: ExternalTarget,
   media: RemoteMedia,
   localAssetId?: string,
+  signal?: AbortSignal,
 ) {
-  return send(
-    externalMediaPath(canvasId, localAssetId ? 'replace' : 'import'),
-    json('POST', { ...ref, nodeId: media.nodeId, assetId: media.assetId, localAssetId }),
-  )
+  return request(externalMediaPath(canvasId, localAssetId ? 'replace' : 'import'), {
+    ...json('POST', { ...ref, nodeId: media.nodeId, assetId: media.assetId, localAssetId }),
+    signal,
+  })
 }
 
 export function listMedia(
@@ -66,10 +67,14 @@ export async function importSelection(
       signal.throwIfAborted()
       report(`正在导入新增节点（${nodes}/${rows.length}）…`)
       const batch = rows.slice(i, i + EXTERNAL_IMPORT_LIMIT)
-      const result = await api.externalCanvasPullNew(canvasId, {
-        ...writeTarget(preview),
-        rows: batch.map(({ rowId, revision }) => ({ rowId, revision })),
-      })
+      const result = await api.externalCanvasPullNew(
+        canvasId,
+        {
+          ...writeTarget(preview),
+          rows: batch.map(({ rowId, revision }) => ({ rowId, revision })),
+        },
+        signal,
+      )
       nodes += result.imported
     }
     signal.throwIfAborted()
@@ -100,12 +105,15 @@ export async function importSelection(
       report(`正在导入素材（${assets + reused + failed}/${items.length}）…`)
       const receipt = await request<ExternalMediaBatchReceipt>(
         externalMediaPath(canvasId, 'import-batch'),
-        json('POST', {
-          ...writeTarget(preview),
-          items: items
-            .slice(start, start + EXTERNAL_MEDIA_BATCH_LIMIT)
-            .map(({ nodeId, assetId }) => ({ nodeId, assetId })),
-        }),
+        {
+          ...json('POST', {
+            ...writeTarget(preview),
+            items: items
+              .slice(start, start + EXTERNAL_MEDIA_BATCH_LIMIT)
+              .map(({ nodeId, assetId }) => ({ nodeId, assetId })),
+          }),
+          signal,
+        },
       )
       assets += receipt.imported
       reused += receipt.reused
