@@ -298,14 +298,35 @@ export class JobStore {
   /** 使用 jobs_node 索引，每个节点最多读一行；同毫秒用插入顺序区分。 */
   latestForNodes(canvasId: string, nodeIds: readonly string[]): JobRow[] {
     if (nodeIds.length > 100) throw new RangeError('每次最多查询 100 个节点')
-    return [...new Set(nodeIds)].flatMap((nodeId) => {
-      const row = this.db
-        .select()
-        .from(jobs)
-        .where(and(eq(jobs.canvas_id, canvasId), eq(jobs.node_id, nodeId)))
-        .orderBy(desc(jobs.created_at), sql`rowid DESC`)
-        .limit(1)
-        .get()
+    const uniqueNodes = [...new Set(nodeIds)]
+    if (!uniqueNodes.length) return []
+
+    // 这条接口会被分镜面板按节点轮询。原实现为每个节点发一条查询，
+    // 100 个节点会放大成 100 次往返。让每个 requested 节点在 jobs_node
+    // 索引上做一次倒序 seek，仍保留 rowid 作为同毫秒插入顺序的 tie-breaker，
+    // 然后用 rowid 回表，既只有一次 SQL 往返，也不扫描每个节点的历史任务。
+    const placeholders = uniqueNodes.map(() => '(?)').join(',')
+    const rows = this.db.$client
+      .prepare(
+        `WITH requested(node_id) AS (VALUES ${placeholders}),
+              latest(node_id, row_id) AS (
+                SELECT node_id,
+                       (SELECT newer.rowid
+                          FROM jobs AS newer
+                         WHERE newer.canvas_id = ?
+                           AND newer.node_id = requested.node_id
+                         ORDER BY newer.created_at DESC, newer.rowid DESC
+                         LIMIT 1)
+                  FROM requested
+              )
+        SELECT j.*
+          FROM jobs AS j
+          JOIN latest AS l ON l.row_id = j.rowid`,
+      )
+      .all(...uniqueNodes, canvasId) as JobRow[]
+    const byNode = new Map(rows.map((row) => [row.node_id, row]))
+    return uniqueNodes.flatMap((nodeId) => {
+      const row = byNode.get(nodeId)
       return row ? [row] : []
     })
   }

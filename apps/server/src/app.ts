@@ -12,6 +12,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
+import { compress } from 'hono/compress'
 import { agentMcpRoute, agentRoutes } from './agent/routes'
 import { capabilityRoutes } from './agent/cap-routes'
 import { registerExternalCanvasTools } from './agent/tool-registry'
@@ -248,6 +249,9 @@ export async function createServer(config: Config): Promise<Server> {
   if (auth.existingOwner) external?.adoptLocalOwner(auth.existingOwner)
 
   const app = new Hono<AuthEnv>()
+  // API JSON 和前端脚本默认都可压缩。阈值避免小响应承担压缩开销，
+  // Range、图片和音视频由中间件按响应类型自动跳过。
+  app.use('*', compress({ threshold: 1024 }))
   app.onError((err, c) => {
     console.error('[http]', err)
     return c.json({ error: 'internal', message: '服务端错误' }, 500)

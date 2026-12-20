@@ -140,12 +140,23 @@ describe('server', () => {
     mkdirSync(join(dist, 'assets'))
     writeFileSync(join(dist, 'index.html'), '<!doctype html><title>plein</title>')
     writeFileSync(join(dist, 'assets', 'index-abc123.js'), '')
+    writeFileSync(
+      join(dist, 'assets', 'large-abc123.js'),
+      'const plein = "performance";\n'.repeat(256),
+    )
     const web = await start(tempDir(), { webDist: dist })
     for (const path of ['/', '/index.html', '/c/cv_1'])
       expect((await fetch(`${web.base}${path}`)).headers.get('cache-control')).toBe('no-cache')
     expect(
       (await fetch(`${web.base}/assets/index-abc123.js`)).headers.get('cache-control'),
     ).toMatch(/immutable/)
+    expect(
+      (
+        await fetch(`${web.base}/assets/large-abc123.js`, {
+          headers: { 'accept-encoding': 'gzip' },
+        })
+      ).headers.get('content-encoding'),
+    ).toBe('gzip')
     await web.close()
   })
 

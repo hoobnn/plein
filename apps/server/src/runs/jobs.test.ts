@@ -65,6 +65,35 @@ async function runFrame(server: Server, canvasId: string, frame: string, body = 
 }
 
 describe('任务队列', () => {
+  it('批量读取节点最近任务只执行一次查询并保留同毫秒顺序', async () => {
+    const { server } = await boot()
+    const { id: canvasId } = await canvas(server)
+    const insert = (id: string, nodeId: string, createdAt: number) => {
+      server.runs.store.insert({
+        id,
+        ownerId: 'local',
+        canvasId,
+        nodeId,
+        nodeType: 'plein/image',
+      })
+      server.db.$client.prepare('UPDATE jobs SET created_at=? WHERE id=?').run(createdAt, id)
+    }
+    insert('old-a', 'node-a', 100)
+    insert('new-a', 'node-a', 100)
+    insert('only-b', 'node-b', 200)
+
+    const sqls: string[] = []
+    const prepare = server.db.$client.prepare.bind(server.db.$client)
+    server.db.$client.prepare = ((sql: string) => {
+      sqls.push(sql)
+      return prepare(sql)
+    }) as never
+    const rows = server.runs.store.latestForNodes(canvasId, ['node-b', 'node-a', 'node-a'])
+
+    expect(rows.map((row) => row.id)).toEqual(['only-b', 'new-a'])
+    expect(sqls.filter((sql) => sql.includes('FROM jobs AS j'))).toHaveLength(1)
+  })
+
   it('超过并发上限的任务排队，前一个结束后再开始', async () => {
     const { server } = await boot({ PLEIN_MAX_JOBS: '1' })
     mock(server, { latencyMs: 300 })

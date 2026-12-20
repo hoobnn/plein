@@ -22,6 +22,11 @@ interface Preview {
   width: number
 }
 
+interface FittedMarkdown {
+  width: number
+  text: string
+}
+
 interface Active {
   id: string
   node: HTMLElement
@@ -66,7 +71,11 @@ export class CanvasOverlays {
   /** 隐藏的量高节点：按元素宽度排版正文，量出自适应高度 */
   private measurer: HTMLDivElement
   /** 已量过的宽度 + 正文，没变就不再量 */
-  private fitted = new Map<string, string>()
+  /**
+   * 只保存正文的现有引用。把宽度和正文拼接成一个 key 会再复制整份正文，
+   * 大量便签反复进出视口时会放大 GC 压力和保留堆。
+   */
+  private fitted = new Map<string, FittedMarkdown>()
   private disposers: Array<() => void> = []
 
   constructor(
@@ -144,7 +153,10 @@ export class CanvasOverlays {
   get stats() {
     return {
       fittedEntries: this.fitted.size,
-      fittedCharacters: [...this.fitted.values()].reduce((sum, key) => sum + key.length, 0),
+      fittedCharacters: [...this.fitted.values()].reduce(
+        (sum, entry) => sum + entry.text.length,
+        0,
+      ),
     }
   }
 
@@ -233,9 +245,9 @@ export class CanvasOverlays {
     const el = this.engine.scene.get(id)
     if (el?.kind !== 'markdown' || isScriptDocument(el)) return
     const text = el.text ?? ''
-    const key = `${el.w}\n${text}`
-    if (this.fitted.get(id) === key) return
-    this.fitted.set(id, key)
+    const fitted = this.fitted.get(id)
+    if (fitted?.width === el.w && fitted.text === text) return
+    this.fitted.set(id, { width: el.w, text })
     const preview = this.previews.get(id)
     if (preview) {
       const style = getComputedStyle(preview.node)

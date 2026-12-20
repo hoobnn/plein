@@ -265,7 +265,12 @@ export class MediaIndex {
       this.replace('canvas', id, [])
       return
     }
-    const refs = readDocument(canvasState(this.db, this.rooms, id), documentReferences)
+    // 已加载的协作房间已经持有最新 Y.Doc。直接在现有文档上读取，避免每次
+    // 持久化都做一次完整的 encodeStateAsUpdate/applyUpdate 往返。未加载的
+    // 画布仍从 SQLite 更新重放，保持首页或后台修复的行为不变。
+    const refs = this.rooms.has(id)
+      ? this.rooms.withDoc(id, documentReferences)
+      : readDocument(canvasState(this.db, this.rooms, id), documentReferences)
     this.replace(
       'canvas',
       id,
