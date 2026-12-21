@@ -376,7 +376,7 @@ importers:
         version: 5.3.2
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.22)
+        version: 2.1.11(hono@5.0.3)
       '@hyperframes/player':
         specifier: 'catalog:'
         version: 0.10.33(@types/node@26.6.12)
@@ -426,8 +426,8 @@ importers:
         specifier: 3.15.1
         version: 3.15.1
       hono:
-        specifier: ^4.13.22
-        version: 4.13.22
+        specifier: ^5.0.3
+        version: 5.0.3
       lib0:
         specifier: ^0.2.120
         version: 0.2.120
@@ -3627,6 +3627,10 @@ packages:
     resolution: {integrity: sha512-wncKd5/40Pj8grx0RZ2fgNIicFEmVFwIHT5UFLTnphR8I6AQWFf9c2JoM6ZJ9g8y4pMzg3sNlCVNe0m2Yclg0Q==}
     engines: {node: '>=16.9.0'}
 
+  hono@5.0.3:
+    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
+    engines: {node: '>=22.12.0'}
+
   hosted-git-info@4.1.0:
     resolution: {integrity: sha512-kyCuEOWjJqZuDbRHzL8V93NzQhwIB71oFWSyzVo+KPZI+pnQPPxucdkrOZvkLRnrf5URsQM+IJ09Dw29cRALIA==}
     engines: {node: '>=10'}
@@ -5728,6 +5732,10 @@ snapshots:
     dependencies:
       hono: 4.13.22
 
+  '@hono/node-server@2.1.11(hono@5.0.3)':
+    dependencies:
+      hono: 5.0.3
+
   '@hyperframes/core@0.10.33(@types/node@26.6.12)':
     dependencies:
       '@chenglou/pretext': 0.0.5
@@ -7627,6 +7635,8 @@ snapshots:
       function-bind: 1.1.2
 
   hono@4.13.22: {}
+
+  hono@5.0.3: {}
 
   hosted-git-info@4.1.0:
     dependencies:
