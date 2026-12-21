@@ -57,8 +57,8 @@ export interface ProviderConfigView {
     usage: { tasks: number; voices: number }
   }>
   activeCredential: string | null
-  /** 列表只作候选的平台（如兼容渠道）当前缓存里的远端模型；其它平台不给 */
-  remoteModelCandidates?: Array<{ id: string; name?: string }>
+  /** 平台返回而当前渠道未接入的 ID，只作核对。 */
+  unmatchedModels?: string[]
   /** 保存触发的后台拉取仍在进行；前端据此显示「拉取中」并轮询到消失为止 */
   remoteModelsPending?: boolean
 }

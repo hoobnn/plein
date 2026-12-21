@@ -144,19 +144,16 @@ describe('adapterToProvider：通用化处理', () => {
     expect(provider.models.find((m) => m.id === 'chat')?.agentOnly).toBeUndefined()
   })
 
-  it('declaredSecretsOnly 只放行已声明密钥，未声明的名字返回 undefined 而不是抛错', async () => {
+  it('适配器只看到已声明的密钥，探测别名时返回 undefined 而不是抛错', async () => {
     const seen: Array<string | undefined> = []
     const adapter = stubAdapter([declaration('chat', ['text.chat'])], seen)
-    const make = (declaredSecretsOnly: boolean) =>
-      adapterToProvider(adapter, {
-        settings: z.object({}),
-        secrets: [{ name: 'DECLARED_KEY', title: 'Key', required: true }],
-        declaredSecretsOnly,
-        async test(ctx) {
-          seen.push(ctx.secret('ALIAS_KEY'))
-        },
-      })
-    const provider = make(true)
+    const provider = adapterToProvider(adapter, {
+      settings: z.object({}),
+      secrets: [{ name: 'DECLARED_KEY', title: 'Key', required: true }],
+      async test(ctx) {
+        seen.push(ctx.secret('ALIAS_KEY'))
+      },
+    })
     const f = fakeContext(provider, [], {
       secret: { DECLARED_KEY: 'k', ALIAS_KEY: 'alias' },
     })
@@ -170,10 +167,5 @@ describe('adapterToProvider：通用化处理', () => {
     await provider.cancel!('r', f.ctx)
     await provider.test!(f.ctx)
     expect(seen).toEqual(['k', undefined, 'k', undefined, 'k', undefined, undefined])
-
-    seen.length = 0
-    const open = make(false)
-    await open.submit(request, fakeContext(open, [], { secret: { ALIAS_KEY: 'alias' } }).ctx)
-    expect(seen).toEqual([undefined, 'alias'])
   })
 })

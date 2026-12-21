@@ -28,14 +28,16 @@ const FAMILY_BY_STYLE: Partial<Record<ReferenceLabelStyle, BriefFamily>> = {
   'ark-video': 'ark',
   'minimax-video': 'minimax',
   'bailian-video': 'wan',
+  'happyhorse-video': 'wan',
 }
 
 export function briefFamily(
   capability: string | undefined,
   provider: string | undefined,
+  model?: string,
 ): BriefFamily | undefined {
   if (capability !== 'image.generate' && capability !== 'video.generate') return undefined
-  return FAMILY_BY_STYLE[referenceLabelStyle(capability, provider)]
+  return FAMILY_BY_STYLE[referenceLabelStyle(capability, provider, model)]
 }
 
 /** 编辑 / 延长任务：说明段与自动文本里不出现「参考」 */

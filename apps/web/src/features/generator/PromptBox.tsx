@@ -25,6 +25,7 @@ import { useCatalog } from '../../stores/catalog'
 import {
   boundReferenceTokens,
   referenceBindings,
+  parseModelRef,
   referenceLabelStyle,
   referenceMediaLabel,
   type ReferenceIdentity,
@@ -238,7 +239,11 @@ export function PromptBox({
   // 编号只有一份：服务端给的最终提示词编号，直接拿来当编辑器里的徽标。
   const fresh = !preparing && prepared?.nodeId === selfId
   const sentTokens = new Map((prepared?.sent ?? []).map((item) => [item.index, item.token]))
-  const labelStyle = referenceLabelStyle(capability, prepared?.model?.provider)
+  const labelStyle = referenceLabelStyle(
+    capability,
+    prepared?.model?.provider,
+    prepared?.model && parseModelRef(prepared.model.ref)?.model,
+  )
   const numbers =
     fresh && prepared
       ? prepared.promptReferences?.map((ref) => ({

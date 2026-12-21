@@ -114,7 +114,8 @@ export function aiAnalysisProblem(
   const model =
     entry &&
     entry.def.models.find(
-      (model) => model.id === ref!.model && model.capabilities.includes('text.chat'),
+      (model) =>
+        model.id === ref!.model && !model.agentOnly && model.capabilities.includes('text.chat'),
     )
   const config = entry && host.configs.get(ref!.provider)
   if (!entry || !model || !config?.enabled || !providerConfigured(entry.def, config.secrets))

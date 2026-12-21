@@ -43,6 +43,8 @@ export function speechVoice(
   voice: VoiceRef,
   options: {
     spec?: ModelSpec
+    /** 可选的配音模型，用来认出音色属于同平台的哪个模型 */
+    models?: ReadonlyArray<ModelSpec & { provider: string }>
     providerTitle?: (provider: string) => string | undefined
   } = {},
 ) {
@@ -65,6 +67,15 @@ export function speechVoice(
         problem: `${title} 只能用已创建的复刻或设计音色，当前是预置音色 ${voice.voiceId}`,
       }
   }
+  // 同一平台的系统音色也分模型；没列音色表的模型无法断定，只提示不拦截
+  const owner = options.models?.find(
+    (item) =>
+      item.provider === provider && item.voices?.some((preset) => preset.id === voice.voiceId),
+  )
+  if (owner && !options.spec?.voices?.some((preset) => preset.id === voice.voiceId))
+    return {
+      notice: `音色 ${voice.voiceId} 是 ${owner.title} 的系统音色，当前模型不一定支持；不确定时选「平台默认音色」`,
+    }
   if (voice.voiceId && !voice.provider)
     return { notice: `音色 ${voice.voiceId} 未标明所属平台，请确认它适用于当前模型` }
   return {}

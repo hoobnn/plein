@@ -33,7 +33,6 @@ const forbidden = { error: 'forbidden', message: '只有所有者可以修改平
 
 export function catalogOf(host: PluginHost): Catalog {
   const { registry, configs } = host
-  host.refreshConfiguredProviders()
   const catalog: Catalog = {
     plugins: registry.plugins.map((p) => ({
       id: p.manifest.id,
@@ -58,14 +57,12 @@ export function catalogOf(host: PluginHost): Catalog {
       const cfg = configs.get(id)
       const current = cfg.credentials.find((c) => c.id === cfg.activeCredential)
       const descriptor = describeProvider(p.def, p.plugin)
-      // 「支持拉取」与「参与合并」分开：候选平台（覆盖范围为空）也带状态供前端显示，
-      // 但只有覆盖范围非空的平台才标目录条目可用性并追加 remote-only
       const remoteStatus = host.remoteModelsStatus(id)
-      const merging = remoteStatus !== undefined && (p.def.remoteModelsScope ?? []).length > 0
       return {
         ...descriptor,
-        ...(remoteStatus ? { remoteModels: remoteStatus } : {}),
-        ...(merging ? { models: host.mergedModels(id, descriptor.models) } : {}),
+        ...(remoteStatus
+          ? { remoteModels: remoteStatus, models: host.compareModels(id, descriptor.models).models }
+          : {}),
         enabled: cfg.enabled,
         configured: providerConfigured(p.def, cfg.secrets),
         credentialCount: cfg.credentials.length,
@@ -112,9 +109,9 @@ export function pluginRoutes(
       enabled: c.enabled,
       settings: c.settings,
       secrets: Object.fromEntries(def.secrets.map((s) => [s.name, Boolean(c.secrets[s.name])])),
-      // 列表只作候选的平台（如兼容渠道）：把缓存里的远端模型给设置页当「模型 ID」候选
-      ...(typeof def.listRemoteModels === 'function' && !(def.remoteModelsScope ?? []).length
-        ? { remoteModelCandidates: host.remoteModelCandidates(id) }
+      // 仅在所有者的配置视图中返回平台有、当前渠道未接入的 ID。
+      ...(def.listRemoteModels
+        ? { unmatchedModels: host.compareModels(id, def.models).unmatched }
         : {}),
       ...(host.remoteModelsPending(id) ? { remoteModelsPending: true } : {}),
       credentials: c.credentials.map((credential) => ({
@@ -183,7 +180,6 @@ export function pluginRoutes(
           return c.json({ error: 'invalid', message: err.message }, 400)
         throw err
       }
-      host.refreshConfiguredProviders()
       // 刚改动密钥、设置或当前密钥组，且平台支持列表拉取：后台拉一次，失败只记录不阻断保存
       if (
         (body.data.credentials ||

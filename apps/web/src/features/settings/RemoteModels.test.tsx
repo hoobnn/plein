@@ -25,12 +25,6 @@ const provider = (over: Partial<ProviderInfo> = {}): ProviderInfo => ({
   ...over,
 })
 
-/** 列表只作候选的平台（如兼容渠道）：覆盖范围为空，schema 里声明了 datalist */
-const candidateProvider = (): ProviderInfo => ({
-  ...provider({ remoteModelsScope: [] }),
-  settingsSchema: { properties: { model: { type: 'string', list: 'compatible-model-ids' } } },
-})
-
 function serve(refresh?: () => Response, config?: unknown) {
   return mockFetch((request) => {
     const path = new URL(request.url).pathname
@@ -105,82 +99,27 @@ describe('远端模型列表区域', () => {
     expect(screen.getByText(/上次刷新：/)).toBeTruthy()
   })
 
-  it('候选模式：手动刷新后交回父组件重读配置，候选随父更新不遮蔽', async () => {
+  it('未接入的型号只在核对结果里显示，刷新同时重载配置与目录', async () => {
     serve()
-    let refreshed = 0
-    let reloaded = 0
+    const id = 'doubao-seedance-2-6-flash-261215'
+    const calls: string[] = []
     const view = renderApp(
       <RemoteModels
-        where="field"
-        provider={candidateProvider()}
-        candidates={[{ id: 'gpt-x', name: 'GPT X' }]}
+        provider={provider({ remoteModelsScope: [] })}
+        unmatched={[id]}
+        onConfigReload={() => calls.push('config')}
         onRefreshed={() => {
-          refreshed += 1
-        }}
-        onConfigReload={() => {
-          reloaded += 1
+          calls.push('catalog')
         }}
       />,
     )
-    const datalist = () => view.container.querySelector('#compatible-model-ids')
-    expect(datalist()?.querySelector('option')?.getAttribute('value')).toBe('gpt-x')
-    expect(screen.getByText(/渠道返回 1 个模型/)).toBeTruthy()
-    await view.user.click(screen.getByRole('button', { name: '刷新模型候选' }))
-    await waitFor(() => expect(reloaded).toBe(1))
-    expect(refreshed).toBe(1)
-    // 父组件重读配置后传入新候选：本地不得缓存旧列表遮蔽
-    view.rerender(
-      <RemoteModels
-        where="field"
-        provider={candidateProvider()}
-        candidates={[{ id: 'gpt-y' }]}
-        onRefreshed={() => {
-          refreshed += 1
-        }}
-        onConfigReload={() => {
-          reloaded += 1
-        }}
-      />,
-    )
-    expect(datalist()?.querySelector('option')?.getAttribute('value')).toBe('gpt-y')
-  })
-
-  it('候选模式：上下文变化（换密钥组 / 改 Base URL）后旧候选立即消失', () => {
-    serve()
-    const view = renderApp(
-      <RemoteModels
-        where="field"
-        provider={candidateProvider()}
-        candidates={[{ id: 'gpt-x' }]}
-        onRefreshed={() => {}}
-      />,
-    )
-    expect(view.container.querySelectorAll('#compatible-model-ids option')).toHaveLength(1)
-    // 换上下文后服务端按新上下文计算候选（没有缓存时为空），旧的 A 列表不能残留
-    view.rerender(
-      <RemoteModels
-        where="field"
-        provider={candidateProvider()}
-        candidates={[]}
-        onRefreshed={() => {}}
-      />,
-    )
-    expect(view.container.querySelectorAll('#compatible-model-ids option')).toHaveLength(0)
-    expect(screen.getByText(/还没拉取过/)).toBeTruthy()
-  })
-
-  it('候选模式：还没有候选时提示先刷新', () => {
-    serve()
-    const view = renderApp(
-      <RemoteModels
-        where="field"
-        provider={candidateProvider()}
-        candidates={[]}
-        onRefreshed={() => {}}
-      />,
-    )
-    expect(view.container.querySelectorAll('datalist option')).toHaveLength(0)
-    expect(screen.getByText(/还没拉取过/)).toBeTruthy()
+    expect(screen.getByText(/本渠道未接入的模型/)).toBeTruthy()
+    expect(screen.getByText(/等应用更新后才能选/)).toBeTruthy()
+    await view.user.click(screen.getByText(/本渠道未接入的模型/))
+    expect(screen.getByText(id).tagName).toBe('LI')
+    expect(screen.queryByRole('option')).toBeNull()
+    await view.user.click(screen.getByRole('button', { name: '刷新模型列表' }))
+    await waitFor(() => expect(calls).toEqual(['config', 'catalog']))
   })
 
   it('后台拉取进行中显示「拉取中」，完成视图不再显示', () => {
@@ -194,15 +133,6 @@ describe('远端模型列表区域', () => {
       />,
     )
     expect(done.container.textContent).not.toContain('正在后台拉取模型列表')
-  })
-
-  it('候选平台拉取中：提示拉取中并禁用手动刷新', () => {
-    serve()
-    const view = renderApp(
-      <RemoteModels where="field" provider={candidateProvider()} pending onRefreshed={() => {}} />,
-    )
-    expect(view.container.textContent).toContain('正在后台拉取模型候选')
-    expect(screen.getByRole('button', { name: '刷新模型候选' })).toHaveProperty('disabled', true)
   })
 
   it('awaitRemoteModelsSettled：轮询到 pending 消失为止，超时也带回最后视图', async () => {
@@ -260,26 +190,5 @@ describe('远端模型列表区域', () => {
     const result = await pending
     expect(result).toBeNull()
     expect(calls).toBe(1)
-  })
-
-  it('挂载位互斥：候选平台不进标签区，合并平台不进字段旁', () => {
-    serve()
-    const candidatesAtTags = renderApp(
-      <RemoteModels
-        where="tags"
-        provider={candidateProvider()}
-        candidates={[{ id: 'gpt-x' }]}
-        onRefreshed={() => {}}
-      />,
-    )
-    expect(candidatesAtTags.container.textContent).toBe('')
-    const mergeAtField = renderApp(
-      <RemoteModels
-        where="field"
-        provider={provider({ remoteModels: { fetchedAt: Date.now(), status: 'fresh' } })}
-        onRefreshed={() => {}}
-      />,
-    )
-    expect(mergeAtField.container.textContent).toBe('')
   })
 })

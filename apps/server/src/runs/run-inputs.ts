@@ -7,6 +7,7 @@ import {
   referenceLabelStyle,
   referenceNumbering,
   type ReferenceIdentity,
+  type ReferenceLabelStyle,
   videoReferencePrompt,
   videoTaskOverrides,
   executionOf,
@@ -56,6 +57,15 @@ import { referencePreview, type ReferencePreview } from './reference-preview'
 import { mediaRequirementIssues } from './media-requirements'
 import { SequenceMediaChecks } from './sequence-media'
 import { type JobRow } from './store'
+/** 有专用素材写法的平台，对应提示词换算的目标 */
+const PROMPT_PLATFORMS: Partial<
+  Record<ReferenceLabelStyle, Parameters<typeof videoReferencePrompt>[1]>
+> = {
+  'ark-video': 'ark',
+  'minimax-video': 'minimax',
+  'bailian-video': 'bailian',
+  'happyhorse-video': 'happyhorse',
+}
 /** 就地计算纯上游节点的最大递归深度（防环） */
 const MAX_DEPTH = 8
 /** 运行前准备好的输入；缓存键、实际输入预览和提交都由它算出 */
@@ -155,11 +165,11 @@ export class RunInputs {
           .join('\n\n')
       : undefined
     if (def?.capability === 'video.generate' && prompt && params.mode === 'reference') {
-      const provider = parseModelRef(String(params.model ?? ''))?.provider
-      if (provider === 'minimax/api') prompt = videoReferencePrompt(prompt, 'minimax')
-      else if (provider === 'volc/ark' || provider === 'volc/ark-plan')
-        prompt = videoReferencePrompt(prompt, 'ark')
-      else if (provider === 'aliyun/bailian') prompt = videoReferencePrompt(prompt, 'bailian')
+      const target = parseModelRef(String(params.model ?? ''))
+      const style = referenceLabelStyle(def.capability, target?.provider, target?.model)
+      // 没有专用写法的平台保留原文；其余与适配器提交时用同一套换算
+      const platform = PROMPT_PLATFORMS[style]
+      if (platform) prompt = videoReferencePrompt(prompt, platform)
     }
     const shown: Record<string, unknown> = {
       ...cacheParams(params),
@@ -516,10 +526,8 @@ export class RunInputs {
     }
     if (referenceMode) {
       // 名称绑定、旧 @imageN 与 @ 引用共用同一份编号：编号顺序就是最终送入的顺序。
-      const style = referenceLabelStyle(
-        def.capability,
-        parseModelRef(String(params.model ?? ''))?.provider,
-      )
+      const model = parseModelRef(String(params.model ?? ''))
+      const style = referenceLabelStyle(def.capability, model?.provider, model?.model)
       const imagePort = def.capability === 'image.generate' ? 'references' : 'images'
       const images = (inputs[imagePort] ?? []).filter(
         (item): item is ReferenceImage => item.type === 'image',
@@ -622,8 +630,8 @@ export class RunInputs {
     if (referenceMode) {
       // 素材说明段放在最终提示词最前面：预览、缓存键与执行器看到的是同一份文本。
       // 非空检查已在上面按用户自己写的正文做完，这里不会让空提示词蒙混过关。
-      const provider = parseModelRef(String(params.model ?? ''))?.provider
-      const family = briefFamily(def.capability, provider)
+      const model = parseModelRef(String(params.model ?? ''))
+      const family = briefFamily(def.capability, model?.provider, model?.model)
       if (family) {
         const imagePort = def.capability === 'image.generate' ? 'references' : 'images'
         const brief = buildReferenceBrief({
@@ -637,7 +645,7 @@ export class RunInputs {
                 .filter((item) => item.type === 'video' || item.type === 'audio'),
             ],
             details,
-            style: referenceLabelStyle(def.capability, provider),
+            style: referenceLabelStyle(def.capability, model?.provider, model?.model),
           }),
           userText: String(params.prompt ?? ''),
           ...(def.capability === 'video.generate' && briefTask(effective)

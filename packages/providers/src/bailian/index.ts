@@ -1,35 +1,14 @@
-import { asrModels, bailianAdapter, createBailianAdapter } from 'modelbay/bailian'
-import { prepareImageEditRequest } from 'modelbay/bailian/node'
 import {
-  definePlugin,
-  defineServerPlugin,
-  PLUGIN_API_VERSION,
+  type CapabilityInput,
+  type ProviderContext,
   ProviderError,
+  type ProviderRequest,
 } from '@plein/plugin-sdk'
 import { z } from 'zod'
-import { adapterModels, adapterToProvider, toAdapterContext } from '../bridge'
+import { adapterModels, adapterToProvider, listChannelModels, providerPlugin } from '../bridge'
+import { channelAdapter } from '../modelbay'
 
-// 局部重绘需要蒙版规范化与临时 OSS 上传（依赖 sharp），由宿主在创建适配器时注入。
-const adapter = createBailianAdapter(bailianAdapter.models, { edit: prepareImageEditRequest })
-
-const synchronousAsr = new Set(asrModels(adapter.models).allowed)
-
-/**
- * modelbay 目录里 plein 宿主跑不通的百炼模型，不进 plein 目录（MCP 侧不受影响）：
- * - 异步文件转写只支持 native 接口，识别节点走同步 submit；
- * - `wan2.2-s2v`：需要驱动音频 / 人像素材，plein 节点给不出；
- * - `happyhorse-1.0-video-edit`：需要待编辑视频与参考素材，plein 节点给不出；
- * - `cosyvoice-*`、`qwen-audio-*-tts-*`：必须指定系统音色或复刻音色，设置里的默认音色（Cherry）
- *   对它们无效，而 plein 的语音节点只带一个默认音色。
- */
-function unsupportedInPlein(id: string): boolean {
-  return (
-    id === 'wan2.2-s2v' ||
-    id === 'happyhorse-1.0-video-edit' ||
-    id.startsWith('cosyvoice-') ||
-    /^qwen-audio-[\d.]+-tts-/.test(id)
-  )
-}
+const adapter = channelAdapter('bailian')
 
 const settings = z.object({
   region: z
@@ -52,6 +31,28 @@ const settings = z.object({
     .meta({ title: '任务轮询间隔（毫秒）' }),
 })
 
+// 声明了 native 的百炼模型（文件转写、对口型、视频编辑等）只能走专用操作，节点只会提交通用能力
+const models = adapterModels(adapter, 'bailian', (declaration) => !declaration.native?.length)
+
+/**
+ * 节点总是带着模型提交，这时 modelbay 不会补默认音色，留空会被拒绝。
+ * 音色分模型：设置里的默认音色只在模型列出它时使用，否则用模型声明的默认音色。
+ */
+function withDefaultVoice(
+  request: ProviderRequest,
+  ctx: ProviderContext<z.output<typeof settings>>,
+): ProviderRequest {
+  if (request.capability !== 'audio.speech') return request
+  const input = request.input as CapabilityInput<'audio.speech'>
+  if (input.voice) return request
+  const model = models.find((item) => item.id === request.model)
+  const preferred = ctx.settings.voice
+  const voice = model?.voices?.some((item) => item.id === preferred)
+    ? preferred
+    : model?.limits?.speech?.defaultVoice
+  return voice ? ({ ...request, input: { ...input, voice } } as ProviderRequest) : request
+}
+
 export const bailianProvider = adapterToProvider(adapter, {
   id: 'aliyun/bailian',
   title: '阿里云百炼',
@@ -59,13 +60,8 @@ export const bailianProvider = adapterToProvider(adapter, {
   testScope: 'configuration',
   docsUrl: 'https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key',
   channel: 'bailian',
-  models: adapterModels(adapter, 'bailian').filter((spec) =>
-    spec.capabilities.includes('audio.transcribe')
-      ? synchronousAsr.has(spec.id)
-      : !unsupportedInPlein(spec.id),
-  ),
-  // 适配器会探测 BAILIAN_API_KEY、域名与轮询覆盖等 MCP / CLI 用的密钥名，宿主沙箱只认清单声明的
-  declaredSecretsOnly: true,
+  models,
+  prepareRequest: withDefaultVoice,
   settings,
   secrets: [
     {
@@ -84,43 +80,21 @@ export const bailianProvider = adapterToProvider(adapter, {
   remoteModelsScope: ['text.chat'],
   // 地域与业务空间影响列表域名与返回内容，都参与缓存键
   remoteModelsSettings: ['region', 'workspaceId'],
-  async listRemoteModels(ctx) {
-    const list = await adapter.native!('listModels', {}, toAdapterContext(ctx))
-    return (list as Array<{ id: string }>).map((model) => ({
-      ...model,
-      features: ['structured' as const],
-    }))
-  },
+  listRemoteModels: listChannelModels(adapter),
 })
 
-export const bailianPlugin = defineServerPlugin(
-  definePlugin({
-    manifest: {
-      id: 'aliyun/bailian',
-      version: '0.1.0',
-      name: '阿里云百炼',
-      engines: { plein: `^${PLUGIN_API_VERSION}` },
-      contributes: { providers: ['aliyun/bailian'] },
-      permissions: {
-        secrets: ['DASHSCOPE_API_KEY'],
-        assets: 'read',
-        network: [
-          'dashscope.aliyuncs.com',
-          'dashscope-intl.aliyuncs.com',
-          'dashscope-us.aliyuncs.com',
-          '*.cn-beijing.maas.aliyuncs.com',
-          '*.ap-southeast-1.maas.aliyuncs.com',
-          '*.us-east-1.maas.aliyuncs.com',
-          '*.oss-cn-shenzhen.aliyuncs.com',
-          '*.oss-cn-beijing.aliyuncs.com',
-          '*.oss-cn-shanghai.aliyuncs.com',
-          '*.oss-cn-hangzhou.aliyuncs.com',
-          '*.oss-ap-southeast-1.aliyuncs.com',
-          '*.oss-us-east-1.aliyuncs.com',
-          '*.oss-accelerate.aliyuncs.com',
-        ],
-      },
-    },
-  }),
-  { providers: [bailianProvider] },
-)
+export const bailianPlugin = providerPlugin(bailianProvider, [
+  'dashscope.aliyuncs.com',
+  'dashscope-intl.aliyuncs.com',
+  'dashscope-us.aliyuncs.com',
+  '*.cn-beijing.maas.aliyuncs.com',
+  '*.ap-southeast-1.maas.aliyuncs.com',
+  '*.us-east-1.maas.aliyuncs.com',
+  '*.oss-cn-shenzhen.aliyuncs.com',
+  '*.oss-cn-beijing.aliyuncs.com',
+  '*.oss-cn-shanghai.aliyuncs.com',
+  '*.oss-cn-hangzhou.aliyuncs.com',
+  '*.oss-ap-southeast-1.aliyuncs.com',
+  '*.oss-us-east-1.aliyuncs.com',
+  '*.oss-accelerate.aliyuncs.com',
+])

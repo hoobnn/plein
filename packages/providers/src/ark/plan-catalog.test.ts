@@ -29,17 +29,26 @@ describe('方舟套餐目录', () => {
       'glm-5-4-261123',
       'glm-5-3-flash-260828',
       'kimi-k3-1-pro-261024',
-      'custom-chat',
     ])
   })
 
-  it('套餐 custom-chat 与 doubao-seed-evolving 沿用原目录写法', () => {
+  it('声明、默认值与平台返回的别名按目标渠道解析，不发布自定义占位槽', () => {
+    for (const provider of [arkProvider, arkPlanProvider]) {
+      expect(provider.models.some((model) => model.id.startsWith('custom-'))).toBe(false)
+      expect(Object.keys(provider.settings.shape).some((key) => key.startsWith('custom'))).toBe(
+        false,
+      )
+    }
+    expect(arkProvider.modelCatalog?.defaultFor('text.chat')).toBe('doubao-seed-2-1-pro-260915')
+    expect(arkPlanProvider.modelCatalog?.defaultFor('video.generate')).toBe(
+      'doubao-seedance-2-5-260628',
+    )
+    expect(arkPlanProvider.modelCatalog?.resolve('doubao-seedance-2.5')).toBe(
+      'doubao-seedance-2-5-260628',
+    )
+    expect(arkPlanProvider.modelCatalog?.resolve('glm-5-4-261123')).toBe('glm-5.4')
+    expect(arkPlanProvider.modelCatalog?.resolve('doubao-seedance-2-6-261215')).toBeUndefined()
     const find = (id: string) => arkPlanProvider.models.find((m) => m.id === id)
-    expect(find('custom-chat')).toMatchObject({
-      title: '自定义套餐对话模型',
-      agentOnly: true,
-      features: ['tools', 'structured'],
-    })
     expect(find('doubao-seed-evolving')).toMatchObject({
       title: 'doubao-seed-evolving',
       description: 'Agent Plan 套餐文本模型，仅用于内置 Agent；可用性取决于套餐档位',

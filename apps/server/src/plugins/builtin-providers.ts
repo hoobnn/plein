@@ -3,8 +3,8 @@ import {
   arkPlugin,
   bailianPlugin,
   bailianPlanPlugin,
+  deepseekPlugin,
   qwenPlanPlugin,
-  compatiblePlugin,
   doubaoPlugin,
   minimaxPlugin,
   mockPlugin,
@@ -24,7 +24,7 @@ export function builtinProviders(mock: boolean) {
     arkPlugin,
     arkPlanPlugin,
     openaiPlugin,
-    compatiblePlugin,
+    deepseekPlugin,
     externalCanvasPlugin,
   ]
 }

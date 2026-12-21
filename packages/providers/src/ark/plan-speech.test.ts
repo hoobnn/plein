@@ -100,6 +100,8 @@ describe('套餐语音权限', () => {
   })
   it('缺少 socket 的宿主明确报错', async () => {
     const { ctx } = fakeContext(arkPlanProvider)
-    await expect(arkPlanProvider.submit(request, ctx)).rejects.toThrow('升级 Plein')
+    await expect(arkPlanProvider.submit(request, ctx)).rejects.toThrow(
+      '不支持 Agent Plan 流式语音识别',
+    )
   })
 })

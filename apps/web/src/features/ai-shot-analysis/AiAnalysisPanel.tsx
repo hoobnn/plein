@@ -36,7 +36,8 @@ const supportsStructured = (catalog: Catalog | null, ref: string) =>
     provider.models.some(
       (model) =>
         `${provider.id}:${model.id}` === ref &&
-        (model.remoteOnly || model.features?.includes('structured')),
+        !model.agentOnly &&
+        model.features?.includes('structured'),
     ),
   ) === true
 type Preview = { id: string; input: PreparedInput; snapshot: string }

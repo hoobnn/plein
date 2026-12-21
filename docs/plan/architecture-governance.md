@@ -4,17 +4,17 @@
 
 ## 状态与修改入口
 
-| 要修改的概念                                     | 权威数据或代码                                                                                                                        | 消费方与生命周期                                                                                                 |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| 元素、端口连线、参数、候选、采用、审阅、制作目标 | `packages/doc` 的 Yjs 文档和命令，`migrate.ts` 拥有 schema 版本                                                                       | Web、Agent、MCP 和任务结果通过能力或文档命令更新。房间将增量持久化到 SQLite，IndexedDB 支持重连。                |
-| 节点声明、模型和插件契约                         | `packages/nodes` 声明内置节点，`plugin-sdk` 定义插件接口、从 Modelbay 导入平台公共契约，`providers` 实现平台 I/O                      | 服务端插件宿主注册执行器，Web 从 catalog 读取节点与模型；新节点的特有编辑行为在客户端注册。                      |
-| 能力、身份与操作权限                             | `packages/capabilities` 的操作及副作用等级；`server/auth`、`http/guard.ts`、`agent/approvals.ts` 和 `mcp` 分别校验各自边界            | 能力描述可共享，HTTP 身份、MCP 令牌、Agent 轮次审批按请求执行。桌面启动令牌归主进程。                            |
-| HTTP、桌面桥、导入包                             | `packages/protocol` 描述请求、响应与 preload 桥，`apps/server/src/app.ts` 装配 Hono 路由，`projects/package*` 读写交换包              | Web 的 `api`、桌面 preload 及 MCP 消费各自契约。历史包由现有导入路径兼容。                                       |
-| 素材、索引、检查点                               | `server/assets` 管素材文件与归属，`sync/rooms.ts` 写文档增量，`media-index` 维护可重建索引，`checkpoints` 固定历史及其素材引用        | 媒体字节按内容寻址，画布保存引用。HTTP 路由经存储模块查询。                                                      |
-| 任务、重试、外部受理与审计                       | `server/runs/store.ts` 持久化任务、调用历史和冻结输入，`runs/recovery.ts` 解释恢复状态，`plugins` 对接平台，`flow` 管依赖和调度       | 预览、执行和恢复必须使用一致的输入身份。已提交但结果未知的调用需要先核查。任务动态和画布中的运行投影供界面展示。 |
-| 画布视图、控件和服务端查询缓存                   | `canvas-core` 持有相机、命中、选择和纹理；`web/stores` 管会话界面态，`web/api/query.ts` 管查询缓存，`web/ui` 与样式令牌提供表单与外观 | Pixi 绘制，React 编辑。文档 Undo、UI 草稿和查询失效分别有独立生命周期。[设计规范](../dev/design-spec.md)         |
-| 配置与进程生命周期                               | `server/config.ts` 解析服务端环境，`desktop/src/server-env.ts` 构造子进程环境，`desktop/src/prefs.ts` 管本机偏好                      | 浏览器不读取服务端机密。桌面通过协议和子进程启动服务。                                                           |
-| 工程、静态站与验证                               | 根 `vite.config.ts` 配置 Oxlint、Oxfmt、Vitest，`pnpm-workspace.yaml` 管版本，`e2e/` 管真实浏览器和隔离实例，`site/` 独立发布         | CI 复用 `pnpm verify`。付费平台验收、签名发布及性能对照有各自的运行条件。                                        |
+| 要修改的概念                                     | 权威数据或代码                                                                                                                                                    | 消费方与生命周期                                                                                                 |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 元素、端口连线、参数、候选、采用、审阅、制作目标 | `packages/doc` 的 Yjs 文档和命令，`migrate.ts` 拥有 schema 版本                                                                                                   | Web、Agent、MCP 和任务结果通过能力或文档命令更新。房间将增量持久化到 SQLite，IndexedDB 支持重连。                |
+| 节点声明、模型和插件契约                         | `packages/nodes` 声明内置节点，`plugin-sdk` 定义插件、端口、媒体和 Provider 宿主契约，模型类型与参数检查取自 modelbay，`providers` 把 modelbay 适配器接成内置平台 | 服务端插件宿主注册执行器，Web 从 catalog 读取节点与模型；新节点的特有编辑行为在客户端注册。                      |
+| 能力、身份与操作权限                             | `packages/capabilities` 的操作及副作用等级；`server/auth`、`http/guard.ts`、`agent/approvals.ts` 和 `mcp` 分别校验各自边界                                        | 能力描述可共享，HTTP 身份、MCP 令牌、Agent 轮次审批按请求执行。桌面启动令牌归主进程。                            |
+| HTTP、桌面桥、导入包                             | `packages/protocol` 描述请求、响应与 preload 桥，`apps/server/src/app.ts` 装配 Hono 路由，`projects/package*` 读写交换包                                          | Web 的 `api`、桌面 preload 及 MCP 消费各自契约。历史包由现有导入路径兼容。                                       |
+| 素材、索引、检查点                               | `server/assets` 管素材文件与归属，`sync/rooms.ts` 写文档增量，`media-index` 维护可重建索引，`checkpoints` 固定历史及其素材引用                                    | 媒体字节按内容寻址，画布保存引用。HTTP 路由经存储模块查询。                                                      |
+| 任务、重试、外部受理与审计                       | `server/runs/store.ts` 持久化任务、调用历史和冻结输入，`runs/recovery.ts` 解释恢复状态，`plugins` 对接平台，`flow` 管依赖和调度                                   | 预览、执行和恢复必须使用一致的输入身份。已提交但结果未知的调用需要先核查。任务动态和画布中的运行投影供界面展示。 |
+| 画布视图、控件和服务端查询缓存                   | `canvas-core` 持有相机、命中、选择和纹理；`web/stores` 管会话界面态，`web/api/query.ts` 管查询缓存，`web/ui` 与样式令牌提供表单与外观                             | Pixi 绘制，React 编辑。文档 Undo、UI 草稿和查询失效分别有独立生命周期。[设计规范](../dev/design-spec.md)         |
+| 配置与进程生命周期                               | `server/config.ts` 解析服务端环境，`desktop/src/server-env.ts` 构造子进程环境，`desktop/src/prefs.ts` 管本机偏好                                                  | 浏览器不读取服务端机密。桌面通过协议和子进程启动服务。                                                           |
+| 工程、静态站与验证                               | 根 `vite.config.ts` 配置 Oxlint、Oxfmt、Vitest，`pnpm-workspace.yaml` 管版本，`e2e/` 管真实浏览器和隔离实例，`site/` 独立发布                                     | CI 复用 `pnpm verify`。付费平台验收、签名发布及性能对照有各自的运行条件。                                        |
 
 ## 任务池与决策
 

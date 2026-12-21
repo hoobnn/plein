@@ -26,7 +26,7 @@ const BRANDS: Record<string, Brand> = {
   // 豆包与方舟同为蓝色系，用青色渐变拉开区分
   'doubao/speech': { from: '#1E6FFF', to: '#12C8C8', glyph: '豆', logo: doubaoLogo },
   'minimax/api': { from: '#E7336B', glyph: 'M', logo: minimaxLogo },
-  'plein/compatible': { from: '#6B7280', glyph: '兼' },
+  'deepseek/api': { from: '#4D6BFE', glyph: 'D' },
   'plein/mock': { from: '#9CA3AF', glyph: 'M' },
 }
 

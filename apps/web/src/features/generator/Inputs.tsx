@@ -67,8 +67,9 @@ function mediaToken(
   type: 'image' | 'video' | 'audio',
   index: number,
 ) {
+  const model = parseModelRef(String(params?.model ?? ''))
   return referenceMediaLabel(
-    referenceLabelStyle(node.capability, parseModelRef(String(params?.model ?? ''))?.provider),
+    referenceLabelStyle(node.capability, model?.provider, model?.model),
     type,
     index,
   )

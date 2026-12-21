@@ -32,7 +32,7 @@ export type ModelWindow = Pick<ModelSpec, 'contextWindow' | 'maxOutputTokens'>
 
 /**
  * 读模型声明的上下文窗口（一次请求能接受的输入加输出 token）和最大输出 token。
- * 只认正数；自动发现、自定义的模型没有声明，返回空。
+ * 只认正数；模型没有声明时返回空。
  */
 export function contextWindowOf(spec: ModelWindow | undefined): ModelWindow {
   const { contextWindow, maxOutputTokens } = spec ?? {}

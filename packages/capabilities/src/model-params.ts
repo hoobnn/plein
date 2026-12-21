@@ -2,7 +2,7 @@ import {
   imageLimits,
   imageModelProblem,
   imageProcessProblem,
-  selectedImageOptions,
+  selectedModelOptions,
   videoTaskOverrides,
   videoModelProblem,
   type ModelInfo,
@@ -90,7 +90,9 @@ export function selectedModel(
     .filter((p) => p.enabled)
     .flatMap((p) =>
       p.models
-        .filter((m) => !node.capability || m.capabilities.includes(node.capability))
+        .filter(
+          (m) => !m.agentOnly && (!node.capability || m.capabilities.includes(node.capability)),
+        )
         .map((m) => ({ ...m, ref: `${p.id}:${m.id}` })),
     )
   const info = models.find((m) => m.ref === ref)
@@ -133,7 +135,7 @@ export function constrainFields(
   if (node.capability === 'image.generate')
     limits = imageLimits(
       limits,
-      { ...params, options: selectedImageOptions(params ?? {}) },
+      { ...params, options: selectedModelOptions(params ?? {}) },
       references,
     )
   const ak = aspectKey(node)
@@ -142,7 +144,7 @@ export function constrainFields(
     if (
       node.capability === 'image.generate' &&
       limits.image?.size &&
-      selectedImageOptions(params ?? {}).size &&
+      selectedModelOptions(params ?? {}).size &&
       (k === ak || f.widget === 'resolution')
     )
       return []
@@ -323,7 +325,7 @@ export function adaptToModel(
 ): { patch: Record<string, unknown>; notes: string[] } {
   const limits =
     node.capability === 'image.generate'
-      ? imageLimits(model?.limits, { ...params, options: selectedImageOptions(params) }, references)
+      ? imageLimits(model?.limits, { ...params, options: selectedModelOptions(params) }, references)
       : (model?.limits ?? NONE)
   const patch: Record<string, unknown> = {}
   const notes: string[] = []
@@ -333,7 +335,7 @@ export function adaptToModel(
     if (
       node.capability === 'image.generate' &&
       limits.image?.size &&
-      selectedImageOptions(params).size &&
+      selectedModelOptions(params).size &&
       (k === aspectKey(node) || f.widget === 'resolution')
     )
       continue
@@ -479,7 +481,7 @@ export function modelProblem(
   if (node.capability === 'image.generate') {
     const issue = imageModelProblem(
       model,
-      { ...params, options: selectedImageOptions(params) },
+      { ...params, options: selectedModelOptions(params) },
       ups.get('references')?.length ?? 0,
     )
     if (issue) return issue

@@ -1,27 +1,33 @@
 /**
- * 把 modelbay 的 `PlatformAdapter` 桥接成 plein 的 `ProviderDefinition`。
+ * 把 modelbay 的平台适配器接成 Plein 的 Provider。
  *
- * 分工：请求构造、响应解析、错误归类、模型声明都在 modelbay 适配器里；宿主语义
- * （zod 设置表单、密钥表单、连接检查、远端模型列表、限流、音色复刻表单等）留在 plein，
- * 通过 `opts` 提供。`submit / poll / cancel` 把 plein 的 `ProviderContext` 原样交给适配器，
- * 不做任何 settings→secret 的字符串编码：`ctx.settings` 直接透传。
+ * 请求构造、响应解析、错误归类、模型声明、别名和默认值都在 modelbay。
+ * 这里只处理宿主语义：设置与密钥表单、连接检查、画布里的模型 ID、插件权限清单。
  */
 import {
   type AdapterContext,
   type AdapterRequest,
-  type ChannelRef,
+  type ModelDeclaration,
   type PlatformAdapter,
   toModelInfo,
 } from 'modelbay'
 import {
+  definePlugin,
+  defineProvider,
+  defineServerPlugin,
   type ModelInfo,
   type ModelSpec,
+  PLUGIN_API_VERSION,
   type ProviderContext,
   type ProviderDefinition,
+  ProviderError,
+  type ProviderModelCatalog,
   type ProviderRequest,
-  defineProvider,
+  type RemoteModel,
+  type ServerPluginDefinition,
 } from '@plein/plugin-sdk'
 import { z } from 'zod'
+import { registryFor } from './modelbay'
 
 /** JSON Schema 里表示结构与校验的关键字；其余（title / description / labels / placeholder 等）算表单元信息。 */
 const STRUCTURAL_KEYWORDS = new Set([
@@ -100,19 +106,33 @@ export function specFromInfo(info: ModelInfo): ModelSpec {
 }
 
 /**
- * 适配器里某个渠道的全部模型，按声明顺序，id 为渠道内模型 ID。
- * 派生后没有 plein 能力的声明（向量化、重排、识别等 plein 暂无对应能力的模型）不进目录。
+ * 渠道里的模型，按声明顺序，id 为渠道内模型 ID。没有 Plein 能力的声明（向量化、重排等）不进目录。
+ * `accept` 按声明筛选宿主用不了的模型，不要按型号名判断。
  */
-export function adapterModels(adapter: PlatformAdapter, channel: string): ModelSpec[] {
-  return adapter.models.flatMap((declaration) => {
-    const ref: ChannelRef | undefined = declaration.channels.find(
-      (item) => item.channel === channel,
+export function adapterModels(
+  adapter: PlatformAdapter,
+  channel: string,
+  accept: (declaration: ModelDeclaration) => boolean = () => true,
+): ModelSpec[] {
+  return registryFor(adapter)
+    .list(undefined, channel)
+    .filter(accept)
+    .map((declaration) =>
+      specFromInfo(
+        toModelInfo(
+          declaration,
+          declaration.channels.find((item) => item.channel === channel),
+        ),
+      ),
     )
-    if (!ref) return []
-    const spec = specFromInfo(toModelInfo(declaration, ref))
-    return spec.capabilities.length > 0 ? [spec] : []
-  })
+    .filter((spec) => spec.capabilities.length > 0)
 }
+
+/** 平台官方的模型列表，设置页用它核对目录。 */
+export const listChannelModels =
+  (adapter: PlatformAdapter) =>
+  async <S extends object>(ctx: ProviderContext<S>): Promise<RemoteModel[]> =>
+    (await adapter.native!('listModels', {}, toAdapterContext(ctx))) as RemoteModel[]
 
 /**
  * 宿主侧的 provider 定义。除下列字段外，`ProviderDefinition` 的其余字段
@@ -122,23 +142,17 @@ export function adapterModels(adapter: PlatformAdapter, channel: string): ModelS
  */
 export interface AdapterProviderOptions<S extends z.ZodObject> extends Omit<
   ProviderDefinition<S>,
-  'id' | 'title' | 'models' | 'submit' | 'poll' | 'cancel'
+  'id' | 'title' | 'models' | 'modelCatalog' | 'submit' | 'poll' | 'cancel'
 > {
   /** 默认取适配器的 `id` / `title` / `docsUrl`。 */
   id?: string
   title?: string
   /** 取哪个渠道的模型声明；默认适配器的第一个渠道。 */
   channel?: string
-  /** 直接给定模型列表（如兼容渠道的动态单模型），不再从声明派生。 */
+  /** 宿主受输入类型或使用场景限制时提供筛选后的声明。 */
   models?: ModelSpec[]
-  /** 对派生出的模型逐个调整（补 plein 独有的字段）。 */
-  adjustModel?(spec: ModelSpec): ModelSpec
-  /**
-   * 宿主沙箱对未声明的密钥名直接抛错，而适配器会按名探测 MCP / CLI 用的别名与覆盖项。
-   * 设为 true 时，适配器（以及 `test` / `listRemoteModels`）看到的 `ctx.secret` 只放行
-   * `secrets` 里声明的名字，其余按「未设置」返回 undefined，让适配器走默认值。
-   */
-  declaredSecretsOnly?: boolean
+  /** 存量画布的模型引用可能与渠道 ID 不同，声明、别名和默认值用同一个映射。 */
+  canvasId?(channelId: string): string
   /** 同步接口的平台没有任务可轮询：设为 false 时不暴露 `poll` / `cancel`。默认跟随适配器。 */
   poll?: boolean
   /**
@@ -150,7 +164,7 @@ export interface AdapterProviderOptions<S extends z.ZodObject> extends Omit<
    * 交给适配器之前改写请求（宿主语义：某平台的某类能力忽略 plein 传入的 `extra` 之类）。
    * 在统一剥离 `callback_url` 之后调用，返回的请求才会提交。
    */
-  prepareRequest?(request: ProviderRequest): ProviderRequest
+  prepareRequest?(request: ProviderRequest, ctx: ProviderContext<z.output<S>>): ProviderRequest
 }
 
 /** 请求里可能携带平台回调地址的几处位置：`input` 本身及其 `extra` / `options` / `parameters`。 */
@@ -178,9 +192,9 @@ export function stripCallbackUrl(request: ProviderRequest): ProviderRequest {
   return next === input ? request : ({ ...request, input: next } as ProviderRequest)
 }
 
-/** plein 的上下文是 modelbay `AdapterContext` 的子集，`settings` / `files` / `stream` 等原样透传。 */
-export function toAdapterContext<S>(ctx: ProviderContext<S>): AdapterContext {
-  return ctx as unknown as AdapterContext
+/** Plein 的上下文字段派生自 AdapterContext，只有 `settings` 需要放宽成适配器接受的字典。 */
+export function toAdapterContext<S extends object>(ctx: ProviderContext<S>): AdapterContext {
+  return { ...ctx, settings: { ...(ctx.settings as Record<string, unknown>) } }
 }
 
 /**
@@ -203,7 +217,10 @@ function nodeBuffers<R>(result: R): R {
   }
 }
 
-/** 只放行 `names` 里的密钥，其余返回 undefined（不抛错）。 */
+/**
+ * 只放行 `names` 里的密钥，其余返回 undefined。宿主沙箱遇到未声明的名字会抛错，
+ * 而适配器会按名探测别名和命令行用的覆盖项，这些在 Plein 里都算未设置。
+ */
 function onlySecrets<C extends { secret(name: string): string | undefined }>(
   ctx: C,
   names: ReadonlySet<string>,
@@ -220,24 +237,46 @@ export function adapterToProvider<S extends z.ZodObject>(
     title,
     channel,
     models,
-    adjustModel,
+    canvasId = (value) => value,
     poll,
     beforeSubmit,
     prepareRequest,
-    declaredSecretsOnly,
     ...host
   } = opts
   const channelId = channel ?? adapter.channels[0]
   if (!channelId) throw new Error(`适配器 ${adapter.id} 没有渠道`)
-  const specs =
-    models ??
-    adapterModels(adapter, channelId).map((spec) => (adjustModel ? adjustModel(spec) : spec))
+  const registry = registryFor(adapter)
+  /** 目录里的模型 ID → 渠道内 ID；提交时换回渠道 ID，适配器不用再猜。 */
+  const channelIds = new Map<string, string>()
+  const specs = (models ?? adapterModels(adapter, channelId)).map((spec) => {
+    const projected = canvasId(spec.id)
+    channelIds.set(projected, spec.id)
+    return { ...spec, id: projected }
+  })
+  const modelCatalog: ProviderModelCatalog = {
+    resolve(raw) {
+      if (channelIds.has(raw)) return raw
+      // 同一声明在按量和套餐可以有不同 ID，只认确有当前渠道、且没被筛掉的模型。
+      const declaration = (registry.resolve(`${channelId}:${raw}`) ?? registry.resolve(raw))
+        ?.declaration
+      if (!declaration) return
+      const channel = declaration.channels.find((item) => item.channel === channelId)
+      if (!channel) return
+      const projected = canvasId(channel.id)
+      return channelIds.has(projected) ? projected : undefined
+    },
+    defaultFor(capability) {
+      const resolved = registry.defaultFor(capability, channelId)
+      if (!resolved) return
+      const projected = canvasId(resolved.channel.id)
+      return channelIds.has(projected) ? projected : undefined
+    },
+  }
   const withPoll = (poll ?? true) && adapter.poll !== undefined
   const declared = new Set(host.secrets.map((secret) => secret.name))
-  const scoped = <C extends ProviderContext<z.output<S>>>(ctx: C): C =>
-    declaredSecretsOnly ? onlySecrets(ctx, declared) : ctx
+  const scoped = <C extends ProviderContext<z.output<S>>>(ctx: C): C => onlySecrets(ctx, declared)
   const { test, listRemoteModels } = host
-  return defineProvider<S>({
+  const provider = defineProvider<S>({
     docsUrl: adapter.docsUrl,
     ...host,
     ...(test ? { test: (ctx: ProviderContext<z.output<S>>) => test(scoped(ctx)) } : {}),
@@ -248,12 +287,18 @@ export function adapterToProvider<S extends z.ZodObject>(
     title: title ?? adapter.title,
     models: specs,
     async submit(request, ctx) {
+      const model = channelIds.get(request.model)
+      if (model === undefined)
+        throw new ProviderError('invalid_input', `当前渠道未接入模型 ${request.model}`)
       await beforeSubmit?.(request, ctx)
       const prepared = prepareRequest
-        ? prepareRequest(stripCallbackUrl(request))
+        ? prepareRequest(stripCallbackUrl(request), ctx)
         : stripCallbackUrl(request)
       return nodeBuffers(
-        await adapter.submit(prepared as AdapterRequest, toAdapterContext(scoped(ctx))),
+        await adapter.submit(
+          { ...prepared, model } as AdapterRequest,
+          toAdapterContext(scoped(ctx)),
+        ),
       )
     },
     ...(withPoll
@@ -269,4 +314,34 @@ export function adapterToProvider<S extends z.ZodObject>(
         }
       : {}),
   })
+  return { ...provider, modelCatalog }
+}
+
+/**
+ * 平台插件的清单从 Provider 派生，平台文件只写要访问的域名。
+ * `version` 参与结果缓存键：改动会让已有结果全部失效并重新计费，只在输出语义变化时调整，
+ * 不跟随插件 API 版本。
+ */
+export function providerPlugin<S extends z.ZodObject>(
+  provider: ProviderDefinition<S>,
+  network: string[],
+  version = '0.1.0',
+): ServerPluginDefinition {
+  return defineServerPlugin(
+    definePlugin({
+      manifest: {
+        id: provider.id,
+        version,
+        name: provider.title,
+        engines: { plein: `^${PLUGIN_API_VERSION}` },
+        contributes: { providers: [provider.id] },
+        permissions: {
+          network,
+          secrets: provider.secrets.map((secret) => secret.name),
+          assets: 'read',
+        },
+      },
+    }),
+    { providers: [provider] },
+  )
 }

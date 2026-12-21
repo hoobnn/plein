@@ -191,18 +191,20 @@ describe('火山方舟 Provider HTTP 契约（不调用云端）', () => {
     ).rejects.toMatchObject({ code: 'unknown' })
   })
 
-  it('自定义模型槽映射至设置中的 Endpoint ID', async () => {
-    const { ctx, body } = harness([say('OK')])
-    ctx.settings.customChatModel = 'ep-custom-chat'
-    await arkProvider.submit(
-      {
-        capability: 'text.chat',
-        model: 'custom-chat',
-        input: { messages: [{ role: 'user', content: 'hello' }] },
-      },
-      ctx,
-    )
-    expect(body().model).toBe('ep-custom-chat')
+  it('存量设置中的 Endpoint 不能让自定义模型重新进入提交路径', async () => {
+    const { ctx, fetch } = harness()
+    Object.assign(ctx.settings, { customChatModel: 'ep-custom-chat' })
+    await expect(
+      arkProvider.submit(
+        {
+          capability: 'text.chat',
+          model: 'custom-chat',
+          input: { messages: [{ role: 'user', content: 'hello' }] },
+        },
+        ctx,
+      ),
+    ).rejects.toThrow('未接入')
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('图片请求不发送本机 URL；解码 b64_json 到资产输出', async () => {
@@ -305,12 +307,7 @@ describe('火山方舟 Provider HTTP 契约（不调用云端）', () => {
   })
 
   it('智能画幅未选分辨率时使用模型声明的默认档位', async () => {
-    for (const id of [
-      IMAGE,
-      'doubao-seedream-5-0-flash-260915',
-      'doubao-seedream-5-0-260128',
-      'custom-image',
-    ])
+    for (const id of [IMAGE, 'doubao-seedream-5-0-flash-260915', 'doubao-seedream-5-0-260128'])
       expect(arkProvider.models.find((model) => model.id === id)?.limits?.defaultResolution).toBe(
         '2K',
       )
@@ -659,7 +656,7 @@ describe('Agent Plan 套餐（volc/ark-plan）', () => {
     expect(ids).toContain(IMAGE)
     expect(ids).toContain(VIDEO)
     expect(ids).not.toContain(CHAT)
-    expect(ids).toContain('custom-chat')
+    expect(ids).not.toContain('custom-chat')
     expect(ids).toContain('doubao-seed-tts-2.0')
     expect(ids).toContain('doubao-seed-asr-2.0')
     expect(ids).not.toContain('doubao-seedream-5-0-260128')

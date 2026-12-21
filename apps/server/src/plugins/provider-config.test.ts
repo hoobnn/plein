@@ -5,7 +5,7 @@ import { mockProvider } from '@plein/providers'
 import { Hono } from 'hono'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import type { AuthEnv } from '../auth'
-import { bootServer, createCanvas, request, tempDir } from '../testing'
+import { addNode, bootServer, createCanvas, request, tempDir } from '../testing'
 import { VoiceStore } from '../voices/store'
 import { ProviderConfigStore } from './config-store'
 import { pluginRoutes } from './routes'
@@ -514,38 +514,37 @@ describe('平台检查接口', () => {
   })
 })
 
-describe('兼容渠道', () => {
-  it('远端 HTTP 地址被拒绝，合法配置同步模型身份与显式能力', async () => {
-    const { call } = await boot()
-    const rejected = await call<{ message: string }>(
-      '/api/providers/plein/compatible/config',
-      'PUT',
-      { settings: { baseURL: 'http://gateway.example.com/v1', model: 'example-chat' } },
-    )
-    expect(rejected.status).toBe(400)
-    expect(rejected.body.message).toContain('远端渠道必须使用 HTTPS')
-
-    const saved = await call('/api/providers/plein/compatible/config', 'PUT', {
-      enabled: true,
-      settings: { baseURL: 'https://gateway.example.com/v1', model: 'example-chat', vision: true },
-      secrets: { COMPATIBLE_API_KEY: 'test-only-not-a-real-key' },
-    })
-    expect(saved.status).toBe(200)
-    const catalog = (await call<Catalog>('/api/catalog')).body
-    const provider = catalog.providers.find((p) => p.id === 'plein/compatible')!
-    expect(provider.enabled).toBe(true)
-    expect(provider.models[0]).toMatchObject({ title: 'example-chat', features: ['vision'] })
-    const initial = provider.models[0]!.id
-
-    // 换模型后身份跟着变，目录里不再有旧模型
-    await call('/api/providers/plein/compatible/config', 'PUT', {
-      settings: { baseURL: 'https://gateway.example.com/v1', model: 'another-chat', vision: true },
-    })
-    const updated = (await call<Catalog>('/api/catalog')).body
-    const after = updated.providers.find((p) => p.id === 'plein/compatible')!
-    expect(after.models[0]!.id).not.toBe(initial)
-    expect(after.models.map((m) => m.id)).not.toContain(initial)
+it('不注册自定义渠道，旧配置不能重新启用或提交', async () => {
+  const { call, server } = await boot()
+  server.plugins.configs.update('plein/compatible', {
+    enabled: true,
+    settings: { baseURL: 'https://gateway.example.com/v1', model: 'test' },
   })
+  expect(
+    (await call('/api/providers/plein/compatible/config', 'PUT', { enabled: true })).status,
+  ).toBe(404)
+  const catalog = (await call<Catalog>('/api/catalog')).body
+  expect(catalog.providers.some((p) => p.id === 'plein/compatible')).toBe(false)
+  expect(server.plugins.configs.get('plein/compatible').settings.model).toBe('test')
+  await expect(
+    server.plugins.call(
+      'text.chat',
+      'plein/compatible:test',
+      { messages: [] },
+      { ownerId: 'local' },
+    ),
+  ).rejects.toThrow('未安装')
+
+  // 存量的默认模型和节点引用只降级：默认换成可用模型，节点运行时说明原因
+  server.plugins.configs.setDefaultModel('text.chat', 'plein/compatible:test')
+  expect(server.plugins.defaultModel('text.chat')).not.toContain('plein/compatible')
+  const { id, doc } = await createCanvas(server)
+  for (const model of ['plein/compatible:test', 'volc/ark:custom-chat']) {
+    const node = addNode(doc, 'plein/llm', { params: { model, prompt: '你好' } })
+    const run = server.runs.start(id, node, 'local')
+    expect(await server.runs.wait(run)).toBe('failed')
+    expect(doc.get(node)?.run?.error).toMatch(/未安装|未启用|没有模型/)
+  }
 })
 
 describe('OpenAI 官方平台', () => {

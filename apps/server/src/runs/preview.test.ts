@@ -237,7 +237,7 @@ it('需要结构化输出的节点在准备阶段阻断不支持的模型，声�
     expect(blocked.status).toBe('blocked')
     expect(blocked.blocked).toContainEqual({
       code: 'prepare_failed',
-      message: 'Mock 智能体 不支持结构化输出，分镜 需要它，请换模型或在渠道设置里开启',
+      message: 'Mock 智能体 不支持结构化输出，分镜 需要它，请选择支持结构化输出的模型',
     })
     chat.features = [...(features ?? []), 'structured']
     const ready = await preview(server, id, board)

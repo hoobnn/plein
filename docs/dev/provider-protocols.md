@@ -1,6 +1,6 @@
 # 平台协议映射
 
-内置 Provider 入口 的端点、请求字段层级、素材编码与响应格式。字段契约以官方接口正文为准，改动适配器时同步更新本表；面向使用者的能力与限制见[模型平台接入](../guide/providers.md)。
+内置平台的端点、请求字段层级、素材编码与响应格式。请求构造和响应解析由 modelbay 的适配器实现，本表供排查时对照；发现协议不符时到 modelbay 修正，不在 Plein 里改写请求。面向使用者的能力与限制见[模型平台接入](../guide/providers.md)。
 
 下表是现有实现对应的协议边界。端点路径相同并不代表不同模型的字段、地域和限制相同。
 
@@ -18,7 +18,7 @@
 | 百炼图片            | `POST /api/v1/services/aigc/multimodal-generation/generation`；`input.messages[].content[]`，`parameters.size` 为 `宽*高`                 | `output.choices[].message.content[].image`。当前使用 DashScope 原生协议；不能混用 OpenAI Images 的顶层 `image`、`宽x高` 及 `data[]` 响应。                                                               |
 | 百炼视频            | `POST /api/v1/services/aigc/video-generation/video-synthesis`；`input.media[]`、`parameters`，异步头 `X-DashScope-Async: enable`          | `output.task_id` → `/api/v1/tasks/{id}`。本地素材通过目标模型的上传凭证变成 `oss://`，使用 `X-DashScope-OssResourceResolve: enable`。                                                                    |
 | 百炼图像编辑 / 精修 | `POST /api/v1/services/aigc/image2image/image-synthesis`；`wanx2.1-imageedit`，`input.function/base_image_url`，蒙版另放 `mask_image_url` | 异步任务；局部重绘、超分和扩图是不同 `function`，不能套用 Qwen 图像消息格式。                                                                                                                            |
-| 百炼 TTS            | `qwen3-tts-flash` 使用 multimodal-generation；`input.text/voice/language_type`                                                            | `output.audio.url`，保留签名将官方 HTTP OSS 结果改为 HTTPS。Qwen-Audio-TTS 的 `/api/v1/services/audio/tts/SpeechSynthesizer`、单数 `input.instruction` 属独立协议，当前未接入。                          |
+| 百炼 TTS            | `qwen3-tts-flash` 使用 multimodal-generation；`input.text/voice/language_type`                                                            | `output.audio.url`，保留签名将官方 HTTP OSS 结果改为 HTTPS。Qwen-Audio-TTS 与 CosyVoice 走 `/api/v1/services/audio/tts/SpeechSynthesizer`，语气字段为单数 `input.instruction`，必须带音色。              |
 | 方舟对话            | `POST /api/v3/chat/completions`；共享流式实现                                                                                             | Chat Completions 的 `messages` 与 Responses 的 `input[]` 是不同协议；参考 MCP 对 Responses 历史消息的修正不应复制进此实现。                                                                              |
 | 方舟图片 / 抠图     | `POST /api/v3/images/generations`；`response_format=b64_json`，抠图使用 `layer_decomposition=true`、`output_format=png`                   | 普通生成按返回格式标记 MIME；抠图读取 `z_index/bounding_box`，背景层不作为主体候选。5.0 不支持 seed。                                                                                                    |
 | 方舟视频            | `POST /api/v3/contents/generations/tasks`；`content[]`，音频开关为 `generate_audio`                                                       | 顶层 `id` → 查询任务 → `content.video_url/last_frame_url`；尾帧 JPEG。本地图片和音频可 Data URI；本地视频尚未上传素材库，因此提交前阻断。                                                                |
@@ -29,7 +29,7 @@
 
 音色设计使用独立的 `voiceDesign` 能力：豆包 `POST /api/v3/tts/voice_design` 的提示词为 `prompt.text_prompt` / `prompt.image_prompt.image_bytes`，试听为顶层 `text`，槽位为 `speaker_id`；MiniMax `POST /v1/voice_design` 使用顶层 `prompt` / `preview_text` / `voice_id`，响应 `trial_audio` 是 hex。豆包设计与复刻共用状态查询，MiniMax 设计同步返回音色 ID。详细限制及官方来源见[音色设计与声音复刻](../guide/providers.md#音色设计与声音复刻)。
 
-模型列表拉取（`listRemoteModels`，供设置页与内置目录比对）：MiniMax `GET /v1/models`（条目键为 `model`，只覆盖对话模型）；方舟 `GET /api/v3/models`（OpenAI 兼容，仅按量数据面；覆盖范围先限对话）；百炼 `GET /compatible-mode/v1/models`（OpenAI 兼容模式，业务空间域名未提供；覆盖范围先限对话）；兼容渠道 `GET {baseURL}/models`（覆盖范围为空，只作设置页「模型 ID」的候选，不参与合并）。Agent Plan 使用管控面 `POST https://ark.cn-beijing.volcengineapi.com/?Action=ListArkAgentPlanModel&Version=2024-01-01`，请求 `Edition=personal`，从 `Result.Datas[].ModelID` 去重读取；需独立可选 AK/SK 签名，不猜测 `/api/plan/v3/models`。覆盖范围限对话，远端文本条目保留 `agentOnly`，不进入普通生成器；目录是产品支持范围，不能当成当前订阅权限。豆包（语音）没有公开的模型列表接口，不实现。可用性标记只落在覆盖范围内的能力上；覆盖范围内的对话类 remote-only 可复用各家对话路径以通用参数提交，其余能力的 remote-only 仅在设置里展示。列表缓存键为密钥指纹加 provider 声明的设置键（`remoteModelsSettings`：MiniMax 地域、百炼地域与业务空间、兼容渠道 Base URL）。
+模型列表拉取（`listRemoteModels`，供设置页与内置目录比对）：MiniMax `GET /v1/models`（条目键为 `model`，只覆盖对话模型）；方舟 `GET /api/v3/models`（OpenAI 兼容，仅按量数据面；覆盖范围先限对话）；百炼 `GET /compatible-mode/v1/models`（OpenAI 兼容模式，业务空间域名未提供；覆盖范围先限对话）。Agent Plan 使用管控面 `POST https://ark.cn-beijing.volcengineapi.com/?Action=ListArkAgentPlanModel&Version=2024-01-01`，请求 `Edition=personal`，从 `Result.Datas[].ModelID` 去重读取；需独立可选 AK/SK 签名，不猜测 `/api/plan/v3/models`。覆盖范围限对话；目录是产品支持范围，不能当成当前订阅权限。豆包（语音）没有公开的模型列表接口，不实现。可用性标记只落在覆盖范围内的能力上；平台返回、目录里没有的 ID 只在设置里列出，不能提交，也不推断能力。列表缓存键为密钥指纹加 provider 声明的设置键（`remoteModelsSettings`：MiniMax 地域、百炼地域与业务空间）。
 
 MiniMax 复刻的主音频上传用途为 `voice_clone`（10–300 秒）；增强参考用途为 `prompt_audio`（小于 8 秒），对应 `clone_prompt.prompt_audio` 与 `clone_prompt.prompt_text`。可选试听同时发送 `text` 和 `model`。两家的降噪与归一化不再写死，默认关闭；豆包 `disable_volume_normalization` 与界面开关反向映射。短样本建议与平台硬性限制分别处理。
 
@@ -43,7 +43,7 @@ pnpm exec vp test run apps/server/src/plugins/plugins.test.ts
 
 本地通过不等于真实云端验收。生成类 POST 不自动重试，`submit_unknown` 与已有远端任务 ID 的恢复规则不变。
 
-Agent Plan 语音使用 `openspeech.bytedance.com`，`X-Api-Key` 为套餐专属 Key：TTS `POST /api/v3/plan/tts/unidirectional`，资源 ID `seed-tts-2.0`，复用普通豆包的完整流校验及 WAV 封装；ASR `wss://openspeech.bytedance.com/api/v3/plan/sauc/bigmodel_nostream`，资源 ID `volc.seedasr.sauc.duration`，二进制 gzip 消息，最后音频包使用负序号并等待服务端终包，缺终包不得当作成功。宿主 `ProviderContext.socket` 校验 WSS 和插件域名权限，不跟随重定向，响应有大小与队列上限，取消时关闭连接；旧宿主无该接口时 ASR 明确提示升级。协议见[官方语音接入](https://docs.volcengine.com/docs/ark/agent-plan-personal-voice-model?lang=zh)。
+Agent Plan 语音使用 `openspeech.bytedance.com`，`X-Api-Key` 为套餐专属 Key：TTS `POST /api/v3/plan/tts/unidirectional`，资源 ID `seed-tts-2.0`，复用普通豆包的完整流校验及 WAV 封装；ASR `wss://openspeech.bytedance.com/api/v3/plan/sauc/bigmodel_nostream`，资源 ID `volc.seedasr.sauc.duration`，二进制 gzip 消息，最后音频包使用负序号并等待服务端终包，缺终包不得当作成功。宿主 `ProviderContext.socket` 校验 WSS 和插件域名权限，不跟随重定向，响应有大小与队列上限，取消时关闭连接；宿主没有该接口时 ASR 直接报不支持。协议见[官方语音接入](https://docs.volcengine.com/docs/ark/agent-plan-personal-voice-model?lang=zh)。
 
 Agent Plan 工具调用保留 `reasoning_content` 和 `encrypted_content`，随 assistant 消息持久化并在同模型的后续请求原样回传；不显示为助手正文，切换模型后不回传旧模型续传字段。参见[官方思考模式](https://docs.volcengine.com/docs/ark/deep-thinking?lang=zh)。
 

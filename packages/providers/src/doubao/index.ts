@@ -1,12 +1,14 @@
 import {
   CLONE_SAMPLE,
-  doubaoAdapter,
+  cloneVoice,
+  designVoice,
+  voiceStatus,
   headers,
   speechSettings as modelbaySpeechSettings,
   TTS_VOICES,
 } from 'modelbay/doubao-speech'
-import { definePlugin, defineServerPlugin, PLUGIN_API_VERSION } from '@plein/plugin-sdk'
-import { adapterToProvider, toAdapterContext } from '../bridge'
+import { adapterToProvider, providerPlugin, toAdapterContext } from '../bridge'
+import { channelAdapter } from '../modelbay'
 
 /** 设置表单只有音色、格式、采样率；语速是单次请求参数，不在设置里暴露。 */
 export const speechSettings = modelbaySpeechSettings.omit({ speed: true })
@@ -14,7 +16,7 @@ export const speechSettings = modelbaySpeechSettings.omit({ speed: true })
 export { TTS_VOICES }
 
 /** 请求构造、流式音频解码、复刻与设计、错误归类都在 modelbay；这里只留宿主侧的设置、密钥与表单元数据。 */
-const adapter = doubaoAdapter
+const adapter = channelAdapter('doubao-speech')
 const secrets = ['VOLC_SPEECH_API_KEY', 'VOLC_SPEECH_APP_ID', 'VOLC_SPEECH_ACCESS_KEY']
 
 /** 设置页显示的人读标题；变量名只用来存取密钥 */
@@ -51,8 +53,8 @@ export const doubaoProvider = adapterToProvider(adapter, {
     customId: true,
     hint: '先在火山引擎控制台开通声音复刻，填分配的 S_ 音色 ID。样本建议 14–30 秒以改善效果，短音频可提交，由平台判定；单人清晰、无背景音乐，WAV / MP3 / OGG / M4A / AAC，10 MB 以内；预付费槽位消耗训练次数；后付费自定义音色首次正式合成会转正计费，转正后不可再复刻，未合成的音色 7 天后删除',
     sample: CLONE_SAMPLE,
-    clone: (input, ctx) => adapter.voiceClone.clone(input, toAdapterContext(ctx)),
-    status: (voiceId, ctx) => adapter.voiceClone.status(voiceId, toAdapterContext(ctx)),
+    clone: (input, ctx) => cloneVoice(input, toAdapterContext(ctx)),
+    status: (voiceId, ctx) => voiceStatus(voiceId, toAdapterContext(ctx)),
   },
   voiceDesign: {
     voiceId: 'slot',
@@ -60,24 +62,13 @@ export const doubaoProvider = adapterToProvider(adapter, {
     maxPromptLength: 200,
     maxPreviewLength: 300,
     image: true,
-    design: (input, ctx) => adapter.voiceDesign.design(input, toAdapterContext(ctx)),
+    design: (input, ctx) => designVoice(input, toAdapterContext(ctx)),
   },
 })
 
-export const doubaoPlugin = defineServerPlugin(
-  definePlugin({
-    manifest: {
-      id: 'doubao/speech',
-      version: '0.1.0',
-      name: '豆包语音',
-      engines: { plein: `^${PLUGIN_API_VERSION}` },
-      contributes: { providers: ['doubao/speech'] },
-      permissions: {
-        network: ['openspeech.bytedance.com', '*.bytespeech.com'],
-        secrets,
-        assets: 'read',
-      },
-    },
-  }),
-  { providers: [doubaoProvider] },
-)
+export const doubaoPlugin = providerPlugin(doubaoProvider, [
+  'openspeech.bytedance.com',
+  // 语音合成 3.0 的独立接口
+  'voice.cn-beijing.volces.com',
+  '*.bytespeech.com',
+])

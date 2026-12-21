@@ -63,7 +63,7 @@ export function structuredOutputProblem(
 ) {
   const node = nodeType ? STRUCTURED_OUTPUT_NODES.get(nodeType) : undefined
   if (!spec || !node || spec.features?.includes('structured')) return null
-  return `${spec.title} 不支持结构化输出，${node} 需要它，请换模型或在渠道设置里开启`
+  return `${spec.title} 不支持结构化输出，${node} 需要它，请选择支持结构化输出的模型`
 }
 
 /** 节点选的模型：不替用户挑，没选就报错 */

@@ -91,7 +91,7 @@ it('分镜节点禁用未声明结构化输出的模型并说明原因', async (
   const unsupported = await screen.findByRole('option', { name: /普通对话/ })
   expect((unsupported as HTMLButtonElement).disabled).toBe(true)
   expect(unsupported.textContent).toContain(
-    '普通对话 不支持结构化输出，分镜 需要它，请换模型或在渠道设置里开启',
+    '普通对话 不支持结构化输出，分镜 需要它，请选择支持结构化输出的模型',
   )
   await user.click(screen.getByRole('option', { name: /结构化对话/ }))
   expect(onChange).toHaveBeenCalledWith('test/platform:json')

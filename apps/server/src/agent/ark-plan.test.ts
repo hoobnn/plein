@@ -62,7 +62,7 @@ it('套餐文本可驱动内置 Agent，但不能成为画布默认模型或直�
   })
 })
 
-it('新发现的套餐文本保留 Agent 限制，换 Key 后目录失效', async () => {
+it('套餐列表的新 ID 不进入 Agent，已声明的别名只匹配套餐项，换 Key 后状态失效', async () => {
   const { server } = await bootServer()
   const host = server.plugins
   host.configs.update('volc/ark-plan', {
@@ -70,19 +70,30 @@ it('新发现的套餐文本保留 Agent 限制，换 Key 后目录失效', asyn
     secrets: { ARK_AGENT_PLAN_API_KEY: 'test-plan' },
   })
   vi.spyOn(host.registry.providers.get('volc/ark-plan')!.def, 'listRemoteModels').mockResolvedValue(
-    [{ id: 'new-chat', kind: 'llm', agentOnly: true, features: ['tools'] }],
+    [
+      { id: 'new-chat', kind: 'llm', agentOnly: true, features: ['tools'] },
+      { id: 'glm-5-4-261123', features: ['tools'] },
+      { id: 'glm-5-3-flash-260828' },
+    ],
   )
   await host.refreshRemoteModels('volc/ark-plan', 'local')
   const ref = 'volc/ark-plan:new-chat'
-  expect((await server.agents.models('builtin')).models.some((m) => m.id === ref)).toBe(true)
+  const models = (await server.agents.models('builtin')).models
+  expect(models.some((m) => m.id === ref)).toBe(false)
+  expect(models.some((m) => m.id === 'volc/ark-plan:glm-5.4')).toBe(false)
+  expect(models.some((m) => m.id === 'volc/ark-plan:glm-5.3-flash')).toBe(true)
+  expect(models.some((m) => m.id === 'volc/ark-plan:glm-5-4-261123')).toBe(false)
+  const compare = () =>
+    host.compareModels('volc/ark-plan', host.registry.providers.get('volc/ark-plan')!.def.models)
+  expect(compare().unmatched).toEqual(['new-chat'])
+  expect(compare().models.find((m) => m.id === 'glm-5.4')).toMatchObject({
+    remote: 'available',
+    agentOnly: true,
+  })
   await expect(
-    host.call(
-      'text.chat',
-      ref,
-      { messages: [{ role: 'user', content: 'hi' }] },
-      { ownerId: 'local' },
-    ),
-  ).rejects.toThrow('仅供')
+    host.call('text.chat', ref, { messages: [] }, { ownerId: 'local', usage: 'agent' }),
+  ).rejects.toThrow('没有模型')
   host.configs.update('volc/ark-plan', { secrets: { ARK_AGENT_PLAN_API_KEY: 'changed-plan' } })
-  expect((await server.agents.models('builtin')).models.some((m) => m.id === ref)).toBe(false)
+  expect(compare().unmatched).toEqual([])
+  expect(compare().models.some((m) => m.remote)).toBe(false)
 })

@@ -51,28 +51,6 @@ const provider: ProviderInfo = {
   models: [{ id: 'chat', title: 'Mock 对话', capabilities: ['text.chat'] }],
 }
 
-/** 兼容渠道：密钥、Base URL、模型 ID 与显式能力都在同一个表单里 */
-const compatible: ProviderInfo = {
-  id: 'plein/compatible',
-  plugin: 'plein/compatible',
-  title: '兼容对话渠道',
-  description: '按 OpenAI 协议自建渠道',
-  enabled: false,
-  configured: false,
-  credentialCount: 0,
-  testScope: 'configuration',
-  settingsSchema: {
-    type: 'object',
-    properties: {
-      baseURL: { type: 'string', title: 'Base URL', description: '包含 /v1 等协议前缀' },
-      model: { type: 'string', title: '模型 ID' },
-      vision: { type: 'boolean', title: '支持图片输入', default: false },
-    },
-  },
-  secrets: [{ name: 'COMPATIBLE_API_KEY', title: 'API Key' }],
-  models: [],
-}
-
 /** 组合鉴权平台：API Key 或 APP ID + Access Key 任选一组，另有完全不参与鉴权的可选密钥 */
 const alternativeAuth: ProviderInfo = {
   ...provider,
@@ -496,34 +474,6 @@ describe('平台枚举设置', () => {
   })
 })
 
-describe('兼容渠道表单', () => {
-  it('密钥、Base URL、模型 ID 与显式能力一起提交', async () => {
-    const { user, fetch } = renderRow({}, { row: compatible, settings: {} })
-    await screen.findByLabelText(/API Key/)
-    await user.type(screen.getByLabelText(/API Key/), 'test-only-not-a-real-key')
-    await openMore(user)
-    await user.type(screen.getByLabelText('Base URL'), 'https://gateway.example.com/v1')
-    await user.type(screen.getByLabelText('模型 ID'), 'example-chat')
-    await user.click(screen.getByRole('checkbox', { name: '支持图片输入' }))
-    await user.click(screen.getByRole('button', { name: /^(保存|仅保存)$/ }))
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('已保存'))
-
-    const body = JSON.parse(writes(fetch)[0]![1]!.body as string)
-    expect(body.settings).toEqual({
-      baseURL: 'https://gateway.example.com/v1',
-      model: 'example-chat',
-      vision: true,
-    })
-    // 新平台没有已保存的组：密钥随预填的「默认」卡作为第一组创建
-    expect(body.secrets).toBeUndefined()
-    expect(body.credentials.add).toEqual([
-      { label: '默认', secrets: { COMPATIBLE_API_KEY: 'test-only-not-a-real-key' } },
-    ])
-    // 未配置时只保留保存并校验，不在保存前提供校验
-    expect(screen.getByRole('button', { name: '保存并校验' })).toBeTruthy()
-  })
-})
-
 describe('平台草稿', () => {
   it('折叠再展开保留草稿且不自动保存', async () => {
     const { user, fetch } = renderRow()
@@ -809,19 +759,18 @@ describe('密钥组', () => {
   it('保存触发后台拉取时 busy 立即解除，连续两次保存只有后一次轮询生效', async () => {
     const row: ProviderInfo = {
       ...provider,
-      id: 'plein/compatible',
-      title: '兼容对话渠道',
+      id: 'acme/provider',
+      title: '模型平台',
       configured: true,
       credentialCount: 0,
       testScope: 'configuration',
       settingsSchema: {
         type: 'object',
         properties: {
-          baseURL: { type: 'string', title: 'Base URL' },
-          model: { type: 'string', title: '模型 ID', list: 'compatible-model-ids' },
+          workspaceId: { type: 'string', title: '业务空间' },
         },
       },
-      secrets: [{ name: 'COMPATIBLE_API_KEY', title: 'API Key' }],
+      secrets: [{ name: 'MOCK_API_KEY', title: 'API Key' }],
       supportsRemoteModels: true,
       remoteModelsScope: [],
     }
@@ -833,20 +782,20 @@ describe('密钥组', () => {
       secrets: {},
       credentials: [],
       activeCredential: null,
-      remoteModelCandidates:
+      unmatchedModels:
         stage === 'save1'
-          ? [{ id: 'gpt-1' }]
+          ? ['gpt-1']
           : stage === 'save2'
-            ? [{ id: 'gpt-2' }]
+            ? ['gpt-2']
             : stage === 'settled'
-              ? [{ id: 'gpt-final' }]
+              ? ['gpt-final']
               : [],
       remoteModelsPending: stage === 'save1' || stage === 'save2',
     })
     let saved = 0
     const stagesSeen: string[] = []
     // 服务端回显保存后的 settings：保存成功后 dirty 清除，校验连接才可用
-    let savedSettings: Record<string, unknown> = { baseURL: 'https://a.example.com/v1' }
+    let savedSettings: Record<string, unknown> = { workspaceId: 'workspace-a' }
     const { user } = renderRow(
       {
         get: () => {
@@ -860,40 +809,35 @@ describe('密钥组', () => {
           return Response.json({ ...viewFor(), settings: savedSettings })
         },
       },
-      { row, settings: { baseURL: 'https://a.example.com/v1' }, onSaved: () => (saved += 1) },
+      { row, settings: { workspaceId: 'workspace-a' }, onSaved: () => (saved += 1) },
     )
-    const urlInput = await screen.findByRole('textbox', { name: 'Base URL' })
+    const workspaceInput = await screen.findByRole('textbox', { name: '业务空间' })
     const saveButton = () => screen.getByRole('button', { name: '保存' })
 
     // 第一次保存：返回 pending 视图。busy 只等目录重载，不等后台拉取——
     // 按钮恢复可用时结果还没放行（stage 仍是 save1），「拉取中」提示承担状态
-    fireEvent.change(urlInput, { target: { value: 'https://b.example.com/v1' } })
+    fireEvent.change(workspaceInput, { target: { value: 'workspace-b' } })
     await user.click(saveButton())
     await waitFor(() => expect(saveButton()).toHaveProperty('disabled', false))
     expect(stage).toBe('save1')
-    expect(screen.getByText('正在后台拉取模型候选，完成后自动更新')).toBeTruthy()
+    expect(screen.getByText('正在后台拉取模型列表，完成后自动更新')).toBeTruthy()
     expect(screen.getByRole('button', { name: '校验连接' })).toHaveProperty('disabled', false)
     expect(saved).toBe(1)
 
     // 第二次保存：应中止第一次的等待，只有这一次的轮询结果会生效
-    fireEvent.change(urlInput, { target: { value: 'https://c.example.com/v1' } })
+    fireEvent.change(workspaceInput, { target: { value: 'workspace-c' } })
     await user.click(saveButton())
     await waitFor(() => expect(saved).toBe(2))
     expect(saveButton()).toHaveProperty('disabled', false)
 
-    // 放行最终结果：两次被取代/未生效的中间候选都不出现，只有最终值
+    // 放行最终结果：两次被取代/未生效的中间核对结果都不出现，只有最终值
     stage = 'settled'
     await waitFor(
-      () =>
-        expect(document.querySelector('#compatible-model-ids option')?.getAttribute('value')).toBe(
-          'gpt-final',
-        ),
+      () => expect(document.querySelector('details li')?.textContent).toBe('gpt-final'),
       { timeout: 4000 },
     )
-    // 界面上只有最终结果：被中止的第一次等待即便返回也直接丢弃，不会写回旧候选
-    const seen = Array.from(document.querySelectorAll('#compatible-model-ids option')).map(
-      (option) => option.getAttribute('value'),
-    )
+    // 界面上只有最终结果：被中止的第一次等待即便返回也直接丢弃，不会写回旧核对结果
+    const seen = Array.from(document.querySelectorAll('details li')).map((item) => item.textContent)
     expect(seen).toEqual(['gpt-final'])
     expect(seen).not.toContain('gpt-1')
     expect(seen).not.toContain('gpt-2')
@@ -903,19 +847,18 @@ describe('密钥组', () => {
   it('后台拉取的轮询读取失败时静默放弃，不覆盖视图也不冒泡', async () => {
     const row: ProviderInfo = {
       ...provider,
-      id: 'plein/compatible',
-      title: '兼容对话渠道',
+      id: 'acme/provider',
+      title: '模型平台',
       configured: true,
       credentialCount: 0,
       testScope: 'configuration',
       settingsSchema: {
         type: 'object',
         properties: {
-          baseURL: { type: 'string', title: 'Base URL' },
-          model: { type: 'string', title: '模型 ID', list: 'compatible-model-ids' },
+          workspaceId: { type: 'string', title: '业务空间' },
         },
       },
-      secrets: [{ name: 'COMPATIBLE_API_KEY', title: 'API Key' }],
+      secrets: [{ name: 'MOCK_API_KEY', title: 'API Key' }],
       supportsRemoteModels: true,
       remoteModelsScope: [],
     }
@@ -925,7 +868,7 @@ describe('密钥组', () => {
       secrets: {},
       credentials: [],
       activeCredential: null,
-      remoteModelCandidates: [{ id: 'gpt-initial' }],
+      unmatchedModels: ['gpt-initial'],
     })
     let saved = 0
     let pollFailed = false
@@ -948,84 +891,73 @@ describe('密钥组', () => {
           })
         },
       },
-      { row, settings: { baseURL: 'https://a.example.com/v1' }, onSaved: () => (saved += 1) },
+      { row, settings: { workspaceId: 'workspace-a' }, onSaved: () => (saved += 1) },
     )
-    const urlInput = await screen.findByRole('textbox', { name: 'Base URL' })
-    fireEvent.change(urlInput, { target: { value: 'https://b.example.com/v1' } })
+    const workspaceInput = await screen.findByRole('textbox', { name: '业务空间' })
+    fireEvent.change(workspaceInput, { target: { value: 'workspace-b' } })
     await user.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() =>
-      expect(screen.getByText('正在后台拉取模型候选，完成后自动更新')).toBeTruthy(),
+      expect(screen.getByText('正在后台拉取模型列表，完成后自动更新')).toBeTruthy(),
     )
 
-    // 跨过第一次轮询：读取 503 后本次放弃——候选保持原值、目录不重载、pending 提示保留
+    // 跨过第一次轮询：读取 503 后本次放弃——核对结果保持原值、目录不重载、pending 提示保留
     await new Promise((ok) => setTimeout(ok, 1800))
-    expect(document.querySelector('#compatible-model-ids option')?.getAttribute('value')).toBe(
-      'gpt-initial',
-    )
+    expect(document.querySelector('details li')?.textContent).toBe('gpt-initial')
     expect(saved).toBe(1)
-    expect(screen.getByText('正在后台拉取模型候选，完成后自动更新')).toBeTruthy()
+    expect(screen.getByText('正在后台拉取模型列表，完成后自动更新')).toBeTruthy()
   })
 
-  it('删除当前组触发后台拉取时轮询等待，完成后刷新候选并解除禁用', async () => {
-    // 兼容渠道样式的候选平台：列表只作「模型 ID」候选，按平台+密钥上下文缓存
+  it('删除当前组触发后台拉取时轮询等待，完成后刷新核对结果并解除禁用', async () => {
     const row: ProviderInfo = {
       ...provider,
-      id: 'plein/compatible',
-      title: '兼容对话渠道',
+      id: 'acme/provider',
+      title: '模型平台',
       configured: true,
       credentialCount: 2,
       activeCredentialLabel: 'A',
       testScope: 'configuration',
       settingsSchema: {
         type: 'object',
-        properties: {
-          model: { type: 'string', title: '模型 ID', list: 'compatible-model-ids' },
-        },
+        properties: {},
       },
-      secrets: [{ name: 'COMPATIBLE_API_KEY', title: 'API Key' }],
+      secrets: [{ name: 'MOCK_API_KEY', title: 'API Key' }],
       supportsRemoteModels: true,
       remoteModelsScope: [],
     }
     const two = credView([credential('a', 'A', true), credential('b', 'B', true)], 'a')
-    const withCandidates = (over: Partial<ProviderConfigView> = {}): ProviderConfigView => ({
+    const withUnmatched = (over: Partial<ProviderConfigView> = {}): ProviderConfigView => ({
       ...two,
-      remoteModelCandidates: [{ id: 'gpt-a' }],
+      unmatchedModels: ['gpt-a'],
       ...over,
     })
     // PUT 删除后服务端启动后台拉取：视图带 pending；轮询读到放行后的最终视图
     let stage: 'idle' | 'pending' | 'settled' = 'idle'
-    const pendingView = withCandidates({
+    const pendingView = withUnmatched({
       credentials: [credential('b', 'B', true)],
       activeCredential: 'b',
       remoteModelsPending: true,
     })
-    const settledView = withCandidates({
+    const settledView = withUnmatched({
       credentials: [credential('b', 'B', true)],
       activeCredential: 'b',
-      remoteModelCandidates: [{ id: 'gpt-b' }],
+      unmatchedModels: ['gpt-b'],
     })
     let saved = 0
     const { user } = renderRow(
       {
         get: () =>
           Response.json(
-            stage === 'pending'
-              ? pendingView
-              : stage === 'settled'
-                ? settledView
-                : withCandidates(),
+            stage === 'pending' ? pendingView : stage === 'settled' ? settledView : withUnmatched(),
           ),
         put: async () => {
           stage = 'pending'
           return Response.json(pendingView)
         },
       },
-      { row, view: withCandidates(), onSaved: () => (saved += 1) },
+      { row, view: withUnmatched(), onSaved: () => (saved += 1) },
     )
     await screen.findByLabelText('「A」的标签')
-    expect(document.querySelector('#compatible-model-ids option')?.getAttribute('value')).toBe(
-      'gpt-a',
-    )
+    expect(document.querySelector('details li')?.textContent).toBe('gpt-a')
 
     await user.click(card('a').getByRole('button', { name: '删除「A」' }))
     await user.click(
@@ -1035,23 +967,19 @@ describe('密钥组', () => {
     )
     // 删除返回的视图带 pending：页面立即显示拉取中并禁用手动刷新
     await waitFor(() =>
-      expect(screen.getByText('正在后台拉取模型候选，完成后自动更新')).toBeTruthy(),
+      expect(screen.getByText('正在后台拉取模型列表，完成后自动更新')).toBeTruthy(),
     )
-    expect(screen.getByRole('button', { name: '刷新模型候选' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: '刷新模型列表' })).toHaveProperty('disabled', true)
     expect(saved).toBe(1)
 
-    // 后台拉取完成（延迟结束）：轮询读到最终视图，候选换成 B 上下文的结果
+    // 后台拉取完成（延迟结束）：轮询读到最终视图，核对结果换成 B 上下文的结果
     stage = 'settled'
     // 轮询间隔 1.5 秒：放宽等待窗口
-    await waitFor(
-      () =>
-        expect(document.querySelector('#compatible-model-ids option')?.getAttribute('value')).toBe(
-          'gpt-b',
-        ),
-      { timeout: 4000 },
-    )
-    expect(screen.queryByText('正在后台拉取模型候选，完成后自动更新')).toBeNull()
-    expect(screen.getByRole('button', { name: '刷新模型候选' })).toHaveProperty('disabled', false)
+    await waitFor(() => expect(document.querySelector('details li')?.textContent).toBe('gpt-b'), {
+      timeout: 4000,
+    })
+    expect(screen.queryByText('正在后台拉取模型列表，完成后自动更新')).toBeNull()
+    expect(screen.getByRole('button', { name: '刷新模型列表' })).toHaveProperty('disabled', false)
     expect(saved).toBe(2)
   })
 

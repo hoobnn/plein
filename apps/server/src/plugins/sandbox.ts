@@ -18,14 +18,10 @@ const MAX_REDIRECTS = 5
 export function scopedFetch(
   manifest: PluginManifest,
   base: typeof fetch = fetch,
-  origin?: string,
   extraHosts: string[] = [],
 ): typeof fetch {
   const allowed = manifest.permissions.network
   const check = (url: URL) => {
-    if (origin && url.origin !== origin) {
-      throw new PermissionError(`插件 ${manifest.id} 只能访问配置的渠道 origin`)
-    }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') {
       throw new PermissionError(`插件 ${manifest.id} 不能访问 ${url.protocol} 地址`)
     }

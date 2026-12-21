@@ -113,12 +113,14 @@ See [Agent and MCP](docs/guide/agent.md) (Chinese).
 
 ### Model platforms
 
-| Platform                   | Chat                     | Image           | Video              | Speech and audio                                  |
-| -------------------------- | ------------------------ | --------------- | ------------------ | ------------------------------------------------- |
-| Volcengine Ark             | Doubao Seed              | Seedream 5.0    | Seedance 2.0 / 2.5 | —                                                 |
-| Doubao Speech              | —                        | —               | —                  | TTS 2.0, Seed Audio music & SFX, fast recognition |
-| Alibaba Cloud Model Studio | Qwen (with tool calling) | Qwen Image, Wan | Wan 3.0            | Qwen TTS                                          |
-| MiniMax                    | M3 / M2.7                | image-01        | H3 / H3-Max        | speech-2.8, Music 3.0                             |
+| Platform                   | Chat                     | Image           | Video     | Speech and audio                              |
+| -------------------------- | ------------------------ | --------------- | --------- | --------------------------------------------- |
+| Volcengine Ark             | Doubao Seed              | Seedream        | Seedance  | —                                             |
+| Doubao Speech              | —                        | —               | —         | TTS, Seed Audio music & SFX, fast recognition |
+| Alibaba Cloud Model Studio | Qwen (with tool calling) | Qwen Image, Wan | Wan       | Qwen Audio, CosyVoice, speech recognition     |
+| MiniMax                    | M series                 | MiniMax images  | H3 series | speech series                                 |
+| OpenAI                     | GPT series               | GPT Image       | —         | —                                             |
+| DeepSeek                   | DeepSeek                 | —               | —         | —                                             |
 
 Parameter mapping and capability limits per platform are in [Model platforms](docs/guide/providers.md) (Chinese). New platforms, nodes and templates can be added as plugins, see [Plugins](docs/dev/plugins.md) (Chinese).
 
@@ -151,7 +153,7 @@ pnpm install && pnpm build && pnpm start   # http://localhost:8787
 
 1. Open Settings → "Model platforms", enter your keys, save and enable. All four real platforms are off by default, and keys do not need environment variables. For Bailian and Doubao Speech the connection test only checks that a key is filled in (shown as "Filled in, not verified"); the key is truly verified on the first generation.
 2. Create a project, then start with the "Script" card, "Let Xiaoman build it for me", or a blank canvas. For a first drama, follow [Make your first short drama](docs/guide/first-drama.md) (Chinese).
-3. Check "Default models" at the top of "Model platforms" (enabling a platform fills in its first model). New nodes start with the default model; you can pick another in a node's generator, then run it.
+3. Check "Default models" at the top of "Model platforms" (enabling a platform fills in its declared default model). New nodes start with the default model; you can pick another in a node's generator, then run it.
 
 <details>
 <summary><b>Environment variables</b></summary>
@@ -189,7 +191,7 @@ The layout is identical across all three and can be copied between them: `plein.
 
 **Is Plein free?** Yes, it is free and open source under AGPL-3.0. Image, video and voice generation uses your own model-platform accounts and is billed by those platforms. Plein reuses cached results when available. Choosing to regenerate sends a new request to your provider.
 
-**Which AI models does it support?** Volcengine Ark (Doubao Seed, Seedream, Seedance), Doubao Speech, Alibaba Cloud Model Studio (Qwen, Qwen Image, Wan, Qwen TTS) and MiniMax (M series, image-01, H3 video, speech and music). See [Model platforms](#model-platforms) for details. More platforms can be added as plugins.
+**Which AI models does it support?** Volcengine Ark (Doubao Seed, Seedream, Seedance), Doubao Speech, Alibaba Cloud Model Studio (Qwen, Qwen Image, Wan, Qwen Audio), MiniMax (M series, images, H3 video and speech), OpenAI (GPT, GPT Image) and DeepSeek. See [Model platforms](#model-platforms) for details. More platforms can be added as plugins.
 
 **What systems does it run on?** The desktop app needs an Apple silicon Mac on macOS 12 or later. Other systems can self-host with Docker and open `localhost:8787` in a browser. There is no prebuilt package for Intel Macs or Windows yet.
 

@@ -1,16 +1,16 @@
-import { createArkAdapter, createArkPlanAdapter, models as arkModels } from 'modelbay/ark'
-import { nodeOptions, referenceStorageHost } from 'modelbay/ark/node'
+import { ProviderError } from '@plein/plugin-sdk'
 import type { PlatformAdapter } from 'modelbay'
-import {
-  definePlugin,
-  type ModelSpec,
-  defineServerPlugin,
-  PLUGIN_API_VERSION,
-  ProviderError,
-} from '@plein/plugin-sdk'
+import { referenceStorageHost } from 'modelbay/ark/node'
 import { z } from 'zod'
-import { adapterToProvider, toAdapterContext } from '../bridge'
+import {
+  adapterModels,
+  adapterToProvider,
+  listChannelModels,
+  providerPlugin,
+  toAdapterContext,
+} from '../bridge'
 import { speechSettings } from '../doubao'
+import { channelAdapter, registryFor } from '../modelbay'
 
 const NETWORK = ['*.volces.com', '*.byteimg.com', '*.ibytedtos.com', '*.byteicdn.com']
 /** plein 存量的参考视频对象前缀；生命周期策略按它配置。 */
@@ -48,9 +48,6 @@ const settings = z.object({
     description:
       'TOS 如 cn-beijing；OSS 如 cn-hangzhou；COS 如 ap-guangzhou；自建服务一般为 us-east-1',
   }),
-  customChatModel: z.string().default('').meta({ title: '自定义对话模型 / Endpoint ID' }),
-  customImageModel: z.string().default('').meta({ title: '自定义图片模型 / Endpoint ID' }),
-  customVideoModel: z.string().default('').meta({ title: '自定义视频模型 / Endpoint ID' }),
 })
 const planSettings = settings.extend(speechSettings.shape)
 
@@ -69,29 +66,20 @@ function withKeyPrefix(adapter: PlatformAdapter): PlatformAdapter {
   }
 }
 
-const apiAdapter = withKeyPrefix(createArkAdapter(arkModels, nodeOptions))
-const planAdapter = withKeyPrefix(createArkPlanAdapter(arkModels, nodeOptions))
+const apiAdapter = withKeyPrefix(channelAdapter('ark'))
+const planAdapter = withKeyPrefix(channelAdapter('ark-plan'))
 
-// 套餐的图片、视频模型沿用按量模型 ID（画布节点换平台不用改模型参数）；
-// 请求时由 modelbay 适配器换成套餐模型名。对话、语音的 ID 两边本来一致。
-const PLAN_MEDIA_IDS = new Map(
-  arkModels.flatMap((declaration) => {
-    const api = declaration.channels.find((item) => item.channel === 'ark')
-    const plan = declaration.channels.find((item) => item.channel === 'ark-plan')
-    const media = declaration.capabilities.some(
-      (capability) => capability === 'image.generate' || capability === 'video.generate',
-    )
-    return api && plan && media ? [[plan.id, api.id] as const] : []
-  }),
-)
+// Plein 不开放自定义模型。modelbay 用 custom- 开头的占位声明承载自填的 Endpoint ID，
+// 没有可核对的参数和能力，声明里也没有专门的标记，只能按 ID 前缀排除。
+const arkModels = (adapter: PlatformAdapter, channel: string) =>
+  adapterModels(adapter, channel, (declaration) => !declaration.id.startsWith('custom-'))
 
-/**
- * 套餐图片 / 视频的模型 id 换回按量 id（宿主语义：画布节点换平台不用改模型参数）。
- * 套餐文本只给内置 Agent、套餐视频不支持草稿，这两项来自 modelbay 声明。
- */
-function planModel(spec: ModelSpec): ModelSpec {
-  const id = PLAN_MEDIA_IDS.get(spec.id)
-  return id ? { ...spec, id } : spec
+// 存量画布里，套餐的图片和视频模型存的是按量 ID，换平台不用改模型参数。
+function planCanvasId(id: string): string {
+  const model = registryFor(planAdapter).resolve(`ark-plan:${id}`)?.declaration
+  if (!model?.capabilities.some((cap) => cap === 'image.generate' || cap === 'video.generate'))
+    return id
+  return model.channels.find((item) => item.channel === 'ark')?.id ?? id
 }
 
 // 沿用 TOS 时期的密钥名，已有配置不用重填；S3 兼容存储也用这一对
@@ -112,16 +100,14 @@ const PLAN_DIRECTORY_SECRETS = [
 export const arkProvider = adapterToProvider(apiAdapter, {
   id: 'volc/ark',
   channel: 'ark',
+  models: arkModels(apiAdapter, 'ark'),
   // 「获取密钥」直达创建 API Key 的控制台页
   docsUrl: 'https://ark.volcengine.com/region:cn-beijing/apiKey',
-  description:
-    'Doubao Seed 对话、Seedream 图片、Seedance 视频和 Seed Audio 配乐与音效；支持自定义模型 / Endpoint ID',
+  description: 'Doubao Seed 对话、Seedream 图片、Seedance 视频和 Seed Audio 配乐与音效',
   settings,
   secrets: [{ name: 'ARK_API_KEY', title: '火山方舟 API Key', required: true }, ...TOS_SECRETS],
-  // 列表是否含图片 / 视频模型未能在官方文档确证，先只覆盖对话
-  remoteModelsScope: ['text.chat'],
-  listRemoteModels: async (ctx) =>
-    (await apiAdapter.native!('listModels', {}, toAdapterContext(ctx))) as never,
+  remoteModelsScope: ['text.chat', 'image.generate', 'video.generate'],
+  listRemoteModels: listChannelModels(apiAdapter),
   // 只查任务列表，不触发生成计费
   test: async (ctx) => {
     await apiAdapter.native!('listTasks', {}, toAdapterContext(ctx))
@@ -133,7 +119,8 @@ export const arkPlanProvider = adapterToProvider(planAdapter, {
   channel: 'ark-plan',
   // 套餐的文档入口是套餐概览页；适配器的 docsUrl 指向按量的模型列表
   docsUrl: 'https://docs.volcengine.com/docs/ark/agent-plan-personal-plan-overview?lang=zh',
-  adjustModel: planModel,
+  models: arkModels(planAdapter, 'ark-plan'),
+  canvasId: planCanvasId,
   description:
     '套餐内置 Agent 对话、Seedream 图片、Seedance 视频、语音合成与识别；模型目录查询可选配 AK/SK',
   settings: planSettings,
@@ -142,9 +129,8 @@ export const arkPlanProvider = adapterToProvider(planAdapter, {
     ...PLAN_DIRECTORY_SECRETS,
     ...TOS_SECRETS,
   ],
-  remoteModelsScope: ['text.chat'],
-  listRemoteModels: async (ctx) =>
-    (await planAdapter.native!('listModels', {}, toAdapterContext(ctx))) as never,
+  remoteModelsScope: ['text.chat', 'image.generate', 'video.generate'],
+  listRemoteModels: listChannelModels(planAdapter),
   test: async (ctx) => {
     await planAdapter.native!('listTasks', {}, toAdapterContext(ctx))
   },
@@ -157,43 +143,10 @@ export const arkPlanProvider = adapterToProvider(planAdapter, {
 
 export { referenceStorageHost }
 
-export const arkPlugin = defineServerPlugin(
-  definePlugin({
-    manifest: {
-      id: 'volc/ark',
-      version: '0.1.0',
-      name: '火山方舟',
-      engines: { plein: `^${PLUGIN_API_VERSION}` },
-      contributes: { providers: ['volc/ark'] },
-      permissions: {
-        network: NETWORK,
-        secrets: ['ARK_API_KEY', 'ARK_TOS_ACCESS_KEY', 'ARK_TOS_SECRET_KEY'],
-        assets: 'read',
-      },
-    },
-  }),
-  { providers: [arkProvider] },
-)
+export const arkPlugin = providerPlugin(arkProvider, NETWORK)
 
-export const arkPlanPlugin = defineServerPlugin(
-  definePlugin({
-    manifest: {
-      id: 'volc/ark-plan',
-      version: '0.1.0',
-      name: '火山方舟 Agent Plan',
-      engines: { plein: `^${PLUGIN_API_VERSION}` },
-      contributes: { providers: ['volc/ark-plan'] },
-      permissions: {
-        network: [...NETWORK, 'openspeech.bytedance.com', 'ark.cn-beijing.volcengineapi.com'],
-        secrets: [
-          'ARK_AGENT_PLAN_API_KEY',
-          'ARK_TOS_ACCESS_KEY',
-          'ARK_TOS_SECRET_KEY',
-          ...PLAN_DIRECTORY_SECRETS.map((s) => s.name),
-        ],
-        assets: 'read',
-      },
-    },
-  }),
-  { providers: [arkPlanProvider] },
-)
+export const arkPlanPlugin = providerPlugin(arkPlanProvider, [
+  ...NETWORK,
+  'openspeech.bytedance.com',
+  'ark.cn-beijing.volcengineapi.com',
+])

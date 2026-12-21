@@ -4,6 +4,7 @@ import {
   arkPlanPlugin,
   arkPlugin,
   bailianPlugin,
+  deepseekPlugin,
   doubaoPlugin,
   minimaxPlugin,
   mockProvider,
@@ -20,6 +21,7 @@ describe('内置平台插件的权限声明', () => {
   })
 
   it.each([
+    ['DeepSeek', deepseekPlugin, ['DEEPSEEK_API_KEY'], ['deepseek.com'], ['api.deepseek.com']],
     ['OpenAI', openaiPlugin, ['OPENAI_API_KEY'], ['openai.com'], ['api.openai.com']],
     [
       '火山方舟',
@@ -33,10 +35,10 @@ describe('内置平台插件的权限声明', () => {
       arkPlanPlugin,
       [
         'ARK_AGENT_PLAN_API_KEY',
-        'ARK_TOS_ACCESS_KEY',
-        'ARK_TOS_SECRET_KEY',
         'ARK_PLAN_ACCESS_KEY',
         'ARK_PLAN_SECRET_KEY',
+        'ARK_TOS_ACCESS_KEY',
+        'ARK_TOS_SECRET_KEY',
       ],
       [
         'volces.com',
@@ -64,8 +66,12 @@ describe('内置平台插件的权限声明', () => {
       '豆包语音',
       doubaoPlugin,
       ['VOLC_SPEECH_API_KEY', 'VOLC_SPEECH_APP_ID', 'VOLC_SPEECH_ACCESS_KEY'],
-      ['bytedance.com', 'bytespeech.com'],
-      ['openspeech.bytedance.com', 'lf6-lab-speech-tt-sign.bytespeech.com'],
+      ['bytedance.com', 'bytespeech.com', 'volces.com'],
+      [
+        'openspeech.bytedance.com',
+        'voice.cn-beijing.volces.com',
+        'lf6-lab-speech-tt-sign.bytespeech.com',
+      ],
     ],
     [
       'MiniMax',

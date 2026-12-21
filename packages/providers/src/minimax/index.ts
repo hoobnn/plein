@@ -1,15 +1,12 @@
-import { minimaxAdapter as adapter, minimaxVoiceClone, minimaxVoiceDesign } from 'modelbay/minimax'
-import {
-  definePlugin,
-  defineServerPlugin,
-  PLUGIN_API_VERSION,
-  type RemoteModel,
-} from '@plein/plugin-sdk'
+import { minimaxVoiceClone, minimaxVoiceDesign } from 'modelbay/minimax'
 import { z } from 'zod'
-import { adapterToProvider, toAdapterContext } from '../bridge'
+import { adapterToProvider, listChannelModels, providerPlugin } from '../bridge'
+import { channelAdapter } from '../modelbay'
 
 /** 请求构造、校验、响应解析、轮询、声音复刻 / 设计都在 modelbay；这里只留宿主侧的设置、密钥、连接检查与插件声明。 */
 
+const adapter = channelAdapter('minimax')
+const listRemoteModels = listChannelModels(adapter)
 const settings = z.object({
   region: z.enum(['cn', 'global']).default('cn').meta({ title: 'API 地区' }),
   voice: z.string().min(1).default('male-qn-qingse').meta({ title: '默认音色 ID' }),
@@ -41,40 +38,21 @@ export const minimaxProvider = adapterToProvider(adapter, {
   // 切换地区后列表不同，地域参与缓存键
   remoteModelsSettings: ['region'],
   async test(ctx) {
-    await adapter.native!('listModels', {}, toAdapterContext(ctx))
+    await listRemoteModels(ctx)
   },
-  async listRemoteModels(ctx) {
-    // modelbay 的列表已含 structured 声明与业务错误脱敏
-    return (await adapter.native!('listModels', {}, toAdapterContext(ctx))) as RemoteModel[]
-  },
+  listRemoteModels,
   voiceClone: minimaxVoiceClone,
   voiceDesign: minimaxVoiceDesign,
 })
 
-export const minimaxPlugin = defineServerPlugin(
-  definePlugin({
-    manifest: {
-      id: 'minimax/api',
-      version: '0.1.0',
-      name: 'MiniMax',
-      engines: { plein: `^${PLUGIN_API_VERSION}` },
-      contributes: { providers: ['minimax/api'] },
-      permissions: {
-        network: [
-          'api.minimax.cn',
-          'api.minimax.io',
-          '*.hailuoai.com',
-          '*.minimax.cn',
-          '*.minimax.io',
-          '*.minimax.chat',
-          '*.minimaxi.com',
-          'hailuo-image-algeng-data.oss-cn-wulanchabu.aliyuncs.com',
-          'algeng-video-infer.oss-cn-shanghai.aliyuncs.com',
-        ],
-        secrets: ['MINIMAX_API_KEY'],
-        assets: 'read',
-      },
-    },
-  }),
-  { providers: [minimaxProvider] },
-)
+export const minimaxPlugin = providerPlugin(minimaxProvider, [
+  'api.minimax.cn',
+  'api.minimax.io',
+  '*.hailuoai.com',
+  '*.minimax.cn',
+  '*.minimax.io',
+  '*.minimax.chat',
+  '*.minimaxi.com',
+  'hailuo-image-algeng-data.oss-cn-wulanchabu.aliyuncs.com',
+  'algeng-video-infer.oss-cn-shanghai.aliyuncs.com',
+])

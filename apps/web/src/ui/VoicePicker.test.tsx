@@ -180,3 +180,48 @@ it('没记录所属 Key 的音色选项不显示标签', async () => {
   await user.click(screen.getByRole('combobox'))
   expect(screen.getByRole('option', { name: '我的 · 测试音色' })).toBeTruthy()
 })
+
+it('只列当前配音模型能用的音色，换模型后已选的旧音色保留并注明', async () => {
+  const [mock, ...others] = voiceCatalog.providers
+  const [audio] = mock!.models
+  useCatalog.setState({
+    catalog: {
+      ...voiceCatalog,
+      providers: [
+        {
+          ...mock!,
+          models: [
+            audio!,
+            {
+              ...audio!,
+              id: 'next',
+              title: '新模型',
+              voices: [{ id: 'next-male', title: '新男声', gender: 'male' }],
+            },
+          ],
+        },
+        ...others,
+      ],
+    },
+  })
+  mockFetch((request) =>
+    new URL(request.url).pathname === '/api/voices' ? Response.json([]) : undefined,
+  )
+  const options = () => screen.getAllByRole('option').map((option) => option.textContent)
+  const { user, rerender } = renderApp(
+    <VoicePicker model="plein/mock:next" value={noVoice} onChange={() => {}} />,
+  )
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  await user.click(screen.getByRole('combobox'))
+  expect(options().join()).toContain('新男声')
+  expect(options().join()).not.toContain('Mock 女声')
+  await user.keyboard('{Escape}')
+  rerender(
+    <VoicePicker
+      model="plein/mock:next"
+      value={{ provider: 'plein/mock', voiceId: 'mock-female' }}
+      onChange={() => {}}
+    />,
+  )
+  expect(screen.getByRole('combobox').textContent).toContain('不适用于当前模型')
+})

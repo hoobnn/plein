@@ -33,7 +33,6 @@ interface Row {
   providerTitle: string
   enabled: boolean
   configured: boolean
-  remoteOnly: boolean
   info: ModelInfo
 }
 
@@ -48,7 +47,6 @@ function rowsOf(ctx: ServerContext): Row[] {
         providerTitle: p.title,
         enabled: p.enabled,
         configured: p.configured,
-        remoteOnly: m.remoteOnly === true,
         info: m,
       })),
   )
@@ -121,7 +119,6 @@ export const listModels = serverCapability({
         capabilities: info.capabilities,
         ...(info.features?.length ? { features: info.features } : {}),
         ...(info.deprecated ? { deprecated: true } : {}),
-        ...(row.remoteOnly ? { remote_only: true } : {}),
         ...(info.price ? { price: info.price } : {}),
         default_for: defaultFor(row.ref),
         description: info.description,

@@ -3,7 +3,7 @@ import {
   imageModelProblem,
   imageProcessProblem,
   modelParamsProblem,
-  selectedImageOptions,
+  selectedModelOptions,
   videoModelProblem,
   type NodeDefinition,
   type PortValue,
@@ -77,7 +77,7 @@ export function checkModelInputs({
   if (def.capability === 'image.generate' && spec) {
     const issue = imageModelProblem(
       spec,
-      { ...effective, options: selectedImageOptions(effective) },
+      { ...effective, options: selectedModelOptions(effective) },
       inputs.references?.length ?? 0,
     )
     report(issue)
@@ -107,6 +107,7 @@ export function checkModelInputs({
   if (def.capability === 'audio.speech') {
     const check = speechVoice(String(effective.model ?? ''), voiceOf(effective), {
       spec,
+      models: host.models('audio.speech'),
       providerTitle: (provider) => host.registry.providers.get(provider)?.def.title,
     })
     report(check.problem)

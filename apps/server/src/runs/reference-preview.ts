@@ -119,10 +119,8 @@ export function referencePreview({
     }
   } else {
     // 编号只有一份：这里的 token 就是最终提示词正文里写的那个编号。
-    const style = referenceLabelStyle(
-      capability,
-      parseModelRef(String(params.model ?? ''))?.provider,
-    )
+    const model = parseModelRef(String(params.model ?? ''))
+    const style = referenceLabelStyle(capability, model?.provider, model?.model)
     const numbering = referenceNumbering(style, finalImages)
     // 文生视频不送图：连线图不进 sent（预览与实际提交一致），稍后放进 unsent 说明原因。
     for (const [index, value] of (textOnly ? [] : finalImages).entries()) {

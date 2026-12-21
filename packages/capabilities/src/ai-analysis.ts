@@ -38,6 +38,7 @@ export function aiModels(catalog: Catalog | null, vision: boolean) {
       provider.models
         .filter(
           (model) =>
+            !model.agentOnly &&
             model.capabilities.includes('text.chat') &&
             (!vision || model.features?.includes('vision')),
         )

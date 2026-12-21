@@ -250,7 +250,7 @@ export function ProviderRow({
   /** 保存成功返回最新配置：未配置平台的主操作要用新配置里实际生效的组去校验 */
   /**
    * 保存触发了后台拉取时等它结束（轮询 config 视图，有上限），
-   * 结束后更新本地视图并重载目录：生成器与候选都能看到拉取结果。
+   * 结束后更新本地视图并重载目录：展示当前密钥对应的对比结果。
    * 超时就到此为止，后台仍在拉，之后手动刷新或重新进入设置可见
    */
   // 组件卸载时中止仍在进行的等待，避免对已卸载行继续轮询与刷新
@@ -544,25 +544,14 @@ export function ProviderRow({
     : shown
       ? { message: shown.message, error: shown.status === 'error' }
       : status
-  // 远端合并的标签：remote-only 带「新」，unlisted 标注未在远端列表；
-  // max-w-full + truncate 防长模型 ID 横向溢出，完整 ID 放 title
   const modelTags = (
     <div className="flex flex-wrap gap-1">
       {provider.models.map((m) => (
-        <span
-          key={m.id}
-          className="ui-tag max-w-full"
-          title={
-            m.remoteOnly
-              ? `${m.id}（平台新发现，参数为通用默认）`
-              : m.remote === 'unlisted'
-                ? `${m.id}（平台模型列表里没有这个模型，可能已下线或无权限）`
-                : m.id
-          }
-        >
-          {m.remoteOnly && <span className="ui-tag ui-tag-accent">新</span>}
+        <span key={m.id} className="ui-tag max-w-full" title={m.id}>
           <span className="min-w-0 truncate">
             {m.title}
+            {m.agentOnly && ' · 仅内置 Agent'}
+            {m.deprecated && ' · 已弃用'}
             {m.remote === 'unlisted' && ' · 未在远端列表'}
           </span>
         </span>
@@ -595,22 +584,6 @@ export function ProviderRow({
         setSettings(next)
       }}
     />
-  )
-  // 候选列表跟在字段旁：兼容渠道的「模型 ID」在「更多设置」里时也跟着进去；
-  // 合并平台在这里不渲染（它们的刷新区在模型标签附近）
-  const schemaFormWithCandidates = (
-    <>
-      {schemaForm}
-      <RemoteModels
-        where="field"
-        provider={provider}
-        candidates={config?.remoteModelCandidates}
-        pending={config?.remoteModelsPending}
-        onRefreshed={onSaved}
-        onConfigReload={() => refreshConfig()}
-        disabled={locked}
-      />
-    </>
   )
   const credentialsForm = (secretFilter: 'all' | 'required' | 'optional') => (
     <ProviderCredentials
@@ -775,7 +748,8 @@ export function ProviderRow({
             <>
               {provider.models.length > 0 && modelTags}
               <RemoteModels
-                where="tags"
+                unmatched={config.unmatchedModels}
+                onConfigReload={() => refreshConfig()}
                 provider={provider}
                 pending={config?.remoteModelsPending}
                 onRefreshed={onSaved}
@@ -787,7 +761,7 @@ export function ProviderRow({
                 className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0"
               >
                 {credentialsForm('all')}
-                {schemaFormWithCandidates}
+                {schemaForm}
               </fieldset>
               {actions}
               {dirtyNote}
@@ -829,7 +803,7 @@ export function ProviderRow({
                     {/* 收起用 hidden 隐藏而不卸载：数字输入的校验状态要保留到保存时 */}
                     <div ref={morePanel} hidden={!moreOpen} className="flex flex-col gap-3">
                       {credentialsForm('optional')}
-                      {schemaFormWithCandidates}
+                      {schemaForm}
                     </div>
                   </div>
                 )}
@@ -953,13 +927,9 @@ function DefaultModels({
   const ready = catalog.providers.filter((p) => p.enabled && p.configured)
   const rows = CAPABILITY_ORDER.map((cap) => ({
     cap,
-    // 默认模型候选排除弃用与 remote-only：弃用不该再被新节点选中，
-    // remote-only 的通用参数未经平台验证
     options: ready.flatMap((p) =>
       p.models
-        .filter(
-          (m) => !m.agentOnly && !m.deprecated && !m.remoteOnly && m.capabilities.includes(cap),
-        )
+        .filter((m) => !m.agentOnly && !m.deprecated && m.capabilities.includes(cap))
         .map((m) => ({
           value: `${p.id}:${m.id}`,
           // 只有一个平台可选时不必每行重复平台名

@@ -2,15 +2,9 @@ import { PluginMedia } from './plugin-media'
 import { sha256, canonicalHash } from '../hash'
 import { scopedSocket } from './socket'
 import { randomUUID } from 'node:crypto'
-import {
-  type CredentialLost,
-  type RemoteModelsStatus,
-  type SubmissionAudit,
-  type CatalogModel,
-} from '@plein/protocol'
+import { type CredentialLost, type RemoteModelsStatus, type SubmissionAudit } from '@plein/protocol'
 import {
   type ModelInfo,
-  describeProvider,
   type AssetRef,
   Capability,
   CompositionSourceRef,
@@ -37,16 +31,9 @@ import {
   type VoiceDesignInput,
 } from '@plein/plugin-sdk'
 import { Readable } from 'node:stream'
-import { stableStringify } from '@plein/canonical'
+import { referenceStorageHost } from '@plein/providers'
 import {
-  compatibleBaseURL,
-  COMPATIBLE_ID,
-  createCompatiblePlugin,
-  referenceStorageHost,
-} from '@plein/providers'
-import {
-  applyRemoteModels,
-  inferCapability,
+  compareRemoteModels,
   RemoteModelCache,
   remoteModelsContextKey,
   remoteModelsFingerprint,
@@ -145,21 +132,6 @@ export class PluginHost {
       const entry = this.registry.register(p, { builtin })
       if (entry.status === 'error') this.log(entry.manifest.id, `加载失败：${entry.error}`)
     }
-    this.refreshConfiguredProviders()
-  }
-
-  private compatibleDescriptor = ''
-
-  /** Only the trusted built-in channel may derive its exact network permission from owner settings. */
-  refreshConfiguredProviders() {
-    if (!this.registry.plugin(COMPATIBLE_ID)?.builtin) return
-    const settings = this.configs.get(COMPATIBLE_ID).settings
-    const signature = stableStringify(settings)
-    if (signature === this.compatibleDescriptor) return
-    const plugin = createCompatiblePlugin(settings)
-    this.registry.unregister(COMPATIBLE_ID)
-    this.registry.register(plugin, { builtin: true })
-    this.compatibleDescriptor = signature
   }
 
   // ── Provider ──────────────────────────────────────
@@ -175,10 +147,7 @@ export class PluginHost {
     }
   }
 
-  /**
-   * 远端模型列表状态（含只作候选的平台，如兼容渠道）；平台未实现拉取时为 undefined。
-   * 「支持拉取」与「参与目录合并」是两回事：后者还要求覆盖范围非空，由调用方另行判断
-   */
+  /** 没有模型列表接口的平台不展示刷新状态。 */
   remoteModelsStatus(id: string): RemoteModelsStatus | undefined {
     const def = this.registry.providers.get(id)?.def
     if (typeof def?.listRemoteModels !== 'function') return undefined
@@ -186,21 +155,15 @@ export class PluginHost {
     return this.remoteCache.status(id, fingerprint, settings)
   }
 
-  /** 内置目录合并远端列表后的条目；没拉取过或上下文已变时原样返回内置条目 */
-  mergedModels(id: string, base: ModelInfo[]): CatalogModel[] {
+  compareModels(id: string, base: ModelInfo[]) {
     const { fingerprint, settings, scope } = this.remoteContext(id)
-    return applyRemoteModels(base, this.remoteCache.models(id, fingerprint, settings), scope)
-  }
-
-  /** 列表只作候选的平台（覆盖范围为空）当前缓存里的候选；候选只有 id 和显示名 */
-  remoteModelCandidates(id: string): Array<{ id: string; name?: string }> {
-    const def = this.registry.providers.get(id)?.def
-    if (typeof def?.listRemoteModels !== 'function') return []
-    const { fingerprint, settings } = this.remoteContext(id)
-    return (this.remoteCache.models(id, fingerprint, settings) ?? []).map((m) => ({
-      id: m.id,
-      ...(m.name ? { name: m.name } : {}),
-    }))
+    const remote = this.remoteCache.models(id, fingerprint, settings)
+    return compareRemoteModels(
+      base,
+      remote,
+      scope,
+      this.registry.providers.get(id)?.def.modelCatalog,
+    )
   }
 
   /** 密钥或设置被清空后丢弃缓存，避免旧上下文的列表继续显示 */
@@ -223,7 +186,6 @@ export class PluginHost {
     ownerId: string,
     signal?: AbortSignal,
   ): Promise<RemoteModelsStatus | undefined> {
-    this.refreshConfiguredProviders()
     const def = this.registry.providers.get(id)?.def
     if (!def || typeof def.listRemoteModels !== 'function') return undefined
     const before = this.remoteContext(id)
@@ -263,13 +225,10 @@ export class PluginHost {
     capability: Capability,
     opts: { agent?: boolean } = {},
   ): Array<ModelSpec & { ref: string; provider: string }> {
-    this.refreshConfiguredProviders()
     const out: Array<ModelSpec & { ref: string; provider: string }> = []
     for (const [id, { def }] of this.registry.providers) {
       if (!this.configs.get(id).enabled) continue
-      for (const m of opts.agent
-        ? this.mergedModels(id, describeProvider(def, id).models)
-        : def.models) {
+      for (const m of def.models) {
         if ((!m.agentOnly || opts.agent) && m.capabilities.includes(capability))
           out.push({ ...m, ref: modelRef(id, m.id), provider: id })
       }
@@ -277,19 +236,20 @@ export class PluginHost {
     return out
   }
 
-  /**
-   * 某能力的默认模型：设置里指定的那个；还没指定，或指定的平台已停用、模型已下架时，
-   * 改为已启用平台里第一个支持该能力的模型并记下来，之后启用别的平台不会再变。没有可用模型时返回空串
-   */
+  /** 先保留用户已选的有效模型，再按平台注册顺序读取各渠道的默认声明。 */
   defaultModel(capability: Capability): string {
-    // 旧画布仍可通过 models() 解析弃用条目，但新节点默认模型不能落到它们上面
     const models = this.models(capability).filter((m) => !m.deprecated)
     const saved = this.configs.defaultModel(capability)
     if (saved && models.some((m) => m.ref === saved)) return saved
-    const first = models[0]?.ref
-    if (!first) return ''
-    this.configs.setDefaultModel(capability, first)
-    return first
+    for (const id of new Set(models.map((m) => m.provider))) {
+      const catalog = this.registry.providers.get(id)?.def.modelCatalog
+      const preferred = catalog?.defaultFor(capability)
+      const selected = models.find((m) => m.provider === id && (!catalog || m.id === preferred))
+      if (!selected) continue
+      this.configs.setDefaultModel(capability, selected.ref)
+      return selected.ref
+    }
+    return ''
   }
 
   /** 各能力的默认模型；没有可用模型的能力不列出 */
@@ -304,7 +264,6 @@ export class PluginHost {
 
   /** 测试连接：校验配置与密钥；没有 test 方法的平台只校验配置 */
   async testProvider(id: string, ownerId: string, signal?: AbortSignal, credentialId?: string) {
-    this.refreshConfiguredProviders()
     const entry = this.registry.providers.get(id)
     if (!entry) throw new ProviderError('invalid_input', `平台 ${id} 未安装`)
     const ctx = this.providerContext(id, ownerId, signal ?? new AbortController().signal, {
@@ -488,52 +447,30 @@ export class PluginHost {
       )
     }
 
-    this.refreshConfiguredProviders()
     const parsed = parseModelRef(ref)
     if (!parsed) throw new ProviderError('invalid_input', `模型引用格式不正确：${ref}`)
     provider ??= parsed.provider
     const entry = this.registry.providers.get(parsed.provider)
-    if (!entry) throw new ProviderError('unavailable', `平台 ${parsed.provider} 未安装`)
-    // 运行时模型解析：先查内置目录，再按当前密钥与设置上下文查 remote-only。
-    // 只有平台声明覆盖范围内的能力（目前是对话）能以通用参数提交，其余仅在设置里展示
+    // 平台已移除或插件已卸载，重试不会恢复
+    if (!entry)
+      throw new ProviderError('unavailable', `平台 ${parsed.provider} 未安装，请重新选择模型`, {
+        retryable: false,
+      })
     const model = entry.def.models.find((m) => m.id === parsed.model)
-    let remoteOnly = false
-    if (!model) {
-      const { fingerprint, settings, scope } = this.remoteContext(parsed.provider)
-      const remote = this.remoteCache
-        .models(parsed.provider, fingerprint, settings)
-        ?.find((m) => m.id === parsed.model)
-      if (remote) {
-        if (!scope.includes(capability) || inferCapability(remote) !== capability)
-          throw new ProviderError(
-            'invalid_input',
-            `模型 ${parsed.model} 只在设置的模型列表里展示，暂不支持${
-              scope.includes(capability) ? '这种参数组合' : capability
-            }`,
-          )
-        remoteOnly = true
-      }
-    }
-    if (!model && !remoteOnly)
-      throw new ProviderError('invalid_input', `平台 ${entry.def.title} 没有模型 ${parsed.model}`)
-    if (
-      (model?.agentOnly ||
-        (!model &&
-          this.mergedModels(parsed.provider, []).find((m) => m.id === parsed.model)?.agentOnly)) &&
-      opts.usage !== 'agent'
-    )
+    if (!model)
+      throw new ProviderError(
+        'invalid_input',
+        `平台 ${entry.def.title} 没有模型 ${parsed.model}，请重新选择已接入的模型`,
+      )
+    if (model.agentOnly && opts.usage !== 'agent')
       throw new ProviderError('invalid_input', '该模型仅供 Plein 内置 Agent 使用')
-    if (model && !model.capabilities.includes(capability)) {
+    if (!model.capabilities.includes(capability))
       throw new ProviderError('invalid_input', `模型 ${model.title} 不支持 ${capability}`)
-    }
 
-    // 模型声明不支持的参数不传：节点上残留的取值（表单已隐藏）不该让整次生成失败；
-    // remote-only 没有声明 limits，宿主不代拆参数
-    const unsupported = model
-      ? (['seed', 'duration', 'speed', 'instruction', 'audio'] as const).filter(
-          (k) => model.limits?.[k] === false,
-        )
-      : []
+    // 节点上残留的取值（表单已隐藏）不该让整次生成失败。
+    const unsupported = (['seed', 'duration', 'speed', 'instruction', 'audio'] as const).filter(
+      (k) => model.limits?.[k] === false,
+    )
     if (unsupported.some((k) => k in input)) {
       const rest = { ...input } as Record<string, unknown>
       for (const k of unsupported) delete rest[k]
@@ -605,8 +542,7 @@ export class PluginHost {
     }
     const { def } = entry
     const limiter = this.limiter(parsed.provider, def.limits)
-    // remote-only 没有内置元数据，via 用模型 ID
-    const modelTitle = model?.title ?? parsed.model
+    const modelTitle = model.title
     const via =
       providerConfig.credentials.length >= 2 && credential
         ? `${def.title}（${credential.label}）· ${modelTitle}`
@@ -801,7 +737,6 @@ export class PluginHost {
                   capability,
                   model: parsed.model,
                   input,
-                  ...(remoteOnly ? { remoteOnly } : {}),
                   ...(opts.usage ? { usage: opts.usage } : {}),
                 },
                 context,
@@ -1050,9 +985,6 @@ export class PluginHost {
     const fetchScoped = scopedFetch(
       manifest,
       this.opts.fetch ?? providerFetch,
-      id === COMPATIBLE_ID && this.registry.plugin(plugin)?.builtin && settings.data.baseURL
-        ? compatibleBaseURL(String(settings.data.baseURL)).origin
-        : undefined,
       this.storageHosts(id, plugin, settings.data),
     )
     return {

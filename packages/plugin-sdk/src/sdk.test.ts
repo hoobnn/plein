@@ -16,6 +16,8 @@ import {
   PluginManifest,
   providerConfigured,
   resolveParams,
+  videoModelProblem,
+  videoTaskOverrides,
   parseNodeDescriptorParams,
   withDefaultModel,
 } from '.'
@@ -30,6 +32,24 @@ const base = {
 }
 
 describe('plugin-sdk', () => {
+  it('视频专属参数按节点的 options 形状生效，不只认 modelbay 的 extra', () => {
+    const id = 'doubao-seedance-2-5-260628'
+    const model = `volc/ark:${id}`
+    const params = (options: Record<string, unknown>) => ({
+      model,
+      mode: 'reference',
+      resolution: '720p',
+      options: { [model]: options },
+    })
+    expect(videoTaskOverrides(params({ omni_reference_task_type: 'edit' }))).toEqual({
+      duration: -1,
+      aspectRatio: 'auto',
+    })
+    const spec = { id, title: 'Seedance', capabilities: ['video.generate' as const] }
+    const counts = { image: 0, video: 0, audio: 0 }
+    expect(videoModelProblem(spec, params({ draft: true }), counts, '跑')).toContain('480p')
+  })
+
   it('目录参数校验合并默认值并检查嵌套约束，无法转换的声明不能放行', () => {
     const descriptor = describeNode(
       defineNode({

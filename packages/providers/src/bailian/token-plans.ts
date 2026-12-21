@@ -1,26 +1,21 @@
 import { isSelectable, type PlatformAdapter } from 'modelbay'
 import {
-  createBailianPlanAdapter,
-  createQwenPlanAdapter,
-  models,
+  PLAN_CHANNEL,
+  QWEN_PLAN_CHANNEL,
   PLAN_API_KEY,
   PLAN_BASE_URL,
   QWEN_PLAN_API_KEY,
   QWEN_PLAN_BASE_URL,
 } from 'modelbay/bailian'
-import {
-  definePlugin,
-  defineServerPlugin,
-  PLUGIN_API_VERSION,
-  ProviderError,
-} from '@plein/plugin-sdk'
+import { ProviderError } from '@plein/plugin-sdk'
 import { z } from 'zod'
-import { adapterModels, adapterToProvider } from '../bridge'
+import { adapterModels, adapterToProvider, providerPlugin } from '../bridge'
+import { channelAdapter } from '../modelbay'
 
 // Token Plan 的所有模型都限定在交互式智能体内。小满仅通过支持工具调用的对话模型发起请求。
 function tokenPlan(adapter: PlatformAdapter, key: string, baseUrl: string) {
-  const { id, title } = adapter
-  const chat = adapterModels(adapter, adapter.channels[0]!).filter(
+  const { title } = adapter
+  const chat = adapterModels(adapter, adapter.channels[0]!, isSelectable).filter(
     (spec) => spec.capabilities.includes('text.chat') && spec.features?.includes('tools'),
   )
   const provider = adapterToProvider(adapter, {
@@ -31,7 +26,6 @@ function tokenPlan(adapter: PlatformAdapter, key: string, baseUrl: string) {
       agentOnly: true,
       title: spec.teamOnly ? `${spec.title}（团队版）` : spec.title,
     })),
-    declaredSecretsOnly: true,
     secrets: [{ name: key, title: `${title} API Key`, required: true }],
     poll: false,
     testScope: 'configuration',
@@ -44,30 +38,16 @@ function tokenPlan(adapter: PlatformAdapter, key: string, baseUrl: string) {
         throw new ProviderError('invalid_input', 'Token Plan 仅供 Plein 内置智能体对话使用')
     },
   })
-  const plugin = defineServerPlugin(
-    definePlugin({
-      manifest: {
-        id,
-        version: '0.1.0',
-        name: title,
-        engines: { plein: `^${PLUGIN_API_VERSION}` },
-        contributes: { providers: [id] },
-        permissions: { network: [new URL(baseUrl).hostname], secrets: [key], assets: 'read' },
-      },
-    }),
-    { providers: [provider] },
-  )
-  return { plugin, provider }
+  return { provider, plugin: providerPlugin(provider, [new URL(baseUrl).hostname]) }
 }
 
-const available = models.filter(isSelectable)
 export const { plugin: bailianPlanPlugin, provider: bailianPlanProvider } = tokenPlan(
-  createBailianPlanAdapter(available),
+  channelAdapter(PLAN_CHANNEL),
   PLAN_API_KEY,
   PLAN_BASE_URL,
 )
 export const { plugin: qwenPlanPlugin, provider: qwenPlanProvider } = tokenPlan(
-  createQwenPlanAdapter(available),
+  channelAdapter(QWEN_PLAN_CHANNEL),
   QWEN_PLAN_API_KEY,
   QWEN_PLAN_BASE_URL,
 )

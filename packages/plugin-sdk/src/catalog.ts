@@ -21,15 +21,10 @@ export interface PluginInfo {
   permissions: PluginManifest['permissions']
 }
 
-/**
- * 目录里的模型条目：内置条目可能带远端状态；远端列表新发现的以通用能力追加。
- * remote-only 模型参数为通用默认，提交是否被平台接受以内置目录收录为准
- */
+/** 渠道声明与当前凭据的远端列表合并后的模型。 */
 export interface CatalogModel extends ModelInfo {
   /** 相对最近一次远端列表：available 接口返回里有；unlisted 没返回（可能下线或无权限） */
   remote?: 'available' | 'unlisted'
-  /** 远端列表返回但内置目录没有：按 id 推断的通用能力条目 */
-  remoteOnly?: boolean
 }
 
 /** 远端模型列表的拉取状态，供设置页显示上次刷新时间与失败原因 */

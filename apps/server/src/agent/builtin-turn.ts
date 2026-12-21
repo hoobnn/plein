@@ -48,11 +48,14 @@ export function startBuiltin(
   itemId?: string,
 ): void {
   const env = host.env
-  const model = builtinModel(env.deps.host, settingsOf(s.row).model)
+  const selected = settingsOf(s.row).model
+  const model = builtinModel(env.deps.host, selected)
   if (!model)
     throw new AgentError(
       'not_installed',
-      '没有可用的工具调用模型：请启用一个支持工具调用的对话模型',
+      selected
+        ? `所选对话模型 ${selected} 已不可用，请在对话模型里重新选择`
+        : '没有可用的工具调用模型：请启用一个支持工具调用的对话模型',
     )
   const prompt = host.prompt(s, text, selection, skill)
   const execution = host.beginTurn(s, text, selection, model.ref, skill, prompt, itemId)

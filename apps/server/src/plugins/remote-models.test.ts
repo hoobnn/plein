@@ -10,65 +10,47 @@ import {
   definePlugin,
   defineProvider,
   PLUGIN_API_VERSION,
-  type CapabilityInput,
   type ProviderRequest,
   type RemoteModel,
   type ServerPluginDefinition,
 } from '@plein/plugin-sdk'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { z } from 'zod'
 import { bootServer, request, until } from '../testing'
-import { applyRemoteModels, inferCapability, RemoteModelCache } from './remote-models'
+import { compareRemoteModels, RemoteModelCache } from './remote-models'
 
 const builtin = [
   { id: 'known', title: '已知对话', capabilities: ['text.chat' as const] },
   { id: 'known-image', title: '已知图片', capabilities: ['image.generate' as const] },
-  {
-    id: 'custom-image',
-    title: '自定义图片模型（设置中填写）',
-    capabilities: ['image.generate' as const],
-  },
 ]
 
-describe('合并规则', () => {
+describe('平台列表只核对 SDK 声明', () => {
   const scope = ['text.chat' as const]
 
-  it('覆盖范围内才标 available / unlisted；占位槽与范围外能力不标', () => {
-    const merged = applyRemoteModels(builtin, [{ id: 'known' }], scope)
-    expect(merged.find((m) => m.id === 'known')?.remote).toBe('available')
-    // 图片能力不在覆盖范围（如 MiniMax 列表只含对话模型），不能标成未收录
-    expect(merged.find((m) => m.id === 'known-image')?.remote).toBeUndefined()
-    expect(merged.find((m) => m.id === 'custom-image')?.remote).toBeUndefined()
-  })
-
-  it('目录没收录的新模型以通用能力追加，标 remote-only', () => {
-    const merged = applyRemoteModels(
+  it('只在覆盖范围内标记缺失，列表中的能力和名称不覆盖声明', () => {
+    const { models, unmatched } = compareRemoteModels(
       builtin,
       [
-        { id: 'doubao-seedance-9-9', name: 'Seedance 9.9' },
-        { id: 'plain-model-x' },
-        { id: 'totally-new', kind: 'image' },
+        { id: 'known', kind: 'image', name: '错名', features: ['tools'] },
+        { id: 'new', kind: 'llm' },
+        { id: 'new' },
+        { id: 'brand-new-video', kind: 'video' },
       ],
       scope,
     )
-    const extra = merged.filter((m) => m.remoteOnly)
-    expect(extra.map((m) => [m.id, m.capabilities[0]])).toEqual([
-      ['doubao-seedance-9-9', 'video.generate'],
-      ['plain-model-x', 'text.chat'],
-      ['totally-new', 'image.generate'],
+    expect(models).toEqual([{ ...builtin[0], remote: 'available' }, builtin[1]])
+    expect(unmatched).toEqual(['new', 'brand-new-video'])
+    expect(compareRemoteModels(builtin, [], scope).models).toEqual([
+      { ...builtin[0], remote: 'unlisted' },
+      builtin[1],
     ])
-    expect(extra.every((m) => m.title && m.description?.includes('通用默认'))).toBe(true)
   })
 
-  it('没拉取过时不加任何标记，也不追加新模型', () => {
-    expect(applyRemoteModels(builtin, undefined, scope)).toEqual(builtin)
-  })
-
-  it('推断：前缀归类，kind 提示优先，认不出归为对话', () => {
-    expect(inferCapability({ id: 'qwen3.9-max' })).toBe('text.chat')
-    expect(inferCapability({ id: 'seedream-x', kind: 'video' })).toBe('video.generate')
-    expect(inferCapability({ id: 'speech-9' })).toBe('audio.speech')
-    expect(inferCapability({ id: 'music-9' })).toBe('audio.music')
+  it('没拉取过时不加任何标记', () => {
+    expect(compareRemoteModels(builtin, undefined, scope)).toEqual({
+      models: builtin,
+      unmatched: [],
+    })
   })
 })
 
@@ -148,7 +130,7 @@ function remotePlugin(
     listRemoteModels: pull,
     submit: async (req: ProviderRequest) => ({
       state: 'succeeded' as const,
-      outputs: [{ type: 'text' as const, text: `${req.model}:${req.remoteOnly ? 1 : 0}` }],
+      outputs: [{ type: 'text' as const, text: req.model }],
     }),
   })
   return {
@@ -189,7 +171,7 @@ describe('宿主集成', () => {
     expect(info?.models.every((m) => m.remote === undefined)).toBe(true)
   })
 
-  it('刷新成功：状态 fresh，目录合并出 available 与 remote-only', async () => {
+  it('刷新成功：状态 fresh，仅标记已收录模型，不扩充声明', async () => {
     const { server, catalog } = await booted(async () => [{ id: 'known' }, { id: 'brand-new' }])
     const res = await request(server, '/api/providers/acme/remote/remote-models/refresh', {
       method: 'POST',
@@ -200,7 +182,7 @@ describe('宿主集成', () => {
     const info = (await catalog()).providers.find((p) => p.id === 'acme/remote')
     expect(info?.remoteModels?.status).toBe('fresh')
     expect(info?.models.find((m) => m.id === 'known')?.remote).toBe('available')
-    expect(info?.models.find((m) => m.id === 'brand-new')?.remoteOnly).toBe(true)
+    expect(info?.models.map((m) => m.id)).toEqual(['known', 'known-image'])
   })
 
   it('刷新失败：目录不受影响，错误记入状态', async () => {
@@ -213,7 +195,7 @@ describe('宿主集成', () => {
     const status = (await res.json()) as { status: string; error?: string }
     expect(status.error).toContain('平台 502')
     const info = (await catalog()).providers.find((p) => p.id === 'acme/remote')
-    expect(info?.models.every((m) => m.remoteOnly !== true)).toBe(true)
+    expect(info?.models).toEqual(builtin)
     expect(info?.models.every((m) => m.remote === undefined)).toBe(true)
   })
 
@@ -237,11 +219,11 @@ describe('宿主集成', () => {
     host.configs.update('acme/remote', { settings: { region: 'global' } })
     region = 'global'
     expect(host.remoteModelsStatus('acme/remote')).toEqual({ fetchedAt: null, status: 'idle' })
-    expect(host.mergedModels('acme/remote', builtin).every((m) => m.remoteOnly !== true)).toBe(true)
+    expect(host.compareModels('acme/remote', builtin).unmatched).toEqual([])
     await host.refreshRemoteModels('acme/remote', 'local')
     expect(host.remoteModelsStatus('acme/remote')?.status).toBe('fresh')
-    expect(host.mergedModels('acme/remote', builtin).some((m) => m.id === 'm-global')).toBe(true)
-    expect(host.mergedModels('acme/remote', builtin).some((m) => m.id === 'm-cn')).toBe(false)
+    expect(host.compareModels('acme/remote', builtin).unmatched.includes('m-global')).toBe(true)
+    expect(host.compareModels('acme/remote', builtin).unmatched.includes('m-cn')).toBe(false)
   })
 
   it('并发刷新按代次保护：慢的旧响应不覆盖新结果', async () => {
@@ -260,14 +242,13 @@ describe('宿主集成', () => {
     release()
     await first
     // 先发出、后完成的旧请求（m-1）不能覆盖新请求（m-2）的结果
-    expect(host.mergedModels('acme/remote', builtin).some((m) => m.id === 'm-2')).toBe(true)
-    expect(host.mergedModels('acme/remote', builtin).some((m) => m.id === 'm-1')).toBe(false)
+    expect(host.compareModels('acme/remote', builtin).unmatched.includes('m-2')).toBe(true)
+    expect(host.compareModels('acme/remote', builtin).unmatched.includes('m-1')).toBe(false)
   })
 
-  it('覆盖范围为空的平台：支持拉取、返回状态，但不参与合并，列表只作候选', async () => {
+  it('列表覆盖范围为空时也能查看差异，不把未返回的模型标为缺失', async () => {
     let list: RemoteModel[] = [{ id: 'gpt-x', name: 'GPT X' }]
     const { server, host, catalog } = await booted(async () => list, { scope: [] })
-    // 支持拉取 ≠ 参与合并：候选平台也有状态（含上次刷新时间与失败原因）
     expect(host.remoteModelsStatus('acme/remote')).toEqual({ fetchedAt: null, status: 'idle' })
     const res = await request(server, '/api/providers/acme/remote/remote-models/refresh', {
       method: 'POST',
@@ -275,16 +256,15 @@ describe('宿主集成', () => {
     expect(res.status).toBe(200)
     expect(((await res.json()) as { status: string }).status).toBe('fresh')
     const info = (await catalog()).providers.find((p) => p.id === 'acme/remote')
-    // 状态随目录返回（前端候选区显示上次刷新时间 / 失败原因），但不合并不标记
     expect(info?.remoteModels?.status).toBe('fresh')
-    expect(info?.models.every((m) => m.remoteOnly !== true && m.remote === undefined)).toBe(true)
-    expect(host.remoteModelCandidates('acme/remote')).toEqual([{ id: 'gpt-x', name: 'GPT X' }])
+    expect(info?.models.every((m) => m.remote === undefined)).toBe(true)
+    expect(host.compareModels('acme/remote', builtin).unmatched).toEqual(['gpt-x'])
     list = [{ id: 'gpt-y' }]
     await host.refreshRemoteModels('acme/remote', 'local')
-    expect(host.remoteModelCandidates('acme/remote')).toEqual([{ id: 'gpt-y' }])
+    expect(host.compareModels('acme/remote', builtin).unmatched).toEqual(['gpt-y'])
   })
 
-  it('候选平台刷新失败同样返回 200 并带原因，不当成不支持', async () => {
+  it('列表覆盖范围为空时刷新失败也返回 200 并带原因，不当成不支持', async () => {
     const { server } = await booted(
       async () => {
         throw new Error('渠道 502')
@@ -298,7 +278,7 @@ describe('宿主集成', () => {
     expect(((await res.json()) as { error?: string }).error).toContain('渠道 502')
   })
 
-  it('后台拉取期间 config 视图带 pending，完成后消失并可在前端读到新候选', async () => {
+  it('后台拉取期间 config 视图带 pending，完成后消失并可在前端读到未接入的 ID', async () => {
     let release!: () => void
     const gate = new Promise<void>((ok) => (release = ok))
     const { server, host } = await booted(
@@ -314,7 +294,7 @@ describe('宿主集成', () => {
     const configView = async () =>
       (await (await request(server, '/api/providers/acme/remote/config')).json()) as {
         remoteModelsPending?: boolean
-        remoteModelCandidates?: Array<{ id: string }>
+        unmatchedModels?: string[]
       }
     for (let i = 0; i < 50; i++) {
       if ((await configView()).remoteModelsPending === true) break
@@ -326,7 +306,7 @@ describe('宿主集成', () => {
     const settled = await configView()
     // 字段缺省即表示拉取已结束（成功或失败都不再 pending）
     expect(settled.remoteModelsPending).not.toBe(true)
-    expect(settled.remoteModelCandidates).toEqual([{ id: 'gpt-x', name: 'GPT X' }])
+    expect(settled.unmatchedModels).toEqual(['gpt-x'])
     // 宿主侧查询与视图一致
     expect(host.remoteModelsPending('acme/remote')).toBe(false)
   })
@@ -356,42 +336,85 @@ describe('宿主集成', () => {
     await first
     expect(host.remoteModelsPending('acme/remote')).toBe(false)
     // 缓存里是新请求的结果
-    expect(host.mergedModels('acme/remote', builtin).some((m) => m.id === 'm-2')).toBe(true)
-    expect(host.mergedModels('acme/remote', builtin).some((m) => m.id === 'm-1')).toBe(false)
+    expect(host.compareModels('acme/remote', builtin).unmatched.includes('m-2')).toBe(true)
+    expect(host.compareModels('acme/remote', builtin).unmatched.includes('m-1')).toBe(false)
   })
 
-  describe('remote-only 提交', () => {
-    it('覆盖范围内的对话模型可提交，宿主带上 remoteOnly', async () => {
-      const { host } = await booted(async () => [{ id: 'brand-new' }])
-      await host.refreshRemoteModels('acme/remote', 'local')
-      const result = await host.call(
-        'text.chat',
-        'acme/remote:brand-new',
-        { messages: [{ role: 'user', content: '嗨' }] } as CapabilityInput<'text.chat'>,
-        { ownerId: 'local' },
-      )
-      expect(result.outputs[0]).toEqual({ type: 'text', text: 'brand-new:1' })
-    })
+  it('平台返回的未知模型不能用于对话或图片生成，已声明的模型仍可用', async () => {
+    const { host } = await booted(async () => [
+      { id: 'brand-new', kind: 'llm' },
+      { id: 'new-image', kind: 'image' },
+    ])
+    await host.refreshRemoteModels('acme/remote', 'local')
+    const owner = { ownerId: 'local' }
+    await expect(
+      host.call('text.chat', 'acme/remote:brand-new', { messages: [] }, owner),
+    ).rejects.toThrow(/没有模型/)
+    await expect(
+      host.call('image.generate', 'acme/remote:new-image', { prompt: 'x' }, owner),
+    ).rejects.toThrow(/没有模型/)
+    const result = await host.call(
+      'text.chat',
+      'acme/remote:known',
+      { messages: [{ role: 'user', content: '嗨' }] },
+      owner,
+    )
+    expect(result.outputs[0]).toEqual({ type: 'text', text: 'known' })
+  })
 
-    it('覆盖范围外的能力与未知模型都在宿主侧拒绝', async () => {
-      const { host } = await booted(async () => [{ id: 'brand-new-image', kind: 'image' }])
-      await host.refreshRemoteModels('acme/remote', 'local')
+  it('方舟按量刷新只比对渠道，保留默认值并在请求前拒绝未声明 ID', async () => {
+    const { server } = await bootServer()
+    const host = server.plugins
+    host.configs.update('plein/mock', { enabled: false })
+    host.configs.update('volc/ark', { enabled: true, secrets: { ARK_API_KEY: 'fake' } })
+    const def = host.registry.providers.get('volc/ark')!.def
+    const unknown = 'doubao-seedance-not-declared'
+    const supported = 'doubao-seedance-2-6-261215'
+    const compare = vi
+      .spyOn(def, 'listRemoteModels')
+      .mockResolvedValue([
+        { id: unknown, kind: 'video' },
+        { id: supported },
+        { id: 'embedding-unlisted', features: ['structured'] },
+      ])
+    const submit = vi.spyOn(def, 'submit').mockRejectedValue(new Error('unexpected submission'))
+    try {
+      expect(host.defaultModel('text.chat')).toBe('volc/ark:doubao-seed-2-1-pro-260915')
+      host.configs.setDefaultModel('video.generate', 'volc/ark:' + supported)
+      await host.refreshRemoteModels('volc/ark', 'local')
+      const api = (await (await request(server, '/api/catalog')).json()) as Catalog
+      const ark = api.providers.find((p) => p.id === 'volc/ark')!
+      expect(ark.models.find((m) => m.id === supported)).toMatchObject({
+        remote: 'available',
+        capabilities: ['video.generate'],
+      })
+      expect(ark.models.some((m) => m.id === unknown)).toBe(false)
+      expect(ark.models.some((m) => m.id.startsWith('custom-'))).toBe(false)
+      expect(api.defaultModels['video.generate']).toBe('volc/ark:' + supported)
+      const cfg = await (await request(server, '/api/providers/volc/ark/config')).json()
+      expect(cfg).toMatchObject({ unmatchedModels: [unknown, 'embedding-unlisted'] })
+      for (const cap of ['text.chat', 'video.generate'] as const)
+        expect(
+          host
+            .models(cap, { agent: true })
+            .some((m) => m.id === unknown || m.id === 'embedding-unlisted'),
+        ).toBe(false)
+      expect(
+        (
+          await request(server, '/api/model-defaults', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ capability: 'video.generate', model: 'volc/ark:' + unknown }),
+          })
+        ).status,
+      ).toBe(400)
       await expect(
-        host.call(
-          'image.generate',
-          'acme/remote:brand-new-image',
-          { prompt: 'x' } as CapabilityInput<'image.generate'>,
-          { ownerId: 'local' },
-        ),
-      ).rejects.toThrow(/只在设置的模型列表里展示/)
-      await expect(
-        host.call(
-          'text.chat',
-          'acme/remote:nope',
-          { messages: [{ role: 'user', content: '嗨' }] } as CapabilityInput<'text.chat'>,
-          { ownerId: 'local' },
-        ),
-      ).rejects.toThrow(/没有模型/)
-    })
+        host.call('video.generate', 'volc/ark:' + unknown, { prompt: 'x' }, { ownerId: 'local' }),
+      ).rejects.toThrow('没有模型')
+      expect(submit).not.toHaveBeenCalled()
+    } finally {
+      compare.mockRestore()
+      submit.mockRestore()
+    }
   })
 })

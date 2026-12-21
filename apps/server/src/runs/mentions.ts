@@ -690,17 +690,17 @@ export async function applyMentions(
         message: `这个模型最多带 ${limit} 段参考${kind === 'video' ? '视频' : '音频'}，${dropped.join('、')} 的参考${kind === 'video' ? '视频' : '音频'}没有送入`,
       })
   }
-  const provider = parseModelRef(String(params.model ?? ''))?.provider
   if (numbered) {
+    const model = parseModelRef(String(params.model ?? ''))
     // 每类媒体各自编号：名称绑定、旧编号与 @ 引用都按最终送入顺序取号。
-    const style = referenceLabelStyle(def.capability, provider)
+    const style = referenceLabelStyle(def.capability, model?.provider, model?.model)
     const media = [...(merged[port] ?? []), ...(merged.videos ?? []), ...(merged.audios ?? [])]
     rewriteReferenceMentions(
       deferred,
       detailByHit,
       referenceMediaNumbering(style, media),
       // 没有专门写法的平台（含 mock）沿用「名字（编号）」
-      briefFamily(def.capability, provider) ?? 'image',
+      briefFamily(def.capability, model?.provider, model?.model) ?? 'image',
     )
   }
   return { params, inputs: merged, refs: refList, notices, details, blocked }

@@ -198,6 +198,7 @@ export function SchemaForm({
           control = (
             <VoicePicker
               id={id}
+              model={typeof value.model === 'string' ? value.model : undefined}
               value={voiceOf(value)}
               onChange={(v) => set(key, v)}
               inputClassName={field}

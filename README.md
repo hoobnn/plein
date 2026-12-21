@@ -118,12 +118,14 @@ Plein 是一款开源（AGPL-3.0）的 AI 短剧创作工具：创意、剧本�
 
 ### 模型平台
 
-| 平台       | 对话               | 图片             | 视频               | 语音与音频                             |
-| ---------- | ------------------ | ---------------- | ------------------ | -------------------------------------- |
-| 火山方舟   | Doubao Seed        | Seedream 5.0     | Seedance 2.0 / 2.5 | —                                      |
-| 豆包语音   | —                  | —                | —                  | TTS 2.0、Seed Audio 音乐音效、极速识别 |
-| 阿里云百炼 | 千问（含工具调用） | Qwen Image、万相 | Wan 3.0            | Qwen TTS                               |
-| MiniMax    | M3 / M2.7          | image-01         | H3 / H3-Max        | speech-2.8、Music 3.0                  |
+| 平台       | 对话               | 图片             | 视频     | 语音与音频                              |
+| ---------- | ------------------ | ---------------- | -------- | --------------------------------------- |
+| 火山方舟   | Doubao Seed        | Seedream         | Seedance | —                                       |
+| 豆包语音   | —                  | —                | —        | 语音合成、Seed Audio 音乐音效、极速识别 |
+| 阿里云百炼 | 千问（含工具调用） | Qwen Image、万相 | 万相     | Qwen Audio、CosyVoice、语音识别         |
+| MiniMax    | M 系列             | MiniMax 图片     | H3 系列  | speech 系列配音                         |
+| OpenAI     | GPT 系列           | GPT Image        | —        | —                                       |
+| DeepSeek   | DeepSeek           | —                | —        | —                                       |
 
 各平台的参数映射与能力边界见 [模型平台接入](docs/guide/providers.md)。新平台、节点和模板可以通过插件接入，见 [插件](docs/dev/plugins.md)。
 
@@ -156,7 +158,7 @@ pnpm install && pnpm build && pnpm start   # http://localhost:8787
 
 1. 打开设置 →「模型平台」，填写密钥，保存并启用。四家真实平台默认关闭；密钥在此处配置即可，无需写入环境变量。百炼、豆包语音的连接测试只检查是否填写（显示「已填写，未验证」），第一次生成时才真正验证密钥。
 2. 新建项目，在空画布上点「剧本」或「让小满帮我搭」，也可以从空白画布自由搭建。第一次做短剧，按[做出第一条短剧](docs/guide/first-drama.md)走一遍。
-3. 「模型平台」顶部的「默认模型」里确认每种能力用哪个模型（启用平台后会先填上它的第一个模型）；新建的节点带上默认模型，也可以在节点的生成器里另选，然后运行。
+3. 「模型平台」顶部的「默认模型」里确认每种能力用哪个模型（启用平台后会先填上它声明的默认模型）；新建的节点带上默认模型，也可以在节点的生成器里另选，然后运行。
 
 <details>
 <summary><b>环境变量</b></summary>
@@ -194,7 +196,7 @@ pnpm install && pnpm build && pnpm start   # http://localhost:8787
 
 **Plein 收费吗？** 本身免费，以 AGPL-3.0 开源。生成图片、视频和配音用你自己的模型平台账号，由平台按用量计费。命中缓存时会沿用已有结果，选择重新生成会向平台发起新请求。
 
-**支持哪些 AI 模型？** 火山方舟（Doubao Seed、Seedream、Seedance）、豆包语音、阿里云百炼（千问、Qwen Image、万相、Qwen TTS）和 MiniMax（M 系列、image-01、H3 视频、语音与音乐），明细见[模型平台](#模型平台)。新平台可通过插件接入。
+**支持哪些 AI 模型？** 火山方舟（Doubao Seed、Seedream、Seedance）、豆包语音、阿里云百炼（千问、Qwen Image、万相、Qwen Audio）、MiniMax（M 系列、图片、H3 视频与配音）、OpenAI（GPT、GPT Image）和 DeepSeek，明细见[模型平台](#模型平台)。新平台可通过插件接入。
 
 **能在什么系统上用？** macOS 12 及以上的 Apple 芯片 Mac 直接装桌面版；其他系统用 Docker 自部署，浏览器访问 `localhost:8787`。Intel Mac 和 Windows 暂无预构建安装包。
 
