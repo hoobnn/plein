@@ -251,7 +251,9 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: IconSize }) {
       aria-hidden="true"
       className="flex-none"
     >
-      {ICONS[name].map(([tag, props], i) => createElement(tag, { key: i, ...props }))}
+      {ICONS[name].map(([tag, props]) =>
+        createElement(tag, { key: `${tag}-${JSON.stringify(props)}`, ...props }),
+      )}
     </svg>
   )
 }
