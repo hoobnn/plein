@@ -124,7 +124,10 @@ it('更换失败保留旧绑定，自动同步修改，退出时落盘，重启�
   expect(await readFile(join(invalid, 'Plein', 'manifest.json'), 'utf8')).toBe('私人文件')
   expect(server.directories?.status(a).path).toBe(path)
   updateProjectTitle(server.db, 'local', a, '自动同步')
-  await until(() => manifest().project.title === '自动同步', 8000)
+  await until(
+    () => manifest().project.title === '自动同步' && !server.directories?.status(a).syncing,
+    8000,
+  )
   const other = join(root, '新目录')
   await mkdir(other)
   expect((await set(a, other)).status).toBe(200)
