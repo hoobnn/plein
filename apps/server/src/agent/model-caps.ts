@@ -21,6 +21,7 @@ import { Capability, modelParamOf, modelRef, type ModelInfo } from '@plein/plugi
 import { z } from 'zod'
 import { NodeRunError } from '../plugins/provider-protocol'
 import { catalogOf } from '../plugins/routes'
+import { canvasRevision, referenceBindings, sameCanvasValue } from './canvas-snapshot'
 import type { ServerContext } from './tool-registry'
 
 const id = z.string().min(1).max(200)
@@ -163,6 +164,9 @@ export const listModels = serverCapability({
 /** 取值不同才算改了 */
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
+const modelChanged = () =>
+  new CapabilityError('canvas_changed: 节点参数或参考绑定已变化，请重新读取后重试')
+
 /** 模型不暴露、但节点上带着非默认值的参数：值保留，只是不会传给平台 */
 const HIDEABLE = new Set([
   'seed',
@@ -194,7 +198,13 @@ export const setNodeModel = serverCapability({
       if (!desc) throw new CapabilityError(`${a.id} 不是工作流节点`)
       const key = modelParamOf(desc)
       if (!key) throw new CapabilityError(`节点 ${desc.type} 不选择模型`)
-      return { desc, key, params: { ...desc.defaults, ...el.params } as Record<string, unknown> }
+      return {
+        desc,
+        key,
+        params: { ...desc.defaults, ...el.params } as Record<string, unknown>,
+        references: referenceBindings(doc, a.id),
+        revision: canvasRevision(doc),
+      }
     })
     const { desc, key } = target
     const catalog: ModelCatalogLike = catalogOf(ctx.env.host)
@@ -222,32 +232,50 @@ export const setNodeModel = serverCapability({
         references = ctx.withDoc((doc) => inputEdges(doc, a.id, 'references').length)
       }
     }
-    const { patch, notes } = adaptToModel(desc, next, picked.info, references)
-    const hidden = new Set(
-      fieldsOf(desc)
-        .map(([k]) => k)
-        .filter(
-          (k) =>
-            !constrainFields(
-              desc,
-              fieldsOf(desc),
-              picked.info.limits,
-              { ...next, ...patch },
-              references,
-              picked.info,
-            ).some(([kk]) => kk === k),
-        ),
-    )
+    // All writes below happen in the same synchronous document turn as this check.
+    // Do not merge a patch calculated from an older params/options/reference snapshot.
     return ctx.withDoc((doc) => {
       const el = need(doc, a.id)
-      const before = { ...desc.defaults, ...el.params } as Record<string, unknown>
+      const currentDesc =
+        el.kind === 'node' && el.nodeType ? ctx.nodes.latest(el.nodeType)?.descriptor : undefined
+      if (
+        !currentDesc ||
+        currentDesc.type !== desc.type ||
+        currentDesc.version !== desc.version ||
+        modelParamOf(currentDesc) !== key
+      )
+        throw modelChanged()
+      const before = { ...currentDesc.defaults, ...el.params } as Record<string, unknown>
+      if (
+        canvasRevision(doc) !== target.revision ||
+        !sameCanvasValue(before, target.params) ||
+        !sameCanvasValue(referenceBindings(doc, a.id), target.references)
+      )
+        throw modelChanged()
+      const currentNext = { ...before, [key]: a.model }
+      const { patch, notes } = adaptToModel(currentDesc, currentNext, picked.info, references)
+      const hidden = new Set(
+        fieldsOf(currentDesc)
+          .map(([k]) => k)
+          .filter(
+            (k) =>
+              !constrainFields(
+                currentDesc,
+                fieldsOf(currentDesc),
+                picked.info.limits,
+                { ...currentNext, ...patch },
+                references,
+                picked.info,
+              ).some(([kk]) => kk === k),
+          ),
+      )
       const changed: Record<string, { from: unknown; to: unknown }> = {}
       const writes: Record<string, unknown> = { [key]: a.model, ...patch }
       for (const [k, v] of Object.entries(writes))
         if (!same(before[k], v)) changed[k] = { from: before[k], to: v }
       setParams(doc, a.id, writes)
       // 画幅变了卡片跟着变形（保持长边与中心）；已有视频结果时卡片跟视频走
-      const ak = fieldsOf(desc).find(([k, f]) => /aspect/i.test(k) && f.enum)?.[0]
+      const ak = fieldsOf(currentDesc).find(([k, f]) => /aspect/i.test(k) && f.enum)?.[0]
       const ratio = ak && patch[ak] !== undefined ? parseAspect(patch[ak]) : null
       if (ratio && !videoAssetOf(el)) {
         const { w, h } = aspectSize(ratio, Math.max(el.w, el.h))
@@ -262,7 +290,7 @@ export const setNodeModel = serverCapability({
         (k) =>
           HIDEABLE.has(k) &&
           before[k] !== undefined &&
-          !same(before[k], (desc.defaults as Record<string, unknown>)[k]),
+          !same(before[k], (currentDesc.defaults as Record<string, unknown>)[k]),
       )
       return {
         id: a.id,

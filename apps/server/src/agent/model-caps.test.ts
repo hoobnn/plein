@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { addNode, bootServer, createCanvas } from '../testing'
+import { setParams } from '@plein/doc'
 import { serverCapabilities, serverContext, type ToolEnv } from './tools'
 
 const H3 = 'minimax/api:MiniMax-H3'
@@ -63,6 +64,47 @@ describe('list_models', () => {
 })
 
 describe('set_node_model', () => {
+  it('异步读取参考期间图片参数或绑定变化时整次中止，不覆盖最新字段', async () => {
+    const f = await fixture()
+    f.server.plugins.configs.update('minimax/api', { enabled: true })
+    const node = addNode(f.doc, 'plein/image', {
+      params: {
+        model: 'plein/mock:image',
+        aspectRatio: '16:9',
+        resolution: '2K',
+        options: { 'plein/mock:image': { watermark: true, quality: 'high', size: '1536x864' } },
+        referenceImagePicks: { role: ['asset-a'] },
+      },
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const preview = f.env.runs.preview
+    f.env.runs.preview = vi.fn(async () => {
+      await gate
+      return { inputs: { references: [] } } as never
+    })
+    const pending = f.invoke('set_node_model', { id: node, model: 'minimax/api:image-01' })
+    await Promise.resolve()
+    setParams(f.doc, node, {
+      aspectRatio: '1:1',
+      resolution: '1K',
+      options: { 'plein/mock:image': { watermark: false, quality: 'high', size: '1024x1024' } },
+      referenceImagePicks: { role: ['asset-b'] },
+    })
+    release()
+    await expect(pending).rejects.toThrow('已变化')
+    expect(f.doc.get(node)?.params).toMatchObject({
+      model: 'plein/mock:image',
+      aspectRatio: '1:1',
+      resolution: '1K',
+      options: { 'plein/mock:image': { watermark: false, quality: 'high', size: '1024x1024' } },
+      referenceImagePicks: { role: ['asset-b'] },
+    })
+    f.env.runs.preview = preview
+  })
+
   it('切到 H3 文生视频：auto 画幅被纠正，分辨率不在新模型内改回默认，时长夹进范围', async () => {
     const f = await fixture()
     f.server.plugins.configs.update('minimax/api', { enabled: true })

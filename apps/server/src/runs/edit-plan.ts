@@ -66,6 +66,7 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.
 
 /** 节点参数的哈希：方案绑定的文档版本 */
 const paramsHash = (el: CanvasElement) => sha256(JSON.stringify(el.params ?? {})).slice(0, 32)
+const canvasRevision = (doc: PleinDoc) => sha256(Y.encodeStateVector(doc.ydoc))
 
 const stageOf = (capability: string | undefined): EditStage =>
   capability?.startsWith('image.')
@@ -340,10 +341,10 @@ export class EditPlans {
     if (!picked.length) throw new NodeRunError('invalid_input', '方案里没有这些目标')
     const steps = stepsFor(plan, req.scope, req.only, req.skip)
 
-    const changed = await this.changed(plan.canvasId, ownerId, [...picked, ...steps])
+    const checked = await this.changed(plan.canvasId, ownerId, [...picked, ...steps])
     io.assertOpen?.()
-    if (changed.length) {
-      s.plan = { ...plan, status: 'stale', changed }
+    if (checked.ids.length) {
+      s.plan = { ...plan, status: 'stale', changed: checked.ids }
       return s.plan
     }
 
@@ -351,9 +352,18 @@ export class EditPlans {
       throw new NodeRunError('busy', '目标节点正在运行，请等待完成后重新检查候选方案')
 
     io.assertOpen?.()
-    io.write((doc) => {
+    const applied = io.write((doc) => {
+      // changed() performs asynchronous input inspection. Recheck the exact
+      // document version in the same synchronous callback as the write so an
+      // edit arriving after inspection cannot be overwritten by the plan.
+      if (canvasRevision(doc) !== checked.revision) return false
       for (const t of picked) setParams(doc, t.nodeId, s.edits.get(t.nodeId)!)
+      return true
     })
+    if (!applied) {
+      s.plan = { ...plan, status: 'stale', changed: ['canvas_changed'] }
+      return s.plan
+    }
     let groupId: string | undefined
     if (steps.length) {
       io.assertOpen?.()
@@ -384,12 +394,13 @@ export class EditPlans {
     canvasId: string,
     ownerId: string,
     bound: Array<EditBinding & { nodeId: string }>,
-  ): Promise<string[]> {
+  ): Promise<{ ids: string[]; revision: string }> {
     const lease = this.runs.rooms.acquire(canvasId)
     const doc = createDoc(lease.room.doc, { origin: SYSTEM_ORIGIN })
     try {
       const signal = new AbortController().signal
       const out: string[] = []
+      const initialRevision = canvasRevision(doc)
       for (const b of bound) {
         const el = doc.get(b.nodeId)
         if (!el || paramsHash(el) !== b.version) {
@@ -397,9 +408,13 @@ export class EditPlans {
           continue
         }
         const now = await this.runs.inspect(doc, el, ownerId, signal)
+        if (canvasRevision(doc) !== initialRevision) {
+          out.push('canvas_changed')
+          continue
+        }
         if ((now.input.inputHash ?? '') !== (b.inputHash ?? '')) out.push(b.nodeId)
       }
-      return [...new Set(out)]
+      return { ids: [...new Set(out)], revision: canvasRevision(doc) }
     } finally {
       doc.destroy()
       lease.release()

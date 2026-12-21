@@ -41,6 +41,7 @@ import { inputContextOf, PromptError, rewritePrompt, usesH3Structure } from '../
 import { CodedToolError } from './mcp'
 import { NodeRunError } from '../plugins/provider-protocol'
 import { ffmpegBin, hasFfmpeg } from '../assets/media'
+import { canvasRevision, referenceBindings, sameCanvasValue } from './canvas-snapshot'
 import type { ServerContext } from './tool-registry'
 
 const exec = promisify(execFile)
@@ -252,6 +253,9 @@ export const continueShot = serverCapability({
         nodeType: el.kind === 'node' ? el.nodeType : undefined,
         params: el.params,
         lastFrame: own?.value.type === 'image' ? own.value.assetId : undefined,
+        resultId: currentResult(el)?.id,
+        lastFrameResultId: own?.id,
+        revision: canvasRevision(doc),
       }
     })
     const same = src.nodeType ? ctx.nodes.latest(src.nodeType) : undefined
@@ -299,7 +303,21 @@ export const continueShot = serverCapability({
       prompt: a.prompt,
     })
     return ctx.withDoc((doc) => {
-      need(doc, a.element_id)
+      const parent = need(doc, a.element_id)
+      const media = elementMedia(parent)
+      const lastFrameResult =
+        parent.kind === 'node' ? currentResult(parent, 'lastFrame')?.id : undefined
+      if (
+        canvasRevision(doc) !== src.revision ||
+        media?.kind !== 'video' ||
+        media.assetId !== src.assetId ||
+        currentResult(parent)?.id !== src.resultId ||
+        lastFrameResult !== src.lastFrameResultId ||
+        !sameCanvasValue(parent.params, src.params)
+      )
+        throw new CapabilityError(
+          '父视频或节点参数已变化，续镜未写入；已取出的帧资产可在素材中查看',
+        )
       let fromId = a.element_id
       let fromPort = 'lastFrame'
       if (frame) {
@@ -381,11 +399,21 @@ export const makeCollage = serverCapability({
     const src = ctx.withDoc((doc) => {
       const frame = need(doc, a.frame_id)
       if (frame.kind !== 'frame') throw new CapabilityError(`${a.frame_id} 不是分组框`)
-      const assetIds = groupShots(doc, a.frame_id).flatMap((el) => {
-        const m = elementMedia(el)
-        return m?.kind === 'image' ? [m.assetId] : []
+      const members = groupShots(doc, a.frame_id).map((el) => {
+        const media = elementMedia(el)
+        return { id: el.id, media: media?.kind === 'image' ? media.assetId : undefined }
       })
-      return { assetIds, name: frame.name ?? '分镜组', cols: shotGroupOf(frame)?.cols }
+      const assetIds = members.flatMap(({ media }) => {
+        if (!media) return []
+        return [media]
+      })
+      return {
+        assetIds,
+        members,
+        name: frame.name ?? '分镜组',
+        cols: shotGroupOf(frame)?.cols,
+        revision: canvasRevision(doc),
+      }
     })
     if (src.assetIds.length < 2) throw new CapabilityError('组里至少要两张图才能拼')
     const cols = a.cols ?? src.cols ?? Math.ceil(Math.sqrt(src.assetIds.length))
@@ -402,8 +430,26 @@ export const makeCollage = serverCapability({
       throw err
     }
     return ctx.withDoc((doc) => {
+      const frame = need(doc, a.frame_id)
+      if (frame.kind !== 'frame' || frame.locked)
+        throw new CapabilityError(
+          '分镜组或其中的图片已变化，拼图未写入；已生成的拼图资产可在素材中查看',
+        )
+      const members = groupShots(doc, a.frame_id).map((el) => {
+        const media = elementMedia(el)
+        return { id: el.id, media: media?.kind === 'image' ? media.assetId : undefined }
+      })
+      const assetIds = members.flatMap(({ media }) => (media ? [media] : []))
+      if (
+        canvasRevision(doc) !== src.revision ||
+        !sameCanvasValue(members, src.members) ||
+        !sameCanvasValue(assetIds, src.assetIds)
+      )
+        throw new CapabilityError(
+          '分镜组或其中的图片已变化，拼图未写入；已生成的拼图资产可在素材中查看',
+        )
       // 画布上和分镜组一样宽
-      const fw = need(doc, a.frame_id).w
+      const fw = frame.w
       const size = { w: fw, h: Math.round((fw * made.height) / made.width) }
       const elId = placeNew(
         doc,
@@ -472,6 +518,9 @@ export const rewrite = serverCapability({
       mentions,
       generationModel,
       nodeType,
+      params,
+      refs,
+      revision,
     } = ctx.withDoc((doc) => {
       const el = need(doc, a.id)
       if (a.apply && (el.locked || doc.readOnly))
@@ -495,6 +544,9 @@ export const rewrite = serverCapability({
         mentions: [...mentionElements(doc).keys()],
         generationModel: usable ? picked : undefined,
         nodeType: el.kind === 'node' ? el.nodeType : undefined,
+        params: el.params,
+        refs: referenceBindings(doc, a.id),
+        revision: canvasRevision(doc),
       }
     })
     // 实际输入预览与界面同源；非运行节点或准备不过去时没有上下文，照常改写
@@ -542,6 +594,9 @@ export const rewrite = serverCapability({
             !current ||
             current.locked ||
             doc.elementMaps.get(a.id) !== element ||
+            canvasRevision(doc) !== revision ||
+            !sameCanvasValue(current.params, params) ||
+            !sameCanvasValue(referenceBindings(doc, a.id), refs) ||
             current.params?.[key] !== original ||
             current.params?.model !== originalModel
           )

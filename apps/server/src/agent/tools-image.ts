@@ -4,6 +4,7 @@ import { elementMedia, gridPlan, placeGrid, setParams } from '@plein/doc'
 import sharp, { type Sharp } from 'sharp'
 import { z } from 'zod'
 import { UploadTooLargeError } from '../assets/store'
+import { canvasRevision, sameCanvasValue } from './canvas-snapshot'
 import type { ServerContext } from './tool-registry'
 
 const id = z.string().min(1).max(200)
@@ -163,23 +164,41 @@ export const createMask = serverCapability({
         if (el.nodeType !== 'plein/image-edit')
           throw new CapabilityError('只有局部重绘节点（plein/image-edit）有蒙版')
         let source = a.source_asset_id
+        let sourceElementId: string | undefined
         if (!source) {
           for (const e of doc.edgesOf(el.id)) {
             if (e.to[0] !== el.id || e.to[1] !== 'image') continue
             const media = elementMedia(need(doc, e.from[0]))
-            if (media?.kind === 'image') source = media.assetId
+            if (media?.kind === 'image') {
+              source = media.assetId
+              sourceElementId = e.from[0]
+            }
           }
         }
         if (!source)
           throw new CapabilityError(
             '节点还没有连入原图：先把图片连到 image 端口，或传 source_asset_id',
           )
-        return { node: el.id, source, name: el.name ?? '局部重绘' }
+        return {
+          node: el.id,
+          source,
+          sourceElementId,
+          params: el.params,
+          revision: canvasRevision(doc),
+          name: el.name ?? '局部重绘',
+        }
       }
       const media = elementMedia(el)
       if (media?.kind !== 'image')
         throw new CapabilityError(`${a.element_id} 不是图片或局部重绘节点`)
-      return { node: null, source: a.source_asset_id ?? media.assetId, name: el.name ?? '图片' }
+      return {
+        node: null,
+        source: a.source_asset_id ?? media.assetId,
+        sourceElementId: a.source_asset_id ? undefined : el.id,
+        params: el.params,
+        revision: canvasRevision(doc),
+        name: el.name ?? '图片',
+      }
     })
     const src = ctx.env.assets.get(ctx.env.ownerId, target.source)
     if (!src || src.kind !== 'image')
@@ -242,6 +261,17 @@ export const createMask = serverCapability({
     ctx.withDoc((doc) => {
       const el = need(doc, target.node!)
       if (doc.readOnly || el.locked) throw new CapabilityError('节点已锁定，蒙版未写入')
+      const sourceChanged = target.sourceElementId
+        ? elementMedia(need(doc, target.sourceElementId))?.assetId !== target.source
+        : false
+      if (
+        canvasRevision(doc) !== target.revision ||
+        sourceChanged ||
+        !sameCanvasValue(el.params, target.params)
+      )
+        throw new CapabilityError(
+          '原图或节点参数已变化，蒙版未写入；已生成的蒙版资产可在素材中查看',
+        )
       const def = el.nodeType ? ctx.nodes.latest(el.nodeType)?.def : undefined
       if (def) {
         const check = def.params.safeParse({ ...el.params, mask })

@@ -11,6 +11,7 @@ import {
 } from '@plein/nodes'
 import { z } from 'zod'
 import type { ServerContext } from './tools'
+import { canvasRevision, sameCanvasValue } from './canvas-snapshot'
 
 /** 浏览器只渲染并上传文件，结果由服务端在当前执行身份下写入。 */
 export async function renderStage(ctx: ServerContext, scene: unknown): Promise<string> {
@@ -92,13 +93,20 @@ export const captureStage = cap({
         adopted: el.adopted,
         result: currentResult(el, 'image')?.id,
         revision: el.adoptionRevision,
+        canvasRevision: canvasRevision(doc),
       }
     })
     const time = captured.scene.motion ? (a.time ?? 0) : undefined
     const assetId = await renderStage(ctx, sampleStageScene(captured.scene, time ?? 0))
     return ctx.withDoc((doc) => {
       const el = need(doc, a.id)
-      if (el.nodeType !== STAGE_TYPE || el.locked || doc.elementMaps.get(a.id) !== captured.element)
+      if (
+        el.nodeType !== STAGE_TYPE ||
+        el.locked ||
+        doc.elementMaps.get(a.id) !== captured.element ||
+        canvasRevision(doc) !== captured.canvasRevision ||
+        !sameCanvasValue(stageSceneOf(el.params), captured.scene)
+      )
         throw new CapabilityError('构图节点已变化或锁定，截图资产已保存，未写入画布')
       const at = Date.now(),
         resultId = `res_${randomUUID()}`

@@ -42,7 +42,7 @@ const results = cap({
   title: '回填外部生成结果',
   effect: 'edit',
   description:
-    '按创作目录 key 将 OpenAI MCP 生成图或即梦成片的本机文件追加到对应节点。按内容去重，已有选片不变。revision 可传 get_generation_inputs 返回的版本。',
+    '按创作目录 key 将 OpenAI MCP 生成图或即梦成片的本机文件追加到对应节点。按内容去重，已有选片不变。revision 可传 get_generation_inputs 返回的版本；导入期间输入变化会自动中止。',
   input: z.object({
     items: z
       .array(z.object({ key, path, revision: z.string().optional() }))
@@ -51,6 +51,17 @@ const results = cap({
   }),
   run: async (ctx, a) => {
     const f = local(ctx)
+    const baseline = ctx.withDoc((doc) =>
+      a.items.map((item) => ({
+        key: item.key,
+        revision: inputs(doc, item.key).revision,
+      })),
+    )
+    for (const item of a.items) {
+      const expected = baseline.find((b) => b.key === item.key)?.revision
+      if (item.revision && item.revision !== expected)
+        throw new CapabilityError('生成输入已变化 ' + item.key)
+    }
     const staged: Array<(typeof a.items)[number] & { asset: Asset }> = []
     for (const item of a.items)
       staged.push({
@@ -63,7 +74,8 @@ const results = cap({
         const el = lookup(doc, item.key)
         if (el.locked || el.ports?.outputs[0]?.type !== item.asset.kind)
           throw new CapabilityError('节点锁定或素材类型不符 ' + item.key)
-        if (item.revision && item.revision !== inputs(doc, item.key).revision)
+        const expected = baseline.find((b) => b.key === item.key)?.revision
+        if (inputs(doc, item.key).revision !== expected)
           throw new CapabilityError('生成输入已变化 ' + item.key)
       }
       return doc.ydoc.transact(

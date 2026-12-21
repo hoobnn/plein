@@ -386,6 +386,33 @@ describe('智能体修改方案', () => {
     expect(jobCount(server, canvas)).toBe(jobs)
   })
 
+  it('异步复核完成后到写入前发生编辑：整份方案中止且保留最新参数', async () => {
+    const { server } = await bootServer()
+    mockSettings(server, {})
+    const { id: canvas, doc } = await createCanvas(server)
+    const node = addNode(doc, 'plein/image', { params: { prompt: '原提示词' } })
+    const plan = await server.plans.propose(canvas, 'local', {
+      summary: '改提示词',
+      edits: [{ id: node, params: { prompt: '方案提示词' } }],
+    })
+    let checks = 0
+    const applied = await server.plans.apply(
+      plan.id,
+      'local',
+      { scope: 'text' },
+      {
+        assertOpen: () => {
+          checks++
+          if (checks === 2) setParams(doc, node, { prompt: '用户最新提示词' })
+        },
+        write: (fn) => server.rooms.withDoc(canvas, fn),
+      },
+    )
+    expect(applied.status).toBe('stale')
+    expect(applied.changed).toEqual(['canvas_changed'])
+    expect(doc.get(node)!.params!.prompt).toBe('用户最新提示词')
+  })
+
   it('逐项编辑：改字段的新值、去掉一个目标后重新检查；批准时跳过视频只出图', async () => {
     const { server, canvas, doc, byShot, mcp } = await sixShots()
     const img3 = byShot(3, 'image')
