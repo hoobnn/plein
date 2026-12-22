@@ -194,11 +194,12 @@ export function ModalHeader({
 }) {
   return (
     <header
-      className={`ui-dialog-head relative flex min-h-14 flex-none flex-wrap items-center gap-x-3 gap-y-2 ${
+      className={`ui-dialog-head relative flex min-h-14 flex-none flex-wrap items-center gap-x-3 gap-y-2 max-sm:py-3 ${
         divider ? 'border-b border-line' : ''
       }`}
     >
-      <h2 className="min-w-0 flex-1 basis-full text-base leading-none font-medium break-words sm:basis-auto">
+      {/* 窄屏操作会换到下一行：标题行与关闭按钮同高 32，两者始终对齐 */}
+      <h2 className="min-w-0 flex-1 basis-full content-center text-base leading-none font-medium break-words max-sm:min-h-8 sm:basis-auto">
         {title}
       </h2>
       {meta}
@@ -213,9 +214,8 @@ export function ModalHeader({
         disabled={closeDisabled}
         onClick={onClose}
         variant="quiet"
-        size="sm"
         iconOnly
-        className="absolute top-2 right-2"
+        className="absolute top-3 right-3"
       >
         <Icon name="x" />
       </Button>

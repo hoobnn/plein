@@ -84,7 +84,7 @@ export function FrameIndex({ engine, onNavigate }: { engine: Engine; onNavigate(
           <div className="font-medium">分组导航</div>
           <div className="text-xs text-ink-subtle">按场景快速回到画布中的一组内容</div>
         </div>
-        <span className="ui-badge">{entries.length}</span>
+        <span className="ui-tag">{entries.length}</span>
       </div>
       <Button variant="menu" className="justify-start gap-2" onClick={all}>
         <Icon name="map" size={14} />
@@ -100,9 +100,9 @@ export function FrameIndex({ engine, onNavigate }: { engine: Engine; onNavigate(
                 <button
                   type="button"
                   aria-current={selected ? 'location' : undefined}
-                  className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-ink transition-colors hover:bg-hover focus-visible:bg-hover"
+                  className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-ink transition-colors hover:bg-hover focus-visible:bg-hover"
                   style={{
-                    paddingLeft: `calc(${entry.depth} * var(--spacing-group) + var(--spacing-related))`,
+                    paddingLeft: `calc(${entry.depth} * var(--spacing-block) + var(--spacing-related))`,
                   }}
                   onClick={() => go(entry.id)}
                 >

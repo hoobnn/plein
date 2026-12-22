@@ -83,7 +83,7 @@ test('只靠 @ 送入的参考图在顶部可见，编号与最终提示词一�
   // 这个节点没有连线，素材完全来自 @。
   expect(await edgesInto(page, target.id)).toHaveLength(0)
 
-  // 编号在缩略图左上角（长编号会伸出缩略图），管理按钮在左下角：两者不互相遮盖，也不压住拖动区域。
+  // 编号在缩略图顶边，管理按钮在左下角：两者不互相遮盖，也不压住拖动区域。
   const tokenBox = await tile.locator('[data-token]').first().boundingBox()
   const manageBox = await tile.getByRole('button', { name: '管理参考 1' }).boundingBox()
   expect(manageBox!.y).toBeGreaterThanOrEqual(tokenBox!.y + tokenBox!.height)

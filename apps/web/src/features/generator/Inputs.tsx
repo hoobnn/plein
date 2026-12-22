@@ -741,7 +741,7 @@ export function Inputs({
             <div
               role="status"
               data-testid="mode-mismatch"
-              className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-tight text-xs text-warning"
+              className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-warning"
             >
               <Icon name="warning" size={14} />
               <span className="min-w-0">
@@ -767,7 +767,7 @@ export function Inputs({
           className="plein-generator-references flex min-w-0 flex-col gap-1"
           aria-label="参考素材"
         >
-          <div className="flex items-baseline gap-2 px-tight text-2xs text-ink-subtle">
+          <div className="flex items-baseline gap-2 text-2xs text-ink-subtle">
             <span className="font-medium text-ink-muted">参考素材</span>
             <span>
               送入 {sentItems.length} 项{countsText ? `（${countsText}）` : ''}

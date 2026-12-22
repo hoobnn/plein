@@ -41,7 +41,7 @@ export function Slider({
   return (
     <Base.Root
       className={cn(
-        'data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full',
+        'w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-auto',
         className,
       )}
       data-slot="slider"

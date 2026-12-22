@@ -1196,7 +1196,7 @@ function Editor({
         </p>
       )}
       {animatic && (
-        <p className="px-4 text-xs text-ink-muted">
+        <p className="px-4 pt-3 text-xs text-ink-muted">
           仅使用创建或更新时已有的分镜图、配音。调整时长与对白节奏只改变样片；原生成结果保留。
           更新素材保留已有镜头顺序与节奏，新增镜头追加到末尾，已删除镜头移除。
           {pending > 0 && ` ${pending} 镜缺图，将显示占位。`}

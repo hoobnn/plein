@@ -241,7 +241,7 @@ export function ShotFlow({
                             </span>
                           )}
                           {item.images.length > 0 && (
-                            <span className="absolute right-2 bottom-2 rounded bg-black/60 px-2 py-1 text-white">
+                            <span className="ui-badge absolute right-2 bottom-2">
                               {item.images.length} 张参考图
                             </span>
                           )}

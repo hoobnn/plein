@@ -725,11 +725,11 @@ export function GeneratorPanel({
             />
           )}
           {notes.length > 0 && !problem && (
-            <p className="px-1 text-xs text-ink-subtle">{notes.join('；')}</p>
+            <p className="text-xs text-ink-subtle">{notes.join('；')}</p>
           )}
           {((problem && !onlyPromptMissing) || (!running && el.run?.status === 'failed')) && (
             <p
-              className={`px-1 text-xs ${problem ? 'text-ink-subtle' : 'text-danger'}`}
+              className={`text-xs ${problem ? 'text-ink-subtle' : 'text-danger'}`}
               title={problem ?? el.run?.error ?? undefined}
             >
               {problem ??

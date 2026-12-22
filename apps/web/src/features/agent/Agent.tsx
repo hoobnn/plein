@@ -652,7 +652,8 @@ function SessionMenu() {
                     variant="quiet"
                     size="sm"
                     iconOnly
-                    className="mr-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    // 平时不占标题宽度，悬停或聚焦时才让出位置
+                    className="mr-1 -ml-8 opacity-0 group-focus-within:ml-0 group-hover:ml-0 group-hover:opacity-100 focus-visible:opacity-100"
                     onClick={() => void remove(s.id)}
                   >
                     <Icon name="trash" size={14} />

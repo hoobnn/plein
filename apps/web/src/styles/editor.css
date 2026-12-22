@@ -208,8 +208,8 @@
 }
 .board-text-icon {
   display: flex;
-  width: 28px;
-  height: 28px;
+  width: var(--h-2xs);
+  height: var(--h-2xs);
   flex: none;
   align-items: center;
   justify-content: center;
@@ -350,7 +350,7 @@
   user-select: none;
 }
 .plein-sidebar-tab {
-  height: var(--h-md);
+  height: var(--h-sm);
   padding: 0 var(--spacing-block);
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
@@ -371,10 +371,10 @@
 /* 图层行：缩略图 + 名称，悬停出定位按钮 */
 .plein-layer {
   display: flex;
-  height: 44px;
+  height: var(--h-md);
   /* 上千行的图层列表：滚出视野的行跳过布局和绘制 */
   content-visibility: auto;
-  contain-intrinsic-size: auto 44px;
+  contain-intrinsic-size: auto var(--h-md);
   align-items: center;
   gap: var(--spacing-related);
   padding: 0 var(--spacing-tight);
@@ -397,6 +397,8 @@
 }
 .plein-layer-caret {
   display: flex;
+  /* 箭头自带留白，和图标之间只留 tight */
+  margin-right: calc(-1 * var(--spacing-tight));
   width: var(--h-2xs);
   height: var(--h-2xs);
   flex: none;
@@ -415,13 +417,13 @@
 .plein-layer-thumb {
   position: relative;
   display: flex;
-  width: 32px;
-  height: 32px;
+  width: var(--h-xs);
+  height: var(--h-xs);
   flex: none;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   background: var(--surface-2);
   color: var(--ink-muted);
 }
@@ -460,6 +462,12 @@
 .plein-layer:focus-visible .plein-layer-action,
 .plein-layer:focus-within .plein-layer-action {
   opacity: 1;
+}
+/* 能悬停的设备上，按钮平时不占名称的宽度，悬停或聚焦时才让出位置 */
+@media (hover: hover) {
+  .plein-layer:not(:hover, :focus-visible, :focus-within) .plein-layer-action {
+    margin-left: calc(-1 * (var(--h-xs) + var(--spacing-related)));
+  }
 }
 .plein-layer-action:hover {
   background: var(--active);
@@ -754,6 +762,7 @@
 /* 镜头流程表格：表头固定，正文按行对齐，长提示词在独立窗口编辑。
    表头与单元格同列横向内边距一致（12），文字左右对齐 */
 .shot-flow-table th {
+  white-space: nowrap;
   padding: var(--spacing-block);
   text-align: left;
   font-weight: 500;

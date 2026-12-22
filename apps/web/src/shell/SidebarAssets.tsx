@@ -73,8 +73,8 @@ export function Assets({ engine }: { engine: Engine | null }) {
           </p>
         )}
         {groups.map((g) => (
-          <section key={g.kind.id} className="pb-3">
-            <h3 className="flex h-8 items-center gap-2 px-2 text-xs font-medium text-ink-subtle">
+          <section key={g.kind.id} className="pb-2">
+            <h3 className="flex h-7 items-center gap-2 px-tight text-xs font-medium text-ink-subtle">
               <Icon name={KIND_ICONS[g.kind.id]} size={14} />
               <span className="flex-1">{g.kind.title}</span>
               <span className="tabular-nums">{g.items.length}</span>
@@ -103,7 +103,7 @@ export function Assets({ engine }: { engine: Engine | null }) {
                         className="size-full object-cover"
                       />
                     ) : (
-                      <Icon name={KIND_ICONS[g.kind.id]} size={16} />
+                      <Icon name={KIND_ICONS[g.kind.id]} size={14} />
                     )}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm">{item.name}</span>
@@ -132,7 +132,7 @@ export function Assets({ engine }: { engine: Engine | null }) {
           />
         )}
       </div>
-      <div className="flex-none px-(--panel-pad-sm) pb-3">
+      <div className="flex-none px-(--panel-pad-sm) pb-2">
         <Button onClick={() => show('character')} size="sm" className="w-full gap-tight">
           <Icon name="library" size={14} />
           打开资产库

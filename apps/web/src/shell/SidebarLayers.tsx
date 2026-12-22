@@ -430,9 +430,9 @@ export function Layers({ engine }: { engine: Engine }) {
 
   return (
     <>
-      <div className="flex flex-none items-center gap-1 px-(--panel-pad-sm) py-2">
+      <div className="flex flex-none items-center gap-1 px-(--panel-pad-sm) py-1">
         {searching ? (
-          <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-surface-2 px-2 text-ink-subtle">
+          <div className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md bg-surface-2 px-2 text-ink-subtle">
             <Icon name="search" size={14} />
             <input
               ref={searchInput}
@@ -655,7 +655,7 @@ const LayerRow = memo(function LayerRow({
       aria-setsize={index === undefined ? undefined : total}
       aria-posinset={index === undefined ? undefined : index + 1}
       style={{
-        paddingLeft: `calc(var(--spacing-related) + ${depth} * var(--spacing-panel))`,
+        paddingLeft: `calc(var(--spacing-tight) + ${depth} * var(--spacing-block))`,
         ...(top === undefined ? {} : { position: 'absolute', top, left: 0, right: 0 }),
       }}
       className="plein-layer group"
@@ -676,7 +676,7 @@ const LayerRow = memo(function LayerRow({
           <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
         </button>
       ) : (
-        caret && <span className="w-5 flex-none" />
+        caret && <span className="-mr-tight w-5 flex-none" />
       )}
       <Thumb el={el} type={type} />
       {renaming ? (
@@ -685,7 +685,7 @@ const LayerRow = memo(function LayerRow({
           label="元素名称"
           onDone={onRenamed}
           // 内边距与展示态文字一致（0）：进入编辑时文字不跳动，输入框底色与行内容对齐
-          className="h-7 min-w-0 flex-1 rounded-md text-sm"
+          className="h-6 min-w-0 flex-1 rounded-sm text-sm"
         />
       ) : (
         <span className="min-w-0 flex-1 truncate text-sm">{title}</span>
@@ -744,7 +744,7 @@ function Thumb({ el, type }: { el: CanvasElement; type: OutlineType }) {
         />
       ) : (
         // 设定卡按输出归在「图片」里，图标用资产类别的，和画布上卡片标题一致
-        <Icon name={assetIcon(el) ?? elementIcon(el, type)} size={16} />
+        <Icon name={assetIcon(el) ?? elementIcon(el, type)} size={14} />
       )}
       {m?.kind === 'video' && (
         <span className="plein-layer-play">

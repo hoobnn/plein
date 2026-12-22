@@ -31,7 +31,7 @@ function preview(v: ResultValue | undefined) {
 }
 
 /**
- * 一张送入模型的参考素材：编号徽标与最终提示词一致，图下面写名称；
+ * 一张送入模型的参考素材：编号徽标与最终提示词一致，单张的名称写在图旁，同组多张的写在图下；
  * 来源（连线 / @ 引用 / 角色图 / 续镜）放在 title 与管理菜单里，不占瓦片位置。
  */
 export function ReferenceTile({
@@ -57,7 +57,7 @@ export function ReferenceTile({
   onPickRole,
 }: {
   item: InputSentReference
-  /** 图下面显示的名称：优先是正文里的引用原文 */
+  /** 图旁（同组多张时在图下）显示的名称：优先是正文里的引用原文 */
   caption: string
   /** 0 = 同组的后续成员（不写名称）；1 = 单张；n > 1 = 组长，名称横跨 n 张 */
   group: number
@@ -111,6 +111,8 @@ export function ReferenceTile({
     .map((o) => ORIGIN_LABEL[o])
     .filter(Boolean)
     .join('、')
+  // 单张的名称放在图旁，最多两行；同组多张时名称横跨在图下，保持单行
+  const captionClass = group === 1 ? 'line-clamp-2 min-w-0 break-words' : 'w-full truncate'
   const previewLabel = up
     ? v
       ? `预览「${name}」`
@@ -132,8 +134,8 @@ export function ReferenceTile({
         transition,
         zIndex: isDragging ? 1 : undefined,
       }}
-      className={`group/tile relative flex flex-none flex-col items-start gap-tight text-xs text-ink-subtle ${
-        group === 1 ? 'w-22' : 'w-12'
+      className={`group/tile relative flex flex-none text-xs text-ink-subtle ${
+        group === 1 ? 'max-w-40 items-center gap-related' : 'w-12 flex-col items-start gap-tight'
       }`}
     >
       <div className="relative size-12 shrink-0">
@@ -164,9 +166,11 @@ export function ReferenceTile({
         <span
           data-token={item.token}
           data-role={item.role}
-          className="pointer-events-none absolute top-0.5 left-0.5 z-10 rounded bg-black/65 px-1 py-0 text-xs font-medium whitespace-nowrap text-white tabular-nums"
+          className="pointer-events-none absolute inset-x-0 top-0 z-10 truncate rounded-t-md bg-black/65 text-center text-2xs font-medium text-white tabular-nums"
         >
-          {badge}
+          {/* 缩略图只有 48 宽：@ 只留给读屏，省下的宽度让编号完整显示 */}
+          {badge.startsWith('@') && <span className="sr-only">@</span>}
+          {badge.replace(/^@/, '')}
         </span>
         {(onRemove || onReplace || onLocate || onPickRole || (canRequire && onToggleRequired)) && (
           <button
@@ -190,7 +194,7 @@ export function ReferenceTile({
             style={
               group > 1 ? { width: `calc(${group} * 3rem + ${group - 1} * 0.5rem)` } : undefined
             }
-            className="w-full truncate text-left hover:text-accent"
+            className={`${captionClass} text-left hover:text-accent`}
           >
             {caption}
             {role.count && <span className="ml-1 tabular-nums">{role.count}</span>}
@@ -204,13 +208,13 @@ export function ReferenceTile({
             style={
               group > 1 ? { width: `calc(${group} * 3rem + ${group - 1} * 0.5rem)` } : undefined
             }
-            className="w-full truncate text-left hover:text-accent"
+            className={`${captionClass} text-left hover:text-accent`}
           >
             {caption}
           </button>
         ) : (
           <span
-            className="w-full truncate"
+            className={captionClass}
             title={caption}
             style={
               group > 1 ? { width: `calc(${group} * 3rem + ${group - 1} * 0.5rem)` } : undefined

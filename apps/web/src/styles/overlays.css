@@ -229,6 +229,7 @@
     line-height: var(--text-xs--line-height);
   }
   .ui-empty-hint {
+    text-wrap: balance;
     max-width: 28rem;
     font-size: var(--text-xs);
     line-height: var(--text-xs--line-height);

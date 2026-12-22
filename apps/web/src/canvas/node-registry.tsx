@@ -111,7 +111,7 @@ const REGISTRY = new Map<string, NodeRegistration>([
       open: (id) => useCanvas.getState().openStoryboard(id),
       editor: {
         panel: ({ el }) => (
-          <div className="px-4 pt-4">
+          <div className="px-4 pt-3 pb-2">
             <Button
               onClick={() => useCanvas.getState().openStoryboard(el.id)}
               variant="secondary"
@@ -130,7 +130,7 @@ const REGISTRY = new Map<string, NodeRegistration>([
       open: (id) => useCanvas.getState().openSequence(id),
       editor: {
         panel: ({ el, ups }) => (
-          <div className="px-4 pt-4">
+          <div className="px-4 pt-3 pb-2">
             <Button
               onClick={() => useCanvas.getState().openSequence(el.id)}
               variant="secondary"
@@ -149,7 +149,7 @@ const REGISTRY = new Map<string, NodeRegistration>([
       open: (id) => useCanvas.getState().openSequence(id),
       editor: {
         panel: ({ el }) => (
-          <div className="px-4 pt-4">
+          <div className="px-4 pt-3 pb-2">
             <Button
               onClick={() => useCanvas.getState().openSequence(el.id)}
               variant="secondary"
@@ -195,7 +195,7 @@ const REGISTRY = new Map<string, NodeRegistration>([
     {
       editor: {
         panel: ({ el }) => (
-          <div className="px-4 pt-4">
+          <div className="px-4 pt-3 pb-2">
             <Button
               variant="secondary"
               className="w-full"

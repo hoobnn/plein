@@ -333,6 +333,12 @@
   .ui-seg-item:hover:not(:disabled) {
     background: var(--hover);
   }
+  /* 窄屏放不下图标加文字时去掉图标，保证文字完整 */
+  @media (max-width: 639px) {
+    .ui-seg:not(.ui-seg-block) > .ui-seg-item:not(.ui-icon-btn):has(> span) > svg {
+      display: none;
+    }
+  }
   .ui-seg-block {
     display: flex;
     width: 100%;

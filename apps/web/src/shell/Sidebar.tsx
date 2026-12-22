@@ -58,8 +58,8 @@ export function Sidebar({ open }: { open: boolean }) {
           data-open={open || undefined}
           className="plein-sidebar"
         >
-          {/* 紧凑侧栏：外层内边距统一 12（--panel-pad-sm），与搜索、列表、页脚对齐 */}
-          <div className="px-(--panel-pad-sm) pt-3 pb-1">
+          {/* 紧凑侧栏：左右内边距统一 --panel-pad-sm，与搜索、列表、页脚对齐 */}
+          <div className="px-(--panel-pad-sm) pt-2">
             <div role="tablist" aria-label="侧栏内容" className="ui-slide flex gap-1">
               <SlidePill variant="tab" />
               {TABS.filter((t) => canvasId || t.id === 'layers').map((t) => (
@@ -91,7 +91,7 @@ export function Sidebar({ open }: { open: boolean }) {
             )}
           </SlideSwap>
           {engine && (
-            <footer className="flex h-10 flex-none items-center border-t border-line px-(--panel-pad-sm)">
+            <footer className="flex h-8 flex-none items-center border-t border-line px-(--panel-pad-sm)">
               {current === 'assets' ? <AssetCount /> : <ElementCount engine={engine} />}
             </footer>
           )}

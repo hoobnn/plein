@@ -397,7 +397,11 @@ export function AddMenu({
                 <span className="plein-add-icon">
                   <Icon name={item.icon} />
                 </span>
-                <span className="truncate">{item.title}</span>
+                <span
+                  className={`truncate ${item.remove ? 'group-focus-within:mr-6 group-hover:mr-6' : ''}`}
+                >
+                  {item.title}
+                </span>
               </button>
               {item.remove && (
                 <Button
@@ -408,9 +412,9 @@ export function AddMenu({
                     item.remove!()
                   }}
                   variant="quiet"
-                  size="sm"
+                  size="xs"
                   iconOnly
-                  className="absolute right-2 bottom-1 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                  className="absolute right-1 bottom-1 opacity-0 group-hover:opacity-100 focus:opacity-100"
                 >
                   <Icon name="trash" size={14} />
                 </Button>

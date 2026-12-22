@@ -152,8 +152,8 @@ export function RoleReferencePopover({
                       />
                       <span className="text-xs">第 {i + 1} 张</span>
                       {on && (
-                        <span className="absolute top-2 right-2 text-accent">
-                          <Icon name="check" size={14} />
+                        <span className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-full bg-accent text-on-accent">
+                          <Icon name="check" size={12} />
                         </span>
                       )}
                     </button>
