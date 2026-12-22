@@ -130,7 +130,8 @@ export class Engine {
   readonly selection = new Selection()
   readonly scene: Scene
   private app = new Application()
-  private world = new Container({ sortableChildren: true })
+  /** 独立渲染组：平移缩放只改这一组的变换矩阵，不逐个更新子元素 */
+  private world = new Container({ sortableChildren: true, isRenderGroup: true })
   private grid = new DotGrid()
   private views: ElementViews
   private textureOwner = previewTextures.createOwner()
@@ -156,6 +157,7 @@ export class Engine {
   private stopEditing = () => {}
   private pan: PanState = { space: false, hand: false }
   private toolValue: Tool = 'select'
+  /** 元素或几何变了，必须重新裁剪；只动相机时先看上次的裁剪范围够不够 */
   private viewDirty = true
   /** 画面变化或低频维护时提交一帧，其余时间跳过绘制 */
   private renderDirty = true
@@ -214,6 +216,9 @@ export class Engine {
       autoDensity: true,
       resolution: window.devicePixelRatio,
       preference: this.opts.renderer ?? 'webgl',
+      // 指针交互全部由宿主元素处理，关掉 Pixi 每次移动时对整棵显示树的命中测试
+      eventMode: 'none',
+      eventFeatures: { move: false, globalMove: false, click: false, wheel: false },
     })
     if (this.app.renderer.type === RendererType.WEBGL) {
       this.previewShader = createPreviewShader()
@@ -228,6 +233,7 @@ export class Engine {
     // 连线在元素下，端口、选择叠加层在元素上，靠 zIndex 排序
     this.world.addChild(
       this.edges.edges,
+      this.edges.moving,
       this.edges.flow,
       this.views.layer,
       this.edges.ports,
@@ -279,7 +285,7 @@ export class Engine {
         const update = this.scene.apply(change)
         this.views.sync(update)
         this.selection.prune((id) => this.scene.has(id))
-        this.edges.markDirty()
+        this.edges.docChanged(change, update)
         this.overlay.markDirty()
         this.viewDirty = true
         this.contentDirty = true
@@ -776,17 +782,20 @@ export class Engine {
     // 缩放停下来的那一帧：按最终缩放把线宽画准
     if (!this.cameraDirty && this.strokeZoom !== this.camera.zoom) this.redrawStrokes()
     const moved = this.cameraDirty || this.contentDirty || this.geometryDirty
-    // 宿主可能因页面布局变化移动而尺寸不变：每个有变化的帧重新量一次
-    if (moved) this.hostRect = null
+    // 宿主可能因页面布局变化移动而尺寸不变：每个有变化的帧重新量一次。
+    // 赶在本帧改 DOM 之前量，后面的定位读缓存，不会强制重排
+    if (moved) this.hostRect = this.opts.host.getBoundingClientRect()
     if (moved || this.viewDirty) this.renderDirty = true
-    if (this.cameraDirty) this.syncCamera()
+    const cameraMoved = this.cameraDirty
+    if (cameraMoved) this.syncCamera()
     const content = this.contentDirty
     let notify = content || this.geometryDirty
     this.contentDirty = false
     this.geometryDirty = false
-    if (this.viewDirty) {
+    const { viewRect, zoom } = this.camera
+    if (this.viewDirty || (cameraMoved && !this.views.covers(viewRect, zoom))) {
       this.viewDirty = false
-      if (this.views.cull(this.camera.viewRect, this.camera.zoom)) notify = true
+      if (this.views.cull(viewRect, zoom)) notify = true
     }
     if (notify) for (const fn of this.viewListeners) fn({ content })
     if (moved) for (const fn of this.moveListeners) fn()
@@ -814,8 +823,10 @@ export class Engine {
 
   private afterTransient(touched: Set<string>) {
     this.views.refresh(touched)
-    if (touched.size > 0) this.geometryDirty = true
-    this.edges.markDirty()
+    if (touched.size > 0) {
+      this.geometryDirty = true
+      this.edges.transientChanged()
+    }
     this.overlay.markDirty()
     this.viewDirty = true
   }
@@ -836,7 +847,6 @@ export class Engine {
     if (Math.abs(zoom / this.strokeZoom - 1) > STROKE_ZOOM_SLACK || Number.isNaN(this.strokeZoom))
       this.redrawStrokes()
     this.edges.cameraMoved()
-    this.viewDirty = true
   }
 
   private attachActivate() {

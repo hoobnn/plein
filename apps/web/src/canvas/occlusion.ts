@@ -63,7 +63,11 @@ export function visibleRects(bounds: Rect, covers: Rect[]): Rect[] {
   return pieces
 }
 
-/** DOM 正文和 GPU 底板共享绘制顺序，避免低层文字穿过高层图片、视频或节点。 */
+/**
+ * DOM 正文和 GPU 底板共享绘制顺序，避免低层文字穿过高层图片、视频或节点。
+ * settled 为 false 时只更新层级和裁剪，不更新哪些控件可聚焦：后者要读布局，
+ * 平移、拖动时逐帧做会反复强制重排，由调用方在停下来之后补一次（见 SettleTimer）。
+ */
 export function clipOverlay(
   node: HTMLElement,
   scene: Scene,
@@ -71,6 +75,7 @@ export function clipOverlay(
   rect: Rect,
   title = 0,
   viewport?: Rect,
+  settled = true,
 ) {
   const order = scene.drawOrder(id)
   node.style.zIndex = String(order)
@@ -99,6 +104,7 @@ export function clipOverlay(
     })
     .join(' ')
   node.style.clipPath = covers.length ? `path("${path || 'M0,0Z'}")` : ''
+  if (!settled) return
   const interactive = viewport
     ? visible
         .map((r) => {
@@ -114,4 +120,38 @@ export function clipOverlay(
         .filter((r) => r.w > 0 && r.h > 0)
     : visible
   clipControls(node, rect, interactive)
+}
+
+/** 视图连续变化停下多久后补一次完整同步 */
+export const SETTLE_MS = 100
+
+/**
+ * 连续触发时只在停下来之后执行一次。等待期间用户按键或按下指针会立即执行：
+ * Tab 的落点和点击命中都取决于控件是否可聚焦，不能用到过时的状态。
+ */
+export class SettleTimer {
+  private timer: ReturnType<typeof setTimeout> | undefined
+
+  constructor(private run: () => void) {}
+
+  schedule() {
+    if (this.timer === undefined) {
+      window.addEventListener('keydown', this.flush, true)
+      window.addEventListener('pointerdown', this.flush, true)
+    } else clearTimeout(this.timer)
+    this.timer = setTimeout(this.flush, SETTLE_MS)
+  }
+
+  cancel() {
+    if (this.timer === undefined) return
+    clearTimeout(this.timer)
+    this.timer = undefined
+    window.removeEventListener('keydown', this.flush, true)
+    window.removeEventListener('pointerdown', this.flush, true)
+  }
+
+  private flush = () => {
+    this.cancel()
+    this.run()
+  }
 }

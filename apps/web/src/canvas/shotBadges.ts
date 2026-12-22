@@ -10,7 +10,7 @@ const INSET = 8
  * 只给视口里的图片建 DOM，低细节时全部隐藏。
  */
 export class ShotBadges {
-  private badges = new Map<string, HTMLSpanElement>()
+  private badges = new Map<string, { node: HTMLSpanElement; w: number; h: number }>()
   /** 视口和几何预览不改变编号；文档内容刷新后再按需推导。 */
   private orders = new Map<string, Map<string, number>>()
   private off: Array<() => void> = []
@@ -46,7 +46,7 @@ export class ShotBadges {
         if (n) want.set(id, n)
       }
     }
-    for (const [id, node] of this.badges) {
+    for (const [id, { node }] of this.badges) {
       if (want.has(id)) continue
       node.remove()
       this.badges.delete(id)
@@ -54,29 +54,39 @@ export class ShotBadges {
     for (const [id, n] of want) {
       const rect = engine.scene.rect(id)
       if (!rect) continue
-      let node = this.badges.get(id)
-      if (!node) {
-        node = document.createElement('span')
+      let badge = this.badges.get(id)
+      if (!badge) {
+        const node = document.createElement('span')
         node.className = 'plein-shot-badge'
         node.dataset.shotBadge = id
         this.root.appendChild(node)
-        this.badges.set(id, node)
+        badge = { node, w: 0, h: 0 }
+        this.badges.set(id, badge)
       }
+      const { node } = badge
       const text = String(n)
-      if (node.textContent !== text) node.textContent = text
+      if (node.textContent !== text) {
+        node.textContent = text
+        badge.w = 0
+      }
+      // 角标尺寸只随编号变，量一次就够，平移时不再读布局
+      if (!badge.w) {
+        badge.w = node.offsetWidth
+        badge.h = node.offsetHeight
+      }
       node.style.transform = `translate(${rect.x + INSET}px, ${rect.y + INSET}px)`
       clipOverlay(node, engine.scene, id, {
         x: rect.x + INSET,
         y: rect.y + INSET,
-        w: node.offsetWidth,
-        h: node.offsetHeight,
+        w: badge.w,
+        h: badge.h,
       })
     }
   }
 
   destroy() {
     for (const off of this.off) off()
-    for (const node of this.badges.values()) node.remove()
+    for (const { node } of this.badges.values()) node.remove()
     this.badges.clear()
     this.orders.clear()
   }

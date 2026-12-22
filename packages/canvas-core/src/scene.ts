@@ -18,6 +18,8 @@ export interface SceneUpdate {
   /** 内容或几何变化、需要重画的元素 */
   changed: Set<string>
   removed: Set<string>
+  /** 自身位置或尺寸变化的元素（后代随之移动，不逐个列出） */
+  geometry: Set<string>
   /** 父子关系或 z 序变化，需要重新挂载与排序 */
   structure: boolean
 }
@@ -63,13 +65,19 @@ export class Scene {
     this.tree.clear()
     this.tree.load([...this.items.values()])
     this.orderDirty = true
-    return { changed: new Set(els.map((e) => e.id)), removed, structure: true }
+    const changed = new Set(els.map((e) => e.id))
+    return { changed, removed, geometry: new Set(changed), structure: true }
   }
 
   /** 应用一批文档变更：几何变化级联到后代 */
   apply(change: DocChange): SceneUpdate {
-    const update: SceneUpdate = { changed: new Set(), removed: new Set(), structure: false }
     const geometry = new Set<string>()
+    const update: SceneUpdate = {
+      changed: new Set(),
+      removed: new Set(),
+      geometry,
+      structure: false,
+    }
     const visited = new Set<string>()
     const queue = [...change.elements]
     for (let i = 0; i < queue.length; i++) {
@@ -217,6 +225,19 @@ export class Scene {
 
   clearTransient(): Set<string> {
     return this.setTransient(new Map())
+  }
+
+  /** 正在预览的元素及其全部后代：它们的世界位置会逐帧变化 */
+  transientSubtree(): Set<string> {
+    const out = new Set<string>()
+    const stack = [...this.transient.keys()]
+    while (stack.length > 0) {
+      const id = stack.pop()!
+      if (out.has(id)) continue
+      out.add(id)
+      for (const child of this.childIds.get(id) ?? []) stack.push(child)
+    }
+    return out
   }
 
   hasTransient() {

@@ -1,12 +1,21 @@
-import { type CanvasElement, elementPorts } from '@plein/doc'
+import { type CanvasElement, type DocChange, type Edge, elementPorts, type Rect } from '@plein/doc'
 import { Graphics } from 'pixi.js'
 import type { Camera } from './camera'
 import { eachHandle, findPort, PORT_RADIUS, type PortRef, portColor, portUncovered } from './ports'
-import type { Scene } from './scene'
+import type { Scene, SceneUpdate } from './scene'
 import type { Selection } from './selection'
 import { theme } from './theme'
 
 const MIN_PORT_ZOOM = 0.25
+/** 静态层向视口四周各多画这么多倍视口，平移一段距离内不用重画 */
+const OVERSCAN = 1
+
+interface FlowLine {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
 
 /** 拖拽中的连线预览：从一个端口拉到光标 */
 export interface EdgePreview {
@@ -21,20 +30,33 @@ export interface EdgePreview {
 
 /**
  * 连线与端口图层。
- * - edges：画在节点下方
+ * - edges：画在节点下方，只含视口附近的连线，平移出这一范围才重画
+ * - moving：拖动预览中位置逐帧变化的连线，单独一层，其余连线不用跟着重画
  * - ports：画在节点上方，含拖拽预览；只画视口内元素的端口
  * 位置取自场景（含拖拽预览），变化只标脏，统一在 ticker 里重画。
  */
 export class EdgeLayer {
   readonly edges = new Graphics()
+  readonly moving = new Graphics()
   /** 下游正在生成的连线上流动的虚线：单独一层，每帧只重画这几条 */
   readonly flow = new Graphics()
   readonly ports = new Graphics()
   private dirty = true
   /** 只有端口层要重画（悬停变化）：连线不动 */
   private portsDirty = true
-  /** 正在流动的连线（世界坐标端点），静态层重画时收集 */
-  private running: Array<{ x1: number; y1: number; x2: number; y2: number }> = []
+  /** 只有拖动中的连线要重画 */
+  private movingDirty = false
+  /** 拖动预览牵动的元素（含后代）；没有拖动时为空 */
+  private movingIds: ReadonlySet<string> = new Set()
+  /** 连着 movingIds 的连线，静态层重画时收集 */
+  private movingEdges: Edge[] = []
+  /** 正在流动的连线（世界坐标端点），对应的图层重画时收集 */
+  private running: FlowLine[] = []
+  private movingRunning: FlowLine[] = []
+  /** 静态层画到的世界范围；没有略过任何连线时为 null，怎么平移都不用重画 */
+  private drawnRect: Rect | null = null
+  /** 有连线的元素上次影响画法的内容，用来判断文档变化是否牵涉连线 */
+  private endpoints = new Map<string, ReturnType<typeof endpointState>>()
   private preview: EdgePreview | null = null
   private hover: PortRef | null = null
   /** 光标所在（或贴近）的元素：它的端口显示出来 */
@@ -50,6 +72,7 @@ export class EdgeLayer {
     private selection: Selection,
   ) {
     this.edges.zIndex = -1
+    this.moving.zIndex = -1
     this.flow.zIndex = -1
     this.ports.zIndex = 1
     this.motionPreference?.addEventListener('change', this.motionChanged)
@@ -59,9 +82,43 @@ export class EdgeLayer {
     this.dirty = true
   }
 
-  /** 只平移：连线在世界坐标里不变；正在拉线时端口要按新视口重画 */
+  /** 文档变化：改参数、写进度这类不影响连线的修改不重画连线 */
+  docChanged(change: DocChange, update: SceneUpdate) {
+    // 端口层只画选中和悬停的几个元素，遮挡关系也可能变化，直接重画
+    this.portsDirty = true
+    if (this.dirty) return
+    if (update.structure || change.edges.size > 0) return this.markDirty()
+    for (const id of update.geometry) {
+      if (this.endpoints.has(id) || this.scene.children(id).length > 0) return this.markDirty()
+    }
+    for (const id of update.changed) {
+      const before = this.endpoints.get(id)
+      if (!before) continue
+      const now = endpointState(this.scene.get(id))
+      if (
+        now.running !== before.running ||
+        now.ports !== before.ports ||
+        now.asset !== before.asset
+      )
+        return this.markDirty()
+    }
+  }
+
+  /** 拖动预览的几何变了：同一批元素继续移动时只重画连着它们的线 */
+  transientChanged() {
+    const ids = this.scene.transientSubtree()
+    const same = ids.size === this.movingIds.size && [...ids].every((id) => this.movingIds.has(id))
+    this.movingIds = ids
+    this.portsDirty = true
+    if (same) this.movingDirty = true
+    else this.markDirty()
+  }
+
+  /** 连线在世界坐标里不变，视口移出已画范围才重画；正在拉线时端口要按新视口重画 */
   cameraMoved() {
     if (this.preview) this.portsDirty = true
+    const d = this.drawnRect
+    if (d && !contains(d, this.camera.viewRect)) this.markDirty()
   }
 
   setPreview(p: EdgePreview | null) {
@@ -108,11 +165,17 @@ export class EdgeLayer {
     let changed = false
     if (this.dirty) {
       this.dirty = false
-      this.portsDirty = false
+      this.movingDirty = true
+      this.portsDirty = true
       this.drawEdges()
-      this.drawPorts()
       changed = true
-    } else if (this.portsDirty) {
+    }
+    if (this.movingDirty) {
+      this.movingDirty = false
+      this.drawMoving()
+      changed = true
+    }
+    if (this.portsDirty) {
       this.portsDirty = false
       this.drawPorts()
       changed = true
@@ -121,59 +184,94 @@ export class EdgeLayer {
   }
 
   private drawEdges() {
-    // 线宽按缩放反算，屏幕上保持恒定粗细
-    const px = 1 / this.camera.zoom
     const g = this.edges.clear()
     this.running = []
+    this.movingEdges = []
     this.connected.clear()
+    this.endpoints.clear()
+    const v = this.camera.viewRect
+    const area = {
+      x: v.x - v.w * OVERSCAN,
+      y: v.y - v.h * OVERSCAN,
+      w: v.w * (1 + OVERSCAN * 2),
+      h: v.h * (1 + OVERSCAN * 2),
+    }
+    let skipped = false
     for (const e of this.scene.doc.edges()) {
+      for (const id of [e.from[0], e.to[0]])
+        if (!this.endpoints.has(id)) this.endpoints.set(id, endpointState(this.scene.get(id)))
       if (e.id === this.preview?.picked) continue
       const from = this.port(e.from[0], e.from[1], 'out')
       const to = this.port(e.to[0], e.to[1], 'in')
       if (!from || !to) continue
       this.connected.add(`${e.from[0]}:out`)
       this.connected.add(`${e.to[0]}:in`)
-      // 按数据类型着色；连着选中元素的线加重
-      const on =
-        this.selection.has(e.from[0]) ||
-        this.selection.has(e.to[0]) ||
-        this.hoverEl === e.from[0] ||
-        this.hoverEl === e.to[0]
-      const status = this.scene.get(e.to[0])?.run?.status
-      const running = status === 'running' || status === 'queued'
-      if (this.hidden && !on && !running && this.hoverEl !== e.from[0] && this.hoverEl !== e.to[0])
-        continue
-      const color = portColor(from.port.type)
-      const reference = to.port.id === 'references'
-      if (reference) dashedBezier(g, from.x, from.y, to.x, to.y, 5 * px, 5 * px, 0)
-      else bezier(g, from.x, from.y, to.x, to.y)
-      if (running) {
-        // 下游正在生成：淡底线 + 流动的虚线（虚线在 flow 层逐帧画）
-        g.stroke({ color, alpha: 0.18, width: 2 * px })
-        if (this.motionPreference?.matches) {
-          dashedBezier(g, from.x, from.y, to.x, to.y, 8 * px, 6 * px, 0)
-          g.stroke({ color: theme.accent, alpha: 0.95, width: 2 * px })
-        } else {
-          this.running.push({ x1: from.x, y1: from.y, x2: to.x, y2: to.y })
-        }
+      if (this.movingIds.has(e.from[0]) || this.movingIds.has(e.to[0])) {
+        this.movingEdges.push(e)
         continue
       }
-      g.stroke({
-        color,
-        alpha: on ? 0.95 : this.selection.size ? 0.16 : 0.4,
-        width: (on ? 2 : reference ? 1.25 : 1.5) * px,
-      })
-      // 方向沿曲线切线，回接或交叉时仍能看出从素材流向下游。
-      if (on) {
-        const a = bezierPoint(from.x, from.y, to.x, to.y, 0.55)
-        const b = bezierPoint(from.x, from.y, to.x, to.y, 0.56)
-        const angle = Math.atan2(b.y - a.y, b.x - a.x)
-        const size = 6 * px
-        g.moveTo(b.x - Math.cos(angle - 0.5) * size, b.y - Math.sin(angle - 0.5) * size)
-          .lineTo(b.x, b.y)
-          .lineTo(b.x - Math.cos(angle + 0.5) * size, b.y - Math.sin(angle + 0.5) * size)
-          .stroke({ color, alpha: 0.95, width: 2 * px })
+      if (!near(from.x, from.y, to.x, to.y, area)) {
+        skipped = true
+        continue
       }
+      this.drawEdge(g, e, from, to, this.running)
+    }
+    this.drawnRect = skipped ? area : null
+  }
+
+  private drawMoving() {
+    if (this.movingEdges.length === 0 && !this.moving.visible) return
+    const g = this.moving.clear()
+    g.visible = this.movingEdges.length > 0
+    this.movingRunning = []
+    for (const e of this.movingEdges) {
+      const from = this.port(e.from[0], e.from[1], 'out')
+      const to = this.port(e.to[0], e.to[1], 'in')
+      if (from && to) this.drawEdge(g, e, from, to, this.movingRunning)
+    }
+  }
+
+  private drawEdge(g: Graphics, e: Edge, from: PortRef, to: PortRef, flowing: FlowLine[]) {
+    // 线宽按缩放反算，屏幕上保持恒定粗细
+    const px = 1 / this.camera.zoom
+    // 按数据类型着色；连着选中元素的线加重
+    const on =
+      this.selection.has(e.from[0]) ||
+      this.selection.has(e.to[0]) ||
+      this.hoverEl === e.from[0] ||
+      this.hoverEl === e.to[0]
+    const running = isRunning(this.scene.get(e.to[0]))
+    if (this.hidden && !on && !running) return
+    const color = portColor(from.port.type)
+    const reference = to.port.id === 'references'
+    if (reference) dashedBezier(g, from.x, from.y, to.x, to.y, 5 * px, 5 * px, 0)
+    else bezier(g, from.x, from.y, to.x, to.y)
+    if (running) {
+      // 下游正在生成：淡底线 + 流动的虚线（虚线在 flow 层逐帧画）
+      g.stroke({ color, alpha: 0.18, width: 2 * px })
+      if (this.motionPreference?.matches) {
+        dashedBezier(g, from.x, from.y, to.x, to.y, 8 * px, 6 * px, 0)
+        g.stroke({ color: theme.accent, alpha: 0.95, width: 2 * px })
+      } else {
+        flowing.push({ x1: from.x, y1: from.y, x2: to.x, y2: to.y })
+      }
+      return
+    }
+    g.stroke({
+      color,
+      alpha: on ? 0.95 : this.selection.size ? 0.16 : 0.4,
+      width: (on ? 2 : reference ? 1.25 : 1.5) * px,
+    })
+    // 方向沿曲线切线，回接或交叉时仍能看出从素材流向下游。
+    if (on) {
+      const a = bezierPoint(from.x, from.y, to.x, to.y, 0.55)
+      const b = bezierPoint(from.x, from.y, to.x, to.y, 0.56)
+      const angle = Math.atan2(b.y - a.y, b.x - a.x)
+      const size = 6 * px
+      g.moveTo(b.x - Math.cos(angle - 0.5) * size, b.y - Math.sin(angle - 0.5) * size)
+        .lineTo(b.x, b.y)
+        .lineTo(b.x - Math.cos(angle + 0.5) * size, b.y - Math.sin(angle + 0.5) * size)
+        .stroke({ color, alpha: 0.95, width: 2 * px })
     }
   }
 
@@ -234,18 +332,13 @@ export class EdgeLayer {
     const offset = (performance.now() / 40) * px
     const v = this.camera.viewRect
     let drawn = 0
-    if (this.running.length > 0) f.clear()
-    for (const { x1, y1, x2, y2 } of this.running) {
-      const c = Math.max(40, Math.abs(x2 - x1) * 0.5)
-      if (
-        Math.max(x1, x2) + c < v.x ||
-        Math.min(x1, x2) - c > v.x + v.w ||
-        Math.max(y1, y2) < v.y ||
-        Math.min(y1, y2) > v.y + v.h
-      )
-        continue
-      dashedBezier(f, x1, y1, x2, y2, 8 * px, 6 * px, offset)
-      drawn++
+    if (this.running.length > 0 || this.movingRunning.length > 0) f.clear()
+    for (const lines of [this.running, this.movingRunning]) {
+      for (const { x1, y1, x2, y2 } of lines) {
+        if (!near(x1, y1, x2, y2, v)) continue
+        dashedBezier(f, x1, y1, x2, y2, 8 * px, 6 * px, offset)
+        drawn++
+      }
     }
     // 没有可见的流动线：清掉一次后不再触发渲染
     if (drawn === 0) {
@@ -261,9 +354,37 @@ export class EdgeLayer {
   destroy() {
     this.motionPreference?.removeEventListener('change', this.motionChanged)
     this.edges.destroy()
+    this.moving.destroy()
     this.flow.destroy()
     this.ports.destroy()
   }
+}
+
+const isRunning = (el: CanvasElement | undefined) =>
+  el?.run?.status === 'running' || el?.run?.status === 'queued'
+
+/** 决定端口和线型的内容；素材元素的隐含端口取决于有没有 assetId */
+const endpointState = (el: CanvasElement | undefined) => ({
+  running: isRunning(el),
+  ports: el?.ports,
+  asset: Boolean(el?.assetId),
+})
+
+const contains = (outer: Rect, r: Rect) =>
+  r.x >= outer.x &&
+  r.y >= outer.y &&
+  r.x + r.w <= outer.x + outer.w &&
+  r.y + r.h <= outer.y + outer.h
+
+/** 连线（含贝塞尔控制点伸出的部分）是否可能落在 r 里 */
+function near(x1: number, y1: number, x2: number, y2: number, r: Rect) {
+  const c = Math.max(40, Math.abs(x2 - x1) * 0.5)
+  return (
+    Math.max(x1, x2) + c >= r.x &&
+    Math.min(x1, x2) - c <= r.x + r.w &&
+    Math.max(y1, y2) >= r.y &&
+    Math.min(y1, y2) <= r.y + r.h
+  )
 }
 
 /** 水平出入的三次贝塞尔：输出向右伸出，输入从左进入 */

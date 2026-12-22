@@ -5,7 +5,7 @@ import { useCanvas } from '../stores/canvas'
 import { renderMarkdown } from './markdown'
 import { createPlayer } from './player'
 import { assetUrls } from '../api/client'
-import { clipOverlay } from './occlusion'
+import { clipOverlay, SettleTimer } from './occlusion'
 import { editorViewport } from './editorViewport'
 import {
   attachEditorEscape,
@@ -70,9 +70,10 @@ export class CanvasOverlays {
   private active: Active | null = null
   /** 隐藏的量高节点：按元素宽度排版正文，量出自适应高度 */
   private measurer: HTMLDivElement
-  /** 已量过的宽度 + 正文，没变就不再量 */
+  /** 平移、拖动停下后补一次控件可聚焦状态 */
+  private settle = new SettleTimer(() => this.sync(false))
   /**
-   * 只保存正文的现有引用。把宽度和正文拼接成一个 key 会再复制整份正文，
+   * 已量过的宽度和正文，没变就不再量。只保存正文的现有引用。把宽度和正文拼接成一个 key 会再复制整份正文，
    * 大量便签反复进出视口时会放大 GC 压力和保留堆。
    */
   private fitted = new Map<string, FittedMarkdown>()
@@ -106,7 +107,7 @@ export class CanvasOverlays {
           if (this.active === active && !active.valid?.()) this.deactivate()
         })
       }),
-      engine.onViewChange(({ content }) => this.sync(content)),
+      engine.onViewChange(({ content }) => this.sync(content, content)),
       engine.camera.onInsetsChange(() => this.sync(false)),
       engine.onMove(() => {
         const next = engine.camera.viewRect
@@ -118,7 +119,7 @@ export class CanvasOverlays {
           next.w !== prev.w ||
           next.h !== prev.h
         )
-          this.sync(false)
+          this.cameraMoved(next)
       }),
       engine.onActivate((id) => {
         const el = engine.scene.get(id)
@@ -160,8 +161,22 @@ export class CanvasOverlays {
     }
   }
 
-  /** content 为 false：更新几何和交互范围，已有正文与量高结果可复用 */
-  sync(content = true) {
+  /** 只动了相机：正文随容器变换，只有编辑器、播放器要按新视口重新摆放 */
+  private cameraMoved(viewport: Rect) {
+    this.viewport = viewport
+    const active = this.active
+    const rect = active && this.engine.scene.rect(active.id)
+    if (active && rect) active.layout?.(rect, viewport)
+    this.settle.schedule()
+  }
+
+  /**
+   * content 为 false：更新几何和交互范围，已有正文与量高结果可复用。
+   * settled 为 false：视图还在连续变化，读布局的部分推迟到停下来之后。
+   */
+  sync(content = true, settled = true) {
+    if (settled) this.settle.cancel()
+    else this.settle.schedule()
     if (this.active?.valid && !this.active.valid()) {
       this.deactivate()
       return
@@ -196,7 +211,7 @@ export class CanvasOverlays {
         const resized = p.width !== rect.w
         place(p.node, rect)
         p.width = rect.w
-        clipOverlay(p.node, engine.scene, id, rect, 0, viewport)
+        clipOverlay(p.node, engine.scene, id, rect, 0, viewport, settled)
         if (resized) this.fit(id)
         continue
       }
@@ -224,7 +239,7 @@ export class CanvasOverlays {
         if (script && !text.trim()) p.content.textContent = '双击开始写剧本'
         else p.content.innerHTML = renderMarkdown(script ? text.slice(0, 720) : text)
       }
-      clipOverlay(p.node, engine.scene, id, rect, 0, viewport)
+      clipOverlay(p.node, engine.scene, id, rect, 0, viewport, settled)
       this.fit(id)
     }
     if (this.active) {
@@ -235,7 +250,7 @@ export class CanvasOverlays {
       if (rect) {
         place(this.active.node, rect)
         this.active.layout?.(rect, viewport)
-        clipOverlay(this.active.node, engine.scene, this.active.id, rect, 0, viewport)
+        clipOverlay(this.active.node, engine.scene, this.active.id, rect, 0, viewport, settled)
       } else this.deactivate()
     }
   }
@@ -311,6 +326,7 @@ export class CanvasOverlays {
 
   destroy() {
     this.deactivate()
+    this.settle.cancel()
     this.previewSizer.disconnect()
     for (const d of this.disposers) d()
     for (const p of this.previews.values()) p.node.remove()

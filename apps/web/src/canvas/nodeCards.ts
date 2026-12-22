@@ -1,5 +1,5 @@
 import { type Engine, NODE_LAYOUT } from '@plein/canvas-core'
-import { type CanvasElement, currentResult, type Rect, type RunStatus } from '@plein/doc'
+import { type CanvasElement, currentResult, type Edge, type Rect, type RunStatus } from '@plein/doc'
 import { useCanvas } from '../stores/canvas'
 import {
   ANIMATIC_TYPE,
@@ -28,7 +28,7 @@ import {
   RUN_STEPS,
 } from './runStatus'
 import { shotsOf } from '../features/storyboard/model'
-import { clipOverlay } from './occlusion'
+import { clipOverlay, SettleTimer } from './occlusion'
 import { cancelRequestKey, useCancelRequests } from '../features/runs/cancelRequests'
 import { runRequestKey, useRunRequests } from '../features/runs/runRequests'
 import { requestElementRename } from './rename'
@@ -51,6 +51,7 @@ interface Card {
   root: HTMLDivElement
   w: number
   h: number
+  selected: boolean
   glyph: HTMLSpanElement
   title: HTMLButtonElement
   status: HTMLSpanElement
@@ -131,6 +132,12 @@ function glyphOf(el: CanvasElement, kind: string): IconName {
 export class NodeCards {
   private mentions: MentionTarget[] = []
   private mentionKey = ''
+  /** 可引用元素变了就递增：卡片签名里放它，不必每张卡片都带上整份清单 */
+  private mentionVersion = 0
+  /** 连进各资产卡参考图端口的边，本次内容同步里按需建一次 */
+  private references: Map<string, Edge[]> | null = null
+  /** 平移、拖动停下后补一次控件可聚焦状态 */
+  private settle = new SettleTimer(() => this.sync(false))
   private cards = new Map<string, Card>()
   private viewport: Rect | undefined
   private disposers: Array<() => void> = []
@@ -144,7 +151,7 @@ export class NodeCards {
   ) {
     this.disposers.push(
       // 预览几何和视口变化复用正文，文档变化才重新推导引用与参考图。
-      engine.onViewChange(({ content }) => this.sync(content)),
+      engine.onViewChange(({ content }) => this.sync(content, content)),
       engine.onMove(() => {
         const next = engine.camera.viewRect
         const prev = this.viewport
@@ -154,10 +161,14 @@ export class NodeCards {
           next.y !== prev.y ||
           next.w !== prev.w ||
           next.h !== prev.h
-        )
-          this.sync(false)
+        ) {
+          // 卡片随容器变换；进出视口的由 onViewChange 处理
+          this.viewport = next
+          this.settle.schedule()
+        }
       }),
-      engine.selection.onChange(() => this.sync()),
+      // 只有选中状态变了的卡片需要重画
+      engine.selection.onChange(() => this.sync(false, false)),
       useCatalog.subscribe(() => {
         for (const c of this.cards.values()) c.sig = ''
         this.sync()
@@ -169,13 +180,24 @@ export class NodeCards {
     this.sync()
   }
 
-  sync(content = true) {
+  /**
+   * content 为 false 时复用正文，只更新位置、裁剪和选中状态；
+   * settled 为 false 表示视图还在连续变化，读布局的部分推迟到停下来之后。
+   */
+  sync(content = true, settled = true) {
+    if (settled) this.settle.cancel()
+    else this.settle.schedule()
     const { engine } = this
     const viewport = engine.camera.viewRect
     this.viewport = viewport
     if (content) {
       this.mentions = mentionTargets(engine)
-      this.mentionKey = JSON.stringify(this.mentions)
+      const key = JSON.stringify(this.mentions)
+      if (key !== this.mentionKey) {
+        this.mentionKey = key
+        this.mentionVersion++
+      }
+      this.references = null
     }
     const want = new Set<string>()
     if (engine.highDetail) {
@@ -196,7 +218,8 @@ export class NodeCards {
       if (!rect) continue
       let card = this.cards.get(id)
       const resized = card && (card.w !== rect.w || card.h !== rect.h)
-      const render = content || !card || resized
+      const selected = engine.selection.has(id)
+      const render = content || !card || resized || card.selected !== selected
       if (!card) {
         card = this.create(id)
         this.cards.set(id, card)
@@ -211,8 +234,9 @@ export class NodeCards {
         card.h = rect.h
       }
       // 缩放卡片跨过预设展示阈值时仍要更新正文，纯位移只改位置和裁剪。
-      if (render) this.render(card, { ...el, ...rect }, engine.selection.has(id))
-      clipOverlay(card.root, engine.scene, id, rect, NODE_LAYOUT.title, viewport)
+      if (render) this.render(card, { ...el, ...rect }, selected)
+      card.selected = selected
+      clipOverlay(card.root, engine.scene, id, rect, NODE_LAYOUT.title, viewport, settled)
     }
     const ticking = [...this.cards.values()].some((c) => c.live)
     if (ticking && !this.ticker) this.ticker = setInterval(() => this.tick(), 1000)
@@ -232,6 +256,7 @@ export class NodeCards {
   }
 
   destroy() {
+    this.settle.cancel()
     clearInterval(this.ticker)
     for (const d of this.disposers) d()
     for (const c of this.cards.values()) c.root.remove()
@@ -303,6 +328,7 @@ export class NodeCards {
       root,
       w: Number.NaN,
       h: Number.NaN,
+      selected: false,
       glyph,
       title,
       status,
@@ -313,6 +339,19 @@ export class NodeCards {
       progress,
       sig: '',
     }
+  }
+
+  private referenceEdges(id: string): Edge[] {
+    if (!this.references) {
+      this.references = new Map()
+      for (const e of this.engine.doc.edges()) {
+        if (e.to[1] !== 'references') continue
+        const list = this.references.get(e.to[0])
+        if (list) list.push(e)
+        else this.references.set(e.to[0], [e])
+      }
+    }
+    return this.references.get(id) ?? []
   }
 
   private render(card: Card, el: CanvasElement, selected: boolean) {
@@ -336,7 +375,9 @@ export class NodeCards {
     const pk = info ? promptKey(info) : undefined
     const key = pure ? pk : undefined
     const thumbs =
-      el.nodeType && ASSET_NODE_TYPES.has(el.nodeType) ? targetImages(this.engine, el) : []
+      el.nodeType && ASSET_NODE_TYPES.has(el.nodeType)
+        ? targetImages(this.engine, el, this.referenceEdges(el.id))
+        : []
     const board = el.nodeType === STORYBOARD_TYPE
     const sig = JSON.stringify([
       thumbs,
@@ -356,7 +397,7 @@ export class NodeCards {
       board ? el.params?.shots : undefined,
       el.params?.profile,
       key || info?.outputs[0]?.type === 'text' || ASSET_NODE_TYPES.has(el.nodeType ?? '')
-        ? this.mentionKey
+        ? this.mentionVersion
         : undefined,
     ])
     if (sig === card.sig) return

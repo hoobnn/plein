@@ -86,6 +86,20 @@ describe('ElementViews residency', () => {
     doc.destroy()
   })
 
+  it('小幅平移和缩放沿用上次裁剪，移出余量、放大过多或跨过细节层级才重算', () => {
+    const { doc, views } = setup()
+    const at = (x: number, scale = 1) => ({ x, y: 0, w: 200 * scale, h: 200 * scale })
+    expect(views.covers(at(0), 1)).toBe(false)
+    views.cull(at(0), 1)
+    expect(views.covers(at(100), 1)).toBe(true)
+    expect(views.covers(at(130), 1)).toBe(false)
+    expect(views.covers(at(0, 1 / 1.2), 1.2)).toBe(true)
+    expect(views.covers(at(0, 1 / 1.5), 1.5)).toBe(false)
+    expect(views.covers(at(0), 0.2)).toBe(false)
+    views.destroy()
+    doc.destroy()
+  })
+
   it('bounds offscreen bodies immediately and tears down the remaining timer', async () => {
     const { doc, views, created } = setup(OFFSCREEN_BODY_LIMIT + 40)
     views.cull({ x: 0, y: 0, w: 1e6, h: 200 }, 1)

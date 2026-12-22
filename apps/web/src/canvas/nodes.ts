@@ -14,6 +14,7 @@ import {
   inputEdges,
   createElement,
   currentResult,
+  type Edge,
   elementPorts,
   type NewElement,
   type Rect,
@@ -368,9 +369,14 @@ export const nodeFactory =
   }
 
 /** 资产卡或图片的缩略图：资产卡取它连入的第一张参考图 */
-export function targetImages(engine: Engine, el: CanvasElement): string[] {
+export function targetImages(
+  engine: Engine,
+  el: CanvasElement,
+  /** 批量取图时由调用方传入，免得每张卡都遍历全部连线 */
+  edges: Iterable<Edge> = engine.doc.edges(),
+): string[] {
   if (el.kind === 'image' && el.assetId) return [el.assetId]
-  return [...engine.doc.edges()]
+  return [...edges]
     .filter((e) => e.to[0] === el.id && e.to[1] === 'references')
     .flatMap((e) => {
       const src = engine.doc.get(e.from[0])

@@ -21,6 +21,10 @@ function contentKey({ x: _x, y: _y, z: _z, parentId: _p, ...rest }: CanvasElemen
 
 /** 视口外多渲染一圈（世界坐标会按缩放换算），平移时不闪 */
 const CULL_MARGIN_PX = 200
+/** 平移时余量还剩这么多就先不重新裁剪，免得每帧都有元素进出 */
+const CULL_RESERVE_PX = 80
+/** 停在同一批元素上允许的放大倍数，再大就要把视口外的元素收掉 */
+const CULL_ZOOM_SLACK = 1.25
 /** 低于这个缩放只画色块，不画文字等细节 */
 const DETAIL_ZOOM = 0.3
 export const OFFSCREEN_BODY_MS = 2000
@@ -37,6 +41,8 @@ export class ElementViews {
   private highDetail = true
   private offscreen = new Map<string, number>()
   private resident = 0
+  /** 上次裁剪用的范围与缩放 */
+  private culled: { rect: Rect; zoom: number } | null = null
   private cleanupTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
@@ -88,8 +94,24 @@ export class ElementViews {
     this.refresh([...this.nodes.keys()], true)
   }
 
-  /** 视口裁剪：只对进出视口的元素做增量切换 */
-  /** 返回可见集合或细节层级是否变化 */
+  /** 只有相机动过时，上次裁剪的结果还够不够用 */
+  covers(view: Rect, zoom: number): boolean {
+    const c = this.culled
+    if (!c || zoom >= DETAIL_ZOOM !== this.highDetail || zoom > c.zoom * CULL_ZOOM_SLACK)
+      return false
+    const m = CULL_RESERVE_PX / zoom
+    return (
+      view.x - m >= c.rect.x &&
+      view.y - m >= c.rect.y &&
+      view.x + view.w + m <= c.rect.x + c.rect.w &&
+      view.y + view.h + m <= c.rect.y + c.rect.h
+    )
+  }
+
+  /**
+   * 视口裁剪：只对进出视口的元素做增量切换。
+   * 返回可见集合或细节层级是否变化。
+   */
   cull(view: Rect, zoom: number): boolean {
     const high = zoom >= DETAIL_ZOOM
     let changed = high !== this.highDetail
@@ -97,9 +119,9 @@ export class ElementViews {
       this.highDetail = high
     }
     const m = CULL_MARGIN_PX / zoom
-    const next = new Set(
-      this.scene.query({ x: view.x - m, y: view.y - m, w: view.w + m * 2, h: view.h + m * 2 }),
-    )
+    const rect = { x: view.x - m, y: view.y - m, w: view.w + m * 2, h: view.h + m * 2 }
+    this.culled = { rect, zoom }
+    const next = new Set(this.scene.query(rect))
     for (const id of this.visible) {
       if (!next.has(id)) {
         this.setInView(id, false)
