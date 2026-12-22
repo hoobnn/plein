@@ -16,11 +16,19 @@ const INPUTS: { [C in Capability]?: CapabilityInput<C> } = {
   'audio.sfx': { prompt: '雨声' },
 }
 
+/** 必须由用户选择、没有默认值的模型选项。 */
+const REQUIRED_OPTIONS: Record<string, Record<string, unknown>> = {
+  'kling/kling-v4-long-image-generation': { skill: 'webpage' },
+}
+
 /** 没有默认音色的模型要指定音色：列了系统音色的取第一个，其余按复刻音色提交。 */
-const inputFor = (capability: Capability, model: ModelSpec) =>
-  capability === 'audio.speech' && !model.limits?.speech?.defaultVoice
-    ? { ...INPUTS[capability], voice: model.voices?.[0]?.id ?? 'S_test0001' }
-    : INPUTS[capability]
+const inputFor = (capability: Capability, model: ModelSpec) => ({
+  ...INPUTS[capability],
+  ...(capability === 'audio.speech' && !model.limits?.speech?.defaultVoice
+    ? { voice: model.voices?.[0]?.id ?? 'S_test0001' }
+    : {}),
+  ...(REQUIRED_OPTIONS[model.id] ? { extra: REQUIRED_OPTIONS[model.id] } : {}),
+})
 
 const submittable = (model: ModelSpec, capability: Capability) =>
   capability in INPUTS &&

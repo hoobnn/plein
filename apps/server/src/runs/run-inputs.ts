@@ -65,6 +65,7 @@ const PROMPT_PLATFORMS: Partial<
   'minimax-video': 'minimax',
   'bailian-video': 'bailian',
   'happyhorse-video': 'happyhorse',
+  'kling-video': 'kling',
 }
 /** 就地计算纯上游节点的最大递归深度（防环） */
 const MAX_DEPTH = 8

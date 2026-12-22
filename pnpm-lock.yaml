@@ -202,8 +202,8 @@ catalogs:
       specifier: ^0.8.4
       version: 0.8.4
     modelbay:
-      specifier: 0.9.1
-      version: 0.9.1
+      specifier: 0.10.0
+      version: 0.10.0
     sharp:
       specifier: ^0.35.6
       version: 0.35.6
@@ -744,7 +744,7 @@ importers:
     dependencies:
       modelbay:
         specifier: 'catalog:'
-        version: 0.9.1(@volcengine/tos-sdk@2.9.1(supports-color@7.2.0))(sharp@0.35.6(@types/node@26.6.12))(ws@8.23.3)(zod@4.6.7)
+        version: 0.10.0(@volcengine/tos-sdk@2.9.1(supports-color@7.2.0))(sharp@0.35.6(@types/node@26.6.12))(ws@8.23.3)(zod@4.6.7)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -776,7 +776,7 @@ importers:
         version: 2.9.1(supports-color@7.2.0)
       modelbay:
         specifier: 'catalog:'
-        version: 0.9.1(@volcengine/tos-sdk@2.9.1(supports-color@7.2.0))(sharp@0.35.6(@types/node@26.6.12))(ws@8.23.3)(zod@4.6.7)
+        version: 0.10.0(@volcengine/tos-sdk@2.9.1(supports-color@7.2.0))(sharp@0.35.6(@types/node@26.6.12))(ws@8.23.3)(zod@4.6.7)
       sharp:
         specifier: 'catalog:'
         version: 0.35.6(@types/node@26.6.12)
@@ -4195,8 +4195,8 @@ packages:
     resolution: {integrity: sha512-FP+p8RB8OWpF3YZBCrP5gtADmtXApB5AMLn+vdyA+PyxCjrCs00mjyUozssO33cwDeT3wNGdLxJ5M//YqtHAJw==}
     hasBin: true
 
-  modelbay@0.9.1:
-    resolution: {integrity: sha512-Vk6/G/V2PlU7uKoO7uL2V7GWfHq0xTyN8+QKDOLrOZo+lOClmVQra/alsrX77ufoMB4KiqgP8kAmQK0Np7a+lA==}
+  modelbay@0.10.0:
+    resolution: {integrity: sha512-IkOAuHE+ngyQf624446Zzi39nTinc35T7SaoWHSQ6YKdMXxyb7jl8P0ZUZcQD8DLvRK/uKIISB+IEyNgL9O7XA==}
     peerDependencies:
       '@volcengine/tos-sdk': ^2.9.1
       sharp: ^0.35.0
@@ -8269,7 +8269,7 @@ snapshots:
     dependencies:
       minimist: 1.2.8
 
-  modelbay@0.9.1(@volcengine/tos-sdk@2.9.1(supports-color@7.2.0))(sharp@0.35.6(@types/node@26.6.12))(ws@8.23.3)(zod@4.6.7):
+  modelbay@0.10.0(@volcengine/tos-sdk@2.9.1(supports-color@7.2.0))(sharp@0.35.6(@types/node@26.6.12))(ws@8.23.3)(zod@4.6.7):
     dependencies:
       '@ai-sdk/alibaba': 2.0.108(zod@4.6.7)
       '@ai-sdk/bytedance': 2.0.102(zod@4.6.7)
