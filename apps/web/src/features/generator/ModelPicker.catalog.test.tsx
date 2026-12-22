@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { Catalog } from '@plein/protocol'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { renderApp, screen } from '../../testing/render'
+import { renderApp, screen, within } from '../../testing/render'
 import type { NodeInfo } from '../../canvas/nodes'
 import { ModelPicker } from './ModelPicker'
 
@@ -53,6 +53,28 @@ describe('ModelPicker 使用渠道声明', () => {
     expect(screen.getByRole('option', { name: /内置对话/ })).toHaveProperty('disabled', true)
     await view.user.click(screen.getByRole('option', { name: /结构化对话/ }))
     expect(onChange).toHaveBeenCalledWith('acme/x:structured')
+  })
+
+  it('平台有多家厂商的模型时按厂商分组，也能按厂商搜索', async () => {
+    const data = catalog()
+    data.providers[0]!.models = [
+      { id: 'a1', title: '甲一', capabilities: ['video.generate'], vendor: '甲厂' },
+      { id: 'b1', title: '乙一', capabilities: ['video.generate'], vendor: '乙厂' },
+      { id: 'a2', title: '甲二', capabilities: ['video.generate'], vendor: '甲厂' },
+    ]
+    const view = renderApp(
+      <ModelPicker
+        value=""
+        node={{ capability: 'video.generate' } as NodeInfo}
+        catalog={data}
+        onChange={vi.fn()}
+      />,
+    )
+    await view.user.click(screen.getByRole('button', { name: '模型' }))
+    const group = within(screen.getByRole('group', { name: '甲厂' }))
+    expect(group.getAllByRole('option').map((item) => item.title)).toHaveLength(2)
+    await view.user.type(screen.getByRole('textbox', { name: '搜索模型' }), '乙厂')
+    expect(screen.getAllByRole('option')).toHaveLength(1)
   })
 
   it('旧模型引用不自动替换，已收录的视频可以重新选择', async () => {

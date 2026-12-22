@@ -29,6 +29,7 @@ const FAMILY_BY_STYLE: Partial<Record<ReferenceLabelStyle, BriefFamily>> = {
   'minimax-video': 'minimax',
   'bailian-video': 'wan',
   'happyhorse-video': 'wan',
+  'kling-video': 'wan',
 }
 
 export function briefFamily(

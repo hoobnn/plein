@@ -113,14 +113,14 @@ See [Agent and MCP](docs/guide/agent.md) (Chinese).
 
 ### Model platforms
 
-| Platform                   | Chat                     | Image           | Video     | Speech and audio                              |
-| -------------------------- | ------------------------ | --------------- | --------- | --------------------------------------------- |
-| Volcengine Ark             | Doubao Seed              | Seedream        | Seedance  | —                                             |
-| Doubao Speech              | —                        | —               | —         | TTS, Seed Audio music & SFX, fast recognition |
-| Alibaba Cloud Model Studio | Qwen (with tool calling) | Qwen Image, Wan | Wan       | Qwen Audio, CosyVoice, speech recognition     |
-| MiniMax                    | M series                 | MiniMax images  | H3 series | speech series                                 |
-| OpenAI                     | GPT series               | GPT Image       | —         | —                                             |
-| DeepSeek                   | DeepSeek                 | —               | —         | —                                             |
+| Platform                   | Chat                     | Image                        | Video                                | Speech and audio                              |
+| -------------------------- | ------------------------ | ---------------------------- | ------------------------------------ | --------------------------------------------- |
+| Volcengine Ark             | Doubao Seed              | Seedream                     | Seedance                             | —                                             |
+| Doubao Speech              | —                        | —                            | —                                    | TTS, Seed Audio music & SFX, fast recognition |
+| Alibaba Cloud Model Studio | Qwen (with tool calling) | Qwen Image, Wan, Kling, Vidu | Wan, HappyWan, Kling, Vidu, PixVerse | Qwen Audio, CosyVoice, speech recognition     |
+| MiniMax                    | M series                 | MiniMax images               | H3 series                            | speech series, speech recognition             |
+| OpenAI                     | GPT series               | GPT Image                    | —                                    | —                                             |
+| DeepSeek                   | DeepSeek                 | —                            | —                                    | —                                             |
 
 Parameter mapping and capability limits per platform are in [Model platforms](docs/guide/providers.md) (Chinese). New platforms, nodes and templates can be added as plugins, see [Plugins](docs/dev/plugins.md) (Chinese).
 
@@ -191,7 +191,7 @@ The layout is identical across all three and can be copied between them: `plein.
 
 **Is Plein free?** Yes, it is free and open source under AGPL-3.0. Image, video and voice generation uses your own model-platform accounts and is billed by those platforms. Plein reuses cached results when available. Choosing to regenerate sends a new request to your provider.
 
-**Which AI models does it support?** Volcengine Ark (Doubao Seed, Seedream, Seedance), Doubao Speech, Alibaba Cloud Model Studio (Qwen, Qwen Image, Wan, Qwen Audio), MiniMax (M series, images, H3 video and speech), OpenAI (GPT, GPT Image) and DeepSeek. See [Model platforms](#model-platforms) for details. More platforms can be added as plugins.
+**Which AI models does it support?** Volcengine Ark (Doubao Seed, Seedream, Seedance), Doubao Speech, Alibaba Cloud Model Studio (Qwen, Qwen Image, Wan, Qwen Audio, plus Kling, Vidu and PixVerse), MiniMax (M series, images, H3 video and speech), OpenAI (GPT, GPT Image) and DeepSeek. See [Model platforms](#model-platforms) for details. More platforms can be added as plugins.
 
 **What systems does it run on?** The desktop app needs an Apple silicon Mac on macOS 12 or later. Other systems can self-host with Docker and open `localhost:8787` in a browser. There is no prebuilt package for Intel Macs or Windows yet.
 

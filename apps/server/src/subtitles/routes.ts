@@ -48,12 +48,14 @@ export function subtitleRoutes({
     if (!provider || !spec || !spec.capabilities.includes('audio.transcribe'))
       throw new ProviderError('invalid_input', '所选模型不支持带时间戳的语音识别')
     const location = (ownerId: string) => {
+      // 厂商只用于选择器分组，不参与缓存键，否则已有的识别结果会失效并重新计费
+      const { vendor: _vendor, ...content } = spec
       const key = canonicalHash({
         ownerId,
         assetId,
         model,
         version,
-        spec,
+        spec: content,
         adapter: 'subtitle-recognition-v1',
       })
       return { key, file: join(root, `${key}.json`), journalOwner: ownerId }

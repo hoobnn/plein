@@ -56,7 +56,8 @@ function withDefaultVoice(
 export const bailianProvider = adapterToProvider(adapter, {
   id: 'aliyun/bailian',
   title: '阿里云百炼',
-  description: '千问对话、图像、万相视频、语音合成与识别；连接测试仅检查本地配置，不调用计费模型',
+  description:
+    '千问对话、图像、万相视频、语音合成与识别，以及可灵、Vidu、PixVerse 等第三方图片和视频模型（须先在百炼控制台开通）；连接测试仅检查本地配置，不调用计费模型',
   testScope: 'configuration',
   docsUrl: 'https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key',
   channel: 'bailian',
@@ -97,4 +98,11 @@ export const bailianPlugin = providerPlugin(bailianProvider, [
   '*.oss-ap-southeast-1.aliyuncs.com',
   '*.oss-us-east-1.aliyuncs.com',
   '*.oss-accelerate.aliyuncs.com',
+  // 转售模型的结果由原厂商的域名提供，漏了就会在计费后下载不到。官方返回示例（2026-12-23 核对）：
+  // https://docs.bailian.console.aliyun.com/zh/model-studio/ 下 kling-video-generation-api-reference、
+  // kling-image-generation-api-reference、pixverse-text-to-video-api-reference、vidu-text-to-video-api-reference
+  '*.klingai.com',
+  '*.kechuangai.com',
+  '*.pixverseai.cn',
+  'prod-ss-vidu.s3.cn-northwest-1.amazonaws.com.cn',
 ])

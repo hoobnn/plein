@@ -29,7 +29,7 @@ catalog:
   "@types/node": ^26.6.12
   "@types/ws": ^8.18.2
   fflate: ^0.8.4
-  modelbay: 0.10.0
+  modelbay: 0.10.1
   sharp: ^0.35.6
   tsx: ^4.23.16
   typescript: ^7.1.2
@@ -86,4 +86,4 @@ skills:
   dirs:
     - .claude/skills
 minimumReleaseAgeExclude:
-  - modelbay@0.10.0
+  - modelbay@0.10.1

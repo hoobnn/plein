@@ -16,6 +16,16 @@ import { deprecatedLast } from './deprecatedLast'
 
 const STRUCTURED_OUTPUT_NODES = new Set([STORYBOARD_TYPE, AI_SCENE_TYPE, AI_SUMMARY_TYPE])
 
+/** 按厂商分组，组和组内都保持目录顺序；弃用的模型已排在最后，不会把所在的组提前。 */
+function byVendor(models: ModelInfo[]): [vendor: string, models: ModelInfo[]][] {
+  const groups = new Map<string, ModelInfo[]>()
+  for (const model of models) {
+    const vendor = model.vendor ?? '其他'
+    groups.set(vendor, [...(groups.get(vendor) ?? []), model])
+  }
+  return [...groups]
+}
+
 /** 模型选择：左栏选平台、右栏列该平台的模型。不替用户挑，没选时按钮提示去选 */
 export function ModelPicker({
   value,
@@ -74,7 +84,11 @@ export function ModelPicker({
     p.models.map((m) => ({ ...m, ref: `${p.id}:${m.id}`, provider: p.title })),
   )
   const q = query.trim().toLowerCase()
-  const matches = all.filter((m) => `${m.provider} ${m.title} ${m.ref}`.toLowerCase().includes(q))
+  const matches = all.filter((m) =>
+    `${m.provider} ${m.vendor ?? ''} ${m.title} ${m.ref}`.toLowerCase().includes(q),
+  )
+
+  const groups = byVendor(shown?.models ?? [])
 
   const railItem = (id: string, title: string, sub: string) => (
     <Button
@@ -169,7 +183,7 @@ export function ModelPicker({
           <Popover anchor={anchor} onClose={() => setAnchor(null)} label="选择模型" width={460}>
             <Input
               aria-label="搜索模型"
-              placeholder="搜索平台、模型名称或 ID"
+              placeholder="搜索平台、厂商、模型名称或 ID"
               className="mb-2 w-full"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -226,9 +240,25 @@ export function ModelPicker({
                       axis="y"
                       className="flex flex-col gap-tight"
                     >
-                      {shown!.models.map((m) =>
-                        option(`${shown!.id}:${m.id}`, m.title, m.description, m),
-                      )}
+                      {groups.map(([vendor, models]) => {
+                        const items = models.map((m) =>
+                          option(`${shown!.id}:${m.id}`, m.title, m.description, m),
+                        )
+                        if (groups.length < 2) return items
+                        return (
+                          <div
+                            key={vendor}
+                            role="group"
+                            aria-label={vendor}
+                            className="flex flex-col gap-tight"
+                          >
+                            <div className="ui-menu-label" aria-hidden>
+                              {vendor}
+                            </div>
+                            {items}
+                          </div>
+                        )
+                      })}
                     </SlideSwap>
                   </div>
                 </div>

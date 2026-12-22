@@ -8,6 +8,7 @@ import {
   type AdapterContext,
   type AdapterRequest,
   type ModelDeclaration,
+  modelVendor,
   type PlatformAdapter,
   toModelInfo,
 } from 'modelbay'
@@ -117,14 +118,15 @@ export function adapterModels(
   return registryFor(adapter)
     .list(undefined, channel)
     .filter(accept)
-    .map((declaration) =>
-      specFromInfo(
+    .map((declaration) => ({
+      ...specFromInfo(
         toModelInfo(
           declaration,
           declaration.channels.find((item) => item.channel === channel),
         ),
       ),
-    )
+      vendor: modelVendor(declaration).name,
+    }))
     .filter((spec) => spec.capabilities.length > 0)
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { domainAllowed } from '@plein/plugin-sdk'
 import { fakeContext } from '../testing'
-import { bailianProvider } from './index'
+import { bailianPlugin, bailianProvider } from './index'
 
 describe('百炼目录', () => {
   const ids = bailianProvider.models.map((model) => model.id)
@@ -14,6 +15,25 @@ describe('百炼目录', () => {
     ]) {
       expect(ids).not.toContain(id)
     }
+  })
+
+  // 域名取自各接口文档的返回示例；漏掉任何一个，计费完成后都下载不到结果
+  it.each([
+    'v4-fdl.kechuangai.com',
+    'p4-fdl.klingai.com',
+    'media.pixverseai.cn',
+    'prod-ss-vidu.s3.cn-northwest-1.amazonaws.com.cn',
+    'xxx.oss-cn-shanghai.aliyuncs.com',
+    'dashscope-result-bj.oss-cn-beijing.aliyuncs.com',
+  ])('允许从 %s 下载生成结果', (host) => {
+    expect(domainAllowed(bailianPlugin.plugin.manifest.permissions.network, host)).toBe(true)
+  })
+
+  it('标明研发厂商，供选择器分组', () => {
+    const vendorOf = (id: string) => bailianProvider.models.find((model) => model.id === id)?.vendor
+    expect(vendorOf('qwen-image-3.0-pro')).toBe('千问')
+    expect(vendorOf('kling/kling-v4-image-generation')).toBe('可灵')
+    expect(vendorOf('MiniMax/MiniMax-H3')).toBe('MiniMax')
   })
 
   it('保留可用的对话、图片、视频与语音模型', () => {

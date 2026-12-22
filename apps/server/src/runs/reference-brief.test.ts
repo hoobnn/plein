@@ -200,6 +200,9 @@ describe('资产卡绑定写法', () => {
     expect(briefFamily('video.generate', 'volc/ark-plan')).toBe('ark')
     expect(briefFamily('video.generate', 'minimax/api')).toBe('minimax')
     expect(briefFamily('video.generate', 'aliyun/bailian')).toBe('wan')
+    expect(briefFamily('video.generate', 'aliyun/bailian', 'kling/kling-v4-video-generation')).toBe(
+      'wan',
+    )
     expect(briefFamily('video.generate', 'plein/mock')).toBeUndefined()
   })
 })

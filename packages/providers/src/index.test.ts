@@ -59,7 +59,13 @@ describe('内置平台插件的权限声明', () => {
       '百炼',
       bailianPlugin,
       ['DASHSCOPE_API_KEY'],
-      ['aliyuncs.com'],
+      [
+        'aliyuncs.com',
+        'klingai.com',
+        'kechuangai.com',
+        'pixverseai.cn',
+        'prod-ss-vidu.s3.cn-northwest-1.amazonaws.com.cn',
+      ],
       ['dashscope.aliyuncs.com', 'dashscope-result-sz.oss-cn-shenzhen.aliyuncs.com'],
     ],
     [

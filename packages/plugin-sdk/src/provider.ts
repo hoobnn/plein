@@ -8,8 +8,8 @@ import {
   type AdapterRequest,
   type Capability,
   type LoadedFile,
-  type ModelInfo,
-  type ModelSpec,
+  type ModelInfo as SdkModelInfo,
+  type ModelSpec as SdkModelSpec,
   NAMESPACED_ID,
   type PollResult,
   type RemoteModel,
@@ -31,9 +31,7 @@ export {
   type MediaRequirement,
   type MediaRequirements,
   type ModelFeature,
-  type ModelInfo,
   type ModelLimits,
-  type ModelSpec,
   type PollResult,
   ProviderError,
   ProviderErrorCode,
@@ -54,6 +52,13 @@ export {
   type VoiceDesignSpec,
   type VoicePreset,
 } from 'modelbay'
+
+interface ModelOrigin {
+  /** 研发厂商或系列（如「可灵」）。一个平台提供多家模型时，选择器按它分组。 */
+  vendor?: string
+}
+export type ModelSpec = SdkModelSpec & ModelOrigin
+export type ModelInfo = SdkModelInfo & ModelOrigin
 
 export interface SecretSpec {
   /** 必须在插件清单 permissions.secrets 里声明 */

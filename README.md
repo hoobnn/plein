@@ -118,14 +118,14 @@ Plein 是一款开源（AGPL-3.0）的 AI 短剧创作工具：创意、剧本�
 
 ### 模型平台
 
-| 平台       | 对话               | 图片             | 视频     | 语音与音频                              |
-| ---------- | ------------------ | ---------------- | -------- | --------------------------------------- |
-| 火山方舟   | Doubao Seed        | Seedream         | Seedance | —                                       |
-| 豆包语音   | —                  | —                | —        | 语音合成、Seed Audio 音乐音效、极速识别 |
-| 阿里云百炼 | 千问（含工具调用） | Qwen Image、万相 | 万相     | Qwen Audio、CosyVoice、语音识别         |
-| MiniMax    | M 系列             | MiniMax 图片     | H3 系列  | speech 系列配音                         |
-| OpenAI     | GPT 系列           | GPT Image        | —        | —                                       |
-| DeepSeek   | DeepSeek           | —                | —        | —                                       |
+| 平台       | 对话               | 图片                         | 视频                                 | 语音与音频                              |
+| ---------- | ------------------ | ---------------------------- | ------------------------------------ | --------------------------------------- |
+| 火山方舟   | Doubao Seed        | Seedream                     | Seedance                             | —                                       |
+| 豆包语音   | —                  | —                            | —                                    | 语音合成、Seed Audio 音乐音效、极速识别 |
+| 阿里云百炼 | 千问（含工具调用） | Qwen Image、万相、可灵、Vidu | 万相、HappyWan、可灵、Vidu、PixVerse | Qwen Audio、CosyVoice、语音识别         |
+| MiniMax    | M 系列             | MiniMax 图片                 | H3 系列                              | speech 系列配音、语音识别               |
+| OpenAI     | GPT 系列           | GPT Image                    | —                                    | —                                       |
+| DeepSeek   | DeepSeek           | —                            | —                                    | —                                       |
 
 各平台的参数映射与能力边界见 [模型平台接入](docs/guide/providers.md)。新平台、节点和模板可以通过插件接入，见 [插件](docs/dev/plugins.md)。
 
@@ -196,7 +196,7 @@ pnpm install && pnpm build && pnpm start   # http://localhost:8787
 
 **Plein 收费吗？** 本身免费，以 AGPL-3.0 开源。生成图片、视频和配音用你自己的模型平台账号，由平台按用量计费。命中缓存时会沿用已有结果，选择重新生成会向平台发起新请求。
 
-**支持哪些 AI 模型？** 火山方舟（Doubao Seed、Seedream、Seedance）、豆包语音、阿里云百炼（千问、Qwen Image、万相、Qwen Audio）、MiniMax（M 系列、图片、H3 视频与配音）、OpenAI（GPT、GPT Image）和 DeepSeek，明细见[模型平台](#模型平台)。新平台可通过插件接入。
+**支持哪些 AI 模型？** 火山方舟（Doubao Seed、Seedream、Seedance）、豆包语音、阿里云百炼（千问、Qwen Image、万相、Qwen Audio，以及可灵、Vidu、PixVerse）、MiniMax（M 系列、图片、H3 视频与配音）、OpenAI（GPT、GPT Image）和 DeepSeek，明细见[模型平台](#模型平台)。新平台可通过插件接入。
 
 **能在什么系统上用？** macOS 12 及以上的 Apple 芯片 Mac 直接装桌面版；其他系统用 Docker 自部署，浏览器访问 `localhost:8787`。Intel Mac 和 Windows 暂无预构建安装包。
 
