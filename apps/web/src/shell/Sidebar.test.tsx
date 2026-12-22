@@ -651,3 +651,34 @@ it('资产页签：已有条目按类别分组显示并统计', async () => {
   expect(await tree().findByRole('button', { name: /缓存中的角色/ })).toBeTruthy()
   expect(tree().getByText('共 1 项资产')).toBeTruthy()
 })
+
+it('上千行时只渲染可视区附近，End 键聚焦末行，焦点行滚走后仍保留', async () => {
+  const { engine, doc } = makeEngine()
+  doc.ydoc.transact(() => {
+    for (let i = 0; i < 1000; i++) addText(doc, `文本${i}`)
+  })
+  useCanvas.setState({ engine, canvasId: 'canvas-1' })
+  renderApp(<Sidebar open />)
+  expect(rows().length).toBeGreaterThan(0)
+  expect(rows().length).toBeLessThan(100)
+  const first = rows()[0]!
+  // 最上层的元素排在最前
+  expect(first.textContent).toContain('文本999')
+  expect(first.getAttribute('aria-setsize')).toBe('1000')
+
+  first.focus()
+  fireEvent.keyDown(first, { key: 'End' })
+  await waitFor(() => expect(document.activeElement?.textContent).toContain('文本0'))
+  expect(document.activeElement!.getAttribute('aria-posinset')).toBe('1000')
+
+  // 连续按键越过已渲染范围，每一下都生效
+  for (let i = 0; i < 30; i++) fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
+  expect(document.activeElement!.getAttribute('aria-posinset')).toBe('970')
+  fireEvent.keyDown(document.activeElement!, { key: 'End' })
+
+  const list = tree().getByRole('tree', { name: '画布元素' })
+  list.scrollTop = 0
+  fireEvent.scroll(list)
+  expect(document.activeElement?.textContent).toContain('文本0')
+  expect(rows().length).toBeLessThan(100)
+})

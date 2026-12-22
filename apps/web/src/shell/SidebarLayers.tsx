@@ -2,7 +2,18 @@ import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Engine } from '@plein/canvas-core'
 import { type CanvasElement } from '@plein/doc'
 import { libraryKindOfNode } from '@plein/nodes'
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { flushSync } from 'react-dom'
 import { assetUrls } from '../api/client'
 import { mediaOf } from '../canvas/grid'
 import { useDocVersion, useSelectionVersion } from '../canvas/hooks'
@@ -59,6 +70,49 @@ interface Row {
 
 // ── 画布页签：图层树 ─────────────────────────────────
 
+/** 还没量到真实行高时的估值；实际行高由 .plein-layer 决定，渲染后量出 */
+const ROW_HEIGHT = 44
+/** 超过这么多行才只渲染可视区附近的行；行数少时整棵树都在 DOM 里 */
+const WINDOW_FROM = 200
+/** 可视区上下各多渲染几行，滚动和方向键移动时不露白 */
+const WINDOW_OVERSCAN = 10
+
+/** 可视区覆盖的行号范围；行数少时返回 null，表示全部渲染 */
+function useRowWindow(ref: RefObject<HTMLDivElement | null>, count: number) {
+  const windowed = count > WINDOW_FROM
+  const [view, setView] = useState({ top: 0, rows: 40, height: ROW_HEIGHT })
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!windowed || !node) return
+    const read = () => {
+      const height =
+        node.querySelector<HTMLElement>('[role="treeitem"]')?.offsetHeight || ROW_HEIGHT
+      const top = Math.floor(node.scrollTop / height)
+      // 还没有布局时保留初值，先渲染开头一屏
+      const rows = Math.ceil(node.clientHeight / height) || 40
+      setView((prev) =>
+        prev.top === top && prev.rows === rows && prev.height === height
+          ? prev
+          : { top, rows, height },
+      )
+    }
+    read()
+    node.addEventListener('scroll', read, { passive: true })
+    const resize = new ResizeObserver(read)
+    resize.observe(node)
+    return () => {
+      node.removeEventListener('scroll', read)
+      resize.disconnect()
+    }
+  }, [ref, windowed])
+  if (!windowed) return null
+  return {
+    height: view.height,
+    start: Math.max(0, Math.min(view.top, count - view.rows) - WINDOW_OVERSCAN),
+    end: Math.min(count, view.top + view.rows + WINDOW_OVERSCAN + 1),
+  }
+}
+
 const FILTERED_GROUP_HINT = '筛选时分组保持展开，清除筛选后可折叠'
 
 export function Layers({ engine }: { engine: Engine }) {
@@ -99,7 +153,10 @@ export function Layers({ engine }: { engine: Engine }) {
   }
   const listRef = useRef<HTMLDivElement>(null)
   const activeRow = useRef<{ element: HTMLElement; index: number } | null>(null)
-  const prevRows = useRef(new Map<string, Row>())
+  const prevRows = useRef<{ catalog: typeof catalog; rows: Map<string, Row> }>({
+    catalog,
+    rows: new Map(),
+  })
   const q = query.trim().toLowerCase()
   const filtering = !!q || type !== 'all'
   const typeLabel = TYPE_FILTERS.find((option) => option.value === type)?.label ?? '其他'
@@ -108,28 +165,26 @@ export function Layers({ engine }: { engine: Engine }) {
   const { rows, frames } = useMemo(() => {
     const frames: string[] = []
     const next = new Map<string, Row>()
+    const known = prevRows.current.catalog === catalog ? prevRows.current.rows : null
     const visit = (parentId: string | null, depth: number): Row[] => {
       const out: Row[] = []
       // 绘制顺序从下到上，列表里最上层的排在前面
       for (const id of [...engine.scene.children(parentId)].reverse()) {
         const el = engine.doc.get(id)
         if (!el) continue
-        const title = outlineTitle(el, catalog)
-        const t = outlineType(el)
+        // 元素快照没换就沿用上次算好的标题和类型，几千个元素里改一个字时只重算那一个
+        const prev = known?.get(id)
+        const same = prev?.el === el
+        const title = same ? prev.title : outlineTitle(el, catalog)
+        const t = same ? prev.type : outlineType(el)
         const self = (type === 'all' || t === type) && (!q || title.toLowerCase().includes(q))
         const kids = el.kind === 'frame' ? visit(id, depth + 1) : []
         if (el.kind === 'frame') frames.push(id)
         if (!self && !kids.length) continue
         const parent = engine.scene.children(id).length > 0
         // 没变的行沿用上次的对象，memo 过的行组件就不会重渲染
-        const prev = prevRows.current.get(id)
         const row =
-          prev &&
-          prev.el === el &&
-          prev.depth === depth &&
-          prev.title === title &&
-          prev.type === t &&
-          prev.parent === parent
+          same && prev.depth === depth && prev.parent === parent
             ? prev
             : { el, depth, title, type: t, parent }
         next.set(id, row)
@@ -140,7 +195,7 @@ export function Layers({ engine }: { engine: Engine }) {
       return out
     }
     const rows = visit(null, 0)
-    prevRows.current = next
+    prevRows.current = { catalog, rows: next }
     return { rows, frames }
   }, [engine, catalog, version, q, type, collapsed, filtering])
   // oxlint-enable react-hooks/exhaustive-deps
@@ -149,17 +204,55 @@ export function Layers({ engine }: { engine: Engine }) {
     rows.find((row) => row.el.id === focused)?.el.id ??
     rows.find((row) => engine.selection.has(row.el.id))?.el.id ??
     rows[0]?.el.id
+  const range = useRowWindow(listRef, rows.length)
+  const rowsRef = useRef(rows)
+  rowsRef.current = rows
+  /** 窗口化时的行高；全部渲染时为空 */
+  const rowHeight = range?.height
+  const findRow = (id: string) =>
+    listRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)
+  /** 把一行滚进可视区；窗口化时目标行可能还没渲染，按行号算位置 */
+  const reveal = useCallback(
+    (id: string) => {
+      const list = listRef.current
+      if (!list) return
+      if (rowHeight === undefined) {
+        list.querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })
+        return
+      }
+      const index = rowsRef.current.findIndex((row) => row.el.id === id)
+      if (index < 0) return
+      const top = index * rowHeight
+      if (top < list.scrollTop) list.scrollTop = top
+      else if (top + rowHeight > list.scrollTop + list.clientHeight)
+        list.scrollTop = top + rowHeight - list.clientHeight
+    },
+    [rowHeight],
+  )
+  /**
+   * 聚焦一行并滚进可视区；还没渲染的行先成为 Tab 停留点（总会渲染）再聚焦。
+   * 按键里同步渲染，连续按方向键时每一下都从新的焦点行算起；effect 里不能同步渲染，等下一帧。
+   */
+  const focusRow = (id: string, sync = false) => {
+    if (!findRow(id)) {
+      if (sync) flushSync(() => setFocused(id))
+      else {
+        setFocused(id)
+        requestAnimationFrame(() => findRow(id)?.focus({ preventScroll: true }))
+      }
+    }
+    findRow(id)?.focus({ preventScroll: true })
+    reveal(id)
+  }
   useLayoutEffect(() => {
     const previous = activeRow.current
     if (!previous || previous.element.isConnected || document.activeElement !== document.body)
       return
     activeRow.current = null
     const next = rows[Math.min(previous.index, rows.length - 1)]
-    const target = next
-      ? listRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(next.el.id)}"]`)
-      : (searchInput.current ?? searchButton.current)
-    target?.focus({ preventScroll: true })
-    target?.scrollIntoView({ block: 'nearest' })
+    if (next) focusRow(next.el.id)
+    else (searchInput.current ?? searchButton.current)?.focus({ preventScroll: true })
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 只在行变化后检查焦点是否丢失
   }, [rows])
   useEffect(() => {
     if (!renaming) return
@@ -179,9 +272,9 @@ export function Layers({ engine }: { engine: Engine }) {
     if (!pending || renaming === pending.id || pending.version === version) return
     pendingRenameFocus.current = null
     if (document.activeElement !== document.body) return
-    const row = listRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(pending.id)}"]`)
-    ;(row ?? searchInput.current ?? searchButton.current)?.focus({ preventScroll: true })
-    row?.scrollIntoView({ block: 'nearest' })
+    if (rows.some((row) => row.el.id === pending.id)) focusRow(pending.id)
+    else (searchInput.current ?? searchButton.current)?.focus({ preventScroll: true })
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 重命名结束后只归还一次焦点
   }, [rows, version, renaming])
 
   // 在画布上选中时：展开所在分组，并把它滚进可视范围
@@ -194,12 +287,9 @@ export function Layers({ engine }: { engine: Engine }) {
       for (let p = engine.scene.parent(id); p; p = engine.scene.parent(p)) ancestors.add(p)
     if ([...ancestors].some((id) => collapsed.has(id)))
       setCollapsed((c) => new Set([...c].filter((id) => !ancestors.has(id))))
-    requestAnimationFrame(() =>
-      listRef.current
-        ?.querySelector(`[data-id="${CSS.escape(ids[0]!)}"]`)
-        ?.scrollIntoView({ block: 'nearest' }),
-    )
-  }, [engine, selVersion])
+    const frame = requestAnimationFrame(() => reveal(ids[0]!))
+    return () => cancelAnimationFrame(frame)
+  }, [engine, selVersion, reveal])
   // oxlint-enable react-hooks/exhaustive-deps
 
   const toggleFolder = (id: string) => {
@@ -224,11 +314,6 @@ export function Layers({ engine }: { engine: Engine }) {
     engine.selection.set([id])
     engine.zoomToFit([id])
   }
-  const focusRow = (id: string) => {
-    const element = listRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)
-    element?.focus({ preventScroll: true })
-    element?.scrollIntoView({ block: 'nearest' })
-  }
   const navigate = (id: string, key: TreeNavigationKey) => {
     const index = rows.findIndex((row) => row.el.id === id)
     const row = rows[index]
@@ -240,21 +325,21 @@ export function Layers({ engine }: { engine: Engine }) {
           : key === 'End'
             ? rows.length - 1
             : Math.max(0, Math.min(rows.length - 1, index + (key === 'ArrowDown' ? 1 : -1)))
-      focusRow(rows[target]!.el.id)
+      focusRow(rows[target]!.el.id, true)
     } else if (key === 'ArrowLeft') {
       if (row.el.kind === 'frame' && row.parent && !filtering && !collapsed.has(id)) {
         toggleFolder(id)
-        focusRow(id)
+        focusRow(id, true)
       } else {
         const parent = engine.scene.parent(id)
-        if (parent && rows.some((row) => row.el.id === parent)) focusRow(parent)
+        if (parent && rows.some((row) => row.el.id === parent)) focusRow(parent, true)
       }
     } else if (row.el.kind === 'frame' && row.parent) {
       if (!filtering && collapsed.has(id)) {
         toggleFolder(id)
-        focusRow(id)
+        focusRow(id, true)
       } else if (rows[index + 1] && rows[index + 1]!.depth > row.depth) {
-        focusRow(rows[index + 1]!.el.id)
+        focusRow(rows[index + 1]!.el.id, true)
       }
     }
   }
@@ -324,6 +409,23 @@ export function Layers({ engine }: { engine: Engine }) {
       navigate: (id, key) => latest.current.navigate(id, key),
     }),
     [],
+  )
+
+  const renderRow = (r: Row, index?: number) => (
+    <LayerRow
+      key={r.el.id}
+      row={r}
+      index={index}
+      top={index === undefined || !range ? undefined : index * range.height}
+      total={rows.length}
+      caret={nested}
+      selected={engine.selection.has(r.el.id)}
+      tabStop={r.el.id === tabStop}
+      open={filtering || !collapsed.has(r.el.id)}
+      filtering={filtering}
+      renaming={renaming === r.el.id}
+      actions={actions}
+    />
   )
 
   return (
@@ -432,19 +534,22 @@ export function Layers({ engine }: { engine: Engine }) {
         aria-multiselectable="true"
         className="ui-scrollbar min-h-0 flex-1 overflow-y-auto px-(--panel-pad-sm) pb-2"
       >
-        {rows.map((r) => (
-          <LayerRow
-            key={r.el.id}
-            row={r}
-            caret={nested}
-            selected={engine.selection.has(r.el.id)}
-            tabStop={r.el.id === tabStop}
-            open={filtering || !collapsed.has(r.el.id)}
-            filtering={filtering}
-            renaming={renaming === r.el.id}
-            actions={actions}
-          />
-        ))}
+        {range ? (
+          <div
+            role="presentation"
+            className="relative"
+            style={{ height: rows.length * range.height }}
+          >
+            {rows.map((r, i) =>
+              // Tab 停留点和正在改名的行滚出可视区也保留，键盘焦点和输入不会丢
+              (i >= range.start && i < range.end) || r.el.id === tabStop || r.el.id === renaming
+                ? renderRow(r, i)
+                : null,
+            )}
+          </div>
+        ) : (
+          rows.map((r) => renderRow(r))
+        )}
         {!rows.length && (
           <EmptyState
             compact
@@ -469,6 +574,9 @@ interface LayerActions {
 
 const LayerRow = memo(function LayerRow({
   row: { el, depth, title, type, parent },
+  index,
+  top,
+  total,
   caret,
   selected,
   tabStop,
@@ -478,6 +586,10 @@ const LayerRow = memo(function LayerRow({
   actions,
 }: {
   row: Row
+  /** 窗口化时的行号，按它绝对定位；全部渲染时不传，走正常文档流 */
+  index?: number
+  top?: number
+  total: number
   /** 列表里有可展开的分组时才给每行留出箭头的位置，否则整列不缩进 */
   caret: boolean
   selected: boolean
@@ -539,7 +651,13 @@ const LayerRow = memo(function LayerRow({
           actions.navigate(el.id, key)
         }
       }}
-      style={{ paddingLeft: `calc(var(--spacing-related) + ${depth} * var(--spacing-panel))` }}
+      // 只渲染了一部分行时，向读屏说明这一行在整棵树里的位置
+      aria-setsize={index === undefined ? undefined : total}
+      aria-posinset={index === undefined ? undefined : index + 1}
+      style={{
+        paddingLeft: `calc(var(--spacing-related) + ${depth} * var(--spacing-panel))`,
+        ...(top === undefined ? {} : { position: 'absolute', top, left: 0, right: 0 }),
+      }}
       className="plein-layer group"
     >
       {el.kind === 'frame' && parent ? (
