@@ -7,6 +7,7 @@ import { createDoc, type PleinDoc } from '@plein/doc'
 import { asc, eq, sql } from 'drizzle-orm'
 import type { DB } from '../storage/db'
 import { canvases, docUpdates } from '../storage/schema'
+import { applyUpdates } from './snapshot'
 
 const MESSAGE_SYNC = 0
 const MESSAGE_AWARENESS = 1
@@ -48,6 +49,8 @@ export class Room {
   private leases = 0
   /** 已写库、尚未合并的增量条数 */
   private pending = 0
+  /** 载入时库里就只有一条快照，之后没再写过：没有可合并的 */
+  private compacted: boolean
   /** 还没写库的增量 */
   private buffer: Uint8Array[] = []
   private bufferBytes = 0
@@ -60,7 +63,9 @@ export class Room {
     private store: DocStore,
     private onEmpty: (room: Room) => void,
   ) {
-    for (const update of store.load(id)) Y.applyUpdate(this.doc, update, this)
+    const updates = store.load(id)
+    applyUpdates(this.doc, updates, this)
+    this.compacted = updates.length <= 1
     this.awareness.setLocalState(null)
 
     this.doc.on('update', (update: Uint8Array, origin: unknown) => {
@@ -235,6 +240,7 @@ export class Room {
     const merged = this.buffer.length === 1 ? this.buffer[0]! : Y.mergeUpdates(this.buffer)
     try {
       this.store.append(this.id, merged)
+      this.compacted = false
       this.buffer.splice(0, count)
       this.bufferBytes -= size
       if (++this.pending >= COMPACT_AFTER) this.compact()
@@ -258,6 +264,13 @@ export class Room {
     this.buffer = []
     this.bufferBytes = 0
     this.pending = 0
+    this.compacted = true
+  }
+
+  /** 卸载前收尾：有增量才合并成快照。只是打开看过的画布不把整份文档重写一遍 */
+  settle() {
+    if (this.compacted && this.buffer.length === 0) this.store.unchanged?.(this.id)
+    else this.compact()
   }
 
   /** 关闭所有连接并释放（画布被删除或服务关闭） */
@@ -300,6 +313,8 @@ export interface DocStore {
   load(canvasId: string): Uint8Array[]
   append(canvasId: string, update: Uint8Array): void
   replace(canvasId: string, state: Uint8Array): void
+  /** 卸载时内容与库里一致、不需要写入 */
+  unchanged?(canvasId: string): void
 }
 
 export function sqliteDocStore(db: DB, onPersist?: (canvasId: string) => void): DocStore {
@@ -341,6 +356,7 @@ export function sqliteDocStore(db: DB, onPersist?: (canvasId: string) => void): 
           .run()
         onPersist?.(id)
       }),
+    unchanged: (id) => onPersist?.(id),
   }
 }
 
@@ -449,7 +465,7 @@ export class Rooms {
   unload(id: string) {
     const room = this.rooms.get(id)
     if (!room?.idle) return
-    room.compact()
+    room.settle()
     this.rooms.delete(id)
     room.close()
   }
@@ -457,7 +473,7 @@ export class Rooms {
   /** 服务关闭前合并所有房间 */
   closeAll() {
     for (const room of this.rooms.values()) {
-      room.compact()
+      room.settle()
       room.close()
     }
     this.rooms.clear()

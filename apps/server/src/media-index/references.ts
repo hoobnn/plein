@@ -19,6 +19,7 @@ import * as Y from 'yjs'
 import { derivationAssets } from '@plein/protocol'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
+import { applyUpdates } from '../sync/snapshot'
 
 export const ASSET_HASH = /^[0-9a-f]{64}$/
 
@@ -151,26 +152,49 @@ export function libraryCompositionReferences(value: unknown): string[] {
   return [...new Set([item.video, ...compositionAssetIds(source)])]
 }
 
+function savedUpdates(db: DB, canvasId: string): Buffer[] {
+  const rows = db.$client
+    .prepare('SELECT data FROM doc_updates WHERE canvas_id = ? ORDER BY id')
+    .all(canvasId) as Array<{ data: Buffer }>
+  return rows.map((row) => row.data)
+}
+
 /** 不打开新房间，优先读取现有房间中的未落盘编辑。调用者负责授权。 */
 export function canvasState(db: DB, rooms: Rooms, canvasId: string): Uint8Array {
   if (rooms.has(canvasId)) return Y.encodeStateAsUpdate(rooms.get(canvasId).doc)
   const doc = new Y.Doc()
   try {
-    const rows = db.$client
-      .prepare('SELECT data FROM doc_updates WHERE canvas_id = ? ORDER BY id')
-      .all(canvasId) as Array<{ data: Buffer }>
-    for (const row of rows) Y.applyUpdate(doc, row.data)
+    applyUpdates(doc, savedUpdates(db, canvasId))
     return Y.encodeStateAsUpdate(doc)
   } finally {
     doc.destroy()
   }
 }
 
+/**
+ * 只读一张画布的内容，不需要它的二进制状态时用这个：已加载的直接读房间里的文档，
+ * 没加载的只重放一遍，省掉 canvasState + readDocument 的一次编码和一次解码。
+ */
+export function readCanvas<T>(
+  db: DB,
+  rooms: Rooms,
+  canvasId: string,
+  read: (doc: PleinDoc) => T,
+): T {
+  return rooms.has(canvasId)
+    ? rooms.withDoc(canvasId, read)
+    : readUpdates(savedUpdates(db, canvasId), read)
+}
+
 export function readDocument<T>(state: Uint8Array, read: (doc: PleinDoc) => T): T {
+  return readUpdates([state], read)
+}
+
+function readUpdates<T>(updates: Uint8Array[], read: (doc: PleinDoc) => T): T {
   const ydoc = new Y.Doc()
   let doc: PleinDoc | undefined
   try {
-    Y.applyUpdate(ydoc, state)
+    applyUpdates(ydoc, updates)
     doc = createDoc(ydoc, { schedule: () => {} })
     return read(doc)
   } finally {

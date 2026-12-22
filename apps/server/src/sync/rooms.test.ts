@@ -92,6 +92,28 @@ describe('房间生命周期', () => {
     restored.destroy()
     log.mockRestore()
   })
+  it('只打开没改动的画布卸载时不重写快照，改动过的照常合并', () => {
+    vi.useFakeTimers()
+    const store = memoryStore()
+    const rooms = new Rooms(store)
+    rooms.get('a').doc.getMap('content').set('value', 1)
+    vi.advanceTimersByTime(30_000)
+    expect(store.data.get('a')).toHaveLength(1)
+
+    const replace = vi.spyOn(store, 'replace')
+    rooms.get('a')
+    vi.advanceTimersByTime(30_000)
+    expect(rooms.has('a')).toBe(false)
+    expect(replace).not.toHaveBeenCalled()
+
+    rooms.get('a').doc.getMap('content').set('value', 2)
+    vi.advanceTimersByTime(30_000)
+    expect(replace).toHaveBeenCalledTimes(1)
+    const restored = replay(store, 'a')
+    expect(store.data.get('a')).toHaveLength(1)
+    expect(restored.getMap('content').get('value')).toBe(2)
+    restored.destroy()
+  })
   it('持久化失败保留缓冲，定时重试后新增和删除均能重放', () => {
     vi.useFakeTimers()
     const store = memoryStore()

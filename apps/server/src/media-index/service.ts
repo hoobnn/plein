@@ -10,10 +10,12 @@ import type {
 import type * as Y from 'yjs'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
-import { canvasState, documentReferences, readDocument, stringReferences } from './references'
+import { documentReferences, readCanvas, stringReferences } from './references'
 import { MediaIndexStore } from './store'
 
 const INDEX_VERSION = 4
+/** 最多缓存这么多张画布的元素清单 */
+const ELEMENT_IDS_LIMIT = 200
 type SqlRow = Record<string, unknown>
 type SourceKind = MediaSource['type']
 type SourceRow = {
@@ -57,6 +59,7 @@ export function createMediaIndex(deps: { db: DB; rooms: Rooms }) {
 /** 资产清单是事实来源；来源投影可从文档、任务、资产库和检查点完整重建。 */
 export class MediaIndex {
   private dirty = new Set<string>()
+  private elementIdCache = new Map<string, { updatedAt: number; ids: Set<string> }>()
   private detach = new Map<string, () => void>()
   private disposers: Array<() => void> = []
   private rebuilding: Promise<void> | null = null
@@ -122,6 +125,7 @@ export class MediaIndex {
         this.detach.get(id)?.()
         this.detach.delete(id)
         this.dirty.delete(id)
+        this.elementIdCache.delete(id)
         this.projectSafely(() => this.purgeDeletedSources())
       }),
     )
@@ -268,9 +272,7 @@ export class MediaIndex {
     // 已加载的协作房间已经持有最新 Y.Doc。直接在现有文档上读取，避免每次
     // 持久化都做一次完整的 encodeStateAsUpdate/applyUpdate 往返。未加载的
     // 画布仍从 SQLite 更新重放，保持首页或后台修复的行为不变。
-    const refs = this.rooms.has(id)
-      ? this.rooms.withDoc(id, documentReferences)
-      : readDocument(canvasState(this.db, this.rooms, id), documentReferences)
+    const refs = readCanvas(this.db, this.rooms, id, documentReferences)
     this.replace(
       'canvas',
       id,
@@ -473,20 +475,35 @@ export class MediaIndex {
     }
   }
 
-  private source(r: SourceRow, canvasNodes: Map<string, Set<string>>): MediaSource {
-    if (
-      r.canvas_id &&
-      r.node_id &&
-      !canvasNodes.has(r.canvas_id) &&
-      this.store().canvasExists(r.canvas_id, r.owner_id)
-    )
-      canvasNodes.set(
-        r.canvas_id,
-        readDocument(
-          canvasState(this.db, this.rooms, r.canvas_id),
-          (doc) => new Set([...doc.elements()].map((el) => el.id)),
-        ),
+  /**
+   * 未加载画布的元素 id，按最后修改时间复用：素材库翻页时不必反复重放同一批画布。
+   * 已加载的画布内容随时在变，直接读内存里的文档，不进缓存。
+   */
+  private elementIds(canvasId: string, updatedAt: number): Set<string> {
+    const read = () =>
+      readCanvas(
+        this.db,
+        this.rooms,
+        canvasId,
+        (doc) => new Set([...doc.elements()].map((el) => el.id)),
       )
+    if (this.rooms.has(canvasId)) return read()
+    const cached = this.elementIdCache.get(canvasId)
+    if (cached?.updatedAt === updatedAt) return cached.ids
+    const ids = read()
+    this.elementIdCache.delete(canvasId)
+    this.elementIdCache.set(canvasId, { updatedAt, ids })
+    if (this.elementIdCache.size > ELEMENT_IDS_LIMIT)
+      this.elementIdCache.delete(this.elementIdCache.keys().next().value!)
+    return ids
+  }
+
+  private source(r: SourceRow, canvasNodes: Map<string, Set<string>>): MediaSource {
+    if (r.canvas_id && r.node_id && !canvasNodes.has(r.canvas_id)) {
+      const updatedAt = this.store().canvasUpdatedAt(r.canvas_id, r.owner_id)
+      if (updatedAt !== undefined)
+        canvasNodes.set(r.canvas_id, this.elementIds(r.canvas_id, updatedAt))
+    }
     const locatable = !!r.canvas_id && !!r.node_id && !!canvasNodes.get(r.canvas_id)?.has(r.node_id)
     return {
       type: r.source_type,

@@ -114,7 +114,8 @@ export class MediaIndexStore {
         kind,
       )
     this.run(
-      "UPDATE media_sources SET project_id=(SELECT project_id FROM library_items WHERE id=media_sources.source_id) WHERE source_type='library'",
+      // 每次读素材库都会走到这里，只改项目确实变了的行
+      "UPDATE media_sources SET project_id=(SELECT project_id FROM library_items WHERE id=media_sources.source_id) WHERE source_type='library' AND project_id IS NOT (SELECT project_id FROM library_items WHERE id=media_sources.source_id)",
     )
   }
 
@@ -187,9 +188,13 @@ export class MediaIndexStore {
     return !!this.one('SELECT id FROM projects WHERE id=? AND owner_id=?', id, owner)
   }
 
-  /** 画布是否存在 */
-  canvasExists(id: string, owner: string): boolean {
-    return !!this.one('SELECT id FROM canvases WHERE id=? AND owner_id=?', id, owner)
+  /** 画布的最后修改时间；不存在时没有。每次写入文档都会更新它 */
+  canvasUpdatedAt(id: string, owner: string): number | undefined {
+    return this.one<{ updated_at: number }>(
+      'SELECT updated_at FROM canvases WHERE id=? AND owner_id=?',
+      id,
+      owner,
+    )?.updated_at
   }
 
   /** 素材是否存在 */

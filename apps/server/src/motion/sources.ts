@@ -3,7 +3,7 @@ import type { PleinDoc } from '@plein/doc'
 import type { AssetStore } from '../assets/store'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
-import { canvasState, readDocument } from '../media-index/references'
+import { readCanvas, readDocument } from '../media-index/references'
 
 export interface MotionAssetSource {
   compositionSource: CompositionSourceRef
@@ -35,7 +35,7 @@ export async function motionAssetSources(
   const rows = deps.db.$client
     .prepare('SELECT id FROM canvases WHERE owner_id=? ORDER BY created_at DESC')
     .all(owner) as { id: string }[]
-  for (const row of rows) readDocument(canvasState(deps.db, deps.rooms, row.id), scan)
+  for (const row of rows) readCanvas(deps.db, deps.rooms, row.id, scan)
   // 命名检查点在原节点或画布删除后仍保护素材及源版本。
   const checkpoints = deps.db.$client
     .prepare(`

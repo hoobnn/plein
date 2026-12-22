@@ -3,6 +3,7 @@ import { API, type Canvas } from '@plein/protocol'
 import * as Y from 'yjs'
 import { and, asc, eq, sql } from 'drizzle-orm'
 import type { DB } from './db'
+import { applyUpdates } from '../sync/snapshot'
 import { assets, docUpdates } from './schema'
 
 const MAX_COVERS = 4
@@ -35,7 +36,10 @@ export function previewer(db: DB) {
 
   const compute = (owner: string, id: string): Omit<Preview, 'updatedAt'> => {
     const ydoc = new Y.Doc()
-    for (const r of updates.all({ id })) Y.applyUpdate(ydoc, new Uint8Array(r.data))
+    applyUpdates(
+      ydoc,
+      updates.all({ id }).map((r) => new Uint8Array(r.data)),
+    )
     const doc = createDoc(ydoc, { schedule: () => {} })
     try {
       const generated: Array<{ assetId: string; at: number }> = []

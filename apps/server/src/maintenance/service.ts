@@ -20,7 +20,7 @@ import { z } from 'zod'
 import { type AssetStore, UploadTooLargeError } from '../assets/store'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
-import { canvasState, documentReferences, readDocument } from '../media-index/references'
+import { documentReferences, readCanvas, readDocument } from '../media-index/references'
 import { backupInfo, backupManifest, restoreBackup, writeBackup } from './backup'
 import { clearPendingRestore, readPendingRestore, writePendingRestore } from './pending-restore'
 import { atomicJson, assertInsideDataDir, filesIn, jsonFile, scanTree } from './files'
@@ -637,10 +637,7 @@ export class MaintenanceService {
       id: string
     }>
     for (const row of canvases) {
-      for (const ref of readDocument(
-        canvasState(this.deps.db, this.deps.rooms, row.id),
-        documentReferences,
-      ))
+      for (const ref of readCanvas(this.deps.db, this.deps.rooms, row.id, documentReferences))
         refs.add(ref.assetId)
       await setImmediate()
     }

@@ -150,13 +150,15 @@ describe('server', () => {
     expect(
       (await fetch(`${web.base}/assets/index-abc123.js`)).headers.get('cache-control'),
     ).toMatch(/immutable/)
-    expect(
+    const encoding = async (headers: Record<string, string>) =>
       (
         await fetch(`${web.base}/assets/large-abc123.js`, {
-          headers: { 'accept-encoding': 'gzip' },
+          headers: { 'accept-encoding': 'gzip', ...headers },
         })
-      ).headers.get('content-encoding'),
-    ).toBe('gzip')
+      ).headers.get('content-encoding')
+    // 经反向代理的响应要走网络，压缩；本机直连不压缩
+    expect(await encoding({ 'x-forwarded-for': '203.0.113.7' })).toBe('gzip')
+    expect(await encoding({})).toBeNull()
     await web.close()
   })
 
