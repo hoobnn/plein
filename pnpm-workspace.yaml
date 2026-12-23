@@ -69,6 +69,8 @@ overrides:
   "plist@<5.0.1": 5.2.2
   # @hyperframes/studio-server 锁 parse5 8.0.x，低位代理项处理导致的 DoS 在 8.1.1 修复
   "parse5@>=7.0.0 <8.1.1": 8.1.1
+  # linkedom 经 htmlparser2、css-select 引入的 domutils 有两项 high 级 DoS，修复只在 4.1.0 以上
+  "domutils@<4.1.0": 4.1.2
 patchedDependencies:
   temp@0.9.4: patches/temp@0.9.4.patch
   pixi.js@8.23.0: patches/pixi.js@8.23.0.patch
