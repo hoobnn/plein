@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from './fixtures'
 import { addNode, elements, newProject, chooseView, chooseMore } from './canvas'
+import { cardAction } from './project-card'
 
 const noCssAnimation = async (locator: Locator) => {
   await expect(locator).toBeVisible()
@@ -99,8 +100,7 @@ test('冷启动不被 Motion 阻塞，延后浮层与首页提示正常进场', 
   await page.keyboard.press('Escape')
 
   const card = page.getByRole('listitem').filter({ hasText: '未命名项目' }).first()
-  await card.hover()
-  await card.getByRole('button', { name: '删除', exact: true }).click()
+  await cardAction(card, '删除项目')
   const confirmation = page.getByRole('dialog', { name: /删除项目/ })
   await expect(confirmation).toBeVisible()
   expect(await confirmation.evaluate((element) => element.getAnimations().length)).toBeGreaterThan(

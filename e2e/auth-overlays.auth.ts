@@ -1,5 +1,6 @@
 import { expect, type Page, test } from './fixtures'
 import { waitEngine } from './canvas'
+import { cardAction } from './project-card'
 
 const account = {
   name: '认证交互测试',
@@ -89,10 +90,7 @@ for (const label of ['资产库', '素材', '创作检查点', '设置']) {
       ).ok(),
     ).toBe(true)
     if (label === '创作检查点')
-      await page
-        .locator(`[data-project="${project.id}"]`)
-        .getByRole('button', { name: '项目检查点', exact: true })
-        .click()
+      await cardAction(page.locator(`[data-project="${project.id}"]`), '项目检查点')
     else await page.getByRole('banner').getByRole('button', { name: label, exact: true }).click()
     await expect(page.getByText('登录 Plein', { exact: true })).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -100,10 +98,7 @@ for (const label of ['资产库', '素材', '创作检查点', '设置']) {
     await expect(page.getByRole('heading', { name: '我的项目' })).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     if (label === '创作检查点')
-      await page
-        .locator(`[data-project="${project.id}"]`)
-        .getByRole('button', { name: '项目检查点', exact: true })
-        .click()
+      await cardAction(page.locator(`[data-project="${project.id}"]`), '项目检查点')
     else await page.getByRole('banner').getByRole('button', { name: label, exact: true }).click()
     await expect(page.getByRole('dialog', { name: label, exact: true })).toBeVisible()
   })

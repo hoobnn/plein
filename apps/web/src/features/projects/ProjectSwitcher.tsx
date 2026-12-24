@@ -16,6 +16,7 @@ import { Button } from '../../ui/Button'
 import { confirmDialog, promptDialog } from '../../ui/Dialog'
 import { Icon } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
+import { relativeTime } from '../../ui/format'
 import { AnimatePresence } from '../../ui/motion'
 import { forgetLocalCache } from '../../canvas/localCache'
 import { useSession } from '../../stores/session'
@@ -75,16 +76,12 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
       setRetryError(null)
     }
   }
+  /** 同名画布按创建先后编号，不把内部 ID 露给用户 */
   const suffixFor = (item: Canvas) => {
-    if (!canvases.some((other) => other.id !== item.id && other.title === item.title)) return ''
-    let size = 6
-    while (
-      canvases.some(
-        (other) => other.id !== item.id && other.id.slice(-size) === item.id.slice(-size),
-      )
-    )
-      size++
-    return item.id.slice(-size)
+    const same = canvases
+      .filter((other) => other.title === item.title)
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    return same.length > 1 ? `第 ${same.indexOf(item) + 1} 张` : ''
   }
 
   const close = () => {
@@ -166,7 +163,18 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
     try {
       await cacheCanvas(await api.moveCanvas(canvas.id, target.id))
       void invalidateProjects()
-      useCanvas.getState().notify(`已移到项目「${target.title}」`)
+      useCanvas.getState().notify(`已移到项目「${target.title}」`, {
+        label: '撤销',
+        run: () =>
+          void (async () => {
+            try {
+              await cacheCanvas(await api.moveCanvas(canvas.id, canvas.projectId))
+              void invalidateProjects()
+            } catch (err) {
+              fail(err)
+            }
+          })(),
+      })
     } catch (err) {
       if (isCurrent()) fail(err)
     }
@@ -246,7 +254,7 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
       </Button>
       <AnimatePresence>
         {anchor && (
-          <Popover anchor={anchor} onClose={close} label="画布" width={240} placement="below">
+          <Popover anchor={anchor} onClose={close} label="画布" width={280} placement="below">
             {moving ? (
               <>
                 <Button onClick={() => setMoving(false)} variant="menu">
@@ -276,6 +284,9 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
                       >
                         <Icon name="folder" size={14} />
                         <span className="flex-1 truncate">{p.title}</span>
+                        <span aria-hidden="true" className="shrink-0 text-xs text-ink-subtle">
+                          {relativeTime(p.updatedAt)}
+                        </span>
                       </Button>
                     ))}
                 </div>
@@ -332,43 +343,48 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
                       >
                         <span className="flex-1 truncate">{c.title}</span>
                         {suffix && (
-                          <span
-                            aria-hidden="true"
-                            className="shrink-0 font-mono text-xs text-ink-subtle"
-                          >
+                          <span aria-hidden="true" className="shrink-0 text-xs text-ink-subtle">
                             {suffix}
                           </span>
                         )}
-                        {c.id === canvas.id && <Icon name="check" size={14} />}
+                        {c.id === canvas.id ? (
+                          <Icon name="check" size={14} />
+                        ) : (
+                          <span aria-hidden="true" className="shrink-0 text-xs text-ink-subtle">
+                            {relativeTime(c.updatedAt)}
+                          </span>
+                        )}
                       </Button>
                     )
                   })}
                 </div>
                 <div className="ui-sep" />
-                <Button onClick={() => void addCanvas()} variant="menu">
-                  <Icon name="plus" size={14} />
-                  新建画布
-                </Button>
-                <Button onClick={() => void renameCanvas()} variant="menu">
-                  <Icon name="pencil" size={14} />
-                  重命名当前画布
-                </Button>
-                <Button onClick={() => void duplicateCurrent()} variant="menu">
-                  <Icon name="copy" size={14} />
-                  复制当前画布
-                </Button>
-                <Button onClick={() => setMoving(true)} variant="menu">
-                  <Icon name="folder" size={14} />
-                  移动到…
-                </Button>
-                <Button
-                  onClick={() => void removeCanvas()}
-                  variant="menu"
-                  className="hover:text-danger"
-                >
-                  <Icon name="trash" size={14} />
-                  删除当前画布
-                </Button>
+                <div className="flex flex-col">
+                  <Button onClick={() => void addCanvas()} variant="menu">
+                    <Icon name="plus" size={14} />
+                    新建画布
+                  </Button>
+                  <Button onClick={() => void renameCanvas()} variant="menu">
+                    <Icon name="pencil" size={14} />
+                    重命名当前画布
+                  </Button>
+                  <Button onClick={() => void duplicateCurrent()} variant="menu">
+                    <Icon name="copy" size={14} />
+                    复制当前画布
+                  </Button>
+                  <Button onClick={() => setMoving(true)} variant="menu">
+                    <Icon name="folder" size={14} />
+                    移动到…
+                  </Button>
+                  <Button
+                    onClick={() => void removeCanvas()}
+                    variant="menu"
+                    className="ui-menu-danger"
+                  >
+                    <Icon name="trash" size={14} />
+                    删除当前画布
+                  </Button>
+                </div>
                 {canSetDirectory && project && (
                   <>
                     <div className="ui-sep" />

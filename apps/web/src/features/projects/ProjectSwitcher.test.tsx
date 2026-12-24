@@ -192,16 +192,16 @@ it('刷新失败保留已有选项，重试不改选也不动文档', async () =
   await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('切换画布'))
 })
 
-it('同名画布显示唯一短 ID，当前标记按真实身份区分', async () => {
+it('同名画布按创建先后编号，当前标记按真实身份区分', async () => {
   const sameTitle = '同名画布 · 一'
-  const a: Canvas = { ...canvas, title: sameTitle }
-  const b: Canvas = { ...secondCanvas, title: sameTitle }
+  const a: Canvas = { ...canvas, title: sameTitle, createdAt: 1 }
+  const b: Canvas = { ...secondCanvas, title: sameTitle, createdAt: 2 }
   const f = await openMenu([a, b])
   const current = within(f.menu).getByRole('button', {
-    name: `${sameTitle} · ${a.id.slice(-6)}`,
+    name: `${sameTitle} · 第 1 张`,
   })
   const other = within(f.menu).getByRole('button', {
-    name: `${sameTitle} · ${b.id.slice(-6)}`,
+    name: `${sameTitle} · 第 2 张`,
   })
   expect(current.getAttribute('aria-current')).toBe('true')
   expect(other.hasAttribute('aria-current')).toBe(false)
@@ -408,5 +408,8 @@ it('移动到…：选目标项目后发 PATCH projectId，当前项目不在候
   expect(within(f.menu).queryByRole('button', { name: project.title })).toBeNull()
   await f.user.click(within(f.menu).getByRole('button', { name: '另一个项目' }))
   await waitFor(() => expect(body).toEqual({ projectId: 'project-2' }))
+  await waitFor(() => expect(useCanvas.getState().noticeAction?.label).toBe('撤销'))
+  act(() => useCanvas.getState().noticeAction!.run())
+  await waitFor(() => expect(body).toEqual({ projectId: project.id }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '画布' })).toBeNull())
 })

@@ -71,6 +71,13 @@
     flex-shrink: 0;
     color: var(--ink-muted);
   }
+  /* 删除类菜单项：平时与其他项一致，悬停或键盘选中时才变红 */
+  .ui-menu-danger:is(:hover, :focus-visible, [data-highlighted]):not([data-disabled]) {
+    color: var(--danger);
+  }
+  .ui-menu-danger:is(:hover, :focus-visible, [data-highlighted]):not([data-disabled]) > svg {
+    color: var(--danger);
+  }
   /* 两行的菜单项：名称下面一行弱色说明 */
   .ui-menu-text {
     display: flex;

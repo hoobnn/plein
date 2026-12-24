@@ -98,11 +98,17 @@
   color: var(--ink);
 }
 .home-start {
-  padding-bottom: var(--spacing-section);
+  padding-bottom: var(--spacing-block);
   border-bottom: 1px solid var(--line);
+}
+.home-start .home-section-heading {
+  min-height: var(--h-xs);
+  margin-bottom: var(--spacing-tight);
 }
 .home-quick-grid {
   display: grid;
+  /* 抵掉卡片自身的内边距，图标与分区标题左对齐 */
+  margin-inline: calc(-1 * var(--spacing-related));
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--spacing-related);
 }
@@ -145,32 +151,15 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-related);
-  padding: var(--spacing-block) var(--spacing-group) var(--spacing-group);
+  padding: var(--spacing-related) var(--spacing-group) var(--spacing-block);
 }
 .home-card-info > :first-child {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-tight);
 }
-.home-card-actions {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  display: flex;
-  gap: var(--spacing-tight);
-  padding: var(--spacing-tight);
-  border-radius: var(--radius-lg);
-  background: var(--menu);
-  box-shadow: var(--shadow-2);
-  opacity: 0;
-  transform: translateY(-4px);
-  transition:
-    opacity var(--dur-fast) var(--ease-standard),
-    transform var(--dur-base) var(--ease-spring);
-}
-.home-card:focus-within .home-card-actions {
-  opacity: 1;
-  transform: none;
+.home-card-menu {
+  align-self: flex-start;
+  margin-right: calc(-1 * var(--spacing-related));
 }
 .home-cover {
   aspect-ratio: 16 / 10;
@@ -275,6 +264,11 @@
   color: var(--ink-subtle);
   transition: box-shadow var(--dur-fast) var(--ease-standard);
 }
+/* 画布选择窗口里占满一行 */
+.ui-dialog .home-search {
+  width: 100%;
+  flex: none;
+}
 .home-search:focus-within {
   box-shadow:
     inset 0 0 0 1px var(--accent),
@@ -340,10 +334,6 @@
   .home-card:hover .home-cover img {
     transform: scale(1.025);
   }
-  .home-card:hover .home-card-actions {
-    opacity: 1;
-    transform: none;
-  }
   .home-new:hover:not(:disabled) {
     background: var(--hover);
     border-color: var(--ink-subtle);
@@ -358,13 +348,6 @@
   }
   .home-quick:active:not(:disabled) .home-quick-icon {
     transform: scale(0.94);
-  }
-}
-/* 触屏没有悬停，项目操作始终可见。 */
-@media (hover: none), (pointer: coarse) {
-  .home-card-actions {
-    opacity: 1;
-    transform: none;
   }
 }
 /* 助手面板浮在右侧（--panel-w-lg 加 --chrome-inset，与 ui/layout.ts 的 panelFootprint 同值）：宽屏时首页内容让出这一列，「新建项目」等主要操作不被盖住；
@@ -401,6 +384,7 @@
     padding-bottom: var(--spacing-group);
   }
   .home-quick-grid {
+    margin-inline: calc(-1 * var(--spacing-tight));
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--spacing-tight);
   }
@@ -428,7 +412,6 @@
   .home-card:hover,
   .home-cover img,
   .home-card:hover .home-cover img,
-  .home-card-actions,
   .home-new-icon,
   .home-new:active:not(:disabled) .home-new-icon,
   .home-quick-icon,

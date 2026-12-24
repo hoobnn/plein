@@ -1,5 +1,6 @@
 import { expect, type Route, test } from './fixtures'
 import { waitEngine } from './canvas'
+import { cardAction } from './project-card'
 
 // 仅用于每次新建的隔离认证数据库。
 const account = {
@@ -191,10 +192,7 @@ for (const failed of [false, true]) {
     await page.route(`**/api/projects/${project.id}/package/summary`, (route) =>
       route.fulfill({ status: 401, json: { message: '需要刷新会话' } }),
     )
-    await page
-      .locator(`[data-project="${project.id}"]`)
-      .getByRole('button', { name: '导出项目包', exact: true })
-      .click()
+    await cardAction(page.locator(`[data-project="${project.id}"]`), '导出项目包')
     await expect.poll(() => !!held).toBe(true)
     await page
       .getByRole('dialog', { name: '导出项目包', exact: true })

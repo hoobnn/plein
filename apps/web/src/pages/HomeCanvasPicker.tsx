@@ -40,7 +40,7 @@ function CanvasPicker({ project, onClose }: { project: Project; onClose(): void 
   return (
     <Modal label={title} onClose={onClose} size="sm">
       <ModalHeader title={title} onClose={onClose} />
-      <div className="flex min-h-0 flex-col gap-3 p-4 [&>.home-search]:w-full [&>.home-search]:shrink-0">
+      <div className="flex min-h-0 flex-col gap-3 p-4">
         {!!data?.length && <HomeSearch scope="画布" value={query} onChange={setQuery} />}
         {error && (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
@@ -68,7 +68,7 @@ function CanvasPicker({ project, onClose }: { project: Project; onClose(): void 
               {shown.map((canvas) => (
                 <li key={canvas.id}>
                   <a
-                    className="flex min-h-12 items-center gap-3 rounded-md px-2 py-2 text-ink hover:bg-hover focus-visible:bg-hover"
+                    className="flex min-h-9 items-center gap-3 rounded-md px-2 py-tight text-ink hover:bg-hover focus-visible:bg-hover"
                     href={routeHash({ name: 'canvas', id: canvas.id })}
                   >
                     <Icon name="frame" size={16} />

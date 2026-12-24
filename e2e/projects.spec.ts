@@ -3,6 +3,7 @@ import { strFromU8, unzipSync } from 'fflate'
 import type { ProjectPackageManifest } from '@plein/protocol'
 import { expect, test, type Locator } from './fixtures'
 import { newProject, revealGenerator, waitEngine, waitNode } from './canvas'
+import { cardAction } from './project-card'
 
 /** 项目和画布的增删改：画布页改过的东西回到首页能看到（列表数据走查询缓存，改完要失效重拉） */
 test('项目改名、加画布、首页重命名和删除', { tag: '@core' }, async ({ page }) => {
@@ -37,15 +38,14 @@ test('项目改名、加画布、首页重命名和删除', { tag: '@core' }, as
   const card = page.getByRole('listitem').filter({ hasText: name })
   await expect(card).toContainText('2 张画布')
   const title = card.getByRole('link', { name, exact: true })
-  // 隐藏操作不占据正文宽度，否则操作按钮会把标题和画布数挤成几个字。
+  // 操作收进一个菜单按钮，标题和画布数仍占大部分宽度。
   expect((await title.boundingBox())!.width).toBeGreaterThan(
-    (await card.boundingBox())!.width * 0.8,
+    (await card.boundingBox())!.width * 0.7,
   )
   await expect(title).toHaveAttribute('title', name)
   expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
 
-  await card.hover()
-  await card.getByRole('button', { name: '重命名' }).click()
+  await cardAction(card, '重命名')
   await page.locator('.home-card input').fill(`${name} 改`)
   await page.keyboard.press('Enter')
   const renamed = page.getByRole('listitem').filter({ hasText: `${name} 改` })
@@ -54,13 +54,11 @@ test('项目改名、加画布、首页重命名和删除', { tag: '@core' }, as
   await page.setViewportSize({ width: 800, height: 900 })
   const renamedTitle = renamed.getByRole('link', { name: `${name} 改`, exact: true })
   expect((await renamedTitle.boundingBox())!.width).toBeGreaterThan(
-    (await renamed.boundingBox())!.width * 0.8,
+    (await renamed.boundingBox())!.width * 0.7,
   )
-  await renamedTitle.focus()
-  await expect(renamed.locator('.home-card-actions')).toHaveCSS('opacity', '1')
+  await expect(renamed.getByRole('button', { name: '更多操作' })).toBeInViewport()
 
-  await renamed.hover()
-  await renamed.getByRole('button', { name: '删除' }).click()
+  await cardAction(renamed, '删除项目')
   await page.getByRole('dialog').getByRole('button', { name: '删除' }).click()
   await expect(renamed).toHaveCount(0)
 })
@@ -96,8 +94,7 @@ test('导出项目包再导入：默认仅采用项，副本保留采用结果',
 
   await page.goto('/')
   const card = page.getByRole('listitem').filter({ hasText: name })
-  await card.hover()
-  await card.getByRole('button', { name: '导出项目包' }).click()
+  await cardAction(card, '导出项目包')
   const dialog = page.getByRole('dialog', { name: '导出项目包' })
   await expect(dialog).toContainText('平台密钥')
   await expect(dialog).toContainText('1 张画布')

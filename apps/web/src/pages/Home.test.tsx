@@ -76,6 +76,16 @@ const cardOf = async (title: string) =>
 
 const disabled = (el: Element) => (el as HTMLButtonElement).disabled
 
+/** 项目操作收在卡片的「更多操作」菜单里 */
+const cardAction = async (
+  user: Awaited<ReturnType<typeof setup>>['user'],
+  card: HTMLElement,
+  name: string,
+) => {
+  await user.click(within(card).getByRole('button', { name: '更多操作' }))
+  await user.click(await screen.findByRole('menuitem', { name }))
+}
+
 const confirmDelete = async (user: Awaited<ReturnType<typeof setup>>['user']) => {
   const dialog = await screen.findByRole('dialog', { name: /删除项目/ })
   await user.click(within(dialog).getByRole('button', { name: '删除' }))
@@ -271,7 +281,7 @@ it('改名成功但列表刷新失败：保留新名与封面，重试后恢复'
   }))
   const card = await cardOf('雨后的项目')
   failList = true
-  await f.user.click(within(card).getByRole('button', { name: '重命名' }))
+  await cardAction(f.user, card, '重命名')
   const input = within(card).getByRole('textbox', { name: '项目名称' })
   await f.user.clear(input)
   await f.user.type(input, '已经保存的新名称')
@@ -302,7 +312,7 @@ it('改名失败保留草稿与焦点，修正后重试成功', async () => {
     },
   }))
   const card = await cardOf('雨后的项目')
-  await f.user.click(within(card).getByRole('button', { name: '重命名' }))
+  await cardAction(f.user, card, '重命名')
   const input = within(card).getByRole('textbox', { name: '项目名称' })
   await f.user.clear(input)
   await f.user.type(input, '雨后清晨 🌧️ 未丢失的名称')
@@ -330,16 +340,15 @@ it('改名保存中显示状态并禁用竞争操作，只提交一次', async (
   })
   const f = await setup([project()], () => ({ 'PATCH /api/projects/p-1': () => held }))
   const card = await cardOf('雨后的项目')
-  const rename = within(card).getByRole('button', { name: '重命名' })
-  await f.user.click(rename)
+  const menu = within(card).getByRole('button', { name: '更多操作' })
+  await cardAction(f.user, card, '重命名')
   const input = within(card).getByRole('textbox', { name: '项目名称' })
   await f.user.clear(input)
   await f.user.type(input, '等待保存的项目')
   fireEvent.keyDown(input, { key: 'Enter' })
   await waitFor(() => expect(callsOf(f.fetch, 'PATCH', '/api/projects/p-1')).toBe(1))
   expect(within(card).getByRole('status').textContent).toContain('正在保存项目名称')
-  expect(disabled(rename)).toBe(true)
-  expect(disabled(within(card).getByRole('button', { name: '删除' }))).toBe(true)
+  expect(disabled(menu)).toBe(true)
   f.state.projects = f.state.projects.map((item) =>
     item.id === 'p-1' ? { ...item, title: '等待保存的项目' } : item,
   )
@@ -348,7 +357,7 @@ it('改名保存中显示状态并禁用竞争操作，只提交一次', async (
     expect(within(card).getByRole('link', { name: '等待保存的项目' })).toBeTruthy(),
   )
   expect(within(card).queryByRole('status')).toBeNull()
-  expect(disabled(rename)).toBe(false)
+  expect(disabled(menu)).toBe(false)
   expect(callsOf(f.fetch, 'PATCH', '/api/projects/p-1')).toBe(1)
 })
 
@@ -357,12 +366,11 @@ it('Esc 与空白名称不写入，确认保存只提交一次', async () => {
     'PATCH /api/projects/p-1': renameRoute(state),
   }))
   const card = await cardOf('雨后的项目')
-  const rename = within(card).getByRole('button', { name: '重命名' })
   for (const [fill, key] of [
     ['应丢弃的名称', 'Escape'],
     ['   ', 'Enter'],
   ] as const) {
-    await f.user.click(rename)
+    await cardAction(f.user, card, '重命名')
     const input = within(card).getByRole('textbox', { name: '项目名称' })
     await f.user.clear(input)
     await f.user.type(input, fill)
@@ -370,7 +378,7 @@ it('Esc 与空白名称不写入，确认保存只提交一次', async () => {
     await waitFor(() => expect(within(card).queryByRole('textbox')).toBeNull())
   }
   expect(callsOf(f.fetch, 'PATCH', '/api/projects/p-1')).toBe(0)
-  await f.user.click(rename)
+  await cardAction(f.user, card, '重命名')
   const input = within(card).getByRole('textbox', { name: '项目名称' })
   await f.user.clear(input)
   await f.user.type(input, '  一次保存  ')
@@ -389,7 +397,7 @@ it('改名迟到失败恢复草稿，但不抢走搜索框焦点', async () => {
     'PATCH /api/projects/p-1': () => held,
   }))
   const card = await cardOf('雨后的项目')
-  await f.user.click(within(card).getByRole('button', { name: '重命名' }))
+  await cardAction(f.user, card, '重命名')
   const input = within(card).getByRole('textbox', { name: '项目名称' })
   await f.user.clear(input)
   await f.user.type(input, '保留草稿且不打断其他操作')
@@ -409,7 +417,7 @@ it('改名输入的组字键 229 不提交也不取消', async () => {
     'PATCH /api/projects/p-1': renameRoute(state),
   }))
   const card = await cardOf('雨后的项目')
-  await f.user.click(within(card).getByRole('button', { name: '重命名' }))
+  await cardAction(f.user, card, '重命名')
   const input = within(card).getByRole<HTMLInputElement>('textbox', { name: '项目名称' })
   await f.user.clear(input)
   await f.user.type(input, '组字后的项目名称')
@@ -424,18 +432,18 @@ it('改名输入的组字键 229 不提交也不取消', async () => {
   )
 })
 
-it('删除确认取消或 Esc 不发写入请求，焦点回到删除按钮', async () => {
+it('删除确认取消或 Esc 不发写入请求，焦点回到菜单按钮', async () => {
   const f = await setup([project()])
   const card = await cardOf('雨后的项目')
-  const remove = within(card).getByRole('button', { name: '删除' })
+  const menu = within(card).getByRole('button', { name: '更多操作' })
   for (const close of ['cancel', 'escape'] as const) {
-    await f.user.click(remove)
+    await cardAction(f.user, card, '删除项目')
     const dialog = await screen.findByRole('dialog', { name: /删除项目/ })
     if (close === 'cancel') await f.user.click(within(dialog).getByRole('button', { name: '取消' }))
     else fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(disabled(remove)).toBe(false)
-    expect(document.activeElement).toBe(remove)
+    expect(disabled(menu)).toBe(false)
+    expect(document.activeElement).toBe(menu)
   }
   expect(callsOf(f.fetch, 'DELETE', '/api/projects/p-1')).toBe(0)
   expect(callsOf(f.fetch, 'GET', '/api/projects/p-1/canvases')).toBe(0)
@@ -453,12 +461,12 @@ it('删除失败在原卡片说明原因，项目仍可打开，重试删除成�
     }),
   }))
   const card = await cardOf('雨后的项目')
-  const remove = within(card).getByRole('button', { name: '删除' })
-  await f.user.click(remove)
+  const menu = within(card).getByRole('button', { name: '更多操作' })
+  await cardAction(f.user, card, '删除项目')
   await confirmDelete(f.user)
   expect(await within(card).findByRole('alert')).toBeTruthy()
   expect(within(card).getByRole('alert').textContent).toContain('项目删除暂时失败，请重试')
-  expect(disabled(remove)).toBe(false)
+  expect(disabled(menu)).toBe(false)
   // 删除没成功时项目还能打开
   await f.user.click(within(card).getAllByRole('link').at(-1)!)
   await waitFor(() => expect(location.hash).toBe('#/c/canvas-1'))
@@ -481,13 +489,13 @@ it('删除前清单读取失败保留项目，不发出删除请求', async () =
     ),
   }))
   const card = await cardOf('雨后的项目')
-  await f.user.click(within(card).getByRole('button', { name: '删除' }))
+  await cardAction(f.user, card, '删除项目')
   await confirmDelete(f.user)
   expect(await within(card).findByRole('alert')).toBeTruthy()
   expect(within(card).getByRole('alert').textContent).toContain('画布清单暂时不可用')
   expect(callsOf(f.fetch, 'DELETE', '/api/projects/p-1')).toBe(0)
   expect(callsOf(f.fetch, 'GET', '/api/projects/p-1/canvases')).toBe(1)
-  await f.user.click(within(card).getByRole('button', { name: '删除' }))
+  await cardAction(f.user, card, '删除项目')
   await confirmDelete(f.user)
   await waitFor(() => expect(card.isConnected).toBe(false))
   expect(callsOf(f.fetch, 'DELETE', '/api/projects/p-1')).toBe(1)
@@ -503,12 +511,11 @@ it('删除等待中禁用竞争操作，标题点击不离开首页', async () =
     'DELETE /api/projects/p-1': deleteRoute(state, 'p-1', () => held),
   }))
   const card = await cardOf('雨后的项目')
-  await f.user.click(within(card).getByRole('button', { name: '删除' }))
+  await cardAction(f.user, card, '删除项目')
   await confirmDelete(f.user)
   await waitFor(() => expect(callsOf(f.fetch, 'DELETE', '/api/projects/p-1')).toBe(1))
   expect(within(card).getByRole('status').textContent).toContain('正在删除项目')
-  for (const name of ['删除', '重命名', '导出项目包', '项目素材', '项目检查点'])
-    expect(disabled(within(card).getByRole('button', { name }))).toBe(true)
+  expect(disabled(within(card).getByRole('button', { name: '更多操作' }))).toBe(true)
   const title = within(card).getAllByRole('link').at(-1)!
   expect(title.getAttribute('aria-disabled')).toBe('true')
   await f.user.click(title)
@@ -537,7 +544,7 @@ it('筛选后删除匹配项目，清除搜索恢复其余项目', async () => {
   await f.user.type(search, '搜索后删除')
   const card = await cardOf('搜索后删除的项目')
   expect(screen.queryByRole('link', { name: '保留的项目' })).toBeNull()
-  await f.user.click(within(card).getByRole('button', { name: '删除' }))
+  await cardAction(f.user, card, '删除项目')
   await confirmDelete(f.user)
   await waitFor(() => expect(card.isConnected).toBe(false))
   await f.user.click(screen.getByRole('button', { name: '清除项目搜索' }))
@@ -659,7 +666,7 @@ it('改名后迟到的旧列表不覆盖已确认的名称', async () => {
     },
   }))
   const card = await cardOf('雨后的项目')
-  await f.user.click(within(card).getByRole('button', { name: '重命名' }))
+  await cardAction(f.user, card, '重命名')
   const input = within(card).getByRole('textbox', { name: '项目名称' })
   await f.user.clear(input)
   await f.user.type(input, '不能被旧列表撤销的名称')

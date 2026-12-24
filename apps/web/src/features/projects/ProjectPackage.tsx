@@ -3,6 +3,7 @@ import { useOverlayClosing } from '../../ui/motion'
 import { ProjectDialog } from './ProjectDialog'
 import {
   API,
+  type Catalog,
   type DependencyStatus,
   type Project,
   type ProjectImportPreview,
@@ -13,6 +14,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../../api/client'
 import { invalidateProjects } from '../../api/query'
 import { useCanvas } from '../../stores/canvas'
+import { useCatalog } from '../../stores/catalog'
 import { bytes } from '../../ui/format'
 import { Switch } from '../../ui/Switch'
 
@@ -58,12 +60,12 @@ export function ExportPackageDialog({ project, onClose }: { project: Project; on
       onClose={onClose}
       actions={
         <>
-          <Button variant="secondary" size="lg" onClick={onClose}>
+          <Button variant="secondary" onClick={onClose}>
             取消
           </Button>
           <Button
             variant="primary"
-            size="lg"
+
             disabled={!s || s.tooLarge || summary.isFetching || !!summary.error}
             onClick={download}
           >
@@ -75,32 +77,37 @@ export function ExportPackageDialog({ project, onClose }: { project: Project; on
       <p className="ui-note text-ink-muted">
         把「{project.title}」打包成一个 .plein 文件，在另一台电脑或另一个数据目录里导入后继续编辑。
       </p>
-      <div className="flex flex-col gap-tight">
-        <div className="ui-section-title">包含</div>
-        <p className="ui-note">
-          全部画布、画布用到的素材、资产库条目、每个节点当前采用的结果、固定剪辑精确用到的候选和运行记录，以及全部命名检查点和检查点保留的素材。运行记录只作历史，导入后不会续查或重新提交。
-        </p>
-        <div className="ui-section-title mt-2">不包含</div>
-        <p className="ui-note">
-          平台密钥、登录信息和智能体会话。模型、音色和插件只记标识，导入后在设置里重新配置。
-        </p>
+      <div className="flex flex-col gap-block rounded-lg bg-surface-2 p-block">
+        <div className="tabular-nums" aria-live="polite">
+          {summary.error && !summary.isFetching ? (
+            <span className="text-danger">读取失败：{summary.error.message}</span>
+          ) : s && !summary.isFetching ? (
+            <>
+              <span className="block font-medium">约 {bytes(s.bytes)}</span>
+              <span className="ui-help">{counts(s)}</span>
+            </>
+          ) : (
+            <span className="text-ink-muted">正在统计…</span>
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span>
+            <span className="block">包含历史候选</span>
+            <span className="ui-help">带上没有采用的候选；检查点始终完整保留</span>
+          </span>
+          <Switch checked={history} label="包含历史候选" onChange={setHistory} />
+        </div>
       </div>
-      <div className="flex items-center justify-between gap-4">
-        <span>
-          <span className="block">包含历史候选</span>
-          <span className="ui-help">包含未采用的候选；检查点始终完整保留</span>
-        </span>
-        <Switch checked={history} label="包含历史候选" onChange={setHistory} />
-      </div>
-      <div className="text-xs text-ink-subtle" aria-live="polite">
-        {summary.isFetching
-          ? '正在统计…'
-          : summary.error
-            ? `读取失败：${summary.error.message}`
-            : s
-              ? `${counts(s)} · 约 ${bytes(s.bytes)}`
-              : '正在统计…'}
-      </div>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-block gap-y-related text-xs">
+        <dt className="text-ink-subtle">包含</dt>
+        <dd className="text-ink-muted">
+          全部画布和用到的素材、资产库条目、已采用的结果、剪辑用到的候选、命名检查点，以及运行记录（只供查看，导入后不会重新提交）
+        </dd>
+        <dt className="text-ink-subtle">不包含</dt>
+        <dd className="text-ink-muted">
+          平台密钥、登录信息和助手会话。模型、音色和插件只记名称，导入后在设置里配置
+        </dd>
+      </dl>
       {summary.error && (
         <Button
           variant="secondary"
@@ -135,6 +142,19 @@ const STATUS: Record<DependencyStatus, { label: string; tone: string }> = {
   disabled: { label: '未启用', tone: 'ui-tag-warning' },
   outdated: { label: '版本较旧', tone: 'ui-tag-warning' },
   unverified: { label: '需确认', tone: '' },
+}
+
+const providerName = (catalog: Catalog | null, id: string) =>
+  catalog?.providers.find((p) => p.id === id)?.title ?? id
+
+/** 「平台:模型」写成设置里看到的名称；本机没有这个平台时保留原标识，方便去找 */
+function modelName(catalog: Catalog | null, ref: string) {
+  const at = ref.indexOf(':')
+  const id = ref.slice(at + 1)
+  const provider = at > 0 ? catalog?.providers.find((p) => p.id === ref.slice(0, at)) : undefined
+  return provider
+    ? `${provider.title} · ${provider.models.find((m) => m.id === id)?.title ?? id}`
+    : ref
 }
 
 function DependencyRow({ label, status }: { label: string; status: DependencyStatus }) {
@@ -187,6 +207,14 @@ export function ImportPackageDialog({
   const latestFile = useRef(file)
   latestFile.current = file
   const closing = useOverlayClosing()
+  const catalog = useCatalog((s) => s.catalog)
+  // 首页平时不读平台目录；有依赖要列时才读，用它把标识换成名称
+  const hasDependencies =
+    stored.step === 'preview' &&
+    [...stored.preview.models, ...stored.preview.nodes].some((item) => item.status !== 'ok')
+  useEffect(() => {
+    if (hasDependencies && !useCatalog.getState().catalog) void useCatalog.getState().load()
+  }, [hasDependencies])
   const state: ImportState = stored.file === file ? stored : { step: 'checking' }
 
   useEffect(() => {
@@ -289,11 +317,11 @@ export function ImportPackageDialog({
         actions={
           <>
             {state.step === 'error' && state.retryable && (
-              <Button variant="primary" size="lg" onClick={retry}>
+              <Button variant="primary" onClick={retry}>
                 重新校验
               </Button>
             )}
-            <Button variant="secondary" size="lg" onClick={cancel}>
+            <Button variant="secondary" onClick={cancel}>
               {state.step === 'checking' ? '取消' : '关闭'}
             </Button>
           </>
@@ -325,10 +353,10 @@ export function ImportPackageDialog({
       dismissible={!busy}
       actions={
         <>
-          <Button variant="secondary" size="lg" onClick={cancel} disabled={busy}>
+          <Button variant="secondary" onClick={cancel} disabled={busy}>
             取消
           </Button>
-          <Button variant="primary" size="lg" disabled={busy} onClick={() => void confirm(p)}>
+          <Button variant="primary" disabled={busy} onClick={() => void confirm(p)}>
             {busy ? '正在导入…' : p.copy ? '作为副本导入' : '导入'}
           </Button>
         </>
@@ -339,8 +367,7 @@ export function ImportPackageDialog({
       </p>
       {p.copy && (
         <p className="ui-note">
-          本机已经有这个项目，会作为副本导入：项目、画布、项目自己的资产库条目和运行记录都换新
-          id，画布里的引用一起改，原项目不受影响。
+          本机已经有这个项目，会作为副本导入：画布、资产库条目和运行记录各存一份，原项目不受影响。
         </p>
       )}
       {p.reusedLibrary > 0 && (
@@ -353,19 +380,23 @@ export function ImportPackageDialog({
           <div className="ui-section-title">依赖</div>
           <ul className="flex flex-col gap-tight">
             {models.map((m) => (
-              <DependencyRow key={m.ref} label={`模型 ${m.ref}`} status={m.status} />
+              <DependencyRow
+                key={m.ref}
+                label={`模型 ${modelName(catalog, m.ref)}`}
+                status={m.status}
+              />
             ))}
             {nodes.map((n) => (
               <DependencyRow
                 key={`${n.type}@${n.version}`}
-                label={`节点 ${n.type}（第 ${n.version} 版${n.plugin ? `，${n.plugin}` : ''}）`}
+                label={`节点 ${catalog?.nodes.find((item) => item.type === n.type)?.title ?? n.type}（第 ${n.version} 版）`}
                 status={n.status}
               />
             ))}
             {p.voices.map((v) => (
               <DependencyRow
                 key={`${v.provider}/${v.voiceId}`}
-                label={`音色 ${v.voiceId}${v.provider ? `（${v.provider}）` : ''}`}
+                label={`音色 ${v.voiceId}${v.provider ? `（${providerName(catalog, v.provider)}）` : ''}`}
                 status={v.status}
               />
             ))}

@@ -1,5 +1,6 @@
 import { SCRIPT_START } from '../canvas/startQueue'
 import type { Project } from '@plein/protocol'
+import { Menu } from '@base-ui/react/menu'
 import { useQuery } from '@tanstack/react-query'
 import { type MouseEvent, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
@@ -21,6 +22,7 @@ import { InlineTitle } from '../ui/InlineTitle'
 import { StaticToast } from '../ui/StaticToast'
 import { ThemeToggle } from '../ui/ThemeToggle'
 import { EmptyState } from '../ui/EmptyState'
+import { useDialogMenu } from '../ui/useDialogMenu'
 import { zoomView } from '../ui/viewTransition'
 import { useCanvas } from '../stores/canvas'
 import { useMediaLibrary } from '../features/media-library/store'
@@ -388,7 +390,7 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
                     </span>
                     <span className="text-base font-medium text-ink">新建项目</span>
                     <span className="text-xs text-ink-subtle">
-                      {projects?.length ? '从一张空白画布开始' : '开启你的第一部作品'}
+                      空白项目，可以写故事，也可以直接用画布
                     </span>
                   </button>
                 </li>
@@ -396,7 +398,15 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
             </ul>
           )}
           {q && shown?.length === 0 && (
-            <EmptyState icon="search" title={`没有标题包含「${query}」的项目`} />
+            <EmptyState
+              icon="search"
+              title={`没有名称包含「${query.trim()}」的项目`}
+              action={
+                <Button variant="secondary" onClick={() => setQuery('')}>
+                  清除搜索
+                </Button>
+              }
+            />
           )}
         </section>
       </main>
@@ -446,7 +456,7 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
 }
 
 /**
- * 删除从封面上的按钮发起，进度和失败原因在卡片底部；窄屏时底部可能在视口外，出现时滚进视野
+ * 进度和失败原因在卡片底部；窄屏时底部可能在视口外，出现时滚进视野
  */
 const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest' })
 
@@ -576,7 +586,7 @@ function ProjectCard({
               {c.title}
             </a>
           )}
-          <div className="flex flex-wrap items-center gap-x-tight text-xs text-ink-subtle">
+          <div className="flex min-h-6 flex-wrap items-center gap-x-tight text-xs text-ink-subtle">
             <span title={fullTime(c.updatedAt)}>{relativeTime(c.updatedAt)}编辑</span>
             <span aria-hidden="true">·</span>
             {c.canvases > 1 ? (
@@ -615,85 +625,104 @@ function ProjectCard({
             </p>
           )}
         </div>
-        <div className="home-card-actions">
-          {onDirectory && (
-            <Button
-              aria-label="项目目录"
-              disabled={deleting}
-              title="项目目录"
-              variant="quiet"
-              size="sm"
-              iconOnly
-              onClick={onDirectory}
-            >
-              <Icon name="folder" size={14} />
-            </Button>
-          )}
-          <Button
-            aria-label="项目素材"
-            disabled={deleting}
-            title="项目素材"
-            variant="quiet"
-            size="sm"
-            iconOnly
-            onClick={() => useMediaLibrary.getState().show({ projectId: c.id })}
-          >
-            <Icon name="image" size={14} />
-          </Button>
-          <Button
-            aria-label="项目检查点"
-            disabled={deleting}
-            title="项目检查点"
-            variant="quiet"
-            size="sm"
-            iconOnly
-            onClick={() => useCheckpoints.getState().show({ projectId: c.id })}
-          >
-            <Icon name="history" size={14} />
-          </Button>
-          <Button
-            onClick={() => {
-              setRenameDraft(c.title)
-              setRenameError(null)
-              setDeleteError(null)
-              setRenameFocus(true)
-              setEditing(true)
-            }}
-            disabled={renaming || editing || deleting}
-            aria-label="重命名"
-            title="重命名"
-            variant="quiet"
-            size="sm"
-            iconOnly
-          >
-            <Icon name="pencil" size={14} />
-          </Button>
-          <Button
-            onClick={onExport}
-            disabled={deleting}
-            aria-label="导出项目包"
-            title="导出项目包"
-            variant="quiet"
-            size="sm"
-            iconOnly
-          >
-            <Icon name="download" size={14} />
-          </Button>
-          <Button
-            onClick={() => void remove()}
-            disabled={deleting || renaming || editing}
-            aria-label="删除"
-            title="删除"
-            variant="quiet"
-            size="sm"
-            iconOnly
-            className="hover:text-danger"
-          >
-            <Icon name="trash" size={14} />
-          </Button>
-        </div>
+        <CardMenu
+          disabled={deleting || renaming || editing}
+          onRename={() => {
+            setRenameDraft(c.title)
+            setRenameError(null)
+            setDeleteError(null)
+            setRenameFocus(true)
+            setEditing(true)
+          }}
+          onMedia={() => useMediaLibrary.getState().show({ projectId: c.id })}
+          onCheckpoints={() => useCheckpoints.getState().show({ projectId: c.id })}
+          onDirectory={onDirectory}
+          onExport={onExport}
+          onDelete={() => void remove()}
+        />
       </div>
     </li>
+  )
+}
+
+/** 项目操作集中在一个带文字的菜单里，触屏和键盘也能直接找到；删除与其他操作隔开 */
+function CardMenu({
+  disabled,
+  onRename,
+  onMedia,
+  onCheckpoints,
+  onDirectory,
+  onExport,
+  onDelete,
+}: {
+  disabled: boolean
+  onRename(): void
+  onMedia(): void
+  onCheckpoints(): void
+  onDirectory?(): void
+  onExport(): void
+  onDelete(): void
+}) {
+  const menu = useDialogMenu()
+  // 重命名后焦点留在名称输入框，不还给菜单按钮
+  const keepFocus = useRef(false)
+  const items: Array<{ label: string; icon: IconName; run(): void }> = [
+    { label: '重命名', icon: 'pencil', run: onRename },
+    { label: '项目素材', icon: 'image', run: onMedia },
+    { label: '项目检查点', icon: 'history', run: onCheckpoints },
+    ...(onDirectory ? [{ label: '项目目录', icon: 'folder' as const, run: onDirectory }] : []),
+    { label: '导出项目包', icon: 'download', run: onExport },
+  ]
+  return (
+    <Menu.Root modal={false} open={menu.open} onOpenChange={menu.onOpenChange}>
+      <Menu.Trigger
+        {...menu.triggerProps}
+        disabled={disabled}
+        aria-label="更多操作"
+        title="更多操作"
+        className="ui-btn ui-btn-quiet ui-btn-sm ui-icon-btn home-card-menu"
+      >
+        <Icon name="more" size={16} />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner
+          side="bottom"
+          align="end"
+          sideOffset={4}
+          collisionPadding={8}
+          className="z-30"
+        >
+          <Menu.Popup
+            aria-label="项目操作"
+            finalFocus={() => {
+              const keep = keepFocus.current
+              keepFocus.current = false
+              return !keep
+            }}
+            className="ui-menu ui-scrollbar max-h-(--available-height) w-44 overflow-y-auto outline-none"
+          >
+            {items.map((item) => (
+              <Menu.Item
+                key={item.label}
+                onClick={() => {
+                  keepFocus.current = item.run === onRename
+                  item.run()
+                }}
+                className="ui-menu-item"
+              >
+                <Icon name={item.icon} />
+                {item.label}
+              </Menu.Item>
+            ))}
+            <div className="ui-sep" />
+            <Menu.Item onClick={onDelete} className="ui-menu-item ui-menu-danger">
+              <Icon name="trash" />
+              删除项目
+            </Menu.Item>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
   )
 }
 
