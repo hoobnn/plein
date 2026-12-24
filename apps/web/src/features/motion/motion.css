@@ -60,6 +60,9 @@
   padding: var(--spacing-related) var(--spacing-related);
   line-height: var(--leading-note);
 }
+.motion-field .ui-select {
+  width: 100%;
+}
 .motion-field input[type="color"] {
   width: 100%;
   height: var(--h-md);

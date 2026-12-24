@@ -500,16 +500,16 @@ function Editor({
                       onChange={(value) => commit('resolution', value)}
                     />
                   </Label>
+                  <Field
+                    label="片段时长（秒）"
+                    value={String(shown.duration)}
+                    type="number"
+                    min={1}
+                    max={30}
+                    step={1 / 30}
+                    onCommit={(value) => commit('duration', Number(value))}
+                  />
                 </div>
-                <Field
-                  label="片段时长（秒）"
-                  value={String(shown.duration)}
-                  type="number"
-                  min={1}
-                  max={30}
-                  step={1 / 30}
-                  onCommit={(value) => commit('duration', Number(value))}
-                />
                 <div className="motion-pair">
                   <Label label="强调色">
                     <input
@@ -661,9 +661,7 @@ function Editor({
                   <h3>输入素材</h3>
                   <p className="motion-footnote">
                     {shownMissingInput ??
-                      (shown.template === 'character'
-                        ? `已连接图片 ${shownInputs.image?.slice(0, 12)}`
-                        : `已连接视频 ${shownInputs.video?.slice(0, 12)}`)}
+                      (shown.template === 'character' ? '已连接图片' : '已连接视频')}
                   </p>
                   {shown.template === 'video-title' && (
                     <>
