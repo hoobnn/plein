@@ -20,8 +20,16 @@ const empty: State = {
   cancelled: false,
 }
 
-/** 固定点击时的素材快照；选区变化不替换队列，换画布则中止后续读取。 */
-export function useBatchDownload(engine: Engine, enabled = true, isCurrent?: () => boolean) {
+/**
+ * 固定点击时的素材快照；选区变化不替换队列，换画布则中止后续读取。
+ * notice 关掉时不发全局提示，由调用方自己显示进度和重试。
+ */
+export function useBatchDownload(
+  engine: Engine,
+  enabled = true,
+  isCurrent?: () => boolean,
+  notice = true,
+) {
   const sourceCurrent = useRef(isCurrent)
   sourceCurrent.current = isCurrent
   const [state, setState] = useState(empty)
@@ -80,6 +88,7 @@ export function useBatchDownload(engine: Engine, enabled = true, isCurrent?: () 
       remaining: result.remaining,
       cancelled,
     })
+    if (!notice) return
     const message = cancelled
       ? `已取消后续下载，${result.remaining.length} 个文件未下载`
       : result.failed.length

@@ -74,7 +74,7 @@ export function History() {
 function HistoryPanel({ engine }: { engine: Engine }) {
   const { toggleHistory: toggle } = useCanvas.getState()
   const closing = useOverlayClosing()
-  const downloads = useBatchDownload(engine, !closing)
+  const downloads = useBatchDownload(engine, !closing, undefined, false)
   const doc = engine.doc
   const version = useDocVersion(doc)
   // oxlint-disable react-hooks/exhaustive-deps -- version 变化即文档变化
