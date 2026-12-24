@@ -144,6 +144,8 @@ export function describeFailure(run: Pick<NodeRun, 'error' | 'errorCode'>): Fail
       settings: false,
       switchModel: true,
     }
+  // 平台没启用或没装：不是暂时故障，要去设置里处理
+  if (error && /^平台 .+(?:未启用|未安装)/.test(error)) return { title: error, settings: true }
   if (!known) return { title: error || '生成失败', settings: false }
   return {
     title: known.title,

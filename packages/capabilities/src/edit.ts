@@ -94,7 +94,7 @@ export const ungroup = defineCapability({
 
 export const arrange = defineCapability({
   name: 'arrange_elements',
-  title: '整理布局',
+  title: '整理画布',
   description:
     '按连线自动排版：上游在左、下游在右，同层纵向排开，分组框内的元素在分组框内整理。不给 ids 时整理整个画布。',
   group: 'edit',
