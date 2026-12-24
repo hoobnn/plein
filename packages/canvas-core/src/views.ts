@@ -39,6 +39,7 @@ export class ElementViews {
   private nodes = new Map<string, ViewNode>()
   private visible = new Set<string>()
   private highDetail = true
+  private zoom = 1
   private offscreen = new Map<string, number>()
   private resident = 0
   /** 上次裁剪用的范围与缩放 */
@@ -87,6 +88,12 @@ export class ElementViews {
       } else node.drawn = { el, key: contentKey(el), w: local.w, h: local.h }
       node.body.update({ ...el, ...local })
     }
+  }
+
+  /** 缩放变化较大或停下时调用：只有少数元素（Frame 标题）关心 */
+  setZoom(zoom: number) {
+    this.zoom = zoom
+    for (const id of this.visible) this.nodes.get(id)?.body?.setZoom?.(zoom)
   }
 
   /** 全部重画（换主题后） */
@@ -209,6 +216,7 @@ export class ElementViews {
     }
     if (inView && node.body) {
       node.body.setDetail?.(this.highDetail)
+      node.body.setZoom?.(this.zoom)
       this.refresh([id])
     }
     if (node.body) node.body.display.visible = inView

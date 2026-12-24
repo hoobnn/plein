@@ -27,6 +27,8 @@ export interface ElementView {
   update(el: CanvasElement): void
   /** 细节层级：缩得很小时隐藏文字等细节，减少绘制开销 */
   setDetail?(high: boolean): void
+  /** 画布缩放变了：需要在屏幕上保持可读大小的文字（Frame 标题）据此反向放大 */
+  setZoom?(zoom: number): void
   /** Available only on views that request a media preview. */
   previewStatus?(): { requested: boolean; ready: boolean; pending: boolean; failed: boolean }
   destroy(): void
@@ -122,7 +124,10 @@ function parseColor(color: string | undefined) {
   return color && /^#[0-9a-f]{6}$/i.test(color) ? Number.parseInt(color.slice(1), 16) : undefined
 }
 
-/** Frame：半透明底 + 边框，标题在框外左上 */
+/** Frame 标题缩小时反向放大的上限：再远就只剩轮廓，放大的字会盖住邻近的框 */
+const FRAME_LABEL_MAX_SCALE = 3
+
+/** Frame：半透明底 + 边框，标题在框外左上；画布缩小时标题保持屏幕上的字号，最宽不超过框 */
 const frameRenderer: ElementRenderer = (el) => {
   const display = new Container()
   const bg = new Graphics()
@@ -131,8 +136,18 @@ const frameRenderer: ElementRenderer = (el) => {
     style: { ...labelStyle, fontSize: 12, fontWeight: '500' },
     resolution: 2,
   })
-  label.position.set(4, -22)
   display.addChild(bg, label)
+  let zoom = 1
+  let width = el.w
+  const placeLabel = () => {
+    const wanted = Math.min(FRAME_LABEL_MAX_SCALE, Math.max(1, 1 / zoom))
+    label.scale.set(1)
+    // 没缩小就不用量字宽
+    const scale =
+      wanted > 1 && label.width > 0 ? Math.min(wanted, Math.max(1, width / label.width)) : wanted
+    label.scale.set(scale)
+    label.position.set(4, -22 * scale)
+  }
   const view: ElementView = {
     display,
     update(next) {
@@ -149,9 +164,16 @@ const frameRenderer: ElementRenderer = (el) => {
       else bg.fill({ color: tint, alpha: 0.08 }).stroke({ color: tint, alpha: 0.55, width: 1.5 })
       label.style.fill = tint ?? theme.label
       label.text = titleOf(next)
+      width = next.w
+      placeLabel()
     },
     setDetail(high) {
       label.visible = high
+    },
+    setZoom(next) {
+      if (next === zoom) return
+      zoom = next
+      placeLabel()
     },
     destroy: () => destroyDisplay(display),
   }

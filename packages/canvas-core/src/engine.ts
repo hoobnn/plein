@@ -776,6 +776,8 @@ export class Engine {
 
   private redrawStrokes() {
     this.strokeZoom = this.camera.zoom
+    this.views.setZoom(this.camera.zoom)
+    this.renderDirty = true
     this.edges.markDirty()
     this.overlay.markDirty()
   }
