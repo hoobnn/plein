@@ -6,6 +6,7 @@ import { drawMask, exportMask, type MaskOp, type MaskTool, normRect } from '../.
 import { loadAssetMeta } from '../../stores/assetMeta'
 import { useCanvas } from '../../stores/canvas'
 import { Button } from '../../ui/Button'
+import { confirmDialog } from '../../ui/Dialog'
 import { Icon } from '../../ui/icons'
 import { LazyMotion } from '../../ui/LazyMotion'
 import { Modal, ModalHeader } from '../../ui/Modal'
@@ -73,7 +74,21 @@ export function MaskEditor({
   const alive = useRef(false)
   const saveRequest = useRef<AbortController | null>(null)
   const cancelSave = () => saveRequest.current?.abort()
-  const close = () => {
+  /** 有没保存的绘制时先问一句；保存途中关闭等于取消保存，不再追问 */
+  const close = async () => {
+    if (
+      history.index > 0 &&
+      !saving &&
+      !(await confirmDialog({
+        title: '不保存重绘区域？',
+        message: '刚画的区域会丢失。',
+        confirmLabel: '不保存',
+        cancelLabel: '继续编辑',
+        danger: true,
+      }))
+    )
+      return
+    if (!alive.current) return
     cancelSave()
     cancelDrag()
     onClose()
@@ -330,13 +345,20 @@ export function MaskEditor({
     // 生成器里的入口有 AnimatePresence，媒体工具那条（creation.overlay）没有；
     // 宿主放在浮层自己这里，两条入口都能拿到 Motion 渲染器。
     <LazyMotion>
-      <Modal label="画重绘区域" onClose={close} isolateKeys top size="lg" className="h-full">
+      <Modal
+        label="画重绘区域"
+        onClose={() => void close()}
+        isolateKeys
+        top
+        size="lg"
+        className="h-full"
+      >
         <ModalHeader
           title="画重绘区域"
           meta={
             <span className="text-sm text-ink-subtle">高亮的地方按提示词重画，其余保持原图</span>
           }
-          onClose={close}
+          onClose={() => void close()}
         >
           <Segmented
             label="工具"

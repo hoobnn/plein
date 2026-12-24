@@ -2,7 +2,6 @@ import type { AssetKind } from '@plein/protocol'
 import { useRef, useState } from 'react'
 import { assetUrls } from '../../api/client'
 import type { CropRect } from '../../canvas/media'
-import { Button } from '../../ui/Button'
 
 const RATIOS = [
   { label: '16:9', value: 16 / 9 },
@@ -63,6 +62,13 @@ export function CropArea({
   const pct = (n: number, total: number) => `${(n / total) * 100}%`
   const full =
     !!rect && !rect.left && !rect.top && rect.width === size.width && rect.height === size.height
+  const whole = { left: 0, top: 0, width: even(size.width, kind), height: even(size.height, kind) }
+  const same = (r: CropRect) =>
+    !!rect &&
+    rect.left === r.left &&
+    rect.top === r.top &&
+    rect.width === r.width &&
+    rect.height === r.height
   return (
     <div className="flex flex-col gap-related">
       {!broken && (
@@ -131,29 +137,24 @@ export function CropArea({
         </div>
       )}
       <div role="group" aria-label="裁剪画幅" className="flex flex-wrap gap-tight">
-        <Button
-          size="xs"
-          variant="secondary"
-          onClick={() =>
-            onChange({
-              left: 0,
-              top: 0,
-              width: even(size.width, kind),
-              height: even(size.height, kind),
-            })
-          }
+        <button
+          type="button"
+          className="ui-chip ui-chip-btn"
+          aria-pressed={same(whole)}
+          onClick={() => onChange(whole)}
         >
           全图
-        </Button>
+        </button>
         {RATIOS.map((r) => (
-          <Button
+          <button
             key={r.label}
-            size="xs"
-            variant="secondary"
+            type="button"
+            className="ui-chip ui-chip-btn"
+            aria-pressed={same(centeredCrop(size, r.value, kind))}
             onClick={() => onChange(centeredCrop(size, r.value, kind))}
           >
             {r.label}
-          </Button>
+          </button>
         ))}
       </div>
     </div>

@@ -188,6 +188,8 @@ export function MediaTools({
   // 打开时读一次资产元信息：裁剪要有像素尺寸，抽帧和截取要知道时长
   const toggle = () => {
     const next = !open
+    // 重新打开先看到全部工具；填过的数值仍保留
+    if (next) setForm(null)
     setOpen(next)
     setAnchorEl(btnRef.current)
   }
@@ -463,14 +465,15 @@ export function MediaTools({
                   <>
                     <div className="flex flex-wrap gap-1 pb-2">
                       {SPEEDS.map((s) => (
-                        <Button
+                        <button
                           key={s}
-                          variant="menu"
-                          className="w-auto justify-center px-2 py-1"
+                          type="button"
+                          className="ui-chip ui-chip-btn"
+                          aria-pressed={num(values.speed ?? '2') === s}
                           onClick={() => set('speed', String(s))}
                         >
                           {s}×
-                        </Button>
+                        </button>
                       ))}
                     </div>
                     {field('speed', '倍数', '2')}

@@ -7,6 +7,12 @@ import { mockResizeObserver } from '../../testing/browser'
 import { MaskEditor } from './MaskEditor'
 import { mockMaskCanvas } from './testing/maskCanvas'
 
+const confirm = vi.hoisted(() => vi.fn<() => Promise<boolean>>())
+vi.mock('../../ui/Dialog', async (original) => ({
+  ...(await original<typeof import('../../ui/Dialog')>()),
+  confirmDialog: confirm,
+}))
+
 let serial = 0
 async function setup(options: { failMeta?: boolean; initial?: boolean; failMask?: boolean } = {}) {
   const assetId = `mask-source-${++serial}`
@@ -277,3 +283,16 @@ for (const tool of ['框选', '画笔', '橡皮'])
       expect(button('完成').disabled).toBe(true)
     })
   }
+
+it('有没保存的绘制时关闭要先确认，选继续编辑保留内容', async () => {
+  const f = await setup()
+  stroke(await f.ready())
+  confirm.mockResolvedValueOnce(false)
+  await f.user.click(button('关闭'))
+  expect(confirm).toHaveBeenCalledTimes(1)
+  expect(f.closed).not.toHaveBeenCalled()
+  await waitFor(() => expect(button('完成').disabled).toBe(false))
+  confirm.mockResolvedValueOnce(true)
+  await f.user.click(button('关闭'))
+  await waitFor(() => expect(f.closed).toHaveBeenCalledTimes(1))
+})
