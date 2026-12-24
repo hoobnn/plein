@@ -775,17 +775,17 @@ test('0.2：实际输入、查看影响返工、项目包迁移、修改方案',
   await expect(impact.getByText('分镜表有没同步的改动')).toBeHidden()
   const changedShot = impact
     .locator('section')
-    .filter({ has: page.getByRole('checkbox', { name: '重做镜头图' }) })
+    .filter({ has: page.getByRole('checkbox', { name: '重新生成画面' }) })
     .filter({ hasText: '镜头 03' })
-  await expect(changedShot.getByRole('checkbox', { name: '重做镜头图' })).toBeChecked()
-  await expect(changedShot.getByRole('checkbox', { name: '重做视频' })).not.toBeChecked()
+  await expect(changedShot.getByRole('checkbox', { name: '重新生成画面' })).toBeChecked()
+  await expect(changedShot.getByRole('checkbox', { name: '重新生成视频' })).not.toBeChecked()
   await expect(
     impact
       .locator('section')
       .filter({ hasNotText: '镜头 03' })
       .getByRole('checkbox', { checked: true }),
   ).toHaveCount(0)
-  const rerun = impact.getByRole('button', { name: /^重做选中的 \d+ 个$/ })
+  const rerun = impact.getByRole('button', { name: /^重新生成选中的 \d+ 个$/ })
   note('查看影响', (await impact.locator('section').allInnerTexts()).join(' | ').slice(0, 600))
   check()
   const [rerunResponse] = await Promise.all([page.waitForResponse('**/impact/run'), rerun.click()])

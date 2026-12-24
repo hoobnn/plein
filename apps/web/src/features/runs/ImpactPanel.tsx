@@ -24,25 +24,38 @@ const impactChanged = (engine: Engine, canvasId: string) => {
   for (const notify of impactChanges) notify(engine, canvasId)
 }
 
-const ROLE_LABEL = { image: '镜头图', video: '视频', speech: '配音', sfx: '音效' } as const
+const ROLE_LABEL = { image: '画面', video: '视频', speech: '配音', sfx: '音效' } as const
 
 const SUGGEST: Record<ImpactSuggestion, string> = {
-  rerun: '建议重做',
+  rerun: '建议重新生成',
   review: '建议审查',
   keep: '建议保留',
   sync: '先看分镜差异',
 }
 
-const IMPACT: Record<ImpactNode['impact'], { label: string; tag: string }> = {
-  direct: { label: '直接', tag: 'ui-tag-warning' },
-  indirect: { label: '间接', tag: '' },
-  related: { label: '可选', tag: '' },
+const IMPACT: Record<ImpactNode['impact'], { label: string; tag: string; hint: string }> = {
+  direct: { label: '直接影响', tag: 'ui-tag-warning', hint: '它自己的内容或参考改过' },
+  indirect: { label: '间接影响', tag: '', hint: '它用到的上游结果改过' },
+  related: { label: '可选', tag: '', hint: '同一镜头里可以一起重新生成' },
 }
 
-/** 分镜计划没同步的节点要先看差异，不能直接重做 */
+/** 同名参考一删一增其实是换了一份，合成一句说清楚 */
+function causeText(causes: ReadonlyArray<{ label: string }>) {
+  const labels = causes.map((c) => c.label)
+  return labels
+    .flatMap((label) => {
+      const added = /^新引用了(「.*」)$/.exec(label)?.[1]
+      if (added && labels.includes(`不再引用${added}`)) return [`${added}换了一份参考`]
+      const removed = /^不再引用(「.*」)$/.exec(label)?.[1]
+      return removed && labels.includes(`新引用了${removed}`) ? [] : [label]
+    })
+    .join('；')
+}
+
+/** 分镜计划没同步的节点要先看差异，不能直接重新生成 */
 const selectable = (n: ImpactNode) => n.suggest !== 'sync'
 
-/** 默认勾选：建议重做、没保留过的 */
+/** 默认勾选：建议重新生成、没保留过的 */
 const defaults = (r: ImpactReport) =>
   new Set(r.nodes.filter((n) => n.suggest === 'rerun' && !n.kept).map((n) => n.nodeId))
 
@@ -63,7 +76,7 @@ function groupByShot(nodes: ImpactNode[]) {
   return out
 }
 
-/** 「查看影响」：修改之后哪些结果过期、为什么、建议怎么处理；保留、只改配音字幕或勾选重做 */
+/** 「查看影响」：修改之后哪些结果过期、为什么、建议怎么处理；保留、只改配音字幕或勾选重新生成 */
 export function ImpactPanel() {
   const open = useCanvas((s) => s.impact)
   const engine = useCanvas((s) => s.engine)
@@ -253,7 +266,7 @@ function Panel({
     try {
       const r = await runImpact(canvasId, ids, {
         signal,
-        onStart: () => notify(`已开始重做 ${ids.length} 个结果，其余镜头不动`),
+        onStart: () => notify(`已开始重新生成 ${ids.length} 个结果，其余镜头不动`),
       })
       notify(describeImpactRun(r))
     } catch (err) {
@@ -287,7 +300,12 @@ function Panel({
           summary &&
           nodes.length > 0 && (
             <span className="ui-chip tabular-nums">
-              直接 {summary.direct} · 间接 {summary.indirect}
+              {[
+                summary.direct > 0 && `${summary.direct} 个直接影响`,
+                summary.indirect > 0 && `${summary.indirect} 个间接影响`,
+              ]
+                .filter(Boolean)
+                .join(' · ') || `${nodes.length} 个相关结果`}
               {summary.kept ? ` · 已保留 ${summary.kept}` : ''}
             </span>
           )
@@ -296,7 +314,7 @@ function Panel({
       <div className="ui-scrollbar min-h-0 flex-1 overflow-auto px-5 py-4">
         {error ? (
           <div role="alert" className="mb-3 flex items-center gap-2 text-xs text-danger">
-            <span>分析失败：{error}。重新分析后再保留或重做。</span>
+            <span>分析失败：{error}。重新分析后再保留或重新生成。</span>
             <Button
               variant="secondary"
               size="sm"
@@ -309,7 +327,7 @@ function Panel({
           </div>
         ) : refreshing && report ? (
           <p role="status" className="mb-3 text-xs text-ink-subtle">
-            正在重新分析，完成后可保留或重做。
+            正在重新分析，完成后可保留或重新生成。
           </p>
         ) : null}
         {!report ? (
@@ -325,7 +343,7 @@ function Panel({
         ) : (
           <div className="flex flex-col gap-4">
             <p className="text-xs text-ink-subtle">
-              过期只表示需要审查，不会自动重新生成。勾选要重做的节点；不勾的保留现有结果，可以点「保留」记下这个决定。
+              过期只表示需要审查，不会自动重新生成。勾选要重新生成的节点；不勾的保留现有结果，可以点「保留」记下这个决定。
             </p>
             {report.plan.length > 0 && (
               <section className="rounded-lg border border-line p-3">
@@ -368,16 +386,16 @@ function Panel({
             )}
             {groups.map((g) => (
               <section key={g.key} className="rounded-lg border border-line">
-                <h3 className="ui-section-title min-w-0 border-b border-line px-3 py-2">
+                <h3 className="ui-section-title flex min-w-0 items-baseline gap-2 border-b border-line px-3 py-2">
+                  <span className="flex-none">{g.title}</span>
                   {g.storyboard && (
                     <span
-                      className="mb-tight block truncate text-xs font-normal text-ink-muted"
+                      className="min-w-0 truncate font-normal text-ink-subtle"
                       title={sources.get(g.storyboard) ?? '已删除的分镜'}
                     >
                       {sources.get(g.storyboard) ?? '已删除的分镜'}
                     </span>
                   )}
-                  {g.title}
                 </h3>
                 <ul className="divide-y divide-line">
                   {g.nodes.map((n) => (
@@ -410,7 +428,7 @@ function Panel({
                         </span>
                         <span className="text-ink-subtle">{relativeTime(d.createdAt)}</span>
                         <span className="text-ink-muted">
-                          {d.causes.map((c) => c.label).join('；') || '结果仍有效'}
+                          {causeText(d.causes) || '结果仍有效'}
                         </span>
                         <span className={`ui-tag ${live ? 'ui-tag-success' : ''}`}>
                           {d.revokedAt ? '已撤销' : live ? '生效中' : '已不适用'}
@@ -459,7 +477,7 @@ function Panel({
               onClick={() => void rerun()}
             >
               <Icon name="retry" />
-              重做选中的 {chosen.length} 个
+              重新生成选中的 {chosen.length} 个
             </Button>
           </div>
         </footer>
@@ -511,7 +529,7 @@ function Row({
       <input
         type="checkbox"
         className="mt-tight"
-        aria-label={`重做${role ?? n.name}`}
+        aria-label={`重新生成${role ?? n.name}`}
         disabled={busy || !selectable(n)}
         checked={checked}
         onChange={(e) => onToggle(e.target.checked)}
@@ -527,7 +545,9 @@ function Row({
             {role ?? n.name}
           </button>
           {role && <span className="truncate text-xs text-ink-subtle">{n.name}</span>}
-          <span className={`ui-tag ${impact.tag}`}>{impact.label}</span>
+          <span className={`ui-tag ${impact.tag}`} title={impact.hint}>
+            {impact.label}
+          </span>
           <span className="text-xs text-ink-muted">{SUGGEST[n.suggest]}</span>
           {n.cached && <span className="ui-tag ui-tag-success">可沿用已有候选</span>}
           {n.kept && (
@@ -537,9 +557,7 @@ function Row({
           )}
         </div>
         {n.causes.length > 0 && (
-          <p className="mt-tight text-xs text-ink-muted">
-            {n.causes.map((c) => c.label).join('；')}
-          </p>
+          <p className="mt-tight text-xs text-ink-muted">{causeText(n.causes)}</p>
         )}
       </div>
       {n.price && (

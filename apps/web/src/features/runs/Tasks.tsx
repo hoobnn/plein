@@ -40,6 +40,7 @@ import { EmptyState } from '../../ui/EmptyState'
 import { useAgent } from '../agent/store'
 import { locateTaskTarget } from './taskNavigation'
 import { runRequestKey, useRunRequests } from './runRequests'
+import { taskName } from './taskName'
 
 const STATUS: Record<JobInfo['status'], string> = {
   queued: '排队中',
@@ -104,7 +105,7 @@ function groupName(g: GroupInfo, doc: PleinDoc, catalog: Catalog | null) {
   if (g.scope === 'impact')
     return el?.nodeType === STORYBOARD_TYPE
       ? `「${el.name ?? '分镜'}」批量生成`
-      : '重做受影响的结果'
+      : '重新生成受影响的结果'
   const name = el?.name ?? findNode(catalog, el?.nodeType)?.title ?? '节点'
   return g.scope === 'upstream' ? `运行到「${name}」` : `从「${name}」往下`
 }
@@ -202,8 +203,7 @@ export function Tasks() {
   const doc = engine.doc
   const running = active.filter((j) => j.status === 'running').length
 
-  const nameOf = (j: JobInfo) =>
-    doc.get(j.nodeId)?.name ?? findNode(catalog, j.nodeType)?.title ?? j.nodeType
+  const nameOf = (j: JobInfo) => taskName(doc, catalog, j.nodeId, j.nodeType)
   const locate = locateTaskTarget
 
   return (
@@ -301,11 +301,7 @@ export function Tasks() {
                         name={groupName(g, doc, catalog)}
                         now={now}
                         onLocate={() => locate(g.frameId)}
-                        nameOf={(id) =>
-                          doc.get(id)?.name ??
-                          findNode(catalog, doc.get(id)?.nodeType)?.title ??
-                          '节点'
-                        }
+                        nameOf={(id) => taskName(doc, catalog, id)}
                         onLocateNode={locate}
                       />
                     ))}
@@ -424,6 +420,15 @@ function JobRow(props: {
     detail += ` · 用时 ${duration(job.finishedAt - job.startedAt)}`
   if (!active && job.attempts > 1) detail += ` · 第 ${job.attempts} 次尝试`
 
+  const settings = !!failure?.settings && props.latest
+  const retry =
+    props.latest &&
+    !!el &&
+    (!el.run?.id || el.run.id === job.id) &&
+    (job.status === 'failed' || job.status === 'canceled') &&
+    recoveryActions(job.recovery).retry &&
+    !isActive(el.run?.status ?? '')
+
   return (
     <li
       data-job-id={job.id}
@@ -459,7 +464,9 @@ function JobRow(props: {
         {view ? (
           <ActiveDetail view={view} grouped={!!job.groupId} attempt={run?.attempt} />
         ) : (
-          <p className="truncate text-xs text-ink-muted">
+          <p
+            className={`text-xs text-ink-muted ${failure ? 'line-clamp-3 break-words' : 'truncate'}`}
+          >
             {job.groupId && <span className="text-ink-subtle">整组 · </span>}
             {failure ? failure.title : detail}
           </p>
@@ -493,41 +500,42 @@ function JobRow(props: {
             latest={props.latest}
           />
         )}
-      </div>
-      <div className="flex shrink-0 items-center">
-        {active && (
-          <RowButton
-            label="停止"
-            busy={canceling}
-            onClick={() => void cancelNode(job.nodeId, job.id)}
-          >
-            {canceling ? <span className="ui-spinner size-3" /> : <Icon name="stop" size={14} />}
-          </RowButton>
+        {(settings || retry) && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {retry && (
+              <Button
+                variant="secondary"
+                size="xs"
+                disabled={submitting}
+                aria-busy={submitting || undefined}
+                onClick={() => void runNode(job.nodeId, { retryOf: job.id })}
+              >
+                {submitting ? (
+                  <span className="ui-spinner size-3" />
+                ) : (
+                  <Icon name="retry" size={12} />
+                )}
+                重试
+              </Button>
+            )}
+            {settings && (
+              <Button variant="secondary" size="xs" onClick={openProviderSettings}>
+                <Icon name="settings" size={12} />
+                打开模型平台设置
+              </Button>
+            )}
+          </div>
         )}
-        {failure?.settings && props.latest && (
-          <RowButton label="打开模型平台设置" onClick={openProviderSettings}>
-            <Icon name="settings" size={14} />
-          </RowButton>
-        )}
-        {props.latest &&
-          el &&
-          (!el.run?.id || el.run.id === job.id) &&
-          (job.status === 'failed' || job.status === 'canceled') &&
-          recoveryActions(job.recovery).retry &&
-          !isActive(el.run?.status ?? '') && (
-            <RowButton
-              label="重试"
-              busy={submitting}
-              onClick={() => void runNode(job.nodeId, { retryOf: job.id })}
-            >
-              {submitting ? (
-                <span className="ui-spinner size-3" />
-              ) : (
-                <Icon name="retry" size={14} />
-              )}
-            </RowButton>
-          )}
       </div>
+      {active && (
+        <RowButton
+          label="停止"
+          busy={canceling}
+          onClick={() => void cancelNode(job.nodeId, job.id)}
+        >
+          {canceling ? <span className="ui-spinner size-3" /> : <Icon name="stop" size={14} />}
+        </RowButton>
+      )}
     </li>
   )
 }
@@ -623,7 +631,7 @@ function GroupRow(props: {
     g.status === 'running'
       ? `运行中 · 共 ${g.total} 个节点`
       : [
-          g.status === 'canceled' ? '已停止' : '已完成',
+          g.status === 'canceled' ? '已停止' : s?.failed ? '已结束' : '已完成',
           s?.succeeded && `${s.succeeded} 个生成`,
           s?.cached && `${s.cached} 个沿用`,
           s?.failed && `${s.failed} 个失败`,
@@ -753,7 +761,7 @@ function BatchItems(props: {
               </button>
               <span className="shrink-0 text-ink-subtle">
                 {BATCH_STAGE[it.stage]}
-                {it.deps.length > 0 && ` · 等 ${it.deps.length} 个上游`}
+                {it.deps.length > 0 && it.outcome === 'pending' && ` · 等 ${it.deps.length} 个上游`}
               </span>
               <span
                 className={`ml-auto shrink-0 ${it.outcome === 'review' || it.outcome === 'failed' ? 'text-warning' : 'text-ink-subtle'}`}

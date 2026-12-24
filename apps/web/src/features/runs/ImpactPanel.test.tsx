@@ -79,7 +79,7 @@ it.each([false, true])('过期失败=%s 的分析响应不覆盖当前报告与�
   await f.advance()
   expect(f.pending).toHaveLength(2)
   await f.reply(1, report('新分析'))
-  const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: '重做新分析' })
+  const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: '重新生成新分析' })
   expect(checkbox.checked).toBe(true)
   await f.user.click(checkbox)
   await f.reply(0, failed ? { message: '过期请求失败' } : report('旧分析'), failed ? 503 : 200)
@@ -92,9 +92,9 @@ it('刷新失败禁止按旧报告执行，重新分析后恢复操作并保留�
   const f = await setup()
   await f.reply(0, report())
   f.changed()
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: '重做选中的 1 个' }).disabled).toBe(
-    true,
-  )
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: '重新生成选中的 1 个' }).disabled,
+  ).toBe(true)
   await f.advance()
   await f.reply(1, { message: '分析暂不可用' }, 503)
   expect(screen.getByRole('alert').textContent).toContain('分析暂不可用')
@@ -103,9 +103,9 @@ it('刷新失败禁止按旧报告执行，重新分析后恢复操作并保留�
   expect(f.pending).toHaveLength(3)
   await f.reply(2, report())
   expect(screen.queryByRole('alert')).toBeNull()
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: '重做选中的 1 个' }).disabled).toBe(
-    false,
-  )
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: '重新生成选中的 1 个' }).disabled,
+  ).toBe(false)
 })
 
 it('撤销保留同帧双击只提交一次，等待时禁用操作，失败后可重试', async () => {
@@ -210,7 +210,7 @@ it('混合币种分别展示，取消选择后估算即时更新', async () => {
   ]
   await f.reply(0, r)
   expect(screen.getByRole('status').textContent).toContain('预估 2.00 CNY + 3.00 USD')
-  await f.user.click(screen.getByRole('checkbox', { name: '重做美元镜头' }))
+  await f.user.click(screen.getByRole('checkbox', { name: '重新生成美元镜头' }))
   expect(screen.getByRole('status').textContent).toContain('预估 2.00 CNY')
   expect(screen.getByRole('status').textContent).not.toContain('USD')
 })
