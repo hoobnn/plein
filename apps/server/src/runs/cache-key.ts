@@ -77,7 +77,8 @@ const LEGACY_NOT_CONTENT = new Set([
   'shotPresets',
 ])
 const PREV_NOT_CONTENT = new Set([...LEGACY_NOT_CONTENT, 'usedRefs'])
-const NOT_CONTENT = new Set([...PREV_NOT_CONTENT, 'characterAssetTarget'])
+// 参考素材用途已写进最终提示词
+const NOT_CONTENT = new Set([...PREV_NOT_CONTENT, 'characterAssetTarget', 'referenceUses'])
 
 /**
  * 缓存键里的实际输入内容。固定溯源字段（输出口、连线、候选、运行、来源画布等）

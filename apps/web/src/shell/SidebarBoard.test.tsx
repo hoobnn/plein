@@ -4,17 +4,8 @@ import { createDoc, createElement } from '@plein/doc'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { useCanvas } from '../stores/canvas'
 import { useSidebar } from '../stores/sidebar'
-import {
-  act,
-  fireEvent,
-  renderApp,
-  resetStoreAfterEach,
-  screen,
-  waitFor,
-  within,
-} from '../testing/render'
+import { act, fireEvent, renderApp, resetStoreAfterEach, screen, waitFor } from '../testing/render'
 import { Sidebar } from './Sidebar'
-import { Board } from './Board'
 
 resetStoreAfterEach(useSidebar)
 const cleanups: (() => void)[] = []
@@ -125,31 +116,4 @@ it('侧栏菜单键盘筛选保留选区与元素位置', async () => {
   expect(screen.getAllByRole('treeitem')).toHaveLength(2)
   expect(engine.selection.values()).toEqual([done])
   expect([...doc.elements()]).toEqual(before)
-})
-
-it('故事板已生成筛选随采用结果更新，展开还原保留筛选', async () => {
-  const { doc, done } = fixture()
-  useCanvas.setState({ mode: 'board' })
-  const { user } = renderApp(<Board />)
-  const region = within(screen.getByRole('region', { name: '文本' }))
-  await user.click(region.getByRole('button', { name: '筛选' }))
-  await user.click(screen.getByRole('menuitemradio', { name: '已生成' }))
-  expect(region.getAllByRole('listitem')).toHaveLength(1)
-  expect(region.getByText('已完成文本')).toBeTruthy()
-  await user.click(region.getByRole('button', { name: '展开此栏' }))
-  expect(region.getByRole('button', { name: '筛选' }).textContent).toContain('已生成')
-  await user.click(region.getByRole('button', { name: '还原分栏' }))
-  act(() => {
-    doc.mutable(done)!.set('adopted', null)
-    doc.flush()
-  })
-  expect(region.getByText('没有符合筛选的内容')).toBeTruthy()
-  act(() => {
-    doc.mutable(done)!.set('adopted', 'done-result')
-    doc.flush()
-  })
-  expect(region.getAllByRole('listitem')).toHaveLength(1)
-  await user.click(region.getByRole('button', { name: '筛选' }))
-  await user.click(screen.getByRole('menuitemradio', { name: '待生成' }))
-  expect(region.getByText('待生成文本')).toBeTruthy()
 })

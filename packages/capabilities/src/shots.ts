@@ -69,12 +69,12 @@ const boardOf = (doc: PleinDoc, boardId: string) => {
   // 与编辑器一致：表里有格式不对的行就不动它，免得整表写回丢掉那些行
   const raw = el.params?.shots
   if (raw !== undefined && !Array.isArray(raw))
-    throw new CapabilityError('分镜表格式不对，先在分镜编辑器里修复')
+    throw new CapabilityError('分镜表格式不对，请在故事页重新拆一次镜头')
   const seen = new Set<string>()
   for (const row of raw ?? []) {
     const parsed = Shot.safeParse(row)
     if (!parsed.success || seen.has(parsed.data.id))
-      throw new CapabilityError('分镜表里有格式不对或重复的行，先在分镜编辑器里修复')
+      throw new CapabilityError('分镜表里有格式不对或重复的行，请在故事页重新拆一次镜头')
     seen.add(parsed.data.id)
   }
   return { el, shots: shotsOf(el) }
@@ -205,7 +205,7 @@ export const editShots = defineCapability({
       ? { reason: '删除分镜镜头（已展开的节点和产物保留，标记为脱离计划）', ids: [a.id] }
       : null,
   description:
-    '与分镜编辑器共用写入路径，逐镜修改分镜表而不用整表替换：add 在最后加一个镜头（镜号接最后一行）；patch 只改指定镜头的指定字段（改过的镜头记为手改 edited，重新生成时不覆盖）；move 把镜头移到第 to 位并按新顺序重排镜号；remove 删除镜头，已展开的节点和产物保留并标为脱离计划。ops 按顺序执行，全部成功才写入，一次撤销。先 get_shots，携带 version 作为 expected_version，分镜表已变化会拒绝。改完用 sync_storyboard 查看已展开节点的差异；不要用 update_element 整表替换 shots。不运行、不生成。',
+    '与镜头页共用写入路径，逐镜修改分镜表而不用整表替换：add 在最后加一个镜头（镜号接最后一行）；patch 只改指定镜头的指定字段（改过的镜头记为手改 edited，重新生成时不覆盖）；move 把镜头移到第 to 位并按新顺序重排镜号；remove 删除镜头，已展开的节点和产物保留并标为脱离计划。ops 按顺序执行，全部成功才写入，一次撤销。先 get_shots，携带 version 作为 expected_version，分镜表已变化会拒绝。改完用 sync_storyboard 查看已展开节点的差异；不要用 update_element 整表替换 shots。不运行、不生成。',
   input: z.object({
     id: id.describe('分镜节点'),
     expected_version: z.string().max(64),

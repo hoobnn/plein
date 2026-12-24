@@ -7,7 +7,7 @@ import { queueStartNode } from '../../canvas/startQueue'
 export async function createBlankProject(start?: string) {
   const project = await api.createProject()
   const { lastCanvasId } = project
-  if (!lastCanvasId) throw new Error('项目建好了，但没有画布')
+  if (!lastCanvasId) throw new Error('项目已创建，但没有画布')
   if (start) queueStartNode(lastCanvasId, start)
   queryClient.setQueryData<Project[]>(queryKeys.projects, (items) => [
     project,

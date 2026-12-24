@@ -55,8 +55,15 @@ const KIND_LABELS: Record<CanvasElement['kind'], string> = {
 
 /** 列表里显示的名称：自定义名 → 节点类型名 → Markdown 首行 → 元素类型 */
 export function outlineTitle(el: CanvasElement, catalog: Catalog | null) {
+  const type = el.kind === 'node' ? findNode(catalog, el.nodeType)?.title : undefined
+  // 镜头框里没改过名的节点按用途称呼
+  const role = (el.params?.source as { role?: string } | undefined)?.role
+  if (!el.name || el.name === type) {
+    if (role === 'image') return '画面'
+    if (role === 'video') return '视频'
+  }
   if (el.name) return el.name
-  if (el.kind === 'node') return findNode(catalog, el.nodeType)?.title ?? el.nodeType ?? '节点'
+  if (el.kind === 'node') return type ?? el.nodeType ?? '节点'
   if (el.kind === 'markdown' && el.text) {
     const first = el.text
       .trim()

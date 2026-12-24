@@ -329,7 +329,7 @@ function Panel({
             </p>
             {report.plan.length > 0 && (
               <section className="rounded-lg border border-line p-3">
-                <h3 className="ui-section-title mb-2">分镜表有没同步的改动</h3>
+                <h3 className="ui-section-title mb-2">镜头内容存在未同步的修改</h3>
                 <ul className="flex flex-col gap-tight">
                   {report.plan.map((p) => (
                     <PlanRow

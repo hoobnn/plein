@@ -19,6 +19,8 @@ export type SyncStatus =
   | 'connected'
   | 'disconnected'
 
+export type EditorMode = 'story' | 'subjects' | 'shots' | 'film' | 'flow'
+
 export interface NoticeAction {
   label: string
   run(): void
@@ -46,13 +48,10 @@ interface CanvasStore extends EngineState {
   /** 当前弹出的画布菜单：节点选择器或右键菜单 */
   menu: CanvasMenuEvent | null
   /** 打开表格编辑器的分镜节点 */
-  storyboard: string | null
   /** 打开准备视图的场景节点 */
   scenePrep: string | null
-  shotWorkbench: { boardId: string; shotId: string } | null
   /** 打开编辑器的序列节点 */
   sequence: string | null
-  sequenceReturn: { sequenceId: string; boardId: string; canvasId: string | null } | null
   sequenceFocus: { sequenceId: string; clipInstanceId: string; requestId: number } | null
   /** 打开编辑器的 3D 构图节点 */
   stage: string | null
@@ -79,8 +78,8 @@ interface CanvasStore extends EngineState {
   tasks: boolean
   /** 「查看影响」面板 */
   impact: boolean
-  /** 画布视图：工作流（节点图）或故事板（按类型分栏的列表） */
-  mode: 'flow' | 'board'
+  /** 当前页面：故事、主体、镜头、成片，或自由画布（节点图） */
+  mode: EditorMode
   /** 挂载引擎并把它的运行时状态镜像到 store（只在状态变化时更新，不跟随每帧） */
   attach(
     engine: Engine,
@@ -94,10 +93,8 @@ interface CanvasStore extends EngineState {
   notify(notice: string | null, action?: NoticeAction, scope?: 'canvas' | 'app'): void
   setCanvasId(id: string | null): void
   setMenu(menu: CanvasMenuEvent | null): void
-  openStoryboard(id: string | null): void
   openScenePrep(id: string | null): void
-  openShotWorkbench(target: { boardId: string; shotId: string } | null): void
-  openSequence(id: string | null, clipInstanceId?: string, returnBoardId?: string): void
+  openSequence(id: string | null, clipInstanceId?: string): void
   consumeSequenceFocus(requestId: number): void
   openStage(id: string | null): void
   openShotAnalysis(id: string | null): void
@@ -110,7 +107,7 @@ interface CanvasStore extends EngineState {
   toggleHistory(open?: boolean): void
   toggleTasks(open?: boolean): void
   toggleImpact(open?: boolean): void
-  setMode(mode: 'flow' | 'board'): void
+  setMode(mode: EditorMode): void
 }
 
 const initial: EngineState = {
@@ -139,11 +136,8 @@ export const useCanvas = create<CanvasStore>((set, get) => ({
   noticeAction: null,
   canvasId: null,
   menu: null,
-  storyboard: null,
   scenePrep: null,
-  shotWorkbench: null,
   sequence: null,
-  sequenceReturn: null,
   sequenceFocus: null,
   stage: null,
   shotAnalysis: null,
@@ -181,11 +175,8 @@ export const useCanvas = create<CanvasStore>((set, get) => ({
           ? { notice: null, noticeAction: null, noticeScope: 'canvas' as const }
           : {}),
         menu: null,
-        storyboard: null,
         scenePrep: null,
-        shotWorkbench: null,
         sequence: null,
-        sequenceReturn: null,
         sequenceFocus: null,
         stage: null,
         shotAnalysis: null,
@@ -207,39 +198,14 @@ export const useCanvas = create<CanvasStore>((set, get) => ({
   setLocalEdits: (localEdits) => set({ localEdits }),
   setCanvasId: (canvasId) => set({ canvasId }),
   setMenu: (menu) => set({ menu }),
-  openStoryboard: (storyboard) =>
-    set({ storyboard, ...(storyboard ? { scenePrep: null, shotWorkbench: null } : {}) }),
-  openScenePrep: (scenePrep) =>
-    set({
-      scenePrep,
-      ...(scenePrep ? { storyboard: null, shotWorkbench: null } : {}),
-    }),
-  openShotWorkbench: (shotWorkbench) =>
-    set({
-      shotWorkbench,
-      ...(shotWorkbench
-        ? {
-            storyboard: null,
-            scenePrep: null,
-            sequence: null,
-            sequenceReturn: null,
-            sequenceFocus: null,
-            viewer: null,
-          }
-        : {}),
-    }),
-  openSequence: (sequence, clipInstanceId, returnBoardId) =>
+  openScenePrep: (scenePrep) => set({ scenePrep }),
+  openSequence: (sequence, clipInstanceId) =>
     set({
       sequence,
-      sequenceReturn:
-        sequence && returnBoardId
-          ? { sequenceId: sequence, boardId: returnBoardId, canvasId: get().canvasId }
-          : null,
       sequenceFocus:
         sequence && clipInstanceId
           ? { sequenceId: sequence, clipInstanceId, requestId: ++sequenceFocusRequest }
           : null,
-      ...(sequence ? { shotWorkbench: null } : {}),
     }),
   consumeSequenceFocus: (requestId) => {
     if (get().sequenceFocus?.requestId === requestId) set({ sequenceFocus: null })
@@ -270,31 +236,39 @@ export const useCanvas = create<CanvasStore>((set, get) => ({
   },
 }))
 
-/** 序列初次载入时取消也回到打开它的分镜表。 */
 export function closeSequenceEditor(engine: Engine | null, id: string | null) {
   const state = useCanvas.getState()
-  if (state.engine !== engine || state.sequence !== id) return
-  const target = state.sequenceReturn
-  state.openSequence(null)
-  if (
-    target?.sequenceId === id &&
-    target.canvasId === state.canvasId &&
-    engine?.doc.get(target.boardId)?.nodeType === 'plein/storyboard'
-  )
-    state.openStoryboard(target.boardId)
+  if (state.engine === engine && state.sequence === id) state.openSequence(null)
 }
 
-const MODE_ORDER: Array<CanvasStore['mode']> = ['flow', 'board']
+const MODE_ORDER: EditorMode[] = ['story', 'subjects', 'shots', 'film', 'flow']
 
-/** 切换工作流 / 故事板，带整页滑动：按按钮的左右顺序决定方向 */
+const modeKey = (canvasId: string) => `plein:view:v1:${canvasId}`
+
+/** 上次在这张画布停留的页面 */
+export function rememberedMode(canvasId: string): EditorMode | null {
+  try {
+    const value = localStorage.getItem(modeKey(canvasId)) as EditorMode | null
+    return value && MODE_ORDER.includes(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+/** 切换页面，带整页滑动：按按钮的左右顺序决定方向 */
 export function switchMode(mode: CanvasStore['mode']) {
-  const { mode: from, engine, setMode } = useCanvas.getState()
+  const { mode: from, engine, setMode, canvasId } = useCanvas.getState()
+  try {
+    if (canvasId) localStorage.setItem(modeKey(canvasId), mode)
+  } catch {
+    // 存不下就只在本次生效
+  }
   if (from === mode) {
     cancelViewTransition()
     return
   }
-  // 故事板里看不到选区，切过去时清掉，免得按删除键误删
-  if (mode === 'board') engine?.selection.clear()
+  // 离开画布后看不到选区，切过去时清掉，免得按删除键误删
+  if (mode !== 'flow') engine?.selection.clear()
   slideView(MODE_ORDER.indexOf(mode) > MODE_ORDER.indexOf(from) ? 'next' : 'prev', () =>
     setMode(mode),
   )

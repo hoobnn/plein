@@ -592,68 +592,6 @@ test.describe('画布实际渲染与输入关键旅程', { tag: '@core' }, () =>
       .toBe(true)
   })
 
-  test('创作引导不会盖住所选节点的生成器和按钮', async ({ page }) => {
-    await newProject(page)
-    const id = await page.evaluate(() => {
-      window.__plein.addNode({
-        type: 'plein/storyboard',
-        name: '引导的分镜',
-        params: { shots: [] },
-        x: -700,
-        y: 0,
-      })
-      return window.__plein.addNode({
-        type: 'plein/image',
-        name: '被编辑的镜头图',
-        params: {},
-        x: 0,
-        y: 0,
-      })
-    })
-    await page.waitForFunction(
-      (id) =>
-        (window.__plein.engine as unknown as { scene: { rect(id: string): unknown } }).scene.rect(
-          id,
-        ),
-      id,
-    )
-    await clickElement(page, id)
-    await expect(page.getByTestId('creation-guide')).toBeVisible()
-    await page.evaluate(() =>
-      (
-        window.__plein.engine as unknown as { camera: { panBy(x: number, y: number): void } }
-      ).camera.panBy(0, -250),
-    )
-    await expect
-      .poll(
-        async () => {
-          const box = (await page.getByTestId('generator').boundingBox())!
-          const guide = (await page.getByTestId('creation-guide').boundingBox())!
-          const left = Math.max(box.x, guide.x)
-          const top = Math.max(box.y, guide.y)
-          const right = Math.min(box.x + box.width, guide.x + guide.width)
-          const bottom = Math.min(box.y + box.height, guide.y + guide.height)
-          if (right - left < 8 || bottom - top < 8) return true
-          return page.evaluate(
-            ({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[data-testid="generator"]'),
-            { x: (left + right) / 2, y: (top + bottom) / 2 },
-          )
-        },
-        { timeout: 3000 },
-      )
-      .toBe(true)
-    const reference = page
-      .getByTestId('generator')
-      .getByRole('button', { name: '上传参考', exact: true })
-    await expect(reference).toBeVisible()
-    expect(
-      await reference.evaluate((el) => {
-        const r = el.getBoundingClientRect()
-        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
-      }),
-    ).toBe(true)
-  })
-
   test('320px 底栏所有按钮留在窗口内且不被助手遮挡', async ({ page }, testInfo) => {
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
@@ -686,12 +624,6 @@ test.describe('画布实际渲染与输入关键旅程', { tag: '@core' }, () =>
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true)
-    const trigger = page.getByRole('button', { name: '快捷键', exact: true })
-    await trigger.click()
-    await expect(page.getByRole('dialog', { name: '快捷键', exact: true })).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog', { name: '快捷键', exact: true })).toHaveCount(0)
-    await expect(trigger).toBeFocused()
     await page.screenshot({ path: testInfo.outputPath('footer-fit.png'), animations: 'disabled' })
     expect(errors).toEqual([])
   })

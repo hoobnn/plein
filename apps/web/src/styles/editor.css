@@ -133,91 +133,6 @@
   flex-shrink: 1;
 }
 
-/* 故事板视图：按类型并排的几栏，每栏独立滚动 */
-.board-col {
-  display: flex;
-  min-width: 320px;
-  flex: 1 1 0;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: var(--radius-xl);
-  background: var(--surface);
-  box-shadow: var(--shadow-1);
-}
-.board-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--spacing-related);
-  padding: var(--spacing-group) 0;
-  border-bottom: 1px solid var(--line);
-}
-/* 分隔线只在条目之间，最后一条下面不画 */
-.board-item:last-child {
-  border-bottom: none;
-}
-.board-media {
-  position: relative;
-  display: flex;
-  max-width: 400px;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-  transition: box-shadow var(--dur-base) var(--ease-spring);
-}
-.board-media:hover {
-  box-shadow: 0 0 0 2px var(--accent);
-}
-.board-play {
-  position: absolute;
-  display: flex;
-  width: 40px;
-  height: 40px;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-pill);
-  background: rgb(0 0 0 / 0.45);
-  color: #fff;
-  backdrop-filter: blur(8px);
-}
-.board-chip {
-  display: inline-flex;
-  height: 24px;
-  align-items: center;
-  gap: var(--spacing-tight);
-  padding: 0 var(--spacing-related);
-  border-radius: var(--radius-pill);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
-}
-.board-text {
-  display: flex;
-  width: 100%;
-  align-items: flex-start;
-  gap: var(--spacing-related);
-  padding: var(--spacing-related);
-  border-radius: var(--radius-md);
-  text-align: left;
-}
-.board-text:hover {
-  background: var(--hover);
-}
-.board-text-icon {
-  display: flex;
-  width: var(--h-2xs);
-  height: var(--h-2xs);
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line);
-  color: var(--ink-muted);
-}
-
 /* 工作流左侧栏：项目 / 画布、页签、图层树、底部收起。
    定位与层叠在面板组浮层上：库的面板组占据旧侧栏的位置，面板装侧栏本体。 */
 .plein-sidebar-group {
@@ -349,24 +264,6 @@
   cursor: col-resize;
   user-select: none;
 }
-.plein-sidebar-tab {
-  height: var(--h-sm);
-  padding: 0 var(--spacing-block);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  color: var(--ink-muted);
-  transition:
-    background-color var(--dur-fast) var(--ease-standard),
-    color var(--dur-fast) var(--ease-standard);
-}
-.plein-sidebar-tab:hover {
-  color: var(--ink);
-}
-.plein-sidebar-tab[aria-selected="true"] {
-  background: var(--active);
-  color: var(--ink);
-  font-weight: 500;
-}
 
 /* 图层行：缩略图 + 名称，悬停出定位按钮 */
 .plein-layer {
@@ -472,19 +369,6 @@
 .plein-layer-action:hover {
   background: var(--active);
   color: var(--ink);
-}
-
-/* 分镜按实际内容宽度切换分区，长提示词不再争抢表格列宽。 */
-.storyboard-editor {
-  container-type: inline-size;
-}
-.storyboard-shot-content {
-  grid-template-columns: minmax(0, 1fr);
-}
-@container (min-width: 900px) {
-  .storyboard-shot-content {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
 }
 
 /* 设置：导航收在较轻的材质里，预览直接展示画布、节点和工具条。 */
@@ -757,56 +641,4 @@
     width: 16px;
     height: 16px;
   }
-}
-
-/* 镜头流程表格：表头固定，正文按行对齐，长提示词在独立窗口编辑。
-   表头与单元格同列横向内边距一致（12），文字左右对齐 */
-.shot-flow-table th {
-  white-space: nowrap;
-  padding: var(--spacing-block);
-  text-align: left;
-  font-weight: 500;
-  border-bottom: 1px solid var(--line);
-}
-.shot-flow-table td {
-  padding: var(--spacing-related) var(--spacing-block);
-  vertical-align: top;
-  border-right: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-}
-.shot-flow-table td:last-child {
-  border-right: 0;
-}
-.shot-flow-table [data-storyboard-field] textarea {
-  min-height: 64px;
-}
-.shot-flow-table td:nth-child(2) label {
-  gap: var(--spacing-tight);
-}
-.shot-flow-table td:nth-child(2) input {
-  width: 44px;
-  padding-inline: var(--spacing-tight);
-}
-
-.shot-flow-table th:first-child,
-.shot-flow-table td:first-child {
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  background: var(--surface);
-}
-.shot-flow-table th:first-child {
-  background: var(--surface-2);
-}
-
-/* 创作下一步：浮动面板内容被裁在底边时用渐隐提示还能往下滚 */
-.ui-float > .guide-body::after {
-  content: "";
-  position: sticky;
-  bottom: 0;
-  flex: none;
-  height: 20px;
-  margin-top: calc(-1 * var(--spacing-panel));
-  background: linear-gradient(to bottom, transparent, var(--float));
-  pointer-events: none;
 }

@@ -647,6 +647,7 @@ export class RunInputs {
             ],
             details,
             style: referenceLabelStyle(def.capability, model?.provider, model?.model),
+            uses: params.referenceUses,
           }),
           userText: String(params.prompt ?? ''),
           ...(def.capability === 'video.generate' && briefTask(effective)

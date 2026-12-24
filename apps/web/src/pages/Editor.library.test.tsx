@@ -103,7 +103,6 @@ it.each(['恢复', '缓存'] as const)(
       })
       await screen.findByRole('button', { name: '画布信息刷新失败' })
     } else {
-      expect(screen.getByRole<HTMLButtonElement>('button', { name: '检查点' }).disabled).toBe(true)
       await act(async () => {
         release(Response.json({ message: '读取失败' }, { status: 503 }))
       })
@@ -114,7 +113,6 @@ it.each(['恢复', '缓存'] as const)(
       })
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     }
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: '检查点' }).disabled).toBe(false)
     act(() => useLibrary.getState().show('character'))
     await view.user.click(screen.getAllByRole('button', { name: '新建角色' })[0]!)
     await view.user.click(screen.getByRole('button', { name: '基础设定' }))

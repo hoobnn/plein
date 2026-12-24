@@ -21,7 +21,12 @@ export function placeScript(engine: Engine, at: { x: number; y: number }) {
 
 export function addStartNode(engine: Engine, catalog: Catalog | null, type: string) {
   const c = engine.camera.viewRect
-  if (type === SCRIPT_START) return placeScript(engine, { x: c.x + c.w / 2, y: c.y + c.h / 2 })
+  if (type === SCRIPT_START) {
+    const id = placeElement(engine, scriptDocument(), { x: c.x + c.w / 2, y: c.y + c.h / 2 })
+    engine.selection.clear()
+    useCanvas.getState().setMode('story')
+    return id
+  }
   const node = findNode(catalog, type)
   if (!node) return
   // 生成器默认在节点下方，节点放在视口中线偏上

@@ -192,7 +192,7 @@ export default function ScriptPanel(props: NodeEditorPanelProps) {
           <Button
             size="sm"
             variant="primary"
-            title={board ? '定位已连接的分镜表' : '连接剧本文本到新的分镜表，稍后手动运行'}
+            title={board ? '定位已连接的分镜' : '连接剧本文本到新的分镜，稍后手动运行'}
             disabled={!board && !source.trim()}
             onClick={showBoard}
           >

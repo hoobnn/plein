@@ -151,7 +151,10 @@ describe('展开时记下计划版本', () => {
     const image = nodes.find((el) => roleOf(el) === 'image')!
     expect(image.params?.prompt).toBe('@林夏 低机位仰拍 景别：中景')
     const video = nodes.find((el) => roleOf(el) === 'video')!
-    expect(video.params).toMatchObject({ prompt: '缓慢推近 景别：中景', duration: 7 })
+    expect(video.params).toMatchObject({
+      prompt: expect.stringContaining('缓慢推近'),
+      duration: 7,
+    })
     const speech = nodes.filter((el) => roleOf(el) === 'speech')
     expect(speech.map((el) => String(el.params?.text)).sort()).toEqual(['你终于来了', '别过去'])
     // 音色连平台一起写进配音节点：换成别家模型时服务端能判定不兼容
@@ -231,11 +234,11 @@ describe('台词增删后配音节点不错位', () => {
     return { engine, board, table, s, speech }
   }
 
-  it('删掉中间一句：其余节点没有差异，同步不会改写台词', () => {
+  it('删掉中间一句：只有视频提示词跟着变，同步不会改写其余台词', () => {
     const { engine, board, table, s, speech } = start()
     const second = speech('第二句')
     table([{ ...s, dialogue: [s.dialogue[0]!, s.dialogue[2]!] }])
-    expect(planDiffs(engine, board).get(s.id) ?? []).toEqual([])
+    expect((planDiffs(engine, board).get(s.id) ?? []).map((d) => roleOf(d.el))).toEqual(['video'])
     syncExpanded(engine, board, [s.id], 'unmodified')
     expect(engine.doc.get(second.id)?.params?.text).toBe('第二句')
     expect(engine.doc.get(speech('第三句').id)?.params?.text).toBe('第三句')

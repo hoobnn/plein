@@ -233,6 +233,7 @@ export class AssetStore {
     const existing = this.get(ownerId, id)
     if (existing) {
       await rm(tmpFile, { force: true })
+      this.insert(this.db, ownerId, existing)
       return existing
     }
     const asset = await this.place(tmpFile, id, size, meta)
@@ -301,7 +302,11 @@ export class AssetStore {
         variants: JSON.stringify(asset.variants),
         created_at: asset.createdAt,
       })
-      .onConflictDoNothing()
+      // 重新导入删除过的内容时恢复显示
+      .onConflictDoUpdate({
+        target: [assets.owner_id, assets.id],
+        set: { removed_at: null },
+      })
       .run()
   }
 

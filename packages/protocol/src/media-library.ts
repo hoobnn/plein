@@ -6,11 +6,25 @@ export const MEDIA_SEARCH_MAX_LENGTH = 200
 export const MediaLibraryQuery = z.object({
   projectId: z.string().min(1).max(100).optional(),
   kind: z.enum(['image', 'video', 'audio']).optional(),
+  /** 只列正在采用的素材，不含落选的版本 */
+  adopted: z.literal('1').optional(),
+  /** 只列从素材列表删除的 */
+  removed: z.literal('1').optional(),
   q: z.string().trim().max(MEDIA_SEARCH_MAX_LENGTH).default(''),
   cursor: z.string().max(2048).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 })
 export type MediaLibraryQuery = z.infer<typeof MediaLibraryQuery>
+
+export const RemoveMedia = z.object({
+  ids: z
+    .array(z.string().regex(/^[0-9a-f]{64}$/))
+    .min(1)
+    .max(500),
+  /** false 时恢复显示 */
+  removed: z.boolean(),
+})
+export type RemoveMedia = z.infer<typeof RemoveMedia>
 
 export interface MediaSource {
   type: 'canvas' | 'job' | 'library' | 'checkpoint'
@@ -28,6 +42,8 @@ export interface MediaSource {
 }
 
 export interface MediaLibraryItem extends Asset {
+  /** 给人看的名称：生成的素材用镜头或主体命名，导入的保留文件名 */
+  title: string
   sourceCount: number
   sources: MediaSource[]
 }

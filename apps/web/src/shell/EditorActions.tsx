@@ -1,6 +1,5 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { Menu } from '@base-ui/react/menu'
-import { Button } from '../ui/Button'
 import { AnimatePresence } from '../ui/motion'
 import { useEffect, useState } from 'react'
 import { useCanvas } from '../stores/canvas'
@@ -13,7 +12,7 @@ import { useLibrary } from '../features/library/store'
 import { useTheme } from '../stores/theme'
 import { Icon } from '../ui/icons'
 import { minWidth } from '../ui/layout'
-import { ThemeToggle, THEME_OPTIONS } from '../ui/ThemeToggle'
+import { THEME_OPTIONS } from '../ui/ThemeToggle'
 import { useDialogMenu } from '../ui/useDialogMenu'
 
 /** 手机工作流的底部视图工具条已收起，菜单直接调用相同的引擎命令。 */
@@ -53,23 +52,18 @@ export function EditorActions({
   onOpenSettings(): void
 }) {
   const menu = useDialogMenu()
-  const { close } = menu
   const [phone, setPhone] = useState(() => !window.matchMedia(minWidth('sm')).matches)
   useEffect(() => {
-    const wide = window.matchMedia(minWidth('lg'))
     const viewToolbar = window.matchMedia(minWidth('sm'))
     const changed = () => {
       setPhone(!viewToolbar.matches)
-      if (wide.matches) close()
     }
     changed()
-    wide.addEventListener('change', changed)
     viewToolbar.addEventListener('change', changed)
     return () => {
-      wide.removeEventListener('change', changed)
       viewToolbar.removeEventListener('change', changed)
     }
-  }, [close])
+  }, [])
   const pref = useTheme((s) => s.pref)
   const setPref = useTheme((s) => s.setPref)
   const externalEnabled = useSession((s) => s.info?.externalCanvas === true)
@@ -103,8 +97,13 @@ export function EditorActions({
         {
           label: '资产库',
           icon: 'library' as const,
-          hint: '资产库：角色、场景、道具、风格、特效、音色',
+          hint: '保存的角色、场景、道具、风格和音色',
           run: () => useLibrary.getState().show('character'),
+        },
+        {
+          label: '快捷键',
+          icon: 'keyboard' as const,
+          run: () => useCanvas.getState().toggleShortcuts(true),
         },
       ]
     : []
@@ -122,43 +121,8 @@ export function EditorActions({
           />
         )}
       </AnimatePresence>
-      <div className="app-actions ui-bar pointer-events-auto hidden flex-none lg:flex">
-        {actions.map((action) => (
-          <Button
-            key={action.label}
-            aria-label={action.label}
-            onClick={action.run}
-            title={action.disabled ? action.disabledHint : (action.hint ?? action.label)}
-            disabled={action.disabled}
-            variant="toolbar"
-          >
-            <Icon name={action.icon} />
-            <span className="max-xl:hidden">{action.label}</span>
-          </Button>
-        ))}
-        {remote && <div className="ui-bar-sep" />}
-        <ThemeToggle />
-        {remote && (
-          <>
-            <div className="ui-bar-sep" />
-            <Button onClick={onOpenSettings} aria-label="设置" title="设置" variant="toolbar">
-              <Icon name="settings" />
-            </Button>
-          </>
-        )}
-      </div>
-      <div className="app-actions ui-bar pointer-events-auto flex-none lg:hidden">
-        <Menu.Root
-          modal={false}
-          open={menu.open}
-          onOpenChange={(next, details) => {
-            if (next && window.matchMedia(minWidth('lg')).matches) {
-              details.cancel()
-              return
-            }
-            menu.onOpenChange(next, details)
-          }}
-        >
+      <div className="app-actions ui-bar pointer-events-auto flex-none">
+        <Menu.Root modal={false} open={menu.open} onOpenChange={menu.onOpenChange}>
           <Menu.Trigger
             {...menu.triggerProps}
             data-plein-active={menu.open ? '' : undefined}
@@ -173,11 +137,11 @@ export function EditorActions({
                 event.stopPropagation()
               }
             }}
-            aria-label="画布工具"
-            title="画布工具"
+            aria-label="更多"
+            title="更多"
             className="ui-bar-btn"
           >
-            <Icon name="sliders" />
+            <Icon name="settings" />
           </Menu.Trigger>
           <Menu.Portal>
             <Menu.Positioner
@@ -188,7 +152,7 @@ export function EditorActions({
               className="z-70"
             >
               <Menu.Popup
-                aria-label="画布工具"
+                aria-label="更多"
                 className="ui-menu ui-scrollbar max-h-(--available-height) w-56 overflow-y-auto outline-none"
               >
                 {phone && <PhoneViewActions />}

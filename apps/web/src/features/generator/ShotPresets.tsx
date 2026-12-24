@@ -22,6 +22,7 @@ import { Icon } from '../../ui/icons'
 import { Popover } from '../../ui/Popover'
 import { AnimatePresence } from '../../ui/motion'
 import { Segmented } from '../../ui/Segmented'
+import { PresetPreview } from '../studio/Previews'
 
 const LABELS: Record<ShotSlot, string> = {
   'camera.move': '运镜',
@@ -180,7 +181,7 @@ export function ShotPresets({
             anchor={open.anchor}
             onClose={() => setOpen(null)}
             label={LABELS[open.slot]}
-            width={240}
+            width={300}
             placement="below"
           >
             {open.slot === 'camera.move' && (
@@ -207,6 +208,11 @@ export function ShotPresets({
                   setOpen(null)
                 }}
               >
+                {/^camera\.(move|angle|light)$/.test(open.slot) && (
+                  <span className="studio-direction-art">
+                    <PresetPreview id={p.id} />
+                  </span>
+                )}
                 <span className="ui-menu-text">
                   <span>{p.title}</span>
                   <span className="ui-menu-desc">{p.description ?? p.template}</span>

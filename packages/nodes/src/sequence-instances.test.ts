@@ -5,6 +5,7 @@ import {
   sequenceInstancesOf,
   duplicateSequenceInstance,
   fixSequenceInstance,
+  splitSequenceInstance,
   editSequenceInstance,
   reorderSequenceInstances,
   deleteElements,
@@ -351,6 +352,43 @@ describe('sequence instances: old real behavior and fixed uses', () => {
     expect(doc.get(source)?.adopted).toBe('new')
     expect(sequenceInstancesOf(doc.get(sequence)!)[0]!.segment?.origin).toBeUndefined()
     expect(sequenceInstancesOf(doc.get(sequence)!)[0]!.segment?.selection?.resultId).toBe('old')
+    doc.destroy()
+  })
+
+  it('剪开后两段首尾相接，后半段不重复带对白', () => {
+    const doc = createDoc()
+    const sequence = createElement(doc, {
+      kind: 'node',
+      nodeType: 'plein/sequence',
+      nodeVersion: 2,
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 100,
+      params: {
+        instanceVersion: 2,
+        clips: [
+          {
+            clipInstanceId: 'a',
+            source: 'video',
+            port: 'video',
+            sound: 'legacy',
+            in: 1,
+            out: 5,
+            dialogue: 'voice',
+            more: ['voice-2'],
+          },
+        ],
+      },
+    })
+    expect(splitSequenceInstance(doc, sequence, 'a', 1)).toBeUndefined()
+    expect(splitSequenceInstance(doc, sequence, 'a', 5)).toBeUndefined()
+    const tail = splitSequenceInstance(doc, sequence, 'a', 3)
+    expect(sequenceInstancesOf(doc.get(sequence)!)).toMatchObject([
+      { clipInstanceId: 'a', in: 1, out: 3, dialogue: 'voice', more: ['voice-2'] },
+      { clipInstanceId: tail, in: 3, out: 5, dialogue: '', transition: '无' },
+    ])
+    expect(sequenceInstancesOf(doc.get(sequence)!)[1]!.more).toBeUndefined()
     doc.destroy()
   })
 })

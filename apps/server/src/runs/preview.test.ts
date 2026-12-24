@@ -30,6 +30,13 @@ import * as Y from 'yjs'
 import type { Server } from '../app'
 import { addNode, bootServer, createCanvas, mockSettings, request, until } from '../testing'
 
+/** 方舟的参考视频要经过用户自备的存储，没有配置时预览就会阻断 */
+const ARK_STORAGE = {
+  settings: { referenceBucket: 'test-bucket' },
+  secrets: { ARK_TOS_ACCESS_KEY: 'test-ak', ARK_TOS_SECRET_KEY: 'test-sk' },
+}
+const arkStorage = (server: Server) => server.plugins.configs.update('volc/ark', ARK_STORAGE)
+
 afterEach(() => {
   vi.restoreAllMocks()
 })
@@ -1322,7 +1329,8 @@ it('面板实际输入的提示词与平台收到的一致（mock 与 minimax / 
   })
   server.plugins.configs.update('volc/ark', {
     enabled: true,
-    secrets: { ARK_API_KEY: 'local-test' },
+    settings: ARK_STORAGE.settings,
+    secrets: { ...ARK_STORAGE.secrets, ARK_API_KEY: 'local-test' },
   })
   const { id, doc } = await createCanvas(server)
 
@@ -1887,6 +1895,7 @@ it('上游文本与节点正文统一解析 @ 引用、去重并汇总未送入'
 
 it('@ 视频与音频元素保留扩展名，并按实际送入顺序编号', async () => {
   const { server } = await bootServer()
+  arkStorage(server)
   mockSettings(server, {})
   const { id, doc } = await createCanvas(server)
   const dance = createElement(doc, {
@@ -2481,6 +2490,7 @@ describe('参考素材说明段（同一组输入在各平台的最终提示词�
   /** 2 张同角色图 + 1 张场景图 + 1 段运镜视频 + 用户正文 */
   async function scenario(model: string, extra: Record<string, unknown> = {}) {
     const { server } = await bootServer()
+    arkStorage(server)
     mockSettings(server, {})
     const { id, doc } = await createCanvas(server)
     const hero = card(doc, 'plein/character', '林夏', asset('a'), 0)

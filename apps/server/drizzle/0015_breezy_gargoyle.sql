@@ -1,0 +1,1 @@
+ALTER TABLE `assets` ADD `removed_at` integer;

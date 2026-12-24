@@ -60,7 +60,7 @@ it('首次无平台显示引导，跳过后创建空白画布，完成后不再�
   const f = await setup()
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '下一步' }).disabled).toBe(true)
   await f.user.click(screen.getByRole('button', { name: '跳过' }))
-  await f.user.click(screen.getByRole('button', { name: /空白画布/ }))
+  await f.user.click(screen.getByRole('button', { name: /从创意开始/ }))
   await f.finish()
   await waitFor(() => expect(location.hash).toBe('#/c/created-canvas'))
   expect(takeStartNode(project.lastCanvasId!)).toBeUndefined()
@@ -72,7 +72,7 @@ it('首次无平台显示引导，跳过后创建空白画布，完成后不再�
 it('等待说明、同帧双击仅一次提交，失败保留步骤并能重试', async () => {
   const f = await setup()
   await f.user.click(screen.getByRole('button', { name: '跳过' }))
-  const start = screen.getByRole('button', { name: /空白画布/ })
+  const start = screen.getByRole('button', { name: /从创意开始/ })
   act(() => {
     fireEvent.click(start)
     fireEvent.click(start)
@@ -92,7 +92,7 @@ it.each(['关闭', 'Escape'] as const)(
   async (exit) => {
     const f = await setup()
     await f.user.click(screen.getByRole('button', { name: '跳过' }))
-    await f.user.click(screen.getByRole('button', { name: /空白画布/ }))
+    await f.user.click(screen.getByRole('button', { name: /从创意开始/ }))
     if (exit === '关闭') await f.user.click(screen.getByRole('button', { name: '关闭' }))
     else await f.user.keyboard('{Escape}')
     act(() => {
@@ -107,7 +107,7 @@ it.each(['关闭', 'Escape'] as const)(
 it('旧引导卸载重开后迟到失败不关闭新引导，保留可操作的新步骤', async () => {
   const f = await setup()
   await f.user.click(screen.getByRole('button', { name: '跳过' }))
-  await f.user.click(screen.getByRole('button', { name: /空白画布/ }))
+  await f.user.click(screen.getByRole('button', { name: /从创意开始/ }))
   f.unmount()
   renderApp(<Welcome />)
   await f.finish(Response.json({ message: '旧连接中断' }, { status: 503 }))

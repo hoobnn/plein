@@ -109,7 +109,7 @@ test('序列时间线：排序、修剪、播放', { tag: '@core' }, async ({ pa
   await zoomTo(page, [seq.id])
   const c = await centerOf(page, seq.id)
   await page.mouse.dblclick(c.x, c.y)
-  const editor = page.getByRole('dialog', { name: '序列' })
+  const editor = page.getByRole('dialog', { name: '精剪' })
   await expect(editor.getByText('3 段').first()).toBeVisible()
   const timeline = editor.getByRole('region', { name: '时间线' })
   const clips = timeline.locator('.seq-clip')
@@ -300,7 +300,7 @@ async function open(page: Page, id: string) {
   await clickElement(page, id)
   const at = await centerOf(page, id)
   await page.mouse.dblclick(at.x, at.y)
-  const editor = page.getByRole('dialog', { name: '序列', exact: true })
+  const editor = page.getByRole('dialog', { name: '精剪', exact: true })
   await expect(editor).toHaveCSS('opacity', '1')
   return editor
 }

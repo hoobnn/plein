@@ -29,7 +29,7 @@ async function open(page: Page, id: string) {
   await clickElement(page, id)
   const at = await centerOf(page, id)
   await page.mouse.dblclick(at.x, at.y)
-  const editor = page.getByRole('dialog', { name: '序列', exact: true })
+  const editor = page.getByRole('dialog', { name: '精剪', exact: true })
   await expect(editor).toHaveCSS('opacity', '1')
   return editor
 }

@@ -187,6 +187,22 @@ export const VIDEO_MODE_LABELS: Record<VideoMode, string> = {
   reference: '多模态参考',
 }
 
+/** 多模态参考里每份素材的用途：写进最终提示词开头的素材说明，模型据此知道参考什么 */
+export const REFERENCE_USES = {
+  image: {
+    character: '角色形象',
+    scene: '场景环境',
+    prop: '道具外观',
+    style: '画面风格',
+    composition: '构图',
+  },
+  video: { effect: '动作与运镜', motion: '动作', camera: '运镜' },
+  audio: { speech: '音色', music: '配乐' },
+} as const
+export type ReferenceUse = {
+  [K in keyof typeof REFERENCE_USES]: keyof (typeof REFERENCE_USES)[K]
+}[keyof typeof REFERENCE_USES]
+
 /** 按模式检查连入的图片数，返回问题（null 表示可以运行）；前后端共用 */
 export function videoModeProblem(mode: VideoMode, images: number): string | null {
   if (mode === 'image' && images !== 1)
@@ -247,6 +263,10 @@ export const videoNode = defineNode({
     usedRefs: usedRefs(),
     requiredRefs: requiredRefs(),
     referenceImagePicks: referenceImagePicks(),
+    referenceUses: z
+      .record(z.string(), z.string())
+      .optional()
+      .meta({ title: '参考素材用途', widget: 'hidden' }),
     continuesFrom: ContinuesFrom.nullable()
       .default(null)
       .meta({ title: '续镜来路', widget: 'hidden' }),

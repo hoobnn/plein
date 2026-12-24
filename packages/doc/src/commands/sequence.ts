@@ -301,6 +301,38 @@ export function addFixedSequenceInstance(
   })
 }
 
+/** 在素材第 at 秒把一段剪成两段；同一路素材，后半段不重复带对白和音效。 */
+export function splitSequenceInstance(
+  doc: PleinDoc,
+  sequenceId: string,
+  clipInstanceId: string,
+  at: number,
+  subtitles?: [string, string],
+): string | undefined {
+  return write(doc, () => {
+    const sequence = doc.get(sequenceId)
+    if (!sequence || sequence.locked || !Array.isArray(sequence.params?.clips)) return
+    const clips = sequenceInstancesOf(sequence)
+    const row = clips.find((c) => c.clipInstanceId === clipInstanceId)
+    if (!row || clips.length !== sequence.params.clips.length) return
+    if (at <= row.in || (row.out !== undefined && at >= row.out)) return
+    const { more: _more, lineDelay: _delay, transitionDuration: _duration, ...rest } = row
+    const head = { ...row, out: at, ...(subtitles && { subtitle: subtitles[0] }) }
+    const tail = {
+      ...rest,
+      clipInstanceId: newId('clip'),
+      in: at,
+      dialogue: '',
+      sfx: '',
+      subtitle: subtitles?.[1] ?? '',
+      transition: '无' as const,
+    }
+    if (!isSequenceInstance(head) || !isSequenceInstance(tail)) return
+    setParams(doc, sequenceId, { clips: clips.flatMap((c) => (c === row ? [head, tail] : [c])) })
+    return tail.clipInstanceId
+  })
+}
+
 export function removeSequenceInstance(
   doc: PleinDoc,
   sequenceId: string,

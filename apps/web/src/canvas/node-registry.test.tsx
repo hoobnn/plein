@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { openShot } from '../features/studio/store'
 import { createElement, type PleinDoc } from '@plein/doc'
 import { openDoc } from '@plein/doc/testing'
 import {
@@ -25,6 +26,11 @@ import { act, fireEvent, renderApp, resetStoreAfterEach, screen, waitFor } from 
 import { CanvasView } from './CanvasView'
 import { activateNode, rendererRegistry } from './node-registry'
 import { RendererRegistry } from '@plein/canvas-core'
+
+vi.mock('../features/studio/store', async (original) => ({
+  ...(await original<typeof import('../features/studio/store')>()),
+  openShot: vi.fn(),
+}))
 
 // CanvasView 的引擎边界用可观测替身：捕获构造参数，验证渲染器注册表注入
 const h = vi.hoisted(() => ({ engines: [] as Array<{ opts: Record<string, unknown> }> }))
@@ -234,7 +240,6 @@ describe('双击节点的打开行为（activateNode）', () => {
 
   it('分镜、序列、节奏样片、3D 构图、动态合成各自进专属编辑器', async () => {
     const spies = {
-      openStoryboard: vi.fn(),
       openSequence: vi.fn(),
       openStage: vi.fn(),
       openMotion: vi.fn(),
@@ -245,7 +250,7 @@ describe('双击节点的打开行为（activateNode）', () => {
     await activate(ANIMATIC_TYPE)
     await activate(STAGE_TYPE)
     await activate(MOTION_TYPE)
-    expect(spies.openStoryboard).toHaveBeenCalledTimes(1)
+    expect(openShot).toHaveBeenCalledTimes(1)
     expect(spies.openSequence).toHaveBeenCalledTimes(2)
     expect(spies.openStage).toHaveBeenCalledTimes(1)
     expect(spies.openMotion).toHaveBeenCalledTimes(1)
@@ -264,8 +269,6 @@ describe('双击节点的打开行为（activateNode）', () => {
 
   it('非节点元素不分发', async () => {
     const listener = vi.fn()
-    const openStoryboard = vi.fn()
-    useCanvas.setState({ openStoryboard })
     window.addEventListener('plein:focus-generator', listener)
     try {
       const doc = openDoc()
@@ -274,7 +277,6 @@ describe('双击节点的打开行为（activateNode）', () => {
       activateNode(doc.get(id)!)
       await new Promise((resolve) => requestAnimationFrame(resolve))
       expect(listener).not.toHaveBeenCalled()
-      expect(openStoryboard).not.toHaveBeenCalled()
     } finally {
       window.removeEventListener('plein:focus-generator', listener)
     }
@@ -283,7 +285,7 @@ describe('双击节点的打开行为（activateNode）', () => {
 
 describe('Generator 编辑器按节点类型分发（对照：改前改后一致）', () => {
   it.each([
-    ['分镜节点显示编辑分镜表入口', STORYBOARD_TYPE, '编辑分镜表（0 个镜头）'],
+    ['分镜节点显示编辑分镜表入口', STORYBOARD_TYPE, '查看镜头（0 个）'],
     ['序列节点显示编辑序列入口', SEQUENCE_TYPE, '编辑序列（0 段镜头）'],
     ['节奏样片节点显示编辑节奏样片入口', ANIMATIC_TYPE, '编辑节奏样片'],
     ['3D 构图节点显示打开 3D 构图入口', STAGE_TYPE, '打开 3D 构图'],

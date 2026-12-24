@@ -86,6 +86,8 @@ export const assets = sqliteTable(
     duration: real(),
     variants: text().notNull(),
     created_at: integer().notNull(),
+    /** 从素材列表删除的时间；文件在没有任何引用后由存储清理回收 */
+    removed_at: integer(),
   },
   (t) => [primaryKey({ columns: [t.owner_id, t.id] })],
 )

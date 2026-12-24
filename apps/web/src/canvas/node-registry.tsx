@@ -1,3 +1,4 @@
+import { openShot } from '../features/studio/store'
 import type { ElementRenderer, Engine } from '@plein/canvas-core'
 import { type CanvasElement } from '@plein/doc'
 import {
@@ -108,16 +109,12 @@ const REGISTRY = new Map<string, NodeRegistration>([
   [
     STORYBOARD_TYPE,
     {
-      open: (id) => useCanvas.getState().openStoryboard(id),
+      open: (id) => openShot(id),
       editor: {
         panel: ({ el }) => (
           <div className="px-4 pt-3 pb-2">
-            <Button
-              onClick={() => useCanvas.getState().openStoryboard(el.id)}
-              variant="secondary"
-              className="w-full"
-            >
-              编辑分镜表（{shotsOf(el).length} 个镜头）
+            <Button onClick={() => openShot(el.id)} variant="secondary" className="w-full">
+              查看镜头（{shotsOf(el).length} 个）
             </Button>
           </div>
         ),

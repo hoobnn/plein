@@ -326,7 +326,7 @@ function CharacterAssetTile({
         disabled={busy || disabled}
         title={blocked ?? slot.hint}
         onClick={() => (assetId ? onSelect(assetId, slot.label) : input.current?.click())}
-        onDragOver={(e) => e.preventDefault()}
+        data-file-drop
         onDrop={(e) => {
           e.preventDefault()
           void upload([...e.dataTransfer.files])

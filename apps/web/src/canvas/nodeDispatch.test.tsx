@@ -3,6 +3,7 @@
 // 打开行为与编辑器分发的对照测试：只经生产组件（CanvasView / Generator /
 // ResultBar）验证，不 import 内部实现；checkout 旧版分发文件也能全绿，
 // 用于证明这些用例钉住的是改前行为。
+import { openShot } from '../features/studio/store'
 import { createElement, type PleinDoc } from '@plein/doc'
 import { openDoc } from '@plein/doc/testing'
 import {
@@ -27,6 +28,11 @@ import { useCatalog } from '../stores/catalog'
 import { mockFetch } from '../testing/fetch'
 import { act, fireEvent, renderApp, resetStoreAfterEach, screen, waitFor } from '../testing/render'
 import { CanvasView } from './CanvasView'
+
+vi.mock('../features/studio/store', async (original) => ({
+  ...(await original<typeof import('../features/studio/store')>()),
+  openShot: vi.fn(),
+}))
 
 // CanvasView 的引擎边界用可观测替身：捕获构造参数与 onActivate 注册的
 // 实际激活回调，双击分发从这条真实接线验证。
@@ -218,7 +224,6 @@ const raf = () => new Promise((resolve) => requestAnimationFrame(resolve))
 describe('CanvasView 双击分发（经实际激活回调，含节点 ID）', () => {
   it('分镜、序列、节奏样片、3D 构图、动态合成各自进专属编辑器', async () => {
     const spies = {
-      openStoryboard: vi.fn(),
       openSequence: vi.fn(),
       openStage: vi.fn(),
       openMotion: vi.fn(),
@@ -235,8 +240,8 @@ describe('CanvasView 双击分发（经实际激活回调，含节点 ID）', ()
     activate(animatic)
     activate(stage)
     activate(motion)
-    expect(spies.openStoryboard).toHaveBeenCalledTimes(1)
-    expect(spies.openStoryboard).toHaveBeenCalledWith(storyboard)
+    expect(openShot).toHaveBeenCalledTimes(1)
+    expect(openShot).toHaveBeenCalledWith(storyboard)
     expect(spies.openSequence).toHaveBeenCalledTimes(2)
     expect(spies.openSequence).toHaveBeenCalledWith(sequence)
     expect(spies.openSequence).toHaveBeenCalledWith(animatic)
@@ -260,8 +265,6 @@ describe('CanvasView 双击分发（经实际激活回调，含节点 ID）', ()
 
   it('非节点元素不分发', async () => {
     const listener = vi.fn()
-    const openStoryboard = vi.fn()
-    useCanvas.setState({ openStoryboard })
     window.addEventListener('plein:focus-generator', listener)
     try {
       const { doc, activate } = await setupCanvas()
@@ -276,7 +279,6 @@ describe('CanvasView 双击分发（经实际激活回调，含节点 ID）', ()
       activate(id)
       await raf()
       expect(listener).not.toHaveBeenCalled()
-      expect(openStoryboard).not.toHaveBeenCalled()
     } finally {
       window.removeEventListener('plein:focus-generator', listener)
     }
@@ -400,7 +402,6 @@ describe('Generator 编辑器分发（对照：改前改后一致）', () => {
   })
 
   it.each([
-    ['分镜入口打开分镜表', STORYBOARD_TYPE, '编辑分镜表（0 个镜头）', 'openStoryboard'],
     ['序列入口打开序列', SEQUENCE_TYPE, '编辑序列（0 段镜头）', 'openSequence'],
     ['节奏样片入口打开序列', ANIMATIC_TYPE, '编辑节奏样片', 'openSequence'],
     ['3D 构图入口打开构图', STAGE_TYPE, '打开 3D 构图', 'openStage'],

@@ -70,7 +70,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`PLEIN_AUTH 只能是 none 或 password，收到 ${auth}`)
   }
   const maxUpload = Number(env.PLEIN_MAX_UPLOAD_MB ?? 2048) * 1024 * 1024
-  const maxJobs = Math.max(1, Number(env.PLEIN_MAX_JOBS ?? 4) || 4)
+  const maxJobs = Math.max(1, Number(env.PLEIN_MAX_JOBS ?? 12) || 12)
   if (!Number.isFinite(maxUpload)) throw new Error('PLEIN_MAX_UPLOAD_MB 必须能换算为有限的字节数')
   if (!Number.isFinite(maxJobs)) throw new Error('PLEIN_MAX_JOBS 必须是有限的任务上限')
   const webDist = resolve(env.PLEIN_WEB_DIST ?? resolve(repoRoot, 'apps/web/dist'))

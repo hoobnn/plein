@@ -179,8 +179,14 @@ function composeArgs(
     const speed = speeds[i]!
     const retime = speed !== 1 ? `setpts=(PTS-STARTPTS)/${fmt(speed)},` : ''
     // setpts 会清掉帧率声明；fps 放在它后面，xfade 才能收到恒定帧率与统一的时间基准。
+    // 视频模型出的尺寸常和标准画幅差几个像素（如 496×864）：差得很小时裁满，不留黑边
+    const { width = 0, height = 0 } = infos.clips[i] ?? {}
+    const near = width > 0 && height > 0 && Math.abs((width / height / W) * H - 1) < 0.04
+    const fit = near
+      ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
+      : `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black`
     filters.push(
-      `[${i}:v]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,${retime}format=yuv420p,trim=duration=${d},setpts=PTS-STARTPTS,fps=${fps}${fades(i, len, 'v')}[v${i}]`,
+      `[${i}:v]${fit},setsar=1,${retime}format=yuv420p,trim=duration=${d},setpts=PTS-STARTPTS,fps=${fps}${fades(i, len, 'v')}[v${i}]`,
     )
     if (infos.clips[i]?.hasAudio && c.volume > 0) {
       // 变速不变调（和画面同步拉伸）

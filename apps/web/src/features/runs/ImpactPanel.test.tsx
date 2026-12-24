@@ -46,7 +46,7 @@ const report = (name = '镜头图', kept = false): ImpactReport => ({
 async function setup() {
   vi.useFakeTimers()
   const f = storyboardFixture({ count: 1 })
-  useCanvas.setState({ storyboard: null, impact: true })
+  useCanvas.setState({ impact: true })
   const pending: Array<{ request: Request; resolve(response: Response): void }> = []
   mockFetch((request) => {
     if (new URL(request.url).pathname.startsWith('/api/canvases/canvas/impact'))
@@ -243,7 +243,7 @@ it.each([false, true])(
         .get('shot-1')!
         .find((n) => (n.params!.source as { role: string }).role === 'image')!
     const original = [f.board, other].map((id) => image(id).params!.prompt)
-    useCanvas.setState({ storyboard: null, impact: true })
+    useCanvas.setState({ impact: true })
     mockFetch((request) => {
       if (
         request.method === 'GET' &&

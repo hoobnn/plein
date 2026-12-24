@@ -209,12 +209,15 @@ export class MediaIndexStore {
       asOf: number
       kind?: string
       projectId?: string
+      adopted?: boolean
+      removed?: boolean
       q?: string
       cursor?: Record<string, unknown> | null
     },
     limit: number,
   ) {
     const conditions = ['a.owner_id=?', "a.kind IN ('image','video','audio')", 'a.created_at<=?']
+    conditions.push(`a.removed_at IS ${query.removed ? 'NOT NULL' : 'NULL'}`)
     const args: unknown[] = [query.owner, query.asOf]
     if (query.kind) {
       conditions.push('a.kind=?')
@@ -226,11 +229,16 @@ export class MediaIndexStore {
       )
       args.push(query.projectId)
     }
-    if (query.q) {
+    if (query.adopted)
       conditions.push(
-        "(a.name LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM media_sources s WHERE s.owner_id=a.owner_id AND s.asset_id=a.id AND s.label LIKE ? ESCAPE '\\'))",
+        'EXISTS(SELECT 1 FROM media_sources s WHERE s.owner_id=a.owner_id AND s.asset_id=a.id AND s.adopted=1)',
       )
-      args.push(literalLike(query.q), literalLike(query.q))
+    // 空格隔开的几个词都要匹配：文件名、来源（镜头描述、主体名）或所属项目
+    for (const word of (query.q ?? '').split(/\s+/).filter(Boolean)) {
+      conditions.push(
+        "(a.name LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM media_sources s LEFT JOIN projects p ON p.id=s.project_id WHERE s.owner_id=a.owner_id AND s.asset_id=a.id AND (s.label LIKE ? ESCAPE '\\' OR p.title LIKE ? ESCAPE '\\')))",
+      )
+      args.push(literalLike(word), literalLike(word), literalLike(word))
     }
     if (query.cursor) {
       conditions.push('(a.created_at<? OR (a.created_at=? AND a.id<?))')
@@ -240,6 +248,16 @@ export class MediaIndexStore {
       `SELECT a.* FROM assets a WHERE ${conditions.join(' AND ')} ORDER BY a.created_at DESC,a.id DESC LIMIT ?`,
       ...args,
       limit,
+    )
+  }
+
+  /** 从列表删除或恢复显示；文件和引用都不动 */
+  setRemoved(owner: string, ids: string[], at: number | null): void {
+    this.run(
+      `UPDATE assets SET removed_at=? WHERE owner_id=? AND id IN (${ids.map(() => '?').join(',')})`,
+      at,
+      owner,
+      ...ids,
     )
   }
 

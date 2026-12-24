@@ -142,6 +142,8 @@ interface ActiveJob {
   groupId?: string
   ctrl: AbortController
   started: boolean
+  /** 视频一等就是几分钟：不让它们占满全部名额 */
+  slow?: boolean
   /** 执行器最近报告的进度（0–1） */
   progress?: number
   done: Promise<JobStatus>
@@ -171,6 +173,7 @@ export class NodeRuns implements BatchHost {
   private listeners = new Set<(e: RunActivity) => void>()
   private jobsChanged = false
   private concurrency: number
+  private slowRunning = 0
   private retryDelays: number[]
   readonly inputs: RunInputs
 
@@ -355,7 +358,7 @@ export class NodeRuns implements BatchHost {
         adoption: adoption ?? adoptionSnapshot(doc, el, currentResult(el)?.id ?? null),
       })
       writeRun(doc, nodeId, { id, status: 'queued', at: Date.now() })
-      this.enqueue({ id, canvasId, nodeId, ownerId, groupId })
+      this.enqueue({ id, canvasId, nodeId, ownerId, groupId, slow: el.nodeType === 'plein/video' })
       return id
     })
   }
@@ -964,6 +967,7 @@ export class NodeRuns implements BatchHost {
       nodeId: row.node_id,
       ownerId: row.owner_id,
       groupId: row.group_id ?? undefined,
+      slow: row.node_type === 'plein/video',
       quiet: true,
       ...(canceled ? { held: 'canceled' as const } : {}),
     })
@@ -1293,6 +1297,7 @@ export class NodeRuns implements BatchHost {
         nodeId: row.node_id,
         ownerId: row.owner_id,
         groupId: row.group_id ?? undefined,
+        slow: row.node_type === 'plein/video',
         ...(ok.quiet || canceled ? { quiet: true } : {}),
         ...(canceled ? { held: 'canceled' as const } : {}),
       })
@@ -1311,7 +1316,10 @@ export class NodeRuns implements BatchHost {
   // ── 队列 ─────────────────────────────────────────
 
   private enqueue(
-    job: Pick<ActiveJob, 'id' | 'canvasId' | 'nodeId' | 'ownerId' | 'groupId' | 'quiet' | 'held'>,
+    job: Pick<
+      ActiveJob,
+      'id' | 'canvasId' | 'nodeId' | 'ownerId' | 'groupId' | 'quiet' | 'held' | 'slow'
+    >,
   ) {
     let resolve!: (s: JobStatus) => void
     const done = new Promise<JobStatus>((r) => {
@@ -1326,8 +1334,13 @@ export class NodeRuns implements BatchHost {
   }
 
   private pump() {
-    while (!this.closed && this.running < this.concurrency && this.queue.length) {
-      const a = this.queue.shift()!
+    // 名额多时留几个给画面、配音：一边等视频，一边还能重画别的镜头
+    const slowLimit = this.concurrency >= 8 ? this.concurrency - 4 : this.concurrency
+    while (!this.closed && this.running < this.concurrency) {
+      const at = this.queue.findIndex((job) => !job.slow || this.slowRunning < slowLimit)
+      if (at < 0) break
+      const [a] = this.queue.splice(at, 1) as [ActiveJob]
+      if (a.slow) this.slowRunning++
       a.started = true
       this.running++
       void this.execute(a)
@@ -1335,6 +1348,7 @@ export class NodeRuns implements BatchHost {
         .catch(() => a.resolve('canceled'))
         .finally(() => {
           this.running--
+          if (a.slow) this.slowRunning--
           this.release(a)
           this.pump()
         })

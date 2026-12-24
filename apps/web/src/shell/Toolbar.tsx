@@ -13,8 +13,6 @@ import { AnimatePresence } from '../ui/motion'
 import { useDismiss } from '../ui/useDismiss'
 import { AddMenu } from './AddMenu'
 import { Minimap } from './Minimap'
-import { useActiveRuns } from '../features/runs/Tasks'
-import { useStale } from '../features/runs/stale'
 import { FrameIndex } from './FrameIndex'
 
 function Button(props: {
@@ -110,17 +108,11 @@ function NodeMenu({ engine, canImport }: { engine: Engine; canImport: boolean })
   )
 }
 
-/** 底部中间：创作入口——添加节点、工具、上传、任务、生成历史、快捷键 */
+/** 底部中间：创作入口——添加节点、工具、上传、生成历史 */
 export function Toolbar({ canImport }: { canImport: boolean }) {
   const engine = useCanvas((s) => s.engine)
   const tool = useCanvas((s) => s.tool)
   const history = useCanvas((s) => s.history)
-  const shortcuts = useCanvas((s) => s.shortcuts)
-  const tasks = useCanvas((s) => s.tasks)
-  const impact = useCanvas((s) => s.impact)
-  // 需要审查的结果：自己过期或上游过期、还没确认保留的
-  const stale = useStale((s) => [...s.nodes.values()].filter((k) => k !== 'kept').length)
-  const running = useActiveRuns(engine)
   const fileRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
   // 右键菜单、添加菜单里的“上传”借用这里的文件选择框
@@ -173,52 +165,12 @@ export function Toolbar({ canImport }: { canImport: boolean }) {
         </>
       )}
       <Divider />
-      {canImport && (
-        <Button
-          label="任务"
-          hint={running ? `${running} 个排队或运行中` : undefined}
-          active={tasks}
-          onClick={() => useCanvas.getState().toggleTasks()}
-          className="relative"
-        >
-          <Icon name="tasks" />
-          {running > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-2xs font-medium text-on-accent tabular-nums ring-2 ring-float">
-              {running}
-            </span>
-          )}
-        </Button>
-      )}
-      {canImport && (
-        <Button
-          label="查看影响"
-          hint={stale ? `${stale} 个结果需要审查` : undefined}
-          active={impact}
-          onClick={() => useCanvas.getState().toggleImpact()}
-          className="relative"
-        >
-          <Icon name="layers" />
-          {stale > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-2xs font-medium text-on-accent tabular-nums ring-2 ring-float">
-              {stale}
-            </span>
-          )}
-        </Button>
-      )}
       <Button
         label="生成历史"
         active={history}
         onClick={() => useCanvas.getState().toggleHistory()}
       >
         <Icon name="history" />
-      </Button>
-      <Button
-        label="快捷键"
-        hint="?"
-        active={shortcuts}
-        onClick={() => useCanvas.getState().toggleShortcuts()}
-      >
-        <Icon name="keyboard" />
       </Button>
     </div>
   )
@@ -324,6 +276,7 @@ export function ViewControls() {
   const readOnly = useCanvas((s) => !!s.engine?.doc.readOnly)
   const edgesHidden = useCanvas((s) => s.edgesHidden)
   const [minimap, setMinimap] = useState(false)
+  const [viewMenu, setViewMenu] = useState<HTMLElement | null>(null)
   const [frameIndex, setFrameIndex] = useState<HTMLElement | null>(null)
   const [legend, setLegend] = useState<HTMLElement | null>(null)
   if (!engine) return null
@@ -348,46 +301,94 @@ export function ViewControls() {
           <Icon name="redo" />
         </Button>
         <Divider />
-        <Button
-          label="整理画布"
-          disabled={readOnly}
-          hint={readOnly ? '画布只读' : shortcut('alt+shift+f')}
-          onClick={() => {
-            if (!engine.arrange()) useCanvas.getState().notify('画布已经很整齐了')
-          }}
-        >
-          <Icon name="arrange" />
-        </Button>
-        <Button label="小地图" active={minimap} onClick={() => setMinimap(!minimap)}>
-          <Icon name="map" />
-        </Button>
-        <Button
-          label="分组导航"
-          hint="按分组快速定位场景"
-          active={!!frameIndex}
-          expanded={!!frameIndex}
-          onClick={(e) => setFrameIndex(frameIndex ? null : e.currentTarget)}
-        >
-          <Icon name="frames" />
-        </Button>
-        <Button
-          label={edgesHidden ? '显示连线' : '隐藏连线'}
-          hint="只留选中和悬停节点的连线"
-          active={edgesHidden}
-          onClick={() => engine.setEdgesHidden(!edgesHidden)}
-        >
-          <Icon name="edges" />
-        </Button>
-        <Divider />
-        <Button
-          label="连线说明"
-          expanded={!!legend}
-          onClick={(e) => setLegend(legend ? null : e.currentTarget)}
-        >
-          <span className="text-xs">图例</span>
-        </Button>
         <ZoomMenu engine={engine} zoom={zoom} />
+        <Button
+          label="视图"
+          hint="整理、小地图、分组导航、连线"
+          expanded={!!viewMenu}
+          onClick={(e) => setViewMenu(viewMenu ? null : e.currentTarget)}
+        >
+          <Icon name="sliders" />
+        </Button>
       </div>
+      <AnimatePresence>
+        {viewMenu && (
+          <Popover anchor={viewMenu} onClose={() => setViewMenu(null)} label="视图" width={220}>
+            <Action
+              variant="menu"
+              disabled={readOnly}
+              onClick={() => {
+                setViewMenu(null)
+                if (!engine.arrange()) useCanvas.getState().notify('画布已经很整齐了')
+              }}
+            >
+              <Icon name="arrange" />
+              整理画布
+            </Action>
+            <Action
+              variant="menu"
+              aria-pressed={minimap}
+              onClick={() => {
+                setMinimap(!minimap)
+                setViewMenu(null)
+              }}
+            >
+              <Icon name="map" />
+              {minimap ? '收起小地图' : '小地图'}
+            </Action>
+            <Action
+              variant="menu"
+              onClick={() => {
+                setFrameIndex(viewMenu)
+                setViewMenu(null)
+              }}
+            >
+              <Icon name="frames" />
+              分组导航
+            </Action>
+            <Action
+              variant="menu"
+              onClick={() => {
+                engine.setEdgesHidden(!edgesHidden)
+                setViewMenu(null)
+              }}
+            >
+              <Icon name="edges" />
+              {edgesHidden ? '显示全部连线' : '只显示选中节点的连线'}
+            </Action>
+            <Action
+              variant="menu"
+              onClick={() => {
+                setLegend(viewMenu)
+                setViewMenu(null)
+              }}
+            >
+              <Icon name="info" />
+              连线颜色说明
+            </Action>
+            <Action
+              variant="menu"
+              onClick={() => {
+                setViewMenu(null)
+                useCanvas.getState().toggleImpact(true)
+              }}
+            >
+              <Icon name="layers" />
+              查看影响
+            </Action>
+            <Action
+              variant="menu"
+              onClick={() => {
+                setViewMenu(null)
+                useCanvas.getState().toggleShortcuts(true)
+              }}
+            >
+              <Icon name="keyboard" />
+              快捷键
+            </Action>
+          </Popover>
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {frameIndex && (
           <Popover

@@ -11,6 +11,7 @@ import {
   newProject,
   settle,
   waitEngine,
+  chooseMore,
 } from './canvas'
 
 // DOM 状态由相邻组件测试覆盖；此处只保留实际布局、命中、原生输入和编辑器集成。
@@ -86,11 +87,11 @@ test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
     await page.reload()
     await waitEngine(page)
     await page.setViewportSize({ width: 320, height: 900 })
-    await page.getByRole('button', { name: '故事板', exact: true }).click()
+    await page.getByRole('button', { name: '画面', exact: true }).click()
     for (const button of [
       page.getByRole('button', { name: projectName, exact: true }),
       page.getByRole('button', { name: '切换画布', exact: true }),
-      page.getByRole('button', { name: '工作流', exact: true }),
+      page.getByRole('button', { name: '画布', exact: true }),
     ]) {
       await expect
         .poll(() =>
@@ -105,7 +106,7 @@ test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
         )
         .toBe(true)
     }
-    const compact = page.getByRole('button', { name: '画布工具', exact: true })
+    const compact = page.getByRole('button', { name: '更多', exact: true })
     await page.getByRole('button', { name: projectName, exact: true }).click()
     const renameDialog = page.getByRole('dialog', { name: '重命名项目', exact: true })
     const rename = renameDialog.getByRole('textbox')
@@ -133,6 +134,7 @@ test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
     const panel = page.getByRole('dialog', { name: '设置', exact: true })
     await expect(panel).toBeVisible()
     await page.setViewportSize({ width: 1000, height: 240 })
+    await panel.getByRole('button', { name: '高级', exact: true }).click()
     const lastSection = panel
       .getByRole('navigation', { name: '设置分区' })
       .getByRole('button')
@@ -144,7 +146,7 @@ test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
     await expect(panel.getByRole('button', { name: '关闭', exact: true })).toBeInViewport()
     await page.keyboard.press('Escape')
     await expect(panel).toHaveCount(0)
-    await page.getByRole('button', { name: '工作流', exact: true }).click()
+    await page.getByRole('button', { name: '画布', exact: true }).click()
     await expect(
       page.getByRole('complementary', { name: '侧栏', exact: true, includeHidden: true }),
     ).toBeAttached()
@@ -430,7 +432,7 @@ test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
     const prompt = page.getByRole('textbox', { name: '提示词', exact: true })
     await prompt.fill('放大前正文')
     const id = (await elements(page))[0]!.id
-    await page.getByRole('button', { name: '设置', exact: true }).click()
+    await chooseMore(page, '设置')
     const settings = page.getByRole('dialog', { name: '设置', exact: true })
     const close = settings.getByRole('button', { name: '关闭', exact: true })
     await close.focus()
@@ -464,7 +466,7 @@ test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
     await expect(input).toHaveValue('弹层内部新正文')
   })
 
-  for (const kind of ['storyboard', 'sequence'] as const) {
+  for (const kind of ['sequence']) {
     test(`${kind} 下拉菜单键盘 cancel 不触发父级编辑器`, async ({ page }) => {
       await newProject(page)
       const id = await page.evaluate(
@@ -498,11 +500,11 @@ test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
       const at = await centerOf(page, id)
       await page.mouse.dblclick(at.x, at.y)
       const editor = page.getByRole('dialog', {
-        name: kind === 'storyboard' ? '分镜表' : '序列',
+        name: '精剪',
         exact: true,
       })
       if (kind === 'sequence')
-        await editor.getByRole('button', { name: '成片', exact: true }).click()
+        await editor.getByRole('button', { name: '整片', exact: true }).click()
       // 表格视图的景别下拉按镜头编号命名
       const label = kind === 'storyboard' ? '镜头 1 景别' : '转场'
       const trigger = editor.getByRole('combobox', { name: label, exact: true })
@@ -556,7 +558,7 @@ test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
     await clickElement(page, id)
     const at = await centerOf(page, id)
     await page.mouse.dblclick(at.x, at.y)
-    const editor = page.getByRole('dialog', { name: '序列', exact: true })
+    const editor = page.getByRole('dialog', { name: '精剪', exact: true })
     const monitor = editor.locator('.seq-monitor')
     const start = monitor.getByRole('button', { name: '回到开头', exact: true })
     await start.focus()

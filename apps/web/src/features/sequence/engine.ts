@@ -83,6 +83,10 @@ function smoothstep(e0: number, e1: number, x: number) {
   return k * k * (3 - 2 * k)
 }
 
+/** 画幅只差几个像素（如 496×864 对 9:16）时裁满，不留黑边；和导出的判断一致 */
+const nearRatio = (a: { width: number; height: number }, b: { width: number; height: number }) =>
+  Math.abs((a.width / a.height / b.width) * b.height - 1) < 0.04
+
 /** 等比缩放居中画进 w × h，dx 是整体水平偏移 */
 function drawContain(
   g: CanvasRenderingContext2D,
@@ -91,7 +95,8 @@ function drawContain(
   h: number,
   dx: number,
 ) {
-  const k = Math.min(w / image.width, h / image.height)
+  const fit = nearRatio(image, { width: w, height: h }) ? Math.max : Math.min
+  const k = fit(w / image.width, h / image.height)
   const iw = image.width * k
   const ih = image.height * k
   g.drawImage(image.source, dx + (w - iw) / 2, (h - ih) / 2, iw, ih)
@@ -171,7 +176,10 @@ class CodecFrames implements Frames {
       const first = await track.getFirstTimestamp()
       if (this.disposed) return
       this.first = first
-      this.sink = new CanvasSink(track, { ...box, fit: 'contain', poolSize: 4 })
+      const size = { width: await track.getDisplayWidth(), height: await track.getDisplayHeight() }
+      if (this.disposed) return
+      const fit = nearRatio(size, box) ? 'cover' : 'contain'
+      this.sink = new CanvasSink(track, { ...box, fit, poolSize: 4 })
       this.restart()
     })().catch((err) => this.fail(err))
   }

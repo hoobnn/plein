@@ -403,6 +403,11 @@
   .ui-drop-tile:enabled:hover {
     color: var(--ink);
   }
+  [data-file-over] {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    color: var(--ink);
+  }
   .ui-drop-tile:disabled {
     opacity: var(--disabled-opacity);
   }

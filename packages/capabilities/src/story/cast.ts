@@ -58,7 +58,7 @@ const PORTRAIT_GAP = 40
  * 不在提示词里 @ 卡片自己：卡片的参考图就是这张图的结果，@ 了等于自己引用自己。
  * 镜头 @ 到这张卡时，调度先出这张图，再带着它出分镜图。
  */
-const REFERENCE_IMAGES: Record<
+export const REFERENCE_IMAGES: Record<
   CastEntry['kind'],
   { suffix: string; prompt: string; aspect: string }
 > = {

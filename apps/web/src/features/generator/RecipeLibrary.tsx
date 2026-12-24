@@ -225,7 +225,7 @@ export function RecipeLibrary({
                     </article>
                   )
                 })}
-                {!items.length && <p className="ui-help">没有匹配的配方，试试其他关键词。</p>}
+                {!items.length && <p className="ui-help">没有匹配的配方，请更换关键词。</p>}
               </div>
             </div>
           </Modal>

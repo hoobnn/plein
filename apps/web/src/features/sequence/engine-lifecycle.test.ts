@@ -39,7 +39,12 @@ vi.mock('mediabunny', () => ({
   },
 }))
 
-const track = { canDecode: () => calls.decode(), getFirstTimestamp: () => calls.timestamp() }
+const track = {
+  canDecode: () => calls.decode(),
+  getDisplayWidth: async () => 1920,
+  getDisplayHeight: async () => 1080,
+  getFirstTimestamp: () => calls.timestamp(),
+}
 const engines: PreviewEngine[] = []
 let warn: ReturnType<typeof vi.spyOn>
 const createVideo = vi.fn(() => ({

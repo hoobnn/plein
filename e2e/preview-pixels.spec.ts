@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from './fixtures'
 import sharp from 'sharp'
 import type { Engine } from '@plein/canvas-core'
-import { newProject, waitEngine } from './canvas'
+import { newProject, waitEngine, chooseMore } from './canvas'
 import { article, openCheckpoints, panel } from './checkpoints'
 import { readMediaStats } from './perf/probe'
 
@@ -92,7 +92,7 @@ test(
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     await newProject(page)
-    await page.getByRole('button', { name: '浅色', exact: true }).click()
+    await chooseMore(page, '浅色')
     const assets = await Promise.all(
       colors.map(async (c) => {
         const png = await sharp({

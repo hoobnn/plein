@@ -32,25 +32,16 @@ import { HomeSearch } from './HomeSearch'
 
 /** 快速开始：新建项目并在它的第一张画布上放好对应节点、打开生成器 */
 const QUICK_START: Array<{
-  type: string
+  /** 要先放好的节点；不给时从「你想拍什么」开始 */
+  type?: string
   title: string
-  /** 卡片上的一行说明，要短到不被截断；更完整的写在 detail，悬停时看 */
+  /** 卡片上的一行说明，要短到不被截断 */
   hint: string
-  detail?: string
   icon: IconName
 }> = [
-  { type: SCRIPT_START, title: '剧本创作', hint: '写作与分场预览', icon: 'pencil' },
-  { type: 'plein/image', title: '图片生成', hint: '文生图、图生图', icon: 'image' },
-  {
-    type: 'plein/video',
-    title: '视频生成',
-    hint: '文生、图生视频',
-    detail: '文生视频、图生视频、首尾帧、图片参考',
-    icon: 'video',
-  },
-  { type: 'plein/llm', title: '文本生成', hint: '续写、改文案', icon: 'sparkle' },
-  { type: 'plein/speech', title: '配音', hint: '台词转语音', icon: 'mic' },
-  { type: 'plein/music', title: '配乐', hint: '按描述生成音乐', icon: 'music' },
+  { title: '从创意开始', hint: '输入一句创意，生成短片', icon: 'video' },
+  { type: SCRIPT_START, title: '从剧本开始', hint: '粘贴剧本并拆分镜头', icon: 'pencil' },
+  { type: 'plein/image', title: '生成图片', hint: '在画布中创作', icon: 'image' },
 ]
 
 /** 项目列表：新建、打开（进入最近的画布）、重命名、删除 */
@@ -303,16 +294,15 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
           <div className="home-quick-grid">
             {QUICK_START.map((q) => (
               <button
-                key={q.type}
+                key={q.title}
                 type="button"
                 disabled={!!creating}
-                aria-busy={creating === q.type}
-                onClick={(e) => void create(e.currentTarget, q.type, q.type)}
-                title={q.detail}
+                aria-busy={creating === q.title}
+                onClick={(e) => void create(e.currentTarget, q.title, q.type)}
                 className="home-quick group"
               >
                 <span className="home-quick-icon">
-                  {creating === q.type ? (
+                  {creating === q.title ? (
                     <span className="ui-spinner size-5" />
                   ) : (
                     <Icon name={q.icon} size={20} />

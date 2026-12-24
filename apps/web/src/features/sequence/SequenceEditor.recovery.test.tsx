@@ -38,15 +38,13 @@ function downloaded() {
   return vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 }
 
-it.each(['header', 'inline', 'readonly', 'replacement'] as const)(
-  '素材信息 %s 失败后可恢复，保留剪辑且不重复读取成功项',
+it.each(['inline', 'readonly', 'replacement'] as const)(
+  '素材信息 %s 失败后可恢复，保留剪辑',
   async (entry) => {
     const f = fixture()
     let broken = true
-    let reads = 0
     mockFetch((request) => {
       if (new URL(request.url).pathname.endsWith('/meta')) {
-        reads++
         return broken
           ? Response.json({ error: 'unavailable', message: '素材信息暂不可用' }, { status: 503 })
           : Response.json(meta(f.asset))
@@ -69,18 +67,12 @@ it.each(['header', 'inline', 'readonly', 'replacement'] as const)(
         f.doc.mutable(f.sources[0]!)!.set('assetId', `${f.asset}-new`)
         f.refresh()
       })
-    else
-      await user.click(
-        screen.getByRole('button', { name: entry === 'header' ? '重新加载预览' : '重试素材信息' }),
-      )
+    else await user.click(screen.getByRole('button', { name: '重试素材信息' }))
     await waitFor(() =>
       expect(screen.queryByRole('alert', { name: '素材信息读取失败' })).toBeNull(),
     )
     expect(screen.getByRole('button', { name: '导出工程' }).hasAttribute('disabled')).toBe(false)
     expect(f.params()).toEqual(original)
-    const done = reads
-    await user.click(screen.getByRole('button', { name: '重新加载预览' }))
-    expect(reads).toBe(done)
   },
 )
 

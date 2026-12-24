@@ -129,13 +129,13 @@ async function openBatch(
 }
 
 describe('媒体工具的参数校验', () => {
-  it('截取拒绝看不懂的入点，保留输入并聚焦到出错字段，不发加工请求', async () => {
+  it('截取拒绝格式无效的入点，保留输入并聚焦到出错字段，不发加工请求', async () => {
     const { user, tools } = await openForm('截取一段', [target('el-1', 'video')])
     const start = within(tools).getByRole('textbox', { name: '入点' })
     await user.clear(start)
     await user.type(start, 'oops')
     await user.click(within(tools).getByRole('button', { name: '开始加工' }))
-    expect((await within(tools).findByRole('alert')).textContent).toContain('入点时间看不懂')
+    expect((await within(tools).findByRole('alert')).textContent).toContain('入点时间格式无效')
     expect((start as HTMLInputElement).value).toBe('oops')
     expect(document.activeElement).toBe(start)
     expect(derive).not.toHaveBeenCalled()

@@ -12,8 +12,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import { queryKeys } from '../../api/query'
 import { canvasMedia, placeInputOf, type PlaceInput } from './canvas'
-import { useCanvas } from '../../stores/canvas'
+import { switchMode, useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
+import { revealInStudio } from '../studio/reveal'
 import { createCharacterImageDraft } from './CharacterProduction'
 import { useLibrary } from './store'
 import { Button } from '../../ui/Button'
@@ -241,7 +242,11 @@ function Panel({ kind: kindId }: { kind: LibraryKind }) {
 
   const place = async (input: PlaceInput) => {
     const r = await placement.place(input)
-    if (r?.id) close()
+    if (!r?.id) return
+    close()
+    // 不在画布页时，带到「主体」页看刚加进来的这一个
+    if (engine && useCanvas.getState().mode !== 'flow' && !revealInStudio(engine, r.id))
+      switchMode('flow')
   }
 
   const produce = async (item: LibraryItem, slot: CharacterImageSlot) => {
@@ -451,7 +456,7 @@ function Panel({ kind: kindId }: { kind: LibraryKind }) {
                             ? undefined
                             : it.projectId
                               ? sources.get(it.projectId)
-                              : '未归属项目'
+                              : undefined
                         }
                         canPlace={canPlace}
                         placing={placement.isPlacing(placeInputOf(it)!)}

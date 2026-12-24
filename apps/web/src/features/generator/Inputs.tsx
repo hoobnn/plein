@@ -16,7 +16,15 @@ import type {
   InputUnsentReference,
   PreparedInput,
 } from '@plein/protocol'
-import { DndContext, type DragEndEvent, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
+import {
+  type CollisionDetection,
+  DndContext,
+  type DragEndEvent,
+  PointerSensor,
+  rectIntersection,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core'
 import { SortableContext, horizontalListSortingStrategy } from '@dnd-kit/sortable'
 import {
   parseModelRef,
@@ -207,20 +215,33 @@ export function Inputs({
     setTarget({ port, edgeId })
     requestAnimationFrame(() => fileRef.current?.click())
   }
-  const move = (port: InputPort, id: string, before: string) => {
+  /** 放到 over 现在的位置：往后拖落在它后面，往前拖落在它前面，和拖动时的让位一致 */
+  const move = (port: InputPort, id: string, over: string) => {
     const ids = inputEdges(engine.doc, el.id, port.id).map((e) => e.id)
-    if (!ids.includes(id) || !ids.includes(before) || id === before) return
+    const to = ids.indexOf(over)
+    if (!ids.includes(id) || to < 0 || id === over) return
     ids.splice(ids.indexOf(id), 1)
-    ids.splice(ids.indexOf(before), 0, id)
+    ids.splice(to, 0, id)
     engine.doc.undo.stopCapturing()
     reorderInputs(engine.doc, [el.id, port.id], ids)
     engine.doc.undo.stopCapturing()
   }
+  const portOf = (edgeId: string) =>
+    media.find((p) => (ups.get(p.id) ?? []).some((u) => u.edgeId === edgeId))
+  // 只能在同一个输入里换序：别的输入的瓦片不让位，免得看着能放、松手又弹回去
+  const collision: CollisionDetection = (args) => {
+    const port = portOf(String(args.active.id))
+    return rectIntersection({
+      ...args,
+      droppableContainers: args.droppableContainers.filter(
+        (item) => port && portOf(String(item.id)) === port,
+      ),
+    })
+  }
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return
     const activeId = String(active.id)
-    // 只在 active 所在端口内换序；跨端口的落下由 move 里的校验拦下
-    const port = media.find((p) => (ups.get(p.id) ?? []).some((u) => u.edgeId === activeId))
+    const port = portOf(activeId)
     if (port) move(port, activeId, String(over.id))
   }
   const previewUpstream = (up: Upstream) => {
@@ -576,7 +597,7 @@ export function Inputs({
     return null
   return (
     // 拖拽换序的上下文：主行与未送入折叠区共用，放下才写文档，Esc 取消不写
-    <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+    <DndContext sensors={sensors} collisionDetection={collision} onDragEnd={onDragEnd}>
       <div className="plein-generator-inputs flex flex-col gap-1 px-4 pt-2">
         <div className="plein-generator-input-tools flex flex-wrap items-center gap-2 pr-9">
           {hasAdds && (

@@ -256,7 +256,7 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
                             <Button
                               aria-label={`改${c.label}`}
                               data-edit-field={`${t.nodeId}/${c.key}`}
-                              title="改成别的写法"
+                              title="修改内容"
                               variant="quiet"
                               size="xs"
                               iconOnly

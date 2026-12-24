@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test, type ElementHandle } from './fixtures'
-import { newProject } from './canvas'
+import { newProject, chooseMore } from './canvas'
 
 /** 用 ffmpeg 现场生成一段可解码的音视频，播放行为必须走真实解码。 */
 function makeMedia(kind: 'video' | 'audio', freq = 440) {
@@ -52,7 +52,7 @@ for (const kind of ['video', 'audio'] as const) {
      */
     const open = async (alreadyOpen = false) => {
       if (!alreadyOpen) {
-        await page.getByRole('button', { name: '素材', exact: true }).click()
+        await chooseMore(page, '素材')
         await panel.getByRole('combobox', { name: '关联项目' }).click()
         await page.getByRole('option', { name: '全部项目', exact: true }).click()
         await panel.getByRole('searchbox', { name: '搜索素材', exact: true }).fill('播放器清理')

@@ -1,10 +1,4 @@
-import {
-  CHARACTER_IMAGE_SLOTS,
-  type LibraryKindSpec,
-  normalizeLibraryImages,
-  profileSize,
-  sceneViewImages,
-} from '@plein/nodes'
+import { type LibraryKindSpec, profileSize, sceneViewImages } from '@plein/nodes'
 import type { LibraryItem } from '@plein/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../ui/Button'
@@ -66,10 +60,6 @@ export function Card({
     kind.id === 'scene' && item.images.length === 0 && (item.sceneViews?.length ?? 0) > 0
       ? `${item.sceneViews!.length} 个视角 · ${sceneViewImages(item.sceneViews).length} 张视角图`
       : ''
-  const characterImages = kind.id === 'character' ? normalizeLibraryImages(kind, item.images) : []
-  const imageKinds = CHARACTER_IMAGE_SLOTS.filter((slot) =>
-    characterImages.some((image) => image.slot === slot.id),
-  ).length
   return (
     <li data-library-id={item.id} className="home-card lib-card group relative">
       <div className="relative">
@@ -139,11 +129,6 @@ export function Card({
             </div>
           </div>
         </button>
-        {kind.id === 'character' && (
-          <span className="ui-badge lib-card-completeness" title="已添加的角色图片类型">
-            {imageKinds} / 4 形象
-          </span>
-        )}
         <Button
           aria-label={item.favorite ? '取消收藏' : '收藏'}
           aria-pressed={item.favorite}

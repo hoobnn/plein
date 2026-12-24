@@ -56,6 +56,7 @@ test('静止画布在真实 GPU 闲置期后释放缓冲，返回媒体无需重
   const { id } = (await response.json()) as { id: string }
   await page.goto(`${baseURL}/#/c/${id}`)
   await waitEngine(page)
+  await page.getByRole('button', { name: '画布', exact: true }).click()
   const buffers = () =>
     page.evaluate(() => (window as unknown as { __gpuBufferStats: BufferStats }).__gpuBufferStats)
   await expect.poll(async () => (await buffers()).live).toBeGreaterThan(0)

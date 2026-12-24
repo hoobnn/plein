@@ -145,6 +145,8 @@ export function checkModelInputs({
     }
     if (mode === 'reference' && limits?.references && images > limits.references.max)
       report(`当前模型最多支持 ${limits.references.max} 张参考图，现在连了 ${images} 张`)
+    if (videos && videos <= (limits?.referenceMedia?.video ?? 0))
+      report(host.referenceVideoProblem(String(effective.model ?? '').split(':')[0]!))
     if (mode !== 'reference' && (videos || audios)) report('视频和音频参考需要选择多模态参考模式')
     // @ 引用的视频 / 音频已在 mentions 里按名额取舍过；这里只剩节点自己连进来的素材，
     // 超名额时说清楚是哪种素材、超了多少。

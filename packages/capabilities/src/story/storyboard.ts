@@ -1,4 +1,5 @@
 import {
+  aspectSize,
   type CanvasElement,
   connect,
   createElement,
@@ -6,6 +7,7 @@ import {
   isSequenceInstance,
   materializeSequenceV1,
   type NewElement,
+  parseAspect,
   setParams,
   updateElement,
   type PleinDoc,
@@ -32,6 +34,7 @@ import {
 import { mentionElements, type NodeFactory } from './nodes'
 import { bindShotAssets, resolveShotAsset, shotAssetMention } from './bindings'
 import { activeShotNodes } from './activeShotNodes'
+import { layoutShotFrame } from './shotFrame'
 
 /** 展开出来的节点记下来源，重新展开、批量运行、同步都按它找 */
 export interface ShotSource {
@@ -113,13 +116,17 @@ interface PlanEnv {
   /** 当前分镜表的版本 */
   version: string
   mentions(shot: Shot): string
+  /** 画风与镜头内容分开存放时，由这里附加到提示词 */
+  style: string
   /** 连平台一起取，换了配音模型才判断得出音色能不能用 */
   voice(shot: Shot, line: number): VoiceRef
 }
 
 const planEnv = (doc: PleinDoc, boardId: string): PlanEnv => {
+  const params = doc.get(boardId)?.params
   return {
     version: planVersion(shotsOf(doc.get(boardId))),
+    style: params?.styleApart ? String(params.visualStyle ?? '') : '',
     mentions: (shot) =>
       shot.characters
         .map((c) => resolveShotAsset(doc, c, shot.assetBindings?.[c]))
@@ -192,6 +199,7 @@ const contextOf = (el: CanvasElement, env: PlanEnv, shot: Shot, line: number): P
     version: env.version,
     wanted: planParams(shot, src.role, {
       mentions: env.mentions(shot),
+      style: env.style,
       line,
       voice: env.voice(shot, line),
     }),
@@ -621,10 +629,19 @@ export function expandShots(
 ): ExpandResult {
   const board = doc.get(boardId)
   const boardRect = doc.worldRect(boardId)
-  const image = make('plein/image')
-  const video = make('plein/video')
   const speech = make('plein/speech')
   const soundEffect = make('plein/sfx')
+  // 镜头图和视频跟随要接入的序列的画幅（竖屏短剧是 9:16），否则按节点默认值出图，拼进成片会带黑边
+  const chosen = board?.params?.aspectRatio
+  const aspect = typeof chosen === 'string' && chosen ? chosen : sequenceAspect(doc)
+  const framing = aspect ? { aspectRatio: aspect } : {}
+  const ratio = parseAspect(aspect)
+  const shaped = (type: string) => {
+    const base = make(type)
+    return base && ratio ? { ...base, ...aspectSize(ratio, Math.max(base.w, base.h)) } : base
+  }
+  const image = shaped('plein/image')
+  const video = shaped('plein/video')
   const empty: ExpandResult = {
     frames: [],
     created: 0,
@@ -663,9 +680,6 @@ export function expandShots(
     x = right + 120
   }
 
-  // 镜头图和视频跟随要接入的序列的画幅（竖屏短剧是 9:16），否则按节点默认值出图，拼进成片会带黑边
-  const aspect = sequenceAspect(doc)
-  const framing = aspect ? { aspectRatio: aspect } : {}
   const frames: string[] = []
   let created = 0
   let updated = 0
@@ -678,7 +692,7 @@ export function expandShots(
     const env = planEnv(doc, boardId)
     for (const shot of shots) {
       const existing = done.get(shot.id) ?? []
-      const ctxBase = { mentions: env.mentions(shot) }
+      const ctxBase = { mentions: env.mentions(shot), style: env.style }
       const lineAt = (i: number) => ({
         ...ctxBase,
         line: i,
@@ -731,7 +745,6 @@ export function expandShots(
           h,
         })
         frames.push(frame)
-        y += h + FRAME_GAP
         const imageParams = planParams(shot, 'image', ctxBase)
         const img = add(image, frame, [PAD, HEAD], {
           source: source('image', { plan: snapshot(imageParams) }),
@@ -774,6 +787,8 @@ export function expandShots(
             },
           )
         }
+        layoutShotFrame(doc, frame)
+        y += (doc.get(frame)?.h ?? h) + FRAME_GAP
         linked.push({ video: vid, speeches: spoken, sfx: sfxId })
         continue
       }

@@ -1,5 +1,4 @@
 import { Layers, ElementCount } from './SidebarLayers'
-import { Assets, AssetCount } from './SidebarAssets'
 import { composingKey } from '@plein/canvas-core/keyboard'
 import {
   useCallback,
@@ -17,29 +16,18 @@ import {
   Panel,
   Separator,
 } from 'react-resizable-panels'
-import { useShallow } from 'zustand/react/shallow'
 import { useCanvas } from '../stores/canvas'
-import { SIDEBAR_WIDTH, type SidebarTab, useSidebar } from '../stores/sidebar'
-import { SlidePill, SlideSwap } from '../ui/Slide'
+import { SIDEBAR_WIDTH, useSidebar } from '../stores/sidebar'
 import { createSidebarResizeController } from './sidebarResizeController'
-
-const TABS: Array<{ id: SidebarTab; label: string }> = [
-  { id: 'layers', label: '画布' },
-  { id: 'assets', label: '资产' },
-]
 
 /**
  * 工作流左侧栏：浮在画布左侧的面板，项目 / 画布留在顶栏里不随它移动。
- * 「画布」页签按分组列出画布上的元素，点选即在画布上选中并定位；「资产」页签列出本项目的资产库条目。
+ * 按分组列出画布上的元素，点选即在画布上选中并定位。人物、场景等统一在「主体」页管理。
  */
 export function Sidebar({ open }: { open: boolean }) {
   const engine = useCanvas((s) => s.engine)
-  const canvasId = useCanvas((s) => s.canvasId)
-  const { tab, setTab } = useSidebar(useShallow((s) => ({ tab: s.tab, setTab: s.setTab })))
   const panelRef = useRef<PanelImperativeHandle>(null)
   const groupRef = useRef<HTMLDivElement | null>(null)
-  // 资产库在服务端，本地演示没有
-  const current = canvasId ? tab : 'layers'
   return (
     // 面板组是浮在画布左侧的浮层：面板装侧栏本体，分隔条在右边缘拖宽度，
     // 剩下的面板只是占位（不透明度与指针事件都让给下面的画布）。
@@ -58,41 +46,12 @@ export function Sidebar({ open }: { open: boolean }) {
           data-open={open || undefined}
           className="plein-sidebar"
         >
-          {/* 紧凑侧栏：左右内边距统一 --panel-pad-sm，与搜索、列表、页脚对齐 */}
-          <div className="px-(--panel-pad-sm) pt-2">
-            <div role="tablist" aria-label="侧栏内容" className="ui-slide flex gap-1">
-              <SlidePill variant="tab" />
-              {TABS.filter((t) => canvasId || t.id === 'layers').map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={current === t.id}
-                  onClick={() => setTab(t.id)}
-                  className="plein-sidebar-tab"
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {engine ? <Layers engine={engine} /> : <div className="flex-1" />}
           </div>
-          <SlideSwap
-            index={TABS.findIndex((t) => t.id === current)}
-            className="flex min-h-0 flex-1 flex-col overflow-hidden"
-          >
-            {current === 'layers' ? (
-              engine ? (
-                <Layers engine={engine} />
-              ) : (
-                <div className="flex-1" />
-              )
-            ) : (
-              <Assets engine={engine} />
-            )}
-          </SlideSwap>
           {engine && (
             <footer className="flex h-8 flex-none items-center border-t border-line px-(--panel-pad-sm)">
-              {current === 'assets' ? <AssetCount /> : <ElementCount engine={engine} />}
+              <ElementCount engine={engine} />
             </footer>
           )}
         </aside>

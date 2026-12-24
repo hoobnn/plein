@@ -29,7 +29,6 @@
     "bench:migration": "pnpm --filter @plein/server bench:migration",
     "bench:recovery": "pnpm --filter @plein/server bench:recovery",
     "bench:e1": "node scripts/build-e2e-web.mjs && playwright test -c e2e/playwright.l4.config.ts e1-composition",
-    "bench:rework": "node scripts/build-e2e-web.mjs && playwright test -c e2e/playwright.bench.config.ts",
     "test:architecture": "node --test scripts/workspace-policy.test.mjs",
     "verify": "pnpm test:architecture && pnpm dedupe --check && pnpm lint && pnpm typecheck && pnpm --filter @plein/desktop test:profile && pnpm --filter @plein/desktop test:update-feed && pnpm test:e2e-lifecycle && pnpm test:coverage && pnpm smoke",
     "e2e": "node scripts/build-e2e-web.mjs && playwright test -c e2e/playwright.config.ts",

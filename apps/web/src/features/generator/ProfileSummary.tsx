@@ -54,7 +54,7 @@ export function ProfileSummary({ engine, el }: { engine: Engine; el: CanvasEleme
         ).item
       if (active()) useLibrary.getState().edit(item, tab)
     } catch (err) {
-      if (active()) useCanvas.getState().notify(`打不开角色档案：${(err as Error).message}`)
+      if (active()) useCanvas.getState().notify(`无法打开角色档案：${(err as Error).message}`)
     } finally {
       session.pending = false
       if (session.active) setBusy(false)

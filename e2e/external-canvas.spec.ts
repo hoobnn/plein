@@ -1,5 +1,13 @@
 import { expect, test } from './fixtures'
-import { addNode, elements, newProject, revealGenerator, waitEngine, waitNode } from './canvas'
+import {
+  addNode,
+  elements,
+  newProject,
+  revealGenerator,
+  waitEngine,
+  waitNode,
+  chooseMore,
+} from './canvas'
 
 test('同步方向限定写入目标，相关素材可用键盘全选并显示部分选中', async ({ page }) => {
   await newProject(page)
@@ -36,7 +44,7 @@ test('同步方向限定写入目标，相关素材可用键盘全选并显示�
     }
     return route.fulfill({ json: [] })
   })
-  await page.getByRole('button', { name: '线上画布同步' }).click()
+  await chooseMore(page, '线上画布同步')
   const panel = page.getByRole('dialog', { name: '线上画布同步' })
   await panel.getByLabel('线上项目链接或 ID').fill(ref.target)
   await panel.getByRole('button', { name: '读取差异' }).click()
@@ -100,10 +108,8 @@ test(
     await newProject(page)
     for (const width of [1440, 1024, 390]) {
       await page.setViewportSize({ width, height: 800 })
-      if (width < 1024) {
-        await page.getByRole('button', { name: '画布工具' }).click()
-        await page.getByRole('menuitem', { name: '线上画布同步' }).click()
-      } else await page.getByRole('button', { name: '线上画布同步' }).click()
+      await page.getByRole('button', { name: '更多', exact: true }).click()
+      await page.getByRole('menuitem', { name: '线上画布同步' }).click()
       const popup = page.getByRole('dialog', { name: '线上画布同步' })
       const target = popup.getByLabel('线上项目链接或 ID')
       await target.fill(ref.target)
@@ -203,10 +209,9 @@ test(
         },
       })
     })
-    const open = page.getByRole('button', { name: '线上画布同步' })
     const dialog = page.getByRole('dialog', { name: '线上画布同步' })
     const project = dialog.getByLabel('线上项目链接或 ID')
-    await open.click()
+    await chooseMore(page, '线上画布同步')
     await dialog.getByRole('combobox', { name: '同步渠道' }).click()
     await page.getByRole('option', { name: '即梦短剧画布' }).click()
     await project.fill('1000')
@@ -241,7 +246,7 @@ test(
 
     await page.reload()
     await waitEngine(page)
-    await open.click()
+    await chooseMore(page, '线上画布同步')
     await expect(dialog.getByRole('combobox', { name: '同步渠道' })).toHaveText('即梦短剧画布')
     await expect(project).toHaveValue(ref.target)
     await expect(dialog.getByRole('button', { name: '读取差异' })).toBeEnabled()
@@ -296,7 +301,7 @@ test(
       return route.fulfill({ json: [] })
     })
     await newProject(page)
-    await page.getByRole('button', { name: '线上画布同步' }).click()
+    await chooseMore(page, '线上画布同步')
     const dialog = page.getByRole('dialog', { name: '线上画布同步' })
     await dialog.getByLabel('线上项目链接或 ID').fill(ref.target)
     await dialog.getByRole('button', { name: '读取差异' }).click()

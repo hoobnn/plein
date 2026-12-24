@@ -1,5 +1,5 @@
 import type { PleinDoc } from '@plein/doc'
-import { mentionName } from '@plein/nodes'
+import { mentionName, REFERENCE_USES } from '@plein/nodes'
 import {
   type PortValue,
   type ReferenceLabelStyle,
@@ -56,7 +56,10 @@ export type BriefRoleType =
   | 'scene'
   | 'prop'
   | 'style'
+  | 'composition'
   | 'effect'
+  | 'motion'
+  | 'camera'
   | 'speech'
   | 'music'
   | 'generic'
@@ -149,6 +152,12 @@ function arkLine(line: Line, task: BriefTask | undefined, firstVideo: boolean): 
       return `${labels}：道具${name}的外观${ref}，保持形状、材质、颜色一致`
     case 'style':
       return `${labels}：画面风格${ref}${name}，沿用其色调、光影与质感`
+    case 'composition':
+      return `${labels}：画面构图${ref}，沿用其人物站位、景别与光线`
+    case 'motion':
+      return `${labels}：动作${ref}视频，沿用其人物动作与节奏，不沿用其人物外貌和场景`
+    case 'camera':
+      return `${labels}：运镜${ref}视频，沿用其镜头运动，不沿用其人物和场景`
     case 'effect':
       return `${labels}：运镜与动作${ref}视频${name}，沿用其镜头运动与节奏`
     case 'speech':
@@ -181,6 +190,12 @@ function wanLine(line: Line): string {
       return `${labels}：道具${name}，保持形状、材质、颜色一致`
     case 'style':
       return `${labels}：画面风格参考${name}`
+    case 'composition':
+      return `${labels}：画面构图参考`
+    case 'motion':
+      return `${labels}：动作参考视频，只沿用其人物动作`
+    case 'camera':
+      return `${labels}：运镜参考视频，只沿用其镜头运动`
     case 'effect':
       return `${labels}：运镜参考视频${name}，沿用其镜头运动`
     case 'speech':
@@ -220,6 +235,12 @@ function minimaxLine(line: Line): string {
       return `${labels}: prop reference${name}. Keep shape, material and color consistent.`
     case 'style':
       return `${labels}: style reference${name}. Follow its palette, lighting and texture.`
+    case 'composition':
+      return `${labels}: composition reference. Follow its blocking, framing and lighting.`
+    case 'motion':
+      return `${labels}: motion reference video. Follow only the body movement and pacing, not the people or setting.`
+    case 'camera':
+      return `${labels}: camera reference video. Follow only the camera movement, not the people or setting.`
     case 'effect':
       return `${labels}: camera-movement reference video${name}. Follow its camera motion and pacing.`
     case 'speech':
@@ -366,8 +387,19 @@ const CARD_ROLES: Record<string, BriefRoleType> = {
   'plein/music': 'music',
 }
 
+/** 这张图是哪个角色、场景或道具的参考图：说明里用它的名字，同一主体的多张图合并 */
+function cardOf(doc: PleinDoc, id: string, use: BriefRoleType) {
+  for (const edge of doc.edges()) {
+    const card = edge.from[0] === id ? doc.get(edge.to[0]) : undefined
+    if (!card || CARD_ROLES[card.nodeType ?? ''] !== use) continue
+    const name = mentionName(card) ?? card.name
+    return { ...(name ? { name } : {}), elementId: card.id }
+  }
+  return {}
+}
+
 /**
- * 最终送入的每份素材及其作用：先看 @ 引用的明细（角色 / 场景 / 道具 / 风格卡、特效卡），
+ * 最终送入的每份素材及其作用：用户选定的用途优先；先看 @ 引用的明细（角色 / 场景 / 道具 / 风格卡、特效卡），
  * 再看连线上游的节点类型（配音、配乐、特效），都没有就是一份普通参考素材。
  * 编号与写法完全来自 modelbay 的标签函数。
  */
@@ -376,12 +408,15 @@ export function briefMaterials({
   media,
   details,
   style,
+  uses,
 }: {
   doc: PleinDoc
   /** 最终送入的素材，顺序即编号顺序 */
   media: PortValue[]
   details: InputRef[]
   style: ReferenceLabelStyle
+  /** 用户为连入的素材选定的用途，按来源元素记 */
+  uses?: unknown
 }): BriefMaterial[] {
   const numbering = referenceMediaNumbering(style, media)
   const seen = new Set<string>()
@@ -404,8 +439,14 @@ export function briefMaterials({
     )
     const type = CARD_ROLES[element?.nodeType ?? '']
     const name = element ? (mentionName(element) ?? element.name) : undefined
-    const role: BriefRole =
-      element && type
+    const chosen = element && (uses as Record<string, unknown> | undefined)?.[element.id]
+    const use =
+      typeof chosen === 'string' && chosen in REFERENCE_USES[kind]
+        ? (chosen as BriefRoleType)
+        : undefined
+    const role: BriefRole = use
+      ? { type: use, ...cardOf(doc, element!.id, use) }
+      : element && type
         ? { type, ...(name ? { name } : {}), elementId: element.id }
         : { type: 'generic' }
     out.push({ kind, index, label, role })

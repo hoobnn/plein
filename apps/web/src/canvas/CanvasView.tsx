@@ -1,4 +1,4 @@
-import { referenceClipboard } from '@plein/capabilities'
+import { arrangeCanvas, referenceClipboard } from '@plein/capabilities'
 import { Engine, isEditableTarget, type PreviewSize } from '@plein/canvas-core'
 import {
   addResults,
@@ -42,7 +42,6 @@ import { watchAgentUi } from './agentUi'
 import { watchStageHistory } from '../features/stage/history'
 import { watchMotionHistory } from '../features/motion/history'
 import { droppedFiles, MAX_IMPORT_FILES } from './dropped'
-import { CreationGuide } from '../features/creation-guide/CreationGuide'
 import { attachWheelContinuation } from './wheelContinuation'
 
 export type CanvasSource = { kind: 'remote'; canvasId: string } | { kind: 'demo'; count: number }
@@ -64,18 +63,9 @@ async function videoRatio(assetId: string) {
 const CLOSE_DELETED = 4404
 
 /** React 只负责挂载；相机与渲染完全脱离 React 渲染周期。 */
-export function CanvasView({
-  source,
-  guidePresentation = 'floating',
-  onGuideWidthChange,
-}: {
-  source: CanvasSource
-  guidePresentation?: 'floating' | 'modal'
-  onGuideWidthChange?(width: number): void
-}) {
+export function CanvasView({ source }: { source: CanvasSource }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
-  const openTextRef = useRef<((id: string) => void) | null>(null)
   const kind = source.kind
   const canvasId = source.kind === 'remote' ? source.canvasId : ''
   const count = source.kind === 'demo' ? source.count : 0
@@ -104,6 +94,7 @@ export function CanvasView({
           paste: (target, data, opts) =>
             referenceClipboard.paste(target, data, { ...opts, canvasId: canvasId || undefined }),
         },
+        arrange: arrangeCanvas,
         assetUrl,
         theme: canvasTheme(useTheme.getState().name),
         renderers: rendererRegistry(),
@@ -119,8 +110,6 @@ export function CanvasView({
             originalUrl: (id) => localAssets?.get(id) ?? assetUrls.original(id),
             awareness,
           })
-          const openText = (id: string) => overlays.activate(id)
-          openTextRef.current = openText
           const badges = new ShotBadges(engine, overlayRoot)
           const cards = new NodeCards(engine, overlayRoot, {
             canvasId: canvasId || null,
@@ -208,7 +197,6 @@ export function CanvasView({
             offActivate()
             cards.destroy()
             badges.destroy()
-            if (openTextRef.current === openText) openTextRef.current = null
             overlays.destroy()
             detach()
             engine.destroy()
@@ -362,15 +350,6 @@ export function CanvasView({
         className="absolute inset-0 touch-none select-none outline-none"
       />
       {/* DOM 覆盖层：Markdown 正文、编辑器、播放器，跟随相机变换 */}
-      {kind === 'remote' && (
-        <CreationGuide
-          key={canvasId}
-          canvasId={canvasId}
-          presentation={guidePresentation}
-          onWidthChange={onGuideWidthChange}
-          onOpenText={(id) => openTextRef.current?.(id)}
-        />
-      )}
       <div
         ref={overlayRef}
         className="plein-overlay pointer-events-none absolute left-0 top-0 origin-top-left"
@@ -437,6 +416,7 @@ function attachImport(engine: Engine, host: HTMLElement) {
   }
   const onPaste = (e: ClipboardEvent) => {
     // 引擎已处理 plein 自己的剪贴板格式
+    if (engine.background) return
     if (e.defaultPrevented || isEditableTarget(e.target) || engine.doc.readOnly) return
     const files = [...(e.clipboardData?.files ?? [])]
     if (files.length) {

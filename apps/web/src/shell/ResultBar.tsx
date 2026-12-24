@@ -456,7 +456,7 @@ export function ResultActions({
             onSave={(mask) => {
               setMasking(false)
               const id = startRegionEdit(engine, catalog, el.id, mask, name)
-              if (id) notify('区域画好了，写一句要改成什么就能生成')
+              if (id) notify('区域已选定，输入修改要求后生成')
             }}
           />
         )}
@@ -476,7 +476,7 @@ export function ResultActions({
               onSubmit={(e) => {
                 e.preventDefault()
                 const t = parseTimecode(at)
-                if (t === null) return notify('时间看不懂，试试 3.5 或 0:03.5')
+                if (t === null) return notify('时间格式无效，示例：3.5 或 0:03.5')
                 void runContinue({ at: t })
               }}
             >

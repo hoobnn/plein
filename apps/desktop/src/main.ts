@@ -52,6 +52,10 @@ function flushOpen() {
   pendingOpen = null
 }
 
+// 开发客户端可以用自己的配置目录，与正在运行的安装版同时打开
+if (isDev && process.env.PLEIN_DESKTOP_USER_DATA)
+  app.setPath('userData', process.env.PLEIN_DESKTOP_USER_DATA)
+
 const profile = readProfile(app.isPackaged, app.getAppPath())
 const identity = profileIdentity(profile)
 const primaryInstance = initializeProfile(

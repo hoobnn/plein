@@ -542,7 +542,7 @@ export function Editor({
               value={draft.name}
               maxLength={60}
               disabled={deleting}
-              placeholder="给角色起个名字"
+              placeholder="输入角色名称"
               onChange={(e) => patch({ name: e.target.value })}
             />
           </label>

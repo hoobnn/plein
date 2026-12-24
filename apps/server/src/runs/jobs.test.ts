@@ -203,6 +203,26 @@ describe('任务队列', () => {
     }
   })
 
+  it('视频占不满全部名额，画面不用等它们做完', async () => {
+    const { server } = await boot({ PLEIN_MAX_JOBS: '8' })
+    mock(server, { latencyMs: 600 })
+    const { id, doc } = await canvas(server)
+    const videos = Array.from({ length: 6 }, (_, i) =>
+      addNode(doc, 'plein/video', { params: { prompt: `镜头 ${i}` } }),
+    )
+    const image = addNode(doc, 'plein/image', { params: { prompt: '重画' } })
+    const jobs = [...videos, image].map((node) => server.runs.start(id, node, 'local'))
+    try {
+      await until(() => doc.get(image)?.run?.status === 'running')
+      expect(videos.filter((node) => doc.get(node)?.run?.status === 'queued')).toHaveLength(2)
+      expect(await Promise.all(jobs.map((job) => server.runs.wait(job)))).toEqual(
+        Array(7).fill('succeeded'),
+      )
+    } finally {
+      await server.close()
+    }
+  })
+
   it('取消排队中的任务', async () => {
     const { server } = await boot({ PLEIN_MAX_JOBS: '1' })
     mock(server, { latencyMs: 300 })

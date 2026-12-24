@@ -130,6 +130,7 @@ test(
     await page.getByRole('button', { name: '新建项目', exact: true }).click()
     await expect(page).toHaveURL(/#\/c\//)
     await waitEngine(page)
+    await page.getByRole('button', { name: '画布', exact: true }).click()
     await page.waitForFunction(() => {
       const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2)
       return at?.tagName === 'CANVAS' || !!at?.closest('[aria-label="选择创作起点"]')

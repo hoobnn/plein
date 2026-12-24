@@ -928,6 +928,16 @@ export class PluginHost {
     return host ? [host] : []
   }
 
+  /** 方舟只接受公网地址的参考视频：没有配置中转存储时，提交前就说明 */
+  referenceVideoProblem(provider: string) {
+    if (!['volc/ark', 'volc/ark-plan'].includes(provider)) return null
+    const { settings, secrets } = this.configs.get(provider)
+    const own = this.configs.credential(provider)?.secrets ?? secrets
+    return settings.referenceBucket && own.ARK_TOS_ACCESS_KEY && own.ARK_TOS_SECRET_KEY
+      ? null
+      : '使用参考视频需要先配置「视频参考存储」（设置 → 模型平台 → 火山方舟）；图片和音频参考不需要'
+  }
+
   private providerContext(
     id: string,
     ownerId: string,

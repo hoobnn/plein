@@ -117,7 +117,7 @@ it('新建项目等待时说明状态并禁用入口，重复点击只创建一�
   expect(screen.getAllByRole('status').some((el) => el.textContent?.includes('正在创建项目'))).toBe(
     true,
   )
-  for (const name of ['新建项目', /视频生成/, /图片生成/])
+  for (const name of ['新建项目', /从剧本开始/, /生成图片/])
     expect(disabled(screen.getByRole('button', { name }))).toBe(true)
   await act(async () => release(Response.json(project({ id: 'p-2', lastCanvasId: 'canvas-2' }))))
   await waitFor(() => expect(location.hash).toBe('#/c/canvas-2'))
@@ -132,7 +132,7 @@ it('创建失败说明原因并恢复入口，重试成功不再残留错误', a
         ? Response.json({ message: '创建暂不可用' }, { status: 503 })
         : Response.json(project({ id: 'p-2', lastCanvasId: 'canvas-2' })),
   }))
-  await f.user.click(screen.getByRole('button', { name: /图片生成/ }))
+  await f.user.click(screen.getByRole('button', { name: /生成图片/ }))
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('创建暂不可用'))
   expect(disabled(createButton())).toBe(false)
   fail = false
@@ -148,7 +148,7 @@ it('离开首页后迟到的创建成功只提示，不接管导航', async () =
     release = resolve
   })
   const f = await setup([project()], () => ({ 'POST /api/projects': () => held }))
-  await f.user.click(screen.getByRole('button', { name: /文本生成/ }))
+  await f.user.click(screen.getByRole('button', { name: /生成图片/ }))
   await waitFor(() => expect(callsOf(f.fetch, 'POST', '/api/projects')).toBe(1))
   f.unmountHome()
   await act(async () =>
@@ -175,7 +175,7 @@ it.each(['项目搜索', '独立助手'])(
       target === '独立助手'
         ? screen.getByRole<HTMLInputElement>('textbox', { name: '助手输入' })
         : await screen.findByRole<HTMLInputElement>('searchbox', { name: '搜索项目' })
-    const start = screen.getByRole('button', { name: /文本生成/ })
+    const start = screen.getByRole('button', { name: /生成图片/ })
     await f.user.click(start)
     expect(start.getAttribute('aria-busy')).toBe('true')
     await f.user.type(search, '雨后')
@@ -196,7 +196,7 @@ it('跳转被后续转场取代，创建入口依然可用', async () => {
     const f = await setup([project()], () => ({
       'POST /api/projects': () => Response.json(project({ id: 'p-2', lastCanvasId: 'c2' })),
     }))
-    const start = screen.getByRole('button', { name: /文本生成/ })
+    const start = screen.getByRole('button', { name: /生成图片/ })
     await f.user.click(start)
     await waitFor(() => expect(transition).toHaveBeenCalledOnce())
     expect(disabled(start)).toBe(false)
@@ -618,7 +618,7 @@ it('快速开始等待期间防重复，失败后可从同一入口重试', asyn
       return writes === 1 ? held : Response.json(project({ id: 'p-2', lastCanvasId: 'c2' }))
     },
   }))
-  const button = screen.getByRole('button', { name: /视频生成/ })
+  const button = screen.getByRole('button', { name: /从剧本开始/ })
   act(() => {
     button.click()
     button.click()

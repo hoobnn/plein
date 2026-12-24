@@ -1,8 +1,6 @@
 import { create } from 'zustand'
 
-/** 工作流左侧栏：展开状态、宽度与页签；展开状态和宽度跨画布、跨会话记住 */
-export type SidebarTab = 'layers' | 'assets'
-
+/** 画布左侧栏：展开状态和宽度跨画布、跨会话记住 */
 export const SIDEBAR_WIDTH = { min: 220, max: 480, default: 272 } as const
 
 const KEY = 'plein:sidebar'
@@ -32,18 +30,15 @@ interface SidebarStore {
   width: number
   /** 画布布局实际要让出的宽度，随可用空间和未提交的拖动变化。 */
   displayedWidth: number
-  tab: SidebarTab
   toggle(open?: boolean): void
   setWidth(width: number): void
   setDisplayedWidth(width: number): void
-  setTab(tab: SidebarTab): void
 }
 
 export const useSidebar = create<SidebarStore>((set, get) => ({
   open: read(KEY) !== 'closed',
   width: initialWidth,
   displayedWidth: initialWidth,
-  tab: 'layers',
   toggle(open) {
     const next = open ?? !get().open
     write(KEY, next ? 'open' : 'closed')
@@ -55,5 +50,4 @@ export const useSidebar = create<SidebarStore>((set, get) => ({
     set({ width: w })
   },
   setDisplayedWidth: (displayedWidth) => set({ displayedWidth }),
-  setTab: (tab) => set({ tab }),
 }))

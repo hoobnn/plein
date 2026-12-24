@@ -15,6 +15,7 @@ import {
   expectShown,
   newProject,
   waitNode,
+  chooseMore,
 } from './canvas'
 import { openLibraryPanel } from './library-ui'
 
@@ -297,7 +298,7 @@ test(
     })
     expect(previewUpload.status()).toBe(201)
     const previewId = ((await previewUpload.json()) as { id: string }).id
-    await page.getByRole('button', { name: '素材', exact: true }).click()
+    await chooseMore(page, '素材')
     const media = page.getByRole('dialog', { name: '素材', exact: true })
     await media.getByRole('combobox', { name: '关联项目' }).click()
     await page.getByRole('option', { name: '全部项目', exact: true }).click()

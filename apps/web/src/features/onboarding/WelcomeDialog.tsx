@@ -137,15 +137,15 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
               <div className="grid gap-3">
                 <StartCard
                   icon="plus"
-                  title="空白画布"
-                  hint="拖入图片、视频、音频、Markdown 或整个文件夹，自由搭建"
+                  title="从创意开始"
+                  hint="输入一句创意，依次生成故事、画面和视频"
                   disabled={creating}
                   onClick={() => void start()}
                 />
                 <StartCard
                   icon="pencil"
-                  title="剧本创作"
-                  hint="从空白剧本开始写作，也可以导入 Markdown"
+                  title="从剧本开始"
+                  hint="粘贴剧本并拆分为镜头"
                   disabled={creating}
                   onClick={() => void start(SCRIPT_START)}
                 />
@@ -192,7 +192,7 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
               上一步
             </Button>
             <Button onClick={dismiss} variant="quiet">
-              先看看项目列表
+              查看项目列表
             </Button>
           </>
         )}

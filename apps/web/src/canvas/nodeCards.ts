@@ -1,3 +1,4 @@
+import { shotSeconds } from '../ui/format'
 import { type Engine, NODE_LAYOUT } from '@plein/canvas-core'
 import { type CanvasElement, currentResult, type Edge, type Rect, type RunStatus } from '@plein/doc'
 import { useCanvas } from '../stores/canvas'
@@ -505,7 +506,7 @@ export class NodeCards {
       }
       const more = document.createElement('div')
       more.className = 'plein-node-muted'
-      more.textContent = `${shots.length} 个镜头 · ${shots.reduce((t, s) => t + s.duration, 0)} 秒 · 双击打开分镜表`
+      more.textContent = `${shots.length} 个镜头 · ${shotSeconds(shots.reduce((t, s) => t + s.duration, 0))} 秒 · 双击查看镜头`
       card.body.replaceChildren(ol, more)
       card.body.classList.add('is-text')
     } else if (key) {
@@ -625,7 +626,7 @@ export class NodeCards {
       tries.className = 'plein-node-tries'
       const label = document.createElement('span')
       label.className = 'plein-node-tries-label'
-      label.textContent = '试试'
+      label.textContent = '示例'
       tries.appendChild(label)
       for (const p of presets.slice(0, el.h >= 220 ? 3 : 2)) {
         const b = button('plein-node-try', p.description ?? p.title, { text: p.title })

@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { expect, type Locator, type Page } from '@playwright/test'
 import type { GroupRunStarted, GroupRunState, StoryboardBatchPlan } from '@plein/protocol'
-import { clickStoryboardAction } from '../canvas'
+import { clickStoryboardAction } from './storyboard-dialog'
 
 /** 查询整块画布的未核实提交，包括已经滚出最近 100 条任务的记录。 */
 export function checkReleaseSubmissions(file: string, canvas: string) {

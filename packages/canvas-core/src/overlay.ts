@@ -19,6 +19,8 @@ export class SelectionOverlay {
   readonly graphics = new Graphics()
   private marquee: Rect | null = null
   private guides: Guide[] = []
+  /** 松手后会收进去的分组 */
+  private dropFrames: readonly string[] = []
   private dirty = true
 
   constructor(
@@ -41,6 +43,12 @@ export class SelectionOverlay {
   setGuides(g: Guide[]) {
     if (g.length === 0 && this.guides.length === 0) return
     this.guides = g
+    this.dirty = true
+  }
+
+  setDropFrames(ids: readonly string[]) {
+    if (ids.join() === this.dropFrames.join()) return
+    this.dropFrames = ids
     this.dirty = true
   }
 
@@ -79,6 +87,14 @@ export class SelectionOverlay {
         g.rect(p.x - s / 2, p.y - s / 2, s, s)
       }
       g.fill({ color: theme.knob }).stroke({ color: theme.accent, width: 1.5 * px })
+    }
+
+    for (const id of this.dropFrames) {
+      const r = this.scene.rect(id)
+      if (r)
+        g.roundRect(r.x, r.y, r.w, r.h, 20)
+          .fill({ color: theme.accent, alpha: 0.06 })
+          .stroke({ color: theme.accent, width: 2 * px })
     }
 
     if (this.marquee) {

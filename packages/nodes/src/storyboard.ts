@@ -34,16 +34,36 @@ export const Shot = z.object({
   motionPrompt: z.string().default(''),
   /** 每镜独立的运镜意图，只合入视频提示词。 */
   cameraMotion: z.string().optional(),
+  /** 机位角度：平视、仰拍、俯拍、过肩等，画面和视频都用 */
+  cameraAngle: z.string().optional(),
   /** 用户手改过：重新生成时不覆盖 */
   edited: z.boolean().optional(),
 })
 export type Shot = z.infer<typeof Shot>
 
+/** 镜头里提到的人物、场景、道具各是什么、长什么样；拆镜头时由模型一并给出 */
+export const ShotSubject = z.object({
+  name: z.string().describe('与镜头 characters 里的写法完全一致'),
+  kind: z
+    .enum(['character', 'scene', 'prop'])
+    .describe('character 人物或有戏份的动物；scene 地点；prop 物品'),
+  description: z
+    .string()
+    .default('')
+    .describe(
+      '只写外观：人物写年龄、长相、发型、服装；场景写空间结构、陈设、材质，不写时间和天气；道具写形状、颜色、材质',
+    ),
+})
+export type ShotSubject = z.infer<typeof ShotSubject>
+
 /** 交给模型的结构：不含 id 和 edited，由宿主补上 */
 export const ShotDraft = Shot.omit({ id: true, edited: true, assetBindings: true }).extend({
   dialogue: z.array(ShotDialogue.omit({ id: true, speaker: true })).default([]),
 })
-export const StoryboardDraft = z.object({ shots: z.array(ShotDraft) })
+export const StoryboardDraft = z.object({
+  subjects: z.array(ShotSubject).default([]).describe('全片出现的人物、场景和关键道具'),
+  shots: z.array(ShotDraft),
+})
 
 const model = () => z.string().default('').meta({ title: '模型', widget: 'model' })
 
@@ -68,13 +88,24 @@ export const storyboardNode = defineNode({
     }),
     shotCount: z.number().int().min(1).max(30).default(8).meta({ title: '镜头数' }),
     visualStyle: z.string().optional().meta({ title: '全局视觉风格', widget: 'hidden' }),
+    /** 画风单独存放，生成时再附加到每一镜；早先拆的分镜把画风写进了提示词，没有这个标记 */
+    styleApart: z.boolean().optional().meta({ title: '画风独立存放', widget: 'hidden' }),
+    subjects: z.array(ShotSubject).optional().meta({ title: '出场清单', widget: 'hidden' }),
+    /** 剧本里提到、已经定好外观的主体；拆分时沿用，不另编一套 */
+    knownSubjects: z.array(ShotSubject).optional().meta({ title: '已有主体', widget: 'hidden' }),
+    /** 全片画幅：新镜头的画面和视频都按它生成 */
+    aspectRatio: z.enum(['9:16', '16:9']).optional().meta({ title: '画幅', widget: 'hidden' }),
     shots: z.array(Shot).default([]).meta({ title: '分镜表', widget: 'hidden' }),
   }),
   applyOutputs(params, outputs) {
     const value = outputs.shots?.[0]?.value as { shots?: unknown } | undefined
     const drafts = StoryboardDraft.safeParse(value)
     if (!drafts.success) return undefined
-    return { shots: mergeShots(params.shots, drafts.data.shots) }
+    return {
+      shots: mergeShots(params.shots, drafts.data.shots),
+      subjects: drafts.data.subjects,
+      styleApart: true,
+    }
   },
 })
 
@@ -102,11 +133,22 @@ export const PLAN_PARAMS: Record<ShotRole, readonly string[]> = {
   sfx: ['prompt', 'duration'],
 }
 
+/** 没写说话人，或说话人是旁白这类画外声音：画面里没有人开口 */
+export const isNarration = (character: string) =>
+  !character.trim() || /^(旁白|画外音|解说|独白|内心独白|OS|VO)$/i.test(character.trim())
+
+/** 画面里的人说的话写进视频提示词，人物才会开口、口型才对得上 */
+const spokenPrompt = (shot: Shot) =>
+  shot.dialogue
+    .filter((line) => line.line.trim() && !isNarration(line.character))
+    .map((line) => `${line.character.trim()}说：“${line.line.trim()}”`)
+    .join('；')
+
 /** 推导某个角色的节点按当前分镜该有的参数值。资产 @ 引用和音色要找画布上的卡片，由调用方给出 */
 export function planParams(
   shot: Shot,
   role: ShotRole,
-  ctx: { mentions?: string; line?: number; voice?: VoiceRef | string } = {},
+  ctx: { mentions?: string; line?: number; voice?: VoiceRef | string; style?: string } = {},
 ): Record<string, unknown> {
   if (role === 'speech') {
     const line = shot.dialogue[ctx.line ?? 0]
@@ -123,11 +165,14 @@ export function planParams(
   if (role === 'sfx') return { prompt: shot.sfx, duration: shot.duration }
   const direction = [
     shot.shotSize && `景别：${shot.shotSize}`,
+    shot.cameraAngle?.trim() && `机位：${shot.cameraAngle.trim()}`,
     shot.lighting.trim() && `光影：${shot.lighting.trim()}`,
     shot.emotion.trim() && `情绪：${shot.emotion.trim()}`,
   ]
     .filter(Boolean)
     .join('；')
+  const style = ctx.style?.trim()
+  const look = (text: string) => (style && !text.includes(style) ? `画风：${style}` : '')
   if (role === 'image') {
     return {
       prompt: [
@@ -136,6 +181,7 @@ export function planParams(
           : '',
         shot.imagePrompt || shot.description,
         (shot.imagePrompt || shot.description).includes(direction) ? '' : direction,
+        look(shot.imagePrompt || shot.description),
       ]
         .filter(Boolean)
         .join(' '),
@@ -146,6 +192,8 @@ export function planParams(
       shot.motionPrompt || shot.description,
       direction,
       shot.cameraMotion?.trim() && `运镜：${shot.cameraMotion.trim()}`,
+      look(shot.motionPrompt || shot.description),
+      spokenPrompt(shot),
     ]
       .filter(Boolean)
       .filter(
@@ -199,6 +247,7 @@ export function planVersion(shots: Shot[]): string {
       s.motionPrompt,
       s.edited ?? false,
       ...(s.cameraMotion ? [s.cameraMotion] : []),
+      ...(s.cameraAngle ? [`角度:${s.cameraAngle}`] : []),
     ]),
   )
   let h = 0x811c9dc5

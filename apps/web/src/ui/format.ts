@@ -30,6 +30,9 @@ export function shortTime(ts: number) {
     : `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
 }
 
+/** 镜头秒数：最多一位小数，按帧换算出来的长小数不露给用户 */
+export const shotSeconds = (value: number) => String(Math.round(value * 10) / 10)
+
 /** 时长：「42 秒」「3 分 5 秒」 */
 export function duration(ms: number) {
   const s = Math.round(ms / 1000)

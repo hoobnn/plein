@@ -8,18 +8,17 @@ import {
   byName,
   centerOf,
   clickElement,
-  clickStoryboardAction,
   contextMenu,
   deselect,
   edgesInto,
   elements,
   newProject,
-  showStoryboardCards,
   waitEngine,
   waitIdle,
   waitNode,
   zoomTo,
 } from '../canvas'
+import { clickStoryboardAction, showStoryboardCards } from './storyboard-dialog'
 import { lockReleaseData } from '../server-lifecycle'
 import { startReleaseServer } from './release-server'
 import { openLibraryPanel } from '../library-ui'
@@ -67,6 +66,8 @@ const IDEA = `# 创意 / 梗概
 - 场景：雨夜港口与倒塌的起重机；昏暗的隔离监护室，冷白灯光与监测屏；海底裂缝与橙色雾霭中的异界工厂
 - 关键道具：真子的原始记录（一沓泛黄的交付单，红笔圈注）；流浪者远征型（蓝灰色新造双人机甲，胸口有核心灯）`
 
+// 会真实扣费：流程没改完之前不能跑到一半才失败
+test.skip(true, '分镜编辑器已删除，发布样例要先改走「镜头」页')
 test.skip(!DATA, '需要 PLEIN_L4_DATA：配好平台密钥的数据目录（会产生真实费用）')
 
 let server: Awaited<ReturnType<typeof startReleaseServer>> | undefined

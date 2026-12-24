@@ -5,6 +5,7 @@ import {
   Children,
   useCallback,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
   type RefObject,
   useEffect,
   useLayoutEffect,
@@ -151,6 +152,7 @@ const TRANSITION_LABELS: Record<ComposeTransition['type'], string> = {
  */
 export function Timeline({
   readOnly = false,
+  actions,
   interactionKey,
   readInteractionKey,
   items,
@@ -167,6 +169,8 @@ export function Timeline({
   onBeforeInteract,
 }: {
   readOnly?: boolean
+  /** 工具条左侧的剪辑按钮 */
+  actions?: ReactNode
   interactionKey: string
   readInteractionKey(): string
   items: TrackItem[]
@@ -326,6 +330,7 @@ export function Timeline({
         </p>
       )}
       <div className="seq-toolbar">
+        {actions}
         <span className="seq-toolbar-hint">
           {readOnly
             ? '只读时间线 · 点击镜头定位，⌘ / Ctrl + 滚轮缩放'
@@ -421,7 +426,7 @@ export function Timeline({
             readScroller={() => scroller.current}
           />
 
-          <Track label="对白" icon="mic" kind="dialogue" empty="把配音连到序列的「对白」端口">
+          <Track label="对白" icon="mic" kind="dialogue" empty="没有配音">
             {items.flatMap((it) =>
               it.lines.map((l) => (
                 <button
@@ -440,31 +445,33 @@ export function Timeline({
             )}
           </Track>
 
-          <Track label="音效" icon="sound" kind="sfx" empty="没有音效">
-            {items.flatMap((it) =>
-              it.sfx
-                ? [
-                    <button
-                      key={it.key}
-                      type="button"
-                      className="seq-block seq-block-audio"
-                      data-selected={selected === it.key || undefined}
-                      style={{ left: x(it.sfx.start), width: it.sfx.length * pps }}
-                      onClick={() => onSelect(it.key)}
-                    >
-                      <Waveform
-                        assetId={it.sfx.assetId}
-                        from={0}
-                        to={it.sfx.length}
-                        width={it.sfx.length * pps}
-                      />
-                    </button>,
-                  ]
-                : [],
-            )}
-          </Track>
+          {items.some((it) => it.sfx) && (
+            <Track label="音效" icon="sound" kind="sfx" empty="没有音效">
+              {items.flatMap((it) =>
+                it.sfx
+                  ? [
+                      <button
+                        key={it.key}
+                        type="button"
+                        className="seq-block seq-block-audio"
+                        data-selected={selected === it.key || undefined}
+                        style={{ left: x(it.sfx.start), width: it.sfx.length * pps }}
+                        onClick={() => onSelect(it.key)}
+                      >
+                        <Waveform
+                          assetId={it.sfx.assetId}
+                          from={0}
+                          to={it.sfx.length}
+                          width={it.sfx.length * pps}
+                        />
+                      </button>,
+                    ]
+                  : [],
+              )}
+            </Track>
+          )}
 
-          <Track label="配乐" icon="music" kind="music" empty="把配乐连到序列的「配乐」端口">
+          <Track label="配乐" icon="music" kind="music" empty="没有配乐，可在成片页点「添加配乐」">
             {music && total > 0 && (
               <div
                 className="seq-block seq-block-music"
@@ -496,7 +503,7 @@ export function Timeline({
             )}
           </Track>
 
-          {overlays.length ? (
+          {overlays.length > 0 &&
             overlays.map((overlay, index) => (
               <Track
                 key={overlay.id}
@@ -519,12 +526,7 @@ export function Timeline({
                   <span className="seq-block-label">{overlay.name}</span>
                 </button>
               </Track>
-            ))
-          ) : (
-            <Track label="叠加" icon="layers" kind="overlay" empty="没有叠加图层">
-              {null}
-            </Track>
-          )}
+            ))}
 
           <Track label="字幕" icon="captions" kind="text" empty="没有字幕">
             {items.flatMap((it) =>

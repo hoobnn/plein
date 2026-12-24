@@ -1,5 +1,5 @@
 import { expect, type Page, test } from './fixtures'
-import { newProject, waitEngine } from './canvas'
+import { newProject, waitEngine, chooseView } from './canvas'
 
 type Engine = import('@plein/canvas-core').Engine
 const pageErrors = new WeakMap<Page, string[]>()
@@ -41,7 +41,7 @@ async function setup(page: Page) {
     return { a, b }
   })
   const before = await read(page)
-  await page.getByRole('button', { name: '整理画布', exact: true }).click()
+  await chooseView(page, '整理画布')
   await expect(restore(page)).toBeVisible()
   await expect.poll(() => read(page)).not.toEqual(before)
   return { ids, before, arranged: await read(page) }

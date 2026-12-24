@@ -42,7 +42,7 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
     load,
     error: catalogError,
   } = useCatalog(useShallow((s) => ({ catalog: s.catalog, load: s.load, error: s.error })))
-  const [section, setSection] = useState<Section>(initial ?? 'appearance')
+  const [section, setSection] = useState<Section>(initial ?? 'providers')
   const [openProvider, setOpenProvider] = useState<string | null>(null)
   useEffect(() => {
     void load()
@@ -67,13 +67,13 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
     /** 技术向分区收进「高级」，排在常用分区之后 */
     advanced?: boolean
   }> = [
-    { id: 'appearance', label: '外观', icon: 'palette' },
     {
       id: 'providers',
       label: '模型平台',
       icon: 'sparkle',
       badge: providers.filter((p) => p.enabled && p.configured).length,
     },
+    { id: 'appearance', label: '外观', icon: 'palette' },
     { id: 'data' as const, label: '数据与备份', icon: 'folder' as const },
     ...(desktop ? [{ id: 'updates' as const, label: '应用更新', icon: 'download' as const }] : []),
     ...(localCli
@@ -87,6 +87,9 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
     { id: 'plugins', label: '插件', icon: 'puzzle', badge: plugins.length, advanced: true },
   ]
   const current = sections.find((s) => s.id === section) ?? sections[0]!
+  // 高级里都是给开发和扩展用的，做片子用不到，平时收着
+  const [advanced, setAdvanced] = useState(!!current.advanced)
+  const expanded = advanced || !!current.advanced
 
   return (
     <Modal
@@ -106,26 +109,34 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
         {sections.map((s, i) => (
           <Fragment key={s.id}>
             {s.advanced && !sections[i - 1]?.advanced && (
-              <span className="hidden px-related pt-3 pb-1 text-2xs text-ink-subtle sm:block">
+              <button
+                type="button"
+                aria-expanded={expanded}
+                className="mt-2 flex h-8 flex-none items-center gap-block rounded-md px-related text-sm text-ink-subtle hover:bg-hover hover:text-ink"
+                onClick={() => setAdvanced(!expanded)}
+              >
+                <Icon name={expanded ? 'chevronDown' : 'chevronRight'} />
                 高级
-              </span>
+              </button>
             )}
-            <button
-              type="button"
-              aria-current={s.id === current.id ? 'page' : undefined}
-              onClick={() => setSection(s.id)}
-              className={`settings-nav-item flex h-8 flex-none items-center gap-block rounded-md px-related text-sm transition-colors ${
-                s.id === current.id ? 'text-ink' : 'text-ink-muted hover:bg-hover hover:text-ink'
-              }`}
-            >
-              <Icon name={s.icon} />
-              <span className="flex-1 text-left">{s.label}</span>
-              {!!s.badge && (
-                <span className="hidden text-2xs text-ink-subtle tabular-nums sm:inline">
-                  {s.badge}
-                </span>
-              )}
-            </button>
+            {(!s.advanced || expanded) && (
+              <button
+                type="button"
+                aria-current={s.id === current.id ? 'page' : undefined}
+                onClick={() => setSection(s.id)}
+                className={`settings-nav-item flex h-8 flex-none items-center gap-block rounded-md px-related text-sm transition-colors ${
+                  s.id === current.id ? 'text-ink' : 'text-ink-muted hover:bg-hover hover:text-ink'
+                }`}
+              >
+                <Icon name={s.icon} />
+                <span className="flex-1 text-left">{s.label}</span>
+                {!!s.badge && (
+                  <span className="hidden text-2xs text-ink-subtle tabular-nums sm:inline">
+                    {s.badge}
+                  </span>
+                )}
+              </button>
+            )}
           </Fragment>
         ))}
       </nav>

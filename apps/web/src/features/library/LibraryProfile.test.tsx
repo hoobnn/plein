@@ -384,21 +384,19 @@ describe('角色档案面板', () => {
         ],
       }),
     )
-    const back = screen.getByRole('button', { name: '往后挪' })
+    const back = screen.getByRole('button', { name: '后移' })
     back.focus()
     fireEvent.click(back)
     expect(document.activeElement).toBe(lane('少年'))
     expect(textbox('时期名').value).toBe('少年')
     expect(state.profile.periods.map((x) => x.id)).toEqual(['youth', 'teen', 'adult'])
 
-    fireEvent.click(screen.getByRole('button', { name: '往后挪' }))
+    fireEvent.click(screen.getByRole('button', { name: '后移' }))
     expect(state.profile.periods.map((x) => x.id)).toEqual(['youth', 'adult', 'teen'])
-    // 末项不能再往后挪
-    expect((screen.getByRole('button', { name: '往后挪' }) as HTMLButtonElement).disabled).toBe(
-      true,
-    )
+    // 末项不能再后移
+    expect((screen.getByRole('button', { name: '后移' }) as HTMLButtonElement).disabled).toBe(true)
 
-    fireEvent.click(screen.getByRole('button', { name: '往前挪' }))
+    fireEvent.click(screen.getByRole('button', { name: '前移' }))
     expect(state.profile.periods.map((x) => x.id)).toEqual(['youth', 'teen', 'adult'])
     expect(state.profile.periods[0]).toMatchObject({ id: 'youth', description: '保留青年样貌' })
   })
@@ -646,7 +644,7 @@ describe('角色档案面板', () => {
     fireEvent.click(lane('青年'))
     expect(textbox('时期名').value).toBe('青年')
 
-    fireEvent.click(screen.getByRole('button', { name: '往前挪' }))
+    fireEvent.click(screen.getByRole('button', { name: '前移' }))
     expect(textbox('时期名').value).toBe('青年')
     expect(state.profile.periods.map((x) => x.id)).toEqual(['youth', 'teen', 'adult'])
 

@@ -18,13 +18,6 @@ export function BatchPlanDetails({
   const summary = plan.summary
   return (
     <div>
-      {plan.scope && (
-        <p aria-label="清单冻结范围" className="mb-2 break-all text-xs text-ink-subtle">
-          画布 {plan.scope.canvasId} · 分镜 {plan.scope.boardId} · 序列{' '}
-          {plan.scope.sequenceId ??
-            (plan.scope.sequenceIds.length > 1 ? '尚未明确，请选择' : '无关联序列')}
-        </p>
-      )}
       <p aria-label="清单汇总" className="mb-4 text-sm">
         生成 {summary.run} 项 · 沿用 {summary.reuse} 项 · 阻塞 {summary.blocked} 项 · 跳过{' '}
         {summary.skip} 项 · 预计 {summary.calls} 次模型调用（不含自动重试）

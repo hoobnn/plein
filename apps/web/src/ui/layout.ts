@@ -14,6 +14,8 @@ export const minWidth = (bp: Breakpoint) => `(min-width: ${BREAKPOINT[bp]}px)`
 
 /** 浮动外框离视口边，对应 --chrome-inset */
 export const CHROME_INSET = 12
+/** 顶栏和底部工具条各挡住画布多高 */
+export const CHROME_BAR = 48
 
 /** 右侧浮层面板宽度，对应 --panel-w-sm / md / lg */
 export const PANEL_W = { sm: 320, md: 360, lg: 400 } as const

@@ -89,6 +89,10 @@ export function optimizeSystem(
 const translateSystem = (to: string) =>
   `你是提示词翻译助手。把用户的 AI 生成提示词翻译成${to}，准确保留画面、镜头和风格术语，不增删内容。${KEEP}${ONLY}`
 
+const recastSystem = ({ name, from, to }: NonNullable<RewritePrompt['recast']>) =>
+  `你负责在更换角色形象后修订分镜描述。文中的「${name}」原来的设定是：${from || '（无）'}。现在的设定是：${to}。
+把描述中属于「${name}」的年龄、长相、发型、服装等外观词语改成现在的设定，并让代词与之一致；没有写到外观的句子逐字保留。新外观只写画面里看得见的长相、发型和服装，挑最关键的两三项；设定中的经历、性格、人物关系和照片质感不写进描述。角色称呼、动作、表情、其他角色、场景、光线、构图和镜头语言都不改，不补充原文没有的内容，保留原有的换行。${KEEP}${ONLY}`
+
 /** 把 @ 引用和【占位】按出现顺序换成 ⟦n⟧，模型改写后再换回来 */
 export function maskPrompt(text: string, mentions: string[] = [], keepLabels = false) {
   const names = [...new Set(mentions)].sort((a, b) => b.length - a.length)
@@ -183,7 +187,9 @@ export async function rewritePrompt(
   const system =
     mode === 'optimize'
       ? optimizeSystem(target, input.detail, h3)
-      : translateSystem(CJK.test(masked.replace(TOKEN, '')) ? '英文' : '简体中文')
+      : input.recast && mode === 'recast'
+        ? recastSystem(input.recast)
+        : translateSystem(CJK.test(masked.replace(TOKEN, '')) ? '英文' : '简体中文')
   if (input.generationModel) {
     const generation = host
       .models(target === 'image' ? 'image.generate' : 'video.generate')

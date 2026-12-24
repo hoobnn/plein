@@ -35,7 +35,7 @@ const shot = (no: number): Shot => ({
   emotion: '',
   lighting: '',
   sfx: '',
-  dialogue: [{ character: '林夏', line: `第 ${no} 句台词` }],
+  dialogue: [{ character: '旁白', line: `第 ${no} 句台词` }],
   imagePrompt: `第 ${no} 镜画面`,
   motionPrompt: '缓慢推近',
 })
@@ -128,7 +128,7 @@ describe('影响分析与局部返工', () => {
           ? {
               ...s,
               imagePrompt: '第 3 镜画面：雨夜',
-              dialogue: [{ character: '林夏', line: '改过的台词' }],
+              dialogue: [{ character: '旁白', line: '改过的台词' }],
               edited: true,
             }
           : s,

@@ -112,7 +112,12 @@ export interface FailureView {
   detail?: string
   /** 修好设置才能成功（密钥、余额），给“去设置” */
   settings: boolean
+  /** 当前模型不接受这类画面，原样重试不会成功 */
+  switchModel?: boolean
 }
+
+/** 部分视频平台拒绝疑似真人的参考图，生成的写实人物同样会被判定 */
+const REAL_PERSON = /real (?:person|human|people)|真人|privacy ?information/i
 
 const FAILURE: Record<string, { title: string; settings?: boolean }> = {
   auth: { title: '密钥无效或没有权限', settings: true },
@@ -132,6 +137,13 @@ const FAILURE: Record<string, { title: string; settings?: boolean }> = {
 export function describeFailure(run: Pick<NodeRun, 'error' | 'errorCode'>): FailureView {
   const known = run.errorCode ? FAILURE[run.errorCode] : undefined
   const error = run.error?.trim()
+  if (error && REAL_PERSON.test(error))
+    return {
+      title: '当前视频模型不接受含写实人物的画面',
+      detail: error,
+      settings: false,
+      switchModel: true,
+    }
   if (!known) return { title: error || '生成失败', settings: false }
   return {
     title: known.title,

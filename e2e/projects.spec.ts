@@ -222,7 +222,7 @@ for (const width of [320, 1440] as const) {
             ?.closest(el.tagName === 'BUTTON' ? 'button' : '[data-testid]') === el
         )
       })
-    expect(await hit(page.getByRole('button', { name: '快捷键', exact: true }))).toBe(true)
+    expect(await hit(page.getByRole('button', { name: '添加节点', exact: true }).last())).toBe(true)
     // 节点编辑器固定 840px 宽，窄窗口里放不下整块：把它移进窗口再验生成按钮
     const generator = page.getByTestId('generator')
     const generate = generator.getByRole('button', { name: '生成', exact: true })

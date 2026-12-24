@@ -114,6 +114,8 @@ test(
     try {
       await touchPage.goto(page.url())
       await waitEngine(touchPage)
+      await touchPage.getByRole('button', { name: '画布', exact: true }).click()
+      await touchPage.waitForFunction(() => !document.documentElement.dataset.viewSlide)
       const sidebar = touchPage.locator('aside[aria-label="侧栏"]')
       await expect(sidebar).toBeVisible()
       const handle = touchPage.getByRole('separator', { name: '调整侧栏宽度' })

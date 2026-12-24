@@ -13,9 +13,22 @@ export function mediaQuery(values: Record<string, string | number | undefined>) 
 
 export const mediaApi = {
   list: (
-    values: { projectId?: string; kind?: string; q?: string; cursor?: string },
+    values: {
+      projectId?: string
+      kind?: string
+      q?: string
+      adopted?: '1'
+      removed?: '1'
+      cursor?: string
+    },
     signal?: AbortSignal,
   ) => mediaRequest<MediaLibraryPage>(`/api/assets?${mediaQuery(values)}`, { signal }),
+  setRemoved: (ids: string[], removed: boolean) =>
+    mediaRequest<void>('/api/assets/removal', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ids, removed }),
+    }),
   sources: (assetId: string, cursor?: string, signal?: AbortSignal) =>
     mediaRequest<MediaSourcesPage>(`/api/assets/${assetId}/sources?${mediaQuery({ cursor })}`, {
       signal,

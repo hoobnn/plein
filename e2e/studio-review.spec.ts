@@ -1,0 +1,86 @@
+import { expect, test } from './fixtures'
+import { newProject } from './canvas'
+
+const MOCK = '/api/providers/plein/mock/config'
+
+test.afterEach(async ({ request }) => {
+  await request.put(MOCK, { data: { settings: { latencyMs: 0 } } })
+})
+
+test('只点按钮审稿：定一个是一个，重做在后台跑', { tag: '@core' }, async ({ page, request }) => {
+  test.setTimeout(180_000)
+  await newProject(page)
+  const main = page.locator('main.studio')
+  const guide = main.getByRole('region', { name: '创作进度' })
+  await page.getByRole('button', { name: '故事', exact: true }).click()
+  await main.getByLabel('创意').fill('小猫第一次坐地铁')
+  await main.getByRole('button', { name: '开始创作' }).click()
+  await expect(guide.getByRole('button', { name: '全部采用并生成视频' })).toBeVisible({
+    timeout: 60_000,
+  })
+
+  // 画面做好就停在全部画面上，顶上写着还有几个没定
+  const cards = main.locator('.studio-card')
+  const count = await cards.count()
+  const tab = page.getByRole('button', { name: '画面', exact: true })
+  await expect(tab).toHaveAttribute('aria-pressed', 'true')
+  await expect(tab).toContainText(String(count))
+
+  // 在卡片上直接定一个、重做一个，不用离开这一页
+  await cards.first().getByRole('button', { name: '采用', exact: true }).click()
+  await expect(cards.first().getByText('已确认')).toBeVisible()
+  await request.put(MOCK, { data: { settings: { latencyMs: 4000 } } })
+  await cards.nth(1).getByRole('button', { name: '重新生成' }).click()
+  await expect(cards.nth(1).getByText('重新生成中')).toBeVisible()
+  await expect(tab).toContainText(String(count - 2))
+
+  // 定下的不等别人，先做成视频
+  await guide.getByRole('button', { name: '为已确认的 1 个画面生成视频' }).click()
+  await page.getByRole('button', { name: '开始生成', exact: true }).click()
+  await expect(page.getByRole('button', { name: '视频', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(cards.first().getByText('生成中', { exact: true })).toBeVisible()
+  await tab.click()
+
+  // 重做好的回到没定的里面，点开看的是新的一版
+  await expect(cards.nth(1).getByRole('img', { name: '待确认' })).toBeVisible({ timeout: 30_000 })
+  await cards.nth(1).locator('.studio-card-media').click()
+  const takes = main.locator('.studio-take')
+  await expect(takes).toHaveCount(2)
+  await expect(takes.first()).toHaveAttribute('aria-pressed', 'true')
+  await main.getByRole('button', { name: '采用', exact: true }).click()
+
+  // 定完自动看下一个；写一句要求再重做，也不用等
+  const title = main.getByRole('heading', { level: 1 })
+  await expect(title).toContainText('3')
+  await main.getByLabel('修改要求').fill('天再暗一点')
+  await main.getByRole('button', { name: '按要求重新生成' }).click()
+  await expect(title).toContainText('4')
+  await main.getByRole('button', { name: '全部镜头' }).click()
+  await expect(cards.nth(2).getByText('重新生成中')).toBeVisible()
+
+  // 其余一次定完
+  await main.getByRole('button', { name: '全部采用', exact: true }).click()
+  await expect(cards.nth(3).getByText('已确认')).toBeVisible()
+
+  // 选几个一起改
+  await main.getByRole('button', { name: '批量编辑' }).click()
+  await cards.nth(3).locator('.studio-card-media').click()
+  await cards.nth(4).locator('.studio-card-media').click()
+  const batch = main.getByRole('complementary', { name: '批量编辑' })
+  await expect(batch.getByRole('heading', { name: '已选 2 个镜头' })).toBeVisible()
+  await batch.getByRole('combobox', { name: '景别' }).click()
+  await page.getByRole('option', { name: '特写', exact: true }).click()
+  await main.getByRole('button', { name: '完成', exact: true }).click()
+
+  // 细节收在「改内容」里，写的拍法会进生成要求
+  await cards.nth(3).locator('.studio-card-media').click()
+  await main.getByRole('button', { name: '镜头详情' }).click()
+  await expect(main.getByRole('combobox', { name: '景别' })).toContainText('特写')
+  await main.getByRole('button', { name: /^镜头语言/ }).click()
+  await main.getByRole('button', { name: '选择光影' }).click()
+  await page.getByRole('button', { name: /^逆光/ }).click()
+  await expect(main.getByLabel('光影', { exact: true })).toHaveValue('逆光，轮廓光')
+})

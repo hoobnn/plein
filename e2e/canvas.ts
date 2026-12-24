@@ -200,6 +200,14 @@ export async function newProject(page: Page, options: NewProjectOptions = {}) {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: '我的项目' })).toBeVisible()
   }
+  // 新画布默认打开「故事」页；画布用例直接从画布开始
+  const openInCanvas = (id: string) => {
+    const key = `plein:view:v1:${id}`
+    if (location.protocol.startsWith('http') && !localStorage.getItem(key))
+      localStorage.setItem(key, 'flow')
+  }
+  await page.addInitScript(openInCanvas, lastCanvasId!)
+  await page.evaluate(openInCanvas, lastCanvasId!)
   await page.goto(`/#/c/${encodeURIComponent(lastCanvasId!)}`)
   await waitEngine(page)
   // 画布元素就位前不接受点击，等它真的渲染出来
@@ -484,79 +492,6 @@ export async function waitIdle(page: Page, timeout = 90_000) {
     .toBe(0)
 }
 
-/** 画布上的全部任务 id 与状态（任务面板接口，最新的在前） */
-async function jobs(page: Page) {
-  const canvas = /#\/c\/([^/?]+)/.exec(page.url())![1]!
-  const list = (await page.evaluate(
-    (url) => fetch(url).then((r) => r.json()),
-    `/api/canvases/${canvas}/jobs`,
-  )) as { jobs: Array<{ id: string; status: string }> }
-  return list.jobs
-}
-
-/** 分镜表次要操作收在「更多」菜单；弹层挂在页面上，不在分镜窗口的 DOM 子树里。 */
-export async function openStoryboardActions(dialog: Locator) {
-  await expect(dialog.getByRole('toolbar', { name: '分镜批量操作' })).toBeVisible()
-  const menu = dialog.page().getByRole('menu', { name: '更多分镜操作', exact: true })
-  if (!(await menu.isVisible()))
-    await dialog.getByRole('button', { name: '更多分镜操作', exact: true }).click()
-  await expect(menu).toBeVisible()
-  return menu
-}
-
-export async function clickStoryboardAction(dialog: Locator, name: string | RegExp) {
-  const menu = await openStoryboardActions(dialog)
-  await menu.getByRole('menuitem', { name, exact: true }).click()
-}
-
-/** 分镜表的逐镜头字段（分镜图提示词、台词等）在详细卡片视图上，表格视图没有这些输入框。 */
-export async function showStoryboardCards(dialog: Locator) {
-  await dialog.getByRole('button', { name: '详细卡片', exact: true }).click()
-  await expect(dialog.getByRole('article').first()).toBeVisible()
-}
-
-/**
- * 点分镜表里的批量按钮并等这一批跑完。视频、配音是按节点逐个提交的，提示比提交先出来，
- * 上一批的「已开始生成」提示也可能还在：只等提示和节点空闲会在任务还没提交时就往下走。
- * 这里按提示里的个数等新任务都提交到服务端、全部结束，再等画布同步到空闲
- */
-export async function runBatch(page: Page, dialog: Locator, label: string, timeout = 90_000) {
-  const noun = { 批量出分镜图: '分镜图', 批量生成视频: '视频', 批量配音: '配音' }[label]
-  if (!noun) throw new Error(`不认识的批量按钮：${label}`)
-  const seen = new Set((await jobs(page)).map((j) => j.id))
-  await clickStoryboardAction(dialog, label)
-  const started = await confirmBatchChecklist(page)
-  await expect
-    .poll(
-      async () => {
-        const fresh = (await jobs(page)).filter((j) => !seen.has(j.id))
-        const done = fresh.filter((j) => !['queued', 'running'].includes(j.status))
-        return fresh.length >= started && done.length === fresh.length
-      },
-      { timeout, message: `${noun}应全部提交并跑完` },
-    )
-    .toBe(true)
-  await waitIdle(page, timeout)
-  return started
-}
-
-/** 批量按钮先只预检；测试也必须显式审阅和确认，不能绕过清单入口。 */
-async function confirmBatchChecklist(page: Page) {
-  const checklist = page.getByRole('dialog', { name: '批量生成清单', exact: true })
-  await expect(checklist).toBeVisible()
-  const confirm = checklist.getByRole('button', { name: '确认并开始生成', exact: true })
-  await expect(confirm).toBeEnabled()
-  const response = page.waitForResponse(
-    (res) => res.url().endsWith('/storyboard-batch/commit') && res.request().method() === 'POST',
-  )
-  await confirm.click()
-  const result = await response
-  expect(result.status(), await result.text()).toBe(202)
-  const { total } = (await result.json()) as { total: number }
-  await expect(checklist).toBeHidden()
-  return total
-}
-
 /**
  * 浮层必须真的显示出来。
  * 缺少 Motion 宿主时浮层会停在初始帧 opacity 0：元素都在、也能点，但用户看不见；
@@ -572,4 +507,19 @@ export async function decodeImage(image: Locator) {
     .poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0))
     .toBe(true)
   await image.evaluate((el: HTMLImageElement) => el.decode())
+}
+
+/** 右上角「更多」菜单里的一项 */
+export async function chooseMore(page: Page, name: string) {
+  await page.getByRole('button', { name: '更多', exact: true }).click()
+  await page.getByRole('menu', { name: '更多' }).getByText(name, { exact: true }).click()
+}
+
+/** 左下角「视图」面板里的一项 */
+export async function chooseView(page: Page, name: string) {
+  await page.getByRole('button', { name: '视图', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: '视图', exact: true })
+    .getByRole('button', { name, exact: true })
+    .click()
 }

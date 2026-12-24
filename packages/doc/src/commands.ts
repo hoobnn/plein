@@ -291,6 +291,26 @@ export function sendToBack(doc: PleinDoc, ids: Iterable<string>) {
   reorder(doc, ids, 'back')
 }
 
+/** 让这些元素在图层列表里从上往下按给定顺序排列：只在同级之间互换层级，不越过其他元素 */
+export function orderLayers(doc: PleinDoc, ids: Iterable<string>) {
+  const groups = new Map<string | null, CanvasElement[]>()
+  for (const id of ids) {
+    const el = doc.get(id)
+    if (el) groups.set(el.parentId, [...(groups.get(el.parentId) ?? []), el])
+  }
+  write(doc, () => {
+    for (const group of groups.values()) {
+      const layers = group
+        .map((el) => el.z)
+        .sort()
+        .reverse()
+      group.forEach((el, i) => {
+        if (el.z !== layers[i]) doc.mutable(el.id)?.set('z', layers[i]!)
+      })
+    }
+  })
+}
+
 function reorder(doc: PleinDoc, ids: Iterable<string>, where: 'front' | 'back') {
   const byParent = new Map<string | null, CanvasElement[]>()
   for (const id of new Set(ids)) {

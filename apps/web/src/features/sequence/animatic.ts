@@ -6,7 +6,7 @@ import {
   type ShotSource,
 } from '@plein/capabilities'
 import type { Engine } from '@plein/canvas-core'
-import { createElement, currentResult, setParam, spotRightOf, type PleinDoc } from '@plein/doc'
+import { currentResult, setParam, type PleinDoc } from '@plein/doc'
 import {
   ANIMATIC_TYPE,
   animaticNode,
@@ -14,9 +14,6 @@ import {
   storyboardNode,
   type AnimaticShot,
 } from '@plein/nodes'
-import { findNode, nodeElement } from '../../canvas/nodes'
-import { useCanvas } from '../../stores/canvas'
-import { useCatalog } from '../../stores/catalog'
 
 /** 只读取已采用产物。草稿没有生成器连线，打开与导出均不调度上游。 */
 export function snapshotAnimatic(
@@ -124,65 +121,6 @@ export function refreshAnimatic(engine: Engine, id: string): string | null {
   engine.doc.undo.stopCapturing()
   engine.doc.flush()
   return null
-}
-
-/** 从分镜打开已存在的草稿；首次创建快照。后续素材更新必须显式刷新。 */
-export function openAnimatic(
-  engine: Engine,
-  boardId: string,
-  returnToBoard = false,
-): string | undefined {
-  const board = engine.doc.get(boardId)
-  if (!board) return
-  const existing = [...engine.doc.elements()].find(
-    (n) => n.nodeType === ANIMATIC_TYPE && n.params?.boardId === boardId,
-  )
-  if (existing) {
-    useCanvas.getState().openSequence(existing.id, undefined, returnToBoard ? boardId : undefined)
-    return existing.id
-  }
-  if (engine.doc.readOnly) {
-    useCanvas.getState().notify('画布为只读，不能创建新样片；已有样片仍可打开查看')
-    return
-  }
-  const def = findNode(useCatalog.getState().catalog, ANIMATIC_TYPE)
-  if (!def) {
-    useCanvas.getState().notify('分镜样片节点尚未加载，请刷新后重试')
-    return
-  }
-  let shots: AnimaticShot[]
-  try {
-    shots = snapshotAnimatic(engine.doc, boardId)
-  } catch (error) {
-    useCanvas
-      .getState()
-      .notify(`无法创建样片：${error instanceof Error ? error.message : '素材读取失败'}`)
-    return
-  }
-  const parsed = animaticNode.params.safeParse({
-    boardId,
-    shots,
-    aspectRatio: board.params?.aspectRatio ?? '16:9',
-    subtitles: true,
-    asrTiming: false,
-  })
-  if (!parsed.success) {
-    useCanvas.getState().notify('无法创建样片：分镜画幅参数无效，请修正后重试')
-    return
-  }
-  const base = nodeElement(def)
-  const spot = spotRightOf(engine.doc, boardId, base.w, base.h)
-  engine.doc.undo.stopCapturing()
-  const id = createElement(engine.doc, {
-    ...base,
-    ...spot,
-    name: `${board.name ?? '分镜'} · 样片草稿`,
-    params: parsed.data,
-  })
-  engine.doc.undo.stopCapturing()
-  engine.doc.flush()
-  useCanvas.getState().openSequence(id, undefined, returnToBoard ? boardId : undefined)
-  return id
 }
 
 /** 仅把当前镜头的有效视频、配音和音效连线算作成片关联；多个版本由用户选择。 */

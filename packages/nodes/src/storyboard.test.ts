@@ -74,7 +74,13 @@ describe('展开时的计划快照', () => {
     expect(planParams(s, 'image', { mentions: '@林夏' })).toEqual({
       prompt: '@林夏 低机位 景别：中景',
     })
-    expect(planParams(s, 'video')).toEqual({ prompt: '缓慢推近 景别：中景', duration: 7 })
+    // 画面里的人说的话进视频提示词，口型才对得上
+    expect(planParams(s, 'video')).toEqual({
+      prompt: expect.stringContaining('林夏说：“你终于来了”；路人说：“别过去”'),
+      duration: 7,
+    })
+    const narrated = withDialogue({ ...shot(1, 'x'), motionPrompt: '推近' }, ['旁白', '很久以前'])
+    expect(planParams(narrated, 'video').prompt).not.toContain('很久以前')
     // 音色连平台一起落进节点，展开出来的配音才受跨平台约束
     expect(
       planParams(s, 'speech', {

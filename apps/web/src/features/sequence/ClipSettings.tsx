@@ -7,7 +7,13 @@ import { NumberField } from './fields/NumberField'
 import { Field, Section } from './fields/SettingsFields'
 import { SubtitleField } from './fields/SubtitleField'
 import { Volume } from './fields/Volume'
-import { SOUND_LABELS } from './SequenceInstanceTools'
+
+const SOUND_LABELS = {
+  legacy: '自动',
+  native: '仅原声',
+  voice: '仅配音',
+  mix: '原声与配音',
+} as const
 import type { Row } from './types'
 
 const seconds = (s: number | undefined) => (s === undefined ? '—' : `${s.toFixed(1)} 秒`)
@@ -16,6 +22,7 @@ const seconds = (s: number | undefined) => (s === undefined ? '—' : `${s.toFix
 export function ClipSettings({
   row,
   readRow,
+  name,
   index,
   count,
   full,
@@ -28,6 +35,7 @@ export function ClipSettings({
 }: {
   row: Row
   readRow(): Row | undefined
+  name: string
   index: number
   count: number
   full: number | undefined
@@ -83,7 +91,7 @@ export function ClipSettings({
       <div className="seq-clip-head">
         <span className="seq-clip-index">{String(index + 1).padStart(2, '0')}</span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{row.el?.name ?? `镜头 ${index + 1}`}</div>
+          <div className="truncate text-sm font-medium">{name}</div>
           <div className="text-xs text-ink-subtle tabular-nums">
             {row.pending
               ? '还没有生成'
@@ -205,10 +213,10 @@ export function ClipSettings({
         </>
       )}
       <Section title="声音">
-        {row.clipInstanceId && (
-          <Field label="声音路线">
+        {row.clipInstanceId && (dialogue.length > 0 || row.sound !== 'legacy') && (
+          <Field label="声音">
             <Select
-              aria-label="本实例声音路线"
+              aria-label="片段声音"
               value={row.sound ?? 'legacy'}
               options={[
                 ...(row.sound === 'legacy'
@@ -223,10 +231,6 @@ export function ClipSettings({
             />
           </Field>
         )}
-        {row.sound === 'native' && (
-          <p className="ui-help">原生声音路线不自动认领或播放独立对白。</p>
-        )}
-        {row.sound === 'voice' && <p className="ui-help">原生声已关闭，独立配音须明确绑定。</p>}
         {!row.pending && row.sound !== 'voice' && (
           <Volume
             label="原声"
@@ -272,7 +276,7 @@ export function ClipSettings({
       {params.subtitles && (
         <Section title="字幕">
           {params.subtitleTrack ? (
-            <p className="ui-help">已使用可编辑字幕轨，请切到「字幕」逐句调整文字与时间。</p>
+            <p className="ui-help">在「字幕」中逐句编辑文字和时间。</p>
           ) : (
             <SubtitleField
               value={row.subtitle}

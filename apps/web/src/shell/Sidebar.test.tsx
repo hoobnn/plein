@@ -1,12 +1,10 @@
 // @vitest-environment happy-dom
 import { type Engine, Scene, Selection } from '@plein/canvas-core'
 import { createElement, createDoc, deleteElements, type PleinDoc } from '@plein/doc'
-import type { LibraryItem } from '@plein/protocol'
 import { expect, it, vi } from 'vite-plus/test'
 import { useLibrary } from '../features/library/store'
 import { useCanvas } from '../stores/canvas'
 import { useSidebar } from '../stores/sidebar'
-import { mockFetch } from '../testing/fetch'
 import {
   act,
   fireEvent,
@@ -541,115 +539,6 @@ it('非搜索状态删除当前行后，相邻行承接焦点', async () => {
   await waitFor(() =>
     expect(document.activeElement).toBe(tree().getByRole('treeitem', { name: /山林文本/ })),
   )
-})
-
-it('资产页签：读取失败说明原因并原地重试，恢复后显示空状态', async () => {
-  const { engine } = makeEngine()
-  useCanvas.setState({ engine, canvasId: 'canvas-1' })
-  let fail = true
-  mockFetch((request) => {
-    const url = new URL(request.url)
-    if (request.method === 'GET' && url.pathname === '/api/library') {
-      if (fail) return Response.json({ message: '资产列表暂不可用' }, { status: 503 })
-      return Response.json([])
-    }
-  })
-  useLibrary.setState({
-    error: '资产列表暂不可用',
-    loaded: false,
-    loading: false,
-    projectId: 'canvas-1',
-  })
-  renderApp(<Sidebar open />)
-  tree().getByRole('tab', { name: '资产' }).click()
-  expect(await tree().findByRole('alert')).toBeTruthy()
-  expect(tree().getByRole('alert').textContent).toContain('资产列表暂不可用')
-  expect(tree().queryByText('本项目还没有资产')).toBeNull()
-  // 读取失败时计数如实说明状态，不给没有依据的数字
-  expect(tree().getByText('资产库未读取')).toBeTruthy()
-  fail = false
-  tree().getByRole('button', { name: '重新读取' }).click()
-  await waitFor(() => expect(tree().queryByRole('alert')).toBeNull())
-  expect(tree().getByText('本项目还没有资产')).toBeTruthy()
-  expect(tree().getByText('共 0 项资产')).toBeTruthy()
-})
-
-it('资产页签刷新失败但有缓存时保留计数并说明未更新', async () => {
-  const { engine } = makeEngine()
-  useCanvas.setState({ engine, canvasId: 'canvas-1' })
-  const item = {
-    id: 'lib-1',
-    kind: 'character',
-    name: '缓存中的角色',
-    projectId: 'canvas-1',
-    description: '',
-    tags: {},
-    voice: null,
-    images: [],
-    video: null,
-    models: [],
-    profile: null,
-    favorite: false,
-    usedAt: null,
-    createdAt: 1,
-    updatedAt: 1,
-  } satisfies LibraryItem
-  // 已读取过一条；刷新失败：正文保留条目，页脚计数保留并说明未更新
-  useLibrary.setState({
-    items: [item],
-    loaded: true,
-    loading: false,
-    error: '刷新暂不可用',
-    projectId: 'canvas-1',
-  })
-  renderApp(<Sidebar open />)
-  tree().getByRole('tab', { name: '资产' }).click()
-  expect(await tree().findByRole('button', { name: /缓存中的角色/ })).toBeTruthy()
-  expect(tree().getByText('共 1 项 · 未更新')).toBeTruthy()
-})
-
-it('资产页签读取期间显示进行中状态，完成后给出计数', async () => {
-  const { engine } = makeEngine()
-  useCanvas.setState({ engine, canvasId: 'canvas-1' })
-  useLibrary.setState({ loaded: false, loading: true, error: null, projectId: 'canvas-1' })
-  renderApp(<Sidebar open />)
-  tree().getByRole('tab', { name: '资产' }).click()
-  // 正文状态与页脚计数都说明读取进行中
-  expect((await tree().findByRole('status')).textContent).toContain('正在读取资产库')
-  expect(tree().getAllByText('正在读取资产库…')).toHaveLength(2)
-})
-
-it('资产页签：已有条目按类别分组显示并统计', async () => {
-  const { engine } = makeEngine()
-  useCanvas.setState({ engine, canvasId: 'canvas-1' })
-  const item = {
-    id: 'lib-1',
-    kind: 'character',
-    name: '缓存中的角色',
-    projectId: 'canvas-1',
-    description: '',
-    tags: {},
-    voice: null,
-    images: [],
-    video: null,
-    models: [],
-    profile: null,
-    favorite: false,
-    usedAt: null,
-    createdAt: 1,
-    updatedAt: 1,
-  } satisfies LibraryItem
-  useLibrary.setState({
-    items: [item],
-    loaded: true,
-    loading: false,
-    error: null,
-    projectId: 'canvas-1',
-  })
-  renderApp(<Sidebar open />)
-  tree().getByRole('tab', { name: '资产' }).click()
-  expect(await tree().findByRole('button', { name: /缓存中的角色/ })).toBeTruthy()
-  expect(tree().getByText('共 1 项资产')).toBeTruthy()
 })
 
 it('上千行时只渲染可视区附近，End 键聚焦末行，焦点行滚走后仍保留', async () => {

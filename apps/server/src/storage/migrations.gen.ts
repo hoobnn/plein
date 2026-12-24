@@ -157,4 +157,10 @@ export const MIGRATIONS: Migration[] = [
       'CREATE UNIQUE INDEX `project_directories_path_unique` ON `project_directories` (`path`);',
     ],
   },
+  {
+    tag: '0015_breezy_gargoyle',
+    when: 1797995486992,
+    hash: '990a6d0aac0c9cb37d195ef919e3f181a3e9efdd51f59697ac0d21f93a5f3415',
+    statements: ['ALTER TABLE `assets` ADD `removed_at` integer;'],
+  },
 ]

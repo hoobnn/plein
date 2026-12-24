@@ -150,6 +150,7 @@ export function attachInteractions(host: InteractHost) {
     host.preview(new Map())
     edges.setPreview(null)
     overlay.setGuides([])
+    overlay.setDropFrames([])
     overlay.setMarquee(null)
     if (restoreSelection && g.kind === 'marquee')
       selection.set(g.restore.filter((id) => doc.has(id)))
@@ -457,6 +458,14 @@ export function attachInteractions(host: InteractHost) {
       patches.set(id, { x: s.x + dx, y: s.y + dy })
     }
     host.preview(patches)
+    // 归组按元素中心判断，和指针位置不一定一致：会换组时把目标分组标出来
+    const moving = new Set(g.ids)
+    const frames = g.ids.flatMap((id) => {
+      const r = scene.rect(id)
+      const frame = r && frameAt(r, moving)
+      return frame && frame !== doc.effectiveParent(doc.get(id)!) ? [frame] : []
+    })
+    overlay.setDropFrames([...new Set(frames)])
   }
 
   /** 框选命中：普通元素相交即选中，Frame 需完整框住；已选 Frame 的后代不重复选 */
@@ -523,6 +532,7 @@ export function attachInteractions(host: InteractHost) {
         break
       case 'move': {
         overlay.setGuides([])
+        overlay.setDropFrames([])
         const patches = g.ids.map((id) => ({ id, ...scene.localRect(id)! }))
         commit(() => {
           updateElements(doc, patches)
@@ -547,6 +557,17 @@ export function attachInteractions(host: InteractHost) {
     }
   }
 
+  /** 元素中心所在的最内层 Frame；自己和自己的下级不算 */
+  const frameAt = (r: Rect, moving: ReadonlySet<string>) =>
+    scene.hitTest(
+      r.x + r.w / 2,
+      r.y + r.h / 2,
+      (f) =>
+        scene.get(f)?.kind === 'frame' &&
+        !moving.has(f) &&
+        ![...moving].some((m) => scene.isAncestor(m, f)),
+    )
+
   /** 拖动结束后按元素中心所在的最内层 Frame 归组；拖出 Frame 则回到外层 */
   const regroup = (ids: string[]) => {
     const moving = new Set(ids)
@@ -554,14 +575,7 @@ export function attachInteractions(host: InteractHost) {
     for (const id of ids) {
       const r = doc.worldRect(id)
       if (!r) continue
-      const frame = scene.hitTest(
-        r.x + r.w / 2,
-        r.y + r.h / 2,
-        (f) =>
-          scene.get(f)?.kind === 'frame' &&
-          !moving.has(f) &&
-          ![...moving].some((m) => scene.isAncestor(m, f)),
-      )
+      const frame = frameAt(r, moving)
       const current = doc.effectiveParent(doc.get(id)!)
       if (frame === current) continue
       const list = byTarget.get(frame)

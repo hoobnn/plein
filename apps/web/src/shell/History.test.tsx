@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
 import { createElement, deleteElements, updateElement, setResults } from '@plein/doc'
-import type { ArrangedClip } from '@plein/nodes'
 import { expect, it, vi } from 'vite-plus/test'
-import { inspectReworkSource } from '../features/sequence/rework'
 import * as importProgress from '../canvas/importProgress'
 import * as importView from '../canvas/importView'
 import { useCanvas } from '../stores/canvas'
@@ -555,21 +553,6 @@ it('历史视频放到画布保留精确候选来源，可直接核对返工', a
     origin: f.origin,
   })
   expect([placed.w, placed.h]).toEqual([480, 270])
-  const inspected = inspectReworkSource(
-    f.doc,
-    {
-      clipInstanceId: 'clip',
-      source: placed.id,
-      port: 'video',
-      segment: placed.videoSegment,
-      clip: { assetId: f.assetId },
-    } as unknown as ArrangedClip,
-    'shell-test',
-  )
-  expect('problem' in inspected).toBe(false)
-  if ('problem' in inspected) throw new Error(inspected.problem)
-  expect(inspected.source.id).toBe(f.id)
-  expect(inspected.port).toBe('video')
 })
 
 it.each([

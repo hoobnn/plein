@@ -63,6 +63,8 @@ export interface EngineOptions extends Omit<
     copy(doc: PleinDoc, ids: Iterable<string>): ClipboardData
     paste(doc: PleinDoc, data: ClipboardData, opts: ImportOptions): string[]
   }
+  /** 整理画布的排法，返回改动的元素数；默认按连线排布 */
+  arrange?(doc: PleinDoc, ids?: Iterable<string>): number
 }
 
 /** 引擎对外的运行时状态快照，供 UI 外壳展示 */
@@ -157,6 +159,8 @@ export class Engine {
   private stopEditing = () => {}
   private pan: PanState = { space: false, hand: false }
   private toolValue: Tool = 'select'
+  /** 画布在别的页面后面时：只留撤销重做，看不见的元素不响应其余快捷键和剪贴板 */
+  background = false
   /** 元素或几何变了，必须重新裁剪；只动相机时先看上次的裁剪范围够不够 */
   private viewDirty = true
   /** 画面变化或低频维护时提交一帧，其余时间跳过绘制 */
@@ -553,7 +557,7 @@ export class Engine {
    */
   arrange(ids?: Iterable<string>): ArrangeResult | null {
     if (this.doc.readOnly) return null
-    const count = arrangeElements(this.doc, ids)
+    const count = (this.opts.arrange ?? arrangeElements)(this.doc, ids)
     if (count === 0) return null
     // 通知界面适配视口前先让场景读到新位置，否则会按整理前的包围盒缩放。
     this.doc.flush()
@@ -888,6 +892,7 @@ export class Engine {
       const mod = e.metaKey || e.ctrlKey
       if (!mod && e.key !== 'Escape' && isControlTarget(e.target)) return
       const key = e.key.toLowerCase()
+      if (this.background && !(mod && (key === 'z' || key === 'y'))) return
       const step = e.shiftKey ? 10 : 1
       let handled = true
       if (mod && key === 'z') {
@@ -923,7 +928,7 @@ export class Engine {
 
     // 复制粘贴走原生事件，才能同步读写系统剪贴板
     const onCopy = (e: ClipboardEvent, cut: boolean) => {
-      if (isEditableTarget(e.target)) return
+      if (this.background || isEditableTarget(e.target)) return
       const data = this.copy()
       if (!data || !e.clipboardData) return
       const text = JSON.stringify(data)
@@ -933,7 +938,7 @@ export class Engine {
       if (cut) this.deleteSelection()
     }
     const onPaste = (e: ClipboardEvent) => {
-      if (isEditableTarget(e.target)) return
+      if (this.background || isEditableTarget(e.target)) return
       const text = e.clipboardData?.getData('text/plain')
       if (!text) return
       let data: unknown

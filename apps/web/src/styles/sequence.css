@@ -606,6 +606,16 @@
   }
 }
 
+.seq-inspector-body > * {
+  flex: none;
+}
+/* 参数包在 fieldset 里，间距要在这一层给 */
+.seq-inspector-body > fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-group);
+}
+
 .seq-clip-head {
   display: flex;
   align-items: center;

@@ -1,7 +1,6 @@
 import { sha256 } from '../hash'
 import { RESULTS_KEY } from '@plein/doc'
 import type {
-  Asset,
   MediaLibraryPage,
   MediaLibraryQuery,
   MediaSource,
@@ -13,7 +12,7 @@ import type { Rooms } from '../sync/rooms'
 import { documentReferences, readCanvas, stringReferences } from './references'
 import { MediaIndexStore } from './store'
 
-const INDEX_VERSION = 4
+const INDEX_VERSION = 6
 /** 最多缓存这么多张画布的元素清单 */
 const ELEMENT_IDS_LIMIT = 200
 type SqlRow = Record<string, unknown>
@@ -50,6 +49,21 @@ const json = (value: string | null | undefined): unknown => {
   } catch {
     return null
   }
+}
+
+/** 平台返回的文件名（image、doubao.mp3）看不出内容，换成来源里的名称；自己导入的保留原名 */
+const GENERIC_NAME =
+  /^(?:image|video|audio|music|speech|output|result|untitled|doubao|bailian|volc|ark|openai|minimax|kling|jimeng|plein)[\w-]*(?:\.\w+)?$/i
+
+function displayTitle(name: string, sources: readonly MediaSource[]) {
+  if (!GENERIC_NAME.test(name)) return name
+  const source =
+    sources.find((item) => item.type === 'canvas' && item.adopted) ??
+    sources.find((item) => item.type === 'canvas') ??
+    sources.find((item) => item.type === 'library')
+  if (!source) return name
+  const at = source.type === 'canvas' ? source.label.indexOf(' / ') : -1
+  return at < 0 ? source.label : source.label.slice(at + 3)
 }
 
 export function createMediaIndex(deps: { db: DB; rooms: Rooms }) {
@@ -311,7 +325,7 @@ export class MediaIndex {
         canvas_id: row.canvas_id,
         node_id: row.node_id,
         result_id: null,
-        label: `${row.title} / ${row.node_type}`,
+        label: `${row.title} / 生成记录`,
         created_at: row.created_at,
         adopted: 0,
       })
@@ -423,14 +437,34 @@ export class MediaIndex {
     }
   }
 
+  setRemoved(owner: string, ids: string[], removed: boolean) {
+    this.store().setRemoved(owner, ids, removed ? Date.now() : null)
+  }
+
   list(owner: string, query: MediaLibraryQuery): MediaLibraryPage {
     this.requireReady()
     this.requireProject(owner, query.projectId)
-    const filter = digest([owner, query.projectId ?? '', query.kind ?? '', query.q])
+    const filter = digest([
+      owner,
+      query.projectId ?? '',
+      query.kind ?? '',
+      query.q,
+      ...(query.adopted ? ['adopted'] : []),
+      ...(query.removed ? ['removed'] : []),
+    ])
     const cursor = this.cursor(query.cursor, filter)
     const asOf = (cursor?.asOf as number | undefined) ?? Date.now()
     const rows = this.store().listAssets(
-      { owner, asOf, kind: query.kind, projectId: query.projectId, q: query.q, cursor },
+      {
+        owner,
+        asOf,
+        kind: query.kind,
+        projectId: query.projectId,
+        adopted: !!query.adopted,
+        removed: !!query.removed,
+        q: query.q,
+        cursor,
+      },
       query.limit + 1,
     )
     const more = rows.length > query.limit
@@ -458,6 +492,7 @@ export class MediaIndex {
         kind: r.kind,
         mime: r.mime,
         name: r.name,
+        title: displayTitle(r.name as string, sources),
         size: r.size,
         width: r.width ?? undefined,
         height: r.height ?? undefined,
@@ -466,7 +501,7 @@ export class MediaIndex {
         createdAt: r.created_at,
         sourceCount,
         sources,
-      } as Asset & { sourceCount: number; sources: MediaSource[] }
+      } as MediaLibraryPage['items'][number]
     })
     const last = shown.at(-1)
     return {

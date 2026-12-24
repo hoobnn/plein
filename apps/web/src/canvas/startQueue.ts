@@ -16,6 +16,11 @@ export const watchStartNode = (canvasId: string, listener: () => void) => {
     if (!group.size) listeners.delete(canvasId)
   }
 }
+/** 首页登记的起点还没放下 */
+export const hasStartNode = (canvasId: string) => {
+  const type = pending.get(canvasId)
+  return !!type && type !== SCRIPT_START
+}
 export const takeStartNode = (canvasId: string) => {
   const type = pending.get(canvasId)
   pending.delete(canvasId)

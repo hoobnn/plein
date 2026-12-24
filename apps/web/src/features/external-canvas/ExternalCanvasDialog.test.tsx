@@ -54,7 +54,8 @@ it('从编辑器打开全能画布，选项目，比对双方正文和坐标，�
     },
   })
   const { user } = renderApp(<EditorActions remote canvasId={canvasId} onOpenSettings={() => {}} />)
-  await user.click(screen.getByRole('button', { name: '线上画布同步' }))
+  await user.click(screen.getByRole('button', { name: '更多' }))
+  await user.click(screen.getByRole('menuitem', { name: '线上画布同步' }))
   expect(screen.getByRole('combobox', { name: '同步渠道' }).textContent).toContain('即梦全能画布')
   await user.click(screen.getByRole('button', { name: '我的线上项目' }))
   await user.click(await screen.findByRole('combobox', { name: '我的线上项目' }))

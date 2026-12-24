@@ -236,13 +236,13 @@ export function MediaTools({
     if (form === 'trim') {
       const start = parseTimecode(values.start ?? '0')
       const end = parseTimecode(values.end ?? String(meta?.duration ?? ''))
-      if (start === null) return invalid('start', '入点时间看不懂，试试 12.5 或 1:02')
+      if (start === null) return invalid('start', '入点时间格式无效，示例：12.5 或 1:02')
       if (end === null)
         return invalid(
           'end',
           meta?.duration === undefined && values.end === undefined
             ? '正在读取素材时长，请稍后再试'
-            : '出点时间看不懂，试试 12.5 或 1:02',
+            : '出点时间格式无效，示例：12.5 或 1:02',
           meta?.duration === undefined && values.end === undefined ? 'duration' : undefined,
         )
       if (meta?.duration !== undefined && end > meta.duration + 0.05)
@@ -281,7 +281,7 @@ export function MediaTools({
     }
     if (form === 'frame') {
       const at = parseTimecode(values.at ?? '0')
-      if (at === null) return invalid('at', '时间看不懂，试试 12.5 或 1:02')
+      if (at === null) return invalid('at', '时间格式无效，示例：12.5 或 1:02')
       // 批量目标各有时长，不拿首项的边界拦下其他可成功的素材。
       if (formTargets.length === 1 && meta?.duration !== undefined && at >= meta.duration)
         return invalid('at', `取帧时间需早于视频末尾（${meta.duration} 秒）`)

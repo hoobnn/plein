@@ -144,7 +144,7 @@ function SelectionBarHost({ engine, remote }: { engine: Engine; remote: boolean 
       {remote && (
         <Button
           variant="toolbar"
-          title="打开小满，带上所选元素，说说要怎么处理"
+          title="打开小满并附带所选元素"
           onClick={() => useAgent.getState().ask()}
         >
           <Icon name="wand" size={14} />

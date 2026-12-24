@@ -1,3 +1,4 @@
+import { openShot as goToShot } from '../studio/store'
 import type { Engine } from '@plein/canvas-core'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { assetUrls } from '../../api/client'
@@ -66,7 +67,7 @@ function ScenePrepContent({ engine, sceneId }: { engine: Engine; sceneId: string
     const active = () => mounted.current && currentEngine()
     if (!active()) return
     if (!canvasId) {
-      useCanvas.getState().notify('打不开场景编辑：当前画布尚未保存')
+      useCanvas.getState().notify('无法打开场景编辑：当前画布尚未保存')
       return
     }
     setOpening(true)
@@ -95,13 +96,15 @@ function ScenePrepContent({ engine, sceneId }: { engine: Engine; sceneId: string
         close()
       }
     } catch (err) {
-      if (active()) useCanvas.getState().notify(`打不开场景编辑：${(err as Error).message}`)
+      if (active()) useCanvas.getState().notify(`无法打开场景编辑：${(err as Error).message}`)
     } finally {
       if (mounted.current) setOpening(false)
     }
   }
-  const openShot = (shot: ScenePrepShot) =>
-    useCanvas.getState().openShotWorkbench({ boardId: shot.boardId, shotId: shot.shotId })
+  const openShot = (shot: ScenePrepShot) => {
+    close()
+    goToShot(shot.boardId, shot.shotId)
+  }
 
   return (
     <Modal

@@ -64,7 +64,7 @@ export function shellFixture() {
     setTool: vi.fn(),
     zoomToFit: vi.fn(),
   } as unknown as Engine
-  useCanvas.setState({ engine, canvasId: 'shell-test', mode: 'board' })
+  useCanvas.setState({ engine, canvasId: 'shell-test', mode: 'flow' })
   useCatalog.setState({ catalog })
   const add = (
     type: 'text' | 'llm' | 'image' | 'video' | 'speech',

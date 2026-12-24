@@ -26,6 +26,16 @@ export interface LayoutOptions {
   gap?: number
   /** 孤立元素一行最多排多宽（不小于最宽的一组） */
   rowWidth?: number
+  /** 先由调用方排好一部分顶层元素（左上角为原点），其余的排在它下面 */
+  compose?(tops: CanvasElement[]): Composed | null
+}
+
+interface Composed {
+  /** 含所排元素的子元素；子元素的位置相对父元素 */
+  rects: Map<string, Rect>
+  ids: Set<string>
+  w: number
+  h: number
 }
 
 const DEFAULTS = { gapX: 96, gapY: 56, gap: 96, rowWidth: 1600 }
@@ -290,12 +300,21 @@ export function arrangeElements(
     if (list) list.push(el)
     else byParent.set(p, [el])
   }
-  for (const group of byParent.values()) {
-    for (const el of group) if (el.kind === 'frame') arrangeFrame(el)
+  for (const [owner, group] of byParent) {
+    const lead = owner === null ? opts.compose?.(group) : null
+    const rest = lead ? group.filter((el) => !lead.ids.has(el.id)) : group
+    for (const el of rest) if (el.kind === 'frame') arrangeFrame(el)
     if (group.length < 2) continue
     const ox = Math.min(...group.map((el) => el.x))
     const oy = Math.min(...group.map((el) => el.y))
-    const size = place(group, ox, oy)
+    for (const [id, r] of lead?.rects ?? [])
+      geo.set(id, lead!.ids.has(id) ? { ...r, x: ox + r.x, y: oy + r.y } : { ...r })
+    let size = { w: lead?.w ?? 0, h: lead?.h ?? 0 }
+    if (rest.length) {
+      const top = lead ? lead.h + 160 : 0
+      const own = place(rest, ox, oy + top)
+      size = { w: Math.max(size.w, own.w), h: top + own.h }
+    }
     // 所选集合之外（含锁定元素）的内容不动，整块布局避开它们，保持组内相对拓扑。
     const excluded = new Set<string>()
     for (const el of group) {

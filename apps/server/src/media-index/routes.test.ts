@@ -116,6 +116,40 @@ describe('素材检索的合同', () => {
     expect(wildcard.body.items.map((item: { name: string }) => item.name)).toEqual(['边界_100%'])
   })
 
+  it('生成的素材用镜头内容命名，可以按内容、主体和项目搜索；导入的保留文件名', async () => {
+    const s = await setup()
+    const generated = await s.asset('image')
+    const imported = await s.asset('外景参考.png')
+    const board = createElement(s.doc, {
+      kind: 'node',
+      nodeType: 'plein/storyboard',
+      x: 0,
+      y: 0,
+      w: 10,
+      h: 10,
+      params: { shots: [{ id: 'a' }, { id: 'b', description: '豆豆伸手去拿饼干' }] },
+    })
+    createElement(s.doc, {
+      kind: 'image',
+      assetId: generated.id,
+      x: 0,
+      y: 0,
+      w: 10,
+      h: 10,
+      params: { source: { storyboard: board, shot: 'b', role: 'image' } },
+    })
+    s.index.refreshCanvas(s.canvasId)
+    const titles = async (q: string) =>
+      (await s.call(`/api/assets?q=${encodeURIComponent(q)}`)).body.items.map(
+        (item: { title: string }) => item.title,
+      )
+    expect(await titles('豆豆 饼干')).toEqual(['镜头 2 画面 · 豆豆伸手去拿饼干'])
+    expect(await titles('豆豆 雨夜')).toEqual([])
+    expect(await titles('外景')).toEqual([imported.name])
+    const adopted = await s.call('/api/assets?adopted=1')
+    expect(adopted.body.items.map((item: { id: string }) => item.id)).toEqual([generated.id])
+  })
+
   it('来源列出定位判定：画布节点还在时可定位，节点删掉后不再声称可定位', async () => {
     const s = await setup()
     const a = await s.asset('可定位素材')
@@ -153,6 +187,27 @@ describe('素材检索的合同', () => {
     })
     expect(project.status).toBe(404)
     expect(project.body.error).toBe('not_found')
+  })
+
+  it('删除的素材不再列出，可以恢复；重新导入相同内容也会恢复', async () => {
+    const s = await setup()
+    const a = await s.asset('误传素材')
+    const ids = async (query = '') =>
+      (await s.call(`/api/assets${query}`)).body.items.map((item: { id: string }) => item.id)
+    const remove = (removed: boolean) =>
+      s.call('/api/assets/removal', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ids: [a.id], removed }),
+      })
+    expect((await remove(true)).status).toBe(204)
+    expect(await ids()).not.toContain(a.id)
+    expect(await ids('?removed=1')).toEqual([a.id])
+    await remove(false)
+    expect(await ids()).toContain(a.id)
+    await remove(true)
+    await s.asset('误传素材')
+    expect(await ids()).toContain(a.id)
   })
 
   it('一份素材被多个项目引用时，每个项目都能检索到它', async () => {

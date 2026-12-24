@@ -33,7 +33,7 @@ export function Empty({
       wide
       hint={
         filtered
-          ? '试试其他关键词，或清空搜索和筛选。'
+          ? '请更换关键词，或清空搜索和筛选。'
           : `${kind.description}。也可以在画布上选中图片${kind.video ? '或视频' : ''}，点工具条上的「存入资产库」。`
       }
       action={

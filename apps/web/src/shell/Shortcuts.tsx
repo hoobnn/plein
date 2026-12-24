@@ -10,7 +10,62 @@ import { AnimatePresence } from '../ui/motion'
 type Combo = string[]
 
 /** 与引擎、生成器里实际绑定的快捷键一致 */
-const GROUPS: Array<{ title: string; items: Array<[string, ...Combo[]]> }> = [
+type Group = { title: string; items: Array<[string, ...Combo[]]> }
+
+const PAGES: Group = {
+  title: '通用',
+  items: [
+    ['故事 / 主体 / 画面 / 视频 / 成片 / 画布', [`${k('alt+1')} … 6`]],
+    ['撤销 / 重做', [k('mod+z')], [k('mod+shift+z')]],
+    ['快捷键面板', ['?']],
+  ],
+}
+
+/** 镜头、成片和精剪里的按法；与各页面实际绑定的一致 */
+const STUDIO_GROUPS: Group[] = [
+  {
+    title: '镜头',
+    items: [
+      ['上一镜 / 下一镜', ['↑'], ['↓']],
+      ['上一版本 / 下一版本', ['←'], ['→']],
+      ['下一个待确认镜头', ['Q']],
+      ['采用当前版本', [k('enter')]],
+      ['重新生成', ['R']],
+      ['全部镜头 / 单个镜头', ['G']],
+      ['与已采用版本对比', ['C']],
+      ['播放 / 暂停视频', [k('space')]],
+      ['生成当前镜头', [k('mod+enter')]],
+      ['输入修改要求', ['E']],
+      ['粘贴图片作为画面', [k('mod+v')]],
+    ],
+  },
+  {
+    title: '整理镜头',
+    items: [
+      ['多选', [`${MOD}+点击`], ['⇧+点击'], ['⇧+↑↓']],
+      ['全选 / 取消', [k('mod+a')], ['Esc']],
+      ['在后方添加镜头', ['N']],
+      ['复制镜头', [k('mod+d')]],
+      ['前移 / 后移', [k('alt+↑')], [k('alt+↓')]],
+      ['删除选中的镜头', [k('backspace')]],
+    ],
+  },
+  {
+    title: '成片与精剪',
+    items: [
+      ['播放 / 暂停', [k('space')]],
+      ['移动播放头', ['←'], ['→']],
+      ['上一处 / 下一处剪辑点', ['↑'], ['↓']],
+      ['精剪：在播放头分割', ['S']],
+      ['精剪：设为入点 / 出点', ['I'], ['O']],
+      ['精剪：移除片段', [k('backspace')]],
+      ['精剪：后退 1 秒 / 暂停 / 播放', ['J'], ['K'], ['L']],
+    ],
+  },
+  PAGES,
+]
+
+const GROUPS: Group[] = [
   {
     title: '创作',
     items: [
@@ -57,6 +112,7 @@ const GROUPS: Array<{ title: string; items: Array<[string, ...Combo[]]> }> = [
 export function Shortcuts() {
   const open = useCanvas((s) => s.shortcuts)
   const toggle = useCanvas((s) => s.toggleShortcuts)
+  const groups = useCanvas((s) => (s.mode === 'flow' ? GROUPS : STUDIO_GROUPS))
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
@@ -84,7 +140,7 @@ export function Shortcuts() {
         <Modal label="快捷键" onClose={close} align="bottom" size="md">
           <ModalHeader title="快捷键" onClose={close} divider={false} />
           <div className="grid min-h-0 gap-x-8 gap-y-6 overflow-y-auto px-5 pb-5 sm:grid-cols-2 lg:grid-cols-3">
-            {GROUPS.map((g) => (
+            {groups.map((g) => (
               <section key={g.title}>
                 <h3 className="ui-section-title mb-2">{g.title}</h3>
                 <ul className="flex flex-col">

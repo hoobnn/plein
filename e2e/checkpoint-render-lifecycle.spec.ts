@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures'
-import { newProject, waitNode } from './canvas'
+import { newProject, waitNode, chooseMore } from './canvas'
 import { article, checkpointPair, openCheckpoints, panel } from './checkpoints'
 
 test.use({ hasTouch: true })
@@ -179,7 +179,7 @@ test('图片检查点切换关闭和恢复不销毁仍在使用的纹理 @core',
       .toBe(202)
     await waitNode(page, nodeId)
   }
-  await page.getByRole('button', { name: '检查点', exact: true }).click()
+  await chooseMore(page, '检查点')
   for (const name of ['资源第一版', '资源第二版']) {
     if (name === '资源第二版')
       await page.evaluate((id) => {
@@ -212,7 +212,7 @@ test('图片检查点切换关闭和恢复不销毁仍在使用的纹理 @core',
     await expect(panel(page)).toHaveCount(0)
     await page.evaluate(() => window.__plein.engine.zoomToFit())
     expect(await page.evaluate(() => [...window.__plein.engine.doc.elements()])).toEqual(original)
-    await page.getByRole('button', { name: '检查点', exact: true }).click()
+    await chooseMore(page, '检查点')
   }
   await article(page, '资源第一版')
     .getByRole('button', { name: '恢复为新画布', exact: true })

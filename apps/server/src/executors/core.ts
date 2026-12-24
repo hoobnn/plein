@@ -300,23 +300,35 @@ const music = defineExecutor(musicNode, async (ctx) => {
 
 /** 基础节点插件的服务端部分：声明来自 @plein/nodes，执行器在这里 */
 const STORYBOARD_SYSTEM = `你是短剧导演兼分镜师。把剧本拆成镜头，按 JSON Schema 输出。
-每个镜头按分镜表的各列写清：时长（秒，按台词量和动作量估算）、画面描述（只写看得见的画面，会直接用作生成提示词）、景别、光影氛围（lighting）、对白（说话人与台词）、音效、运镜（cameraMotion，这一镜唯一的主运镜）。
-另外写：出场的角色、所在场景和画面里的关键道具（characters 字段；给了角色 / 场景 / 道具设定清单时，名字照清单原样写，清单外的不写）、情绪（也用作配音语气）、
+先列出全片的 subjects：反复出现或推动剧情的人物、场景和关键道具，写明类型和外观。会说话、有名字的动物归人物；路灯、餐具、雨具这类一带而过的环境物件不列。没有名字的地点取一个简短的地名。
+每个镜头按分镜表的各列写清：时长（秒，按台词量和动作量估算，控制在 4–12 秒；一镜装不下就拆成相邻的几镜，不把多轮对话塞进一镜）、画面描述（只写看得见的画面，会直接用作生成提示词）、景别、光影氛围（lighting）、对白（说话人与台词）、音效、运镜（cameraMotion，这一镜唯一的主运镜）、机位角度（cameraAngle，如平视、低角度仰拍、高角度俯拍、过肩、主观视角）。
+另外写：出场的角色、所在场景和画面里的关键道具（characters 字段，只写 subjects 里的名字；给了角色 / 场景 / 道具设定清单时，清单里的名字原样写）、情绪（也用作配音语气）、
 用于生成分镜图的画面提示词（这一镜开始那一刻的画面，具体可画：人物外观动作、构图、环境、光线）、用于图生视频的运动提示词（从首帧接着按时间顺序写人物动作和表演反应；运镜已单列，这里不重复）。
 镜号从 1 开始连续编号。
 
 ${DIRECTION_RULES}`
+
+const KIND_NAMES = { character: '角色', scene: '场景', prop: '道具' } as const
 
 /** 分镜：剧本 → 结构化分镜表（写回参数由节点声明的 applyOutputs 完成） */
 const storyboard = defineExecutor(storyboardNode, async (ctx) => {
   const { params, inputs } = ctx
   const script = requireText(inputText(inputs, 'script') ?? '', '剧本（请连入剧本文本）')
   const style = typeof params.visualStyle === 'string' ? params.visualStyle.trim() : ''
+  const known = params.knownSubjects ?? []
   const user = [
     `请拆成大约 ${params.shotCount} 个镜头。`,
     params.prompt.trim() && `补充要求：${params.prompt.trim()}`,
-    // 全局视觉风格要进模型，否则产出的提示词整表都不带风格
-    style && `全局视觉风格：${style}。每个镜头的画面提示词和运动提示词都要体现这一风格。`,
+    // 风格由生成时附加；这里告诉模型，免得内容和风格相左
+    style &&
+      `全局视觉风格：${style}。这段文字会自动附加到每个镜头，画面提示词和运动提示词里不要重复写画风，光影和材质的写法与它一致。`,
+    known.length &&
+      `角色 / 场景 / 道具设定清单（外观已定，subjects 和提示词照此写，不要改动外观；场景的时间、天气和光线以剧本为准）：\n${known
+        .map(
+          (item) =>
+            `- ${item.name}（${KIND_NAMES[item.kind]}）${item.description && `：${item.description}`}`,
+        )
+        .join('\n')}\n清单外新出现的人物、场景和关键道具照常列入 subjects。`,
     `<剧本>\n${script}\n</剧本>`,
   ]
     .filter(Boolean)
@@ -415,15 +427,11 @@ const sequence = defineExecutor(sequenceNode, async (ctx) => {
         if (!audio!.hasAudio || !audio!.duration || !Number.isFinite(audio!.duration))
           throw new ProviderError('invalid_input', '实例配音文件没有有效音轨', { retryable: false })
       const info = clips[index]!
-      if (
-        !info.videoDuration ||
-        !Number.isFinite(info.videoDuration) ||
-        !info.duration ||
-        Math.abs(info.duration - info.videoDuration) > 1 / 30 + 0.001
-      )
+      // 时间线按画面时长排。自带声音的视频里音轨常比画面长几十毫秒，多出的部分在合成时裁掉
+      if (!info.videoDuration || !Number.isFinite(info.videoDuration))
         throw new ProviderError(
           'invalid_input',
-          '视频容器时长不能证明实际画面覆盖，请先拆分或重核视频时长',
+          `第 ${index + 1} 段视频读不到画面时长，请重新生成或更换视频`,
           { retryable: false },
         )
       if (

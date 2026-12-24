@@ -31,14 +31,6 @@
 .lib-card-cover[data-kind="character"] > img {
   object-fit: contain;
 }
-.lib-card-completeness {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  color: var(--ink-muted);
-  background: var(--float);
-  pointer-events: none;
-}
 .lib-card:hover .lib-card-cover > img {
   transform: scale(1.03);
 }

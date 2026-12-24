@@ -1,3 +1,4 @@
+import { connect, createDoc, createElement, type NewElement } from '@plein/doc'
 import { describe, expect, it } from 'vite-plus/test'
 import {
   type BriefMaterial,
@@ -5,6 +6,7 @@ import {
   bindingSuffix,
   bindingText,
   briefFamily,
+  briefMaterials,
   briefTask,
   buildReferenceBrief,
   explainedLabels,
@@ -108,6 +110,37 @@ describe('素材说明段：各平台措辞', () => {
       }),
     ).toBe('')
   })
+})
+
+it('连入的普通素材按选定的用途说明；主体的参考图带上主体名，未知用途不生效', () => {
+  const doc = createDoc()
+  const at = { x: 0, y: 0, w: 100, h: 100 }
+  const hero = createElement(doc, { kind: 'image', assetId: 'a', ...at })
+  const move = createElement(doc, { kind: 'video', assetId: 'b', ...at })
+  const other = createElement(doc, { kind: 'image', assetId: 'c', ...at })
+  const card = createElement(doc, {
+    kind: 'node',
+    nodeType: 'plein/character',
+    name: '林夏',
+    ports: { inputs: [{ id: 'references', label: '参考图', type: 'image' }], outputs: [] },
+    ...at,
+  } as NewElement)
+  connect(doc, [hero, 'image'], [card, 'references'])
+  const materials = briefMaterials({
+    doc,
+    media: [
+      { type: 'image', assetId: 'a', source: hero },
+      { type: 'image', assetId: 'c', source: other },
+      { type: 'video', assetId: 'b', source: move },
+    ] as never,
+    details: [],
+    style: 'ark-video',
+    uses: { [hero]: 'character', [move]: 'motion', [other]: 'motion' },
+  })
+  expect(buildReferenceBrief({ family: 'ark', materials })).toBe(
+    '@图片1：角色「林夏」的外貌参考，保持面部、发型、服装一致\n' +
+      '@视频1：动作参考视频，沿用其人物动作与节奏，不沿用其人物外貌和场景',
+  )
 })
 
 describe('编辑 / 延长任务', () => {

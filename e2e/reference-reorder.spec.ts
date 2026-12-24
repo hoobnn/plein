@@ -131,6 +131,20 @@ test(
       .poll(() => tileNames(page))
       .toEqual(['参考 1：a.png', '参考 2：b.png', '参考 3：c.png'])
 
+    // 往后拖落在目标后面，和拖动时其他瓦片让位的样子一致
+    await drag(0, 2)
+    await expect
+      .poll(() => tileNames(page))
+      .toEqual(['参考 1：b.png', '参考 2：c.png', '参考 3：a.png'])
+    // 刚放下的 50ms 内点击会被抑制
+    await page.waitForTimeout(100)
+    await page.getByRole('button', { name: '撤销', exact: true }).click()
+    await expect
+      .poll(() => tileNames(page))
+      .toEqual(['参考 1：a.png', '参考 2：b.png', '参考 3：c.png'])
+    await clickElement(page, card.id)
+    await revealGenerator(page)
+
     // 拖拽放下后会抑制点击 50ms。暂停时钟让两次点击的时间不受调度延迟影响。
     // 放在本段末尾：安装后 Motion / 画布的 rAF 被接管，之后不再有其他交互。
     await page.clock.install()

@@ -142,10 +142,11 @@ export class SequenceMediaChecks {
         if (kind !== 'video') throw new NodeRunError('invalid_input', '固定段不是视频文件')
         if (!info.hasVideo || !info.duration || !Number.isFinite(info.duration))
           throw new NodeRunError('invalid_input', '固定段缺少有效视频时长')
+        // 自带声音的视频音轨常比画面长几十毫秒，合成时会裁掉；差得多才是文件有问题
         if (
           !info.videoDuration ||
           !Number.isFinite(info.videoDuration) ||
-          Math.abs(info.duration - info.videoDuration) > 1 / 30 + 0.001
+          Math.abs(info.duration - info.videoDuration) > 0.5
         )
           throw new NodeRunError(
             'invalid_input',

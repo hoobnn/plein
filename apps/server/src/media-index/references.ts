@@ -1,4 +1,5 @@
 import {
+  type CanvasElement,
   createDoc,
   adoptedResultIds,
   compositionAssetIds,
@@ -49,10 +50,42 @@ export function stringReferences(
   }
 }
 
+const ROLE_LABELS: Record<string, string> = {
+  image: '画面',
+  video: '视频',
+  speech: '配音',
+  sfx: '音效',
+}
+
+const brief = (text: unknown, max: number) =>
+  typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, max) : ''
+
+/** 来源名称要让人认得出内容：镜头写镜号和画面描述，没改过名的生成节点带上提示词。 */
+function referenceLabel(doc: PleinDoc, el: CanvasElement): string {
+  const source = el.params?.source as
+    | { storyboard?: string; shot?: string; role?: string }
+    | undefined
+  if (source?.storyboard && source.shot) {
+    const shots = doc.get(source.storyboard)?.params?.shots
+    const index = Array.isArray(shots) ? shots.findIndex((shot) => shot?.id === source.shot) : -1
+    if (index >= 0) {
+      const shot = (shots as Array<Record<string, unknown>>)[index]!
+      const text =
+        source.role === 'speech'
+          ? brief(el.params?.text, 160)
+          : brief(shot.description, 160) || brief(shot.imagePrompt, 160)
+      return `镜头 ${index + 1} ${ROLE_LABELS[source.role ?? ''] ?? '素材'}${text ? ` · ${text}` : ''}`
+    }
+  }
+  const name = el.name ?? el.nodeType ?? el.kind
+  const prompt = el.name?.startsWith('生成') ? brief(el.params?.prompt, 80) : ''
+  return prompt ? `${name} · ${prompt}` : name
+}
+
 export function documentReferences(doc: PleinDoc): AssetReference[] {
   const out: AssetReference[] = []
   for (const el of doc.elements()) {
-    const label = el.name ?? el.nodeType ?? el.kind
+    const label = referenceLabel(doc, el)
     const add = (
       assetId: string,
       locator: string,

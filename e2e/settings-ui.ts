@@ -1,11 +1,8 @@
 import type { Page } from '@playwright/test'
 
-/** 编辑画布时，窄窗口经画布工具进入，宽窗口使用独立设置按钮。 */
+/** 编辑画布时，设置收在右上角「更多」菜单里。 */
 export async function openCanvasSettings(page: Page) {
-  const tools = page.getByRole('button', { name: '画布工具', exact: true })
-  if (await tools.isVisible()) {
-    await tools.click()
-    await page.getByRole('menuitem', { name: '设置', exact: true }).click()
-  } else await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.getByRole('button', { name: '更多', exact: true }).click()
+  await page.getByRole('menuitem', { name: '设置', exact: true }).click()
   return page.getByRole('dialog', { name: '设置', exact: true })
 }

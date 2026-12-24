@@ -18,8 +18,12 @@ const slot = (
     definePromptPreset({ id: `plein/${id}`, title, template, description, appliesTo, slot: s }),
   )
 
-/** 不带速度的运镜：固定、手持 */
-export const NO_SPEED = new Set(['plein/cam-static', 'plein/cam-handheld'])
+/** 不带速度的运镜：不动的，或描述里已经写明快慢的 */
+export const NO_SPEED = new Set(
+  ['static', 'handheld', 'push-fast', 'whip', 'dolly-zoom', 'rise', 'descend', 'rack'].map(
+    (id) => `plein/cam-${id}`,
+  ),
+)
 
 export const shotPresets: PromptPresetDefinition[] = [
   ...slot('camera.move', VIDEO, [
@@ -31,6 +35,17 @@ export const shotPresets: PromptPresetDefinition[] = [
     ['cam-orbit', '环绕', '环绕主体'],
     ['cam-follow', '跟拍', '跟随主体移动'],
     ['cam-handheld', '手持', '手持轻微晃动，有临场感'],
+    ['cam-truck', '横移', '镜头平行横移，主体保持在画面中'],
+    ['cam-push-fast', '急推', '镜头快速推向主体面部'],
+    ['cam-rise', '升起', '镜头从低处缓慢升起，逐步露出全貌'],
+    ['cam-descend', '下降', '镜头从高处缓慢下降到主体'],
+    ['cam-low-follow', '贴地跟随', '镜头贴近地面跟随主体移动'],
+    ['cam-aerial', '航拍', '高空航拍，镜头平稳向前飞行'],
+    ['cam-through', '穿越', '镜头穿过前景遮挡物到达主体'],
+    ['cam-pov', '主观视角', '第一人称视角，随人物移动'],
+    ['cam-whip', '甩镜', '镜头快速横甩，带运动模糊'],
+    ['cam-dolly-zoom', '滑动变焦', '镜头后移同时变焦推近，主体大小不变，背景透视拉伸'],
+    ['cam-rack', '移焦', '机位不动，焦点从前景转到背景主体'],
   ]),
   ...slot('camera.shot', PICTURE, [
     ['shot-extreme-long', '大远景', '大远景'],
@@ -58,6 +73,15 @@ export const shotPresets: PromptPresetDefinition[] = [
     ['light-neon', '霓虹夜景', '夜景霓虹灯光'],
     ['light-candle', '烛光', '烛光暖调，暗部深'],
     ['light-hard', '硬光', '顶部硬光，阴影锐利'],
+    ['light-blue', '蓝调时刻', '日落后的蓝调天光，冷色柔和'],
+    ['light-moon', '月光', '清冷月光，暗部保留细节'],
+    ['light-beam', '光束', '光束穿过尘雾，形成清晰的光路'],
+    ['light-silhouette', '剪影', '强逆光剪影，主体呈暗色轮廓'],
+    ['light-rembrandt', '伦勃朗光', '侧上方主光，暗侧脸颊留三角光斑'],
+    ['light-high', '高调', '高调布光，明亮通透，阴影很浅'],
+    ['light-low', '低调', '低调布光，大面积暗部，只照亮主体'],
+    ['light-fluorescent', '荧光灯', '室内荧光灯冷光，略偏青绿'],
+    ['light-fire', '火光', '跳动的火光，暖橙色，明暗摇曳'],
   ]),
   ...slot('style', PICTURE, [
     ['style-film', '胶片', '胶片质感，细腻颗粒，暖色调', '35mm 胶片的颗粒和暖调'],
@@ -68,6 +92,18 @@ export const shotPresets: PromptPresetDefinition[] = [
     ['style-noir', '黑色电影', '黑色电影，高反差黑白，硬光阴影'],
     ['style-kdrama', '韩剧暖调', '韩剧质感，柔焦，暖色奶油调'],
     ['style-doc', '纪实', '纪实摄影风格，自然色彩，真实质感'],
+    ['style-3d', '3D 动画', '三维动画电影风格，圆润造型，柔和光照，色彩明亮'],
+    ['style-anime', '日式动画', '日式二维动画，干净线条，赛璐璐上色，细腻天空和光影'],
+    ['style-guoman', '国漫', '国风三维动画，精致五官，飘逸服饰，电影级光影'],
+    ['style-watercolor', '水彩绘本', '儿童绘本水彩手绘，柔软笔触，纸张纹理，温暖配色'],
+    ['style-clay', '黏土定格', '黏土定格动画，手工捏制质感，微缩场景，柔和棚拍光'],
+    ['style-comic', '美式漫画', '美式漫画，粗黑描线，网点阴影，高饱和撞色'],
+    ['style-oil', '油画', '厚涂油画，可见笔触，浓郁色彩，古典光影'],
+    ['style-papercut', '剪纸', '分层剪纸，纸张厚度与投影清晰，色块简洁'],
+    ['style-pixel', '像素', '复古像素画，低分辨率色块，有限色板'],
+    ['style-vhs', '录像带', '九十年代家用录像带质感，轻微噪点与色偏'],
+    ['style-wasteland', '废土', '末日废土，干燥黄褐色调，沙尘，破败材质'],
+    ['style-epic', '史诗', '史诗电影质感，宽阔景深，体积光，低饱和冷暖对比'],
   ]),
 ]
 

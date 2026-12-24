@@ -1,3 +1,4 @@
+import { isEditableTarget } from '@plein/canvas-core'
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -5,6 +6,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react'
@@ -21,7 +23,8 @@ import { AgentCursor } from '../features/agent/AgentCursor'
 import { useAgent } from '../features/agent/store'
 import { CommandPalette } from '../shell/CommandPalette'
 import { ArrangeToast } from '../shell/ArrangeToast'
-import { Board } from '../shell/Board'
+import { goStage, type StudioTab, useStudio } from '../features/studio/store'
+import { Studio } from '../features/studio/Studio'
 import { FrameBar } from '../shell/FrameBar'
 import { Generator } from '../features/generator/Generator'
 import { History } from '../shell/History'
@@ -49,16 +52,21 @@ import { EditorActions } from '../shell/EditorActions'
 import { useCatalog } from '../stores/catalog'
 import { useLibrary } from '../features/library/store'
 import { SyncDot } from '../shell/SyncDot'
-import { switchMode, useCanvas } from '../stores/canvas'
+import { rememberedMode, switchMode, useCanvas } from '../stores/canvas'
+import { isScriptDocument } from '@plein/doc'
+import { STORYBOARD_TYPE } from '@plein/nodes'
+import { TasksButton } from '../features/runs/TasksButton'
+import { hasStartNode } from '../canvas/startQueue'
 import { useSidebar } from '../stores/sidebar'
 import { useTemplates } from '../features/templates/store'
 import { leaveBlocked, navigate } from '../router'
 import { AnimatePresence } from '../ui/motion'
 import { zoomView } from '../ui/viewTransition'
 import { Toast } from '../ui/Toast'
-import { CHROME_INSET, minWidth, panelFootprint } from '../ui/layout'
+import { CHROME_BAR, CHROME_INSET, minWidth, panelFootprint } from '../ui/layout'
 import { useShallow } from 'zustand/react/shallow'
 import { useLeaveGuard } from '../shell/useLeaveGuard'
+import { useWindowKeyDown } from '../ui/useWindowKeyDown'
 
 export function Editor({
   source,
@@ -85,6 +93,7 @@ export function Editor({
   })
   const canvas = canvasQuery.data ?? null
 
+  useOpeningMode(canvasId)
   const engine = useCanvas((s) => s.engine)
   const catalog = useCatalog((s) => s.catalog)
   // 本机独有、服务端和本机缓存都没确认的改动：离开前要问一次
@@ -122,16 +131,23 @@ export function Editor({
     : tasksOpen
       ? panelFootprint('md')
       : 0
-  const [guideWidth, setGuideWidth] = useState(0)
-  const rightPanelWidth = externalRightPanelWidth || guideWidth
+  const rightPanelWidth = externalRightPanelWidth
+  useLayoutEffect(() => {
+    if (engine) engine.background = mode !== 'flow'
+  }, [engine, mode])
+  useWindowKeyDown((event) => {
+    const page = /^Digit([1-6])$/.exec(event.code)?.[1]
+    if (!page || !event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+    if (!canvasId || isEditableTarget(event.target) || document.querySelector('[role=dialog]'))
+      return
+    event.preventDefault()
+    openTab([...TABS.map((item) => item.tab), 'flow' as const][Number(page) - 1]!)
+  })
   const [sidebarOverlay, setSidebarOverlay] = useState(false)
   const roomForPanels = usePanelSpace(sidebarWidth, rightPanelWidth)
   const sidebar =
     mode === 'flow' && sidebarOpen && (roomForPanels || (sidebarOverlay && !rightPanelWidth))
-  const roomForGuide = usePanelSpace(sidebar ? sidebarWidth : 0, 0, 960)
   const roomForHint = usePanelSpace(sidebar ? sidebarWidth : 0, rightPanelWidth, 240)
-  const guidePresentation =
-    mode === 'flow' && roomForGuide && !externalRightPanelWidth ? 'floating' : 'modal'
   useEffect(() => {
     if (rightPanelWidth) setSidebarOverlay(false)
   }, [rightPanelWidth])
@@ -145,8 +161,24 @@ export function Editor({
   }, [sidebar, roomForPanels])
   // 侧栏浮在画布上：告诉相机左边被挡住多少，适应画布、定位时把内容放在右边的可见区域
   useLayoutEffect(() => {
-    engine?.camera.setInsets({ left: sidebar ? sidebarWidth + CHROME_INSET : 0 })
+    engine?.camera.setInsets({
+      left: sidebar ? sidebarWidth + CHROME_INSET : 0,
+      top: CHROME_BAR,
+      bottom: CHROME_BAR,
+    })
   }, [engine, sidebar, sidebarWidth])
+
+  // 在其他页面增减过内容后，回到画布页时让全部内容入画；没有变化就停在上次看的位置。
+  // 已选中目标时以定位为准
+  const viewed = useRef('')
+  useEffect(() => {
+    if (!engine || mode !== 'flow') return
+    const bounds = () => JSON.stringify(engine.contentBounds())
+    if (bounds() !== viewed.current && !engine.selection.size) engine.zoomToFit()
+    return () => {
+      viewed.current = useCanvas.getState().engine === engine ? bounds() : ''
+    }
+  }, [engine, mode])
 
   // 右侧浮动面板共用可见区域，避免各自清理时覆盖另一面板的边距。
   useLayoutEffect(() => {
@@ -163,19 +195,21 @@ export function Editor({
 
   return (
     <div className="app-stage relative h-full w-full">
-      <CanvasView
-        source={source}
-        guidePresentation={guidePresentation}
-        onGuideWidthChange={setGuideWidth}
-      />
-      <Board />
+      {/* 不在画布页时画布只在后台保持同步，不接受焦点和点击 */}
+      <div className="contents" inert={mode !== 'flow'}>
+        <CanvasView source={source} />
+      </div>
+      {canvasId && <Studio />}
       {/* 侧栏是浮在画布左侧的面板：开关只滑入滑出，顶栏和画布都不动 */}
       {mode === 'flow' && <Sidebar open={sidebar} />}
-      <header className="app-titlebar app-viewbar pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-related p-block">
-        <div className="app-drag ui-bar pointer-events-auto min-w-0">
-          {/* 故事板没有侧栏，开关保留但禁用，切换视图时后面的按钮不挪位置 */}
-          <SidebarToggle open={sidebar} disabled={mode !== 'flow'} onToggle={toggleSidebar} />
-          <div className="ui-bar-sep" />
+      <header className="app-titlebar app-viewbar pointer-events-none absolute inset-x-0 top-0 z-20 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-related p-block compact:grid-cols-[minmax(0,1fr)_auto_auto] lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+        <div className="app-drag ui-bar pointer-events-auto max-w-full min-w-0 justify-self-start">
+          {mode === 'flow' && (
+            <>
+              <SidebarToggle open={sidebar} onToggle={toggleSidebar} />
+              <div className="ui-bar-sep" />
+            </>
+          )}
           <Brand
             compactOnMobile
             onClick={(e) => {
@@ -214,16 +248,17 @@ export function Editor({
           ) : null}
           {source.kind === 'remote' && <CanvasInfo query={canvasQuery} />}
           <SyncDot sync={sync} />
-          <div className="ui-bar-sep" />
-          <ModeSwitch />
-          <span id="plein-creation-guide-entry" className="inline-flex empty:hidden" />
         </div>
-        <EditorActions
-          remote={source.kind === 'remote'}
-          projectId={canvas?.projectId}
-          canvasId={canvasId}
-          onOpenSettings={onOpenSettings}
-        />
+        {canvasId && <ModeSwitch />}
+        <div className="flex items-start gap-related justify-self-end">
+          {canvasId && <TasksButton />}
+          <EditorActions
+            remote={source.kind === 'remote'}
+            projectId={canvas?.projectId}
+            canvasId={canvasId}
+            onOpenSettings={onOpenSettings}
+          />
+        </div>
       </header>
       {mode === 'flow' && <EmptyHint hidden={!roomForHint} rightPanel={!!rightPanelWidth} />}
       <AnimatePresence>
@@ -308,15 +343,7 @@ function usePanelSpace(sidebarWidth: number, rightPanelWidth: number, canvasWidt
 }
 
 /** 侧栏开关：工作流左上工具条的第一个按钮，快捷键 ⌘\ */
-function SidebarToggle({
-  open,
-  disabled,
-  onToggle,
-}: {
-  open: boolean
-  disabled: boolean
-  onToggle(): void
-}) {
+function SidebarToggle({ open, onToggle }: { open: boolean; onToggle(): void }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
@@ -338,9 +365,8 @@ function SidebarToggle({
   return (
     <Button
       onClick={onToggle}
-      disabled={disabled}
       aria-label={label}
-      title={disabled ? '侧栏只在工作流里显示' : withShortcut(label, SIDEBAR_KEY)}
+      title={withShortcut(label, SIDEBAR_KEY)}
       variant="toolbar"
     >
       <Icon name={open ? 'sidebarClose' : 'sidebarOpen'} />
@@ -382,30 +408,87 @@ function EmptyHint({ hidden, rightPanel }: { hidden: boolean; rightPanel: boolea
   )
 }
 
-const MODES = [
-  { mode: 'flow', label: '工作流', icon: 'workflow' },
-  { mode: 'board', label: '故事板', icon: 'board' },
+/** 一条线从左到右就是做片子的顺序；每一步直接写着还有几个等你定 */
+const TABS = [
+  { tab: 'story', label: '故事' },
+  { tab: 'subjects', label: '主体' },
+  { tab: 'image', label: '画面' },
+  { tab: 'video', label: '视频' },
+  { tab: 'film', label: '成片' },
 ] as const
 
-/** 工作流 / 故事板切换（左上角的两个图标） */
+const openTab = (tab: StudioTab | 'flow') =>
+  tab === 'image' || tab === 'video' ? goStage(tab) : switchMode(tab)
+
 function ModeSwitch() {
   const mode = useCanvas((s) => s.mode)
+  const stage = useStudio((s) => s.stage)
+  const states = useStudio((s) => s.tabs)
+  const now = mode === 'shots' ? stage : mode
+  const item = (tab: StudioTab | 'flow', label: string) => {
+    const state = tab === 'flow' ? undefined : states[tab]
+    return (
+      <Button
+        key={tab}
+        aria-label={label}
+        aria-pressed={now === tab}
+        title={typeof state === 'number' ? `${state} 个待确认` : undefined}
+        onClick={() => openTab(tab)}
+        variant="toolbar"
+        className="px-block"
+      >
+        {label}
+        {typeof state === 'number' ? (
+          <span className="mode-count">{state}</span>
+        ) : state === 'busy' ? (
+          <span className="ui-spinner size-3" />
+        ) : (
+          state === 'done' && <Icon name="check" size={12} />
+        )}
+      </Button>
+    )
+  }
   return (
-    <div className="ui-slide flex gap-tight">
+    <nav
+      aria-label="创作步骤"
+      className="ui-bar ui-slide pointer-events-auto flex-none flex-nowrap mode-switch"
+    >
       <SlidePill />
-      {MODES.map((m) => (
-        <Button
-          key={m.mode}
-          aria-label={m.label}
-          title={m.label}
-          aria-pressed={mode === m.mode}
-          onClick={() => switchMode(m.mode)}
-          variant="toolbar"
-          className={m.mode === mode ? 'max-sm:hidden' : ''}
-        >
-          <Icon name={m.icon} />
-        </Button>
-      ))}
-    </div>
+      {TABS.map((one) => item(one.tab, one.label))}
+      <div className="ui-bar-sep" />
+      {item('flow', '画布')}
+    </nav>
   )
+}
+
+/**
+ * 打开画布时决定先看哪一页：回到上次停留的页面；第一次打开时，
+ * 有镜头看镜头，只有剧本或什么都没有看故事，其余是自由创作的画布。
+ */
+function useOpeningMode(canvasId: string | null) {
+  const engine = useCanvas((s) => s.engine)
+  const sync = useCanvas((s) => s.sync)
+  const decided = useRef<typeof engine>(null)
+  useLayoutEffect(() => {
+    if (!engine || !canvasId || decided.current === engine) return
+    const elements = [...engine.doc.elements()]
+    if (!elements.length && sync !== 'connected') return
+    decided.current = engine
+    // 连线太多时默认只显示选中节点的连线
+    if ([...engine.doc.edges()].length > 40) engine.setEdgesHidden(true)
+    const boards = elements.filter((el) => el.nodeType === STORYBOARD_TYPE)
+    const shots = boards.some((el) => Array.isArray(el.params?.shots) && el.params.shots.length)
+    useCanvas
+      .getState()
+      .setMode(
+        hasStartNode(canvasId)
+          ? 'flow'
+          : (rememberedMode(canvasId) ??
+              (shots
+                ? 'shots'
+                : !elements.length || boards.length || elements.some((el) => isScriptDocument(el))
+                  ? 'story'
+                  : 'flow')),
+      )
+  }, [engine, canvasId, sync])
 }

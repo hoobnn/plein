@@ -546,7 +546,7 @@ export function sequenceTimeline(
     if (params.subtitles) {
       const span = lines.length ? lines.at(-1)!.start + lines.at(-1)!.duration - start : length
       if (c.subtitle?.trim())
-        cues = [{ start: 0, end: span, text: c.subtitle.trim(), origin: 'manual' }]
+        cues = captionLines(c.subtitle, span).map((cue) => ({ ...cue, origin: 'manual' as const }))
       else
         cues = lines.flatMap((l, k) => {
           const offset = l.start - start
@@ -1024,4 +1024,19 @@ export function sequenceSourcesAt<
       sourceTime:
         s.sourceIn === undefined ? undefined : s.sourceIn + (time - s.start) * (s.speed ?? 1),
     }))
+}
+
+/** 手写字幕一行一句，按字数分摊时间依次出现 */
+export function captionLines(text: string, span: number) {
+  const lines = text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const size = lines.reduce((sum, line) => sum + line.length, 0)
+  let at = 0
+  return lines.map((line) => {
+    const start = at
+    at += (span * line.length) / size
+    return { start, end: at, text: line }
+  })
 }

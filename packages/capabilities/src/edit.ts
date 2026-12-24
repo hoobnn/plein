@@ -1,5 +1,4 @@
 import {
-  arrangeElements,
   bringToFront,
   elementPorts,
   groupElements,
@@ -15,6 +14,7 @@ import { z } from 'zod'
 import { CapabilityError, defineCapability } from './define'
 import { need } from './place'
 import { referenceClipboard } from './clipboard'
+import { arrangeCanvas } from './story/layout'
 
 /** 整理类编辑：复制、打组、解组、整理布局、层级。与右键菜单、快捷键是同一套命令 */
 
@@ -105,7 +105,7 @@ export const arrange = defineCapability({
     fromSelection: (sel) => (sel.length > 1 ? { ids: sel } : {}),
     shortcut: 'alt+shift+f',
   },
-  run: (ctx, a) => ctx.withDoc((doc) => ({ moved: arrangeElements(doc, a.ids) })),
+  run: (ctx, a) => ctx.withDoc((doc) => ({ moved: arrangeCanvas(doc, a.ids) })),
 })
 
 export const reorder = defineCapability({

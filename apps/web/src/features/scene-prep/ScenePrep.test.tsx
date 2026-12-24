@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { useStudio } from '../studio/store'
 import type { Engine } from '@plein/canvas-core'
 import {
   appendShotPlan,
@@ -99,7 +100,7 @@ it('镜头行展示走位并打开对应工作台', async () => {
 
   await user.click(within(dialog).getByRole('button', { name: /第一集 · 镜头 2/ }))
   expect(useCanvas.getState().scenePrep).toBeNull()
-  expect(useCanvas.getState().shotWorkbench).toEqual({ boardId, shotId: 'shot-two' })
+  expect(useStudio.getState().shot).toBe(`${boardId}/shot-two`)
 })
 
 it('没有命名视角时先保存场景卡，再打开资产库编辑', async () => {
@@ -156,7 +157,7 @@ it('资产库加载失败时提示并保留场景准备', async () => {
   const dialog = await screen.findByRole('dialog', { name: '场景准备：天台' })
   await user.click(within(dialog).getByRole('button', { name: '编辑视角' }))
 
-  await waitFor(() => expect(useCanvas.getState().notice).toBe('打不开场景编辑：网络不可用'))
+  await waitFor(() => expect(useCanvas.getState().notice).toBe('无法打开场景编辑：网络不可用'))
   expect(useCanvas.getState().scenePrep).toBe(sceneId)
   expect(useLibrary.getState().open).toBeNull()
   expect(saveCardToLibrary).not.toHaveBeenCalled()
@@ -171,7 +172,7 @@ it('关联条目已删除时提示，不隐式新建条目', async () => {
   await user.click(within(dialog).getByRole('button', { name: '编辑视角' }))
 
   await waitFor(() =>
-    expect(useCanvas.getState().notice).toBe('打不开场景编辑：关联的资产库条目已删除'),
+    expect(useCanvas.getState().notice).toBe('无法打开场景编辑：关联的资产库条目已删除'),
   )
   expect(useCanvas.getState().scenePrep).toBe(sceneId)
   expect(saveCardToLibrary).not.toHaveBeenCalled()

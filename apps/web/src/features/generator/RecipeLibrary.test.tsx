@@ -92,7 +92,7 @@ it('可搜索并显示输入说明，等待不重复核对，采用保留模型�
   expect(screen.getByText('结构示意 · 非生成效果')).toBeTruthy()
   const search = screen.getByRole('textbox', { name: '搜索创作配方' })
   fireEvent.change(search, { target: { value: '不存在' } })
-  expect(screen.getByText('没有匹配的配方，试试其他关键词。')).toBeTruthy()
+  expect(screen.getByText('没有匹配的配方，请更换关键词。')).toBeTruthy()
   fireEvent.change(search, { target: { value: '三视图' } })
   await f.apply()
   expect(screen.getByRole('status').textContent).toContain('正在核对配方')

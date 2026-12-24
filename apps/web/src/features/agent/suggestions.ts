@@ -3,12 +3,12 @@ export function agentSuggestions(state: { elementCount: number; selectedCount: n
   if (state.selectedCount > 0)
     return [
       '用选中的角色参考图和配音，做一段 5 秒的视频',
-      '看看这块画布，还缺哪些环节',
+      '检查当前画布缺少的环节',
       '选中的视频节奏太慢，帮我调整一下',
     ]
   if (state.elementCount > 0)
     return [
-      '看看这块画布，还缺哪些环节',
+      '检查当前画布缺少的环节',
       '帮我检查角色和场景的设定是否前后一致',
       '把现有内容整理成清晰的创作流程',
     ]

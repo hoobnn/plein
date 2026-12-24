@@ -60,11 +60,11 @@ beforeEach(() => vi.resetModules())
 afterEach(() => vi.unstubAllGlobals())
 
 describe('连续操作的空间转场', () => {
-  it('工作流按钮能取消尚未执行的故事板切换，保留最后一次选择', async () => {
+  it('切回画布能取消尚未执行的页面切换，保留最后一次选择', async () => {
     const { attrs, runs } = environment()
     const { switchMode, useCanvas } = await import('../stores/canvas')
     useCanvas.setState({ mode: 'flow', engine: null })
-    switchMode('board')
+    switchMode('shots')
     switchMode('flow')
     runs[0]!.update()
     runs[0]!.finished.resolve()

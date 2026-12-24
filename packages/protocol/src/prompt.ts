@@ -8,7 +8,15 @@ import { z } from 'zod'
  */
 export const RewritePrompt = z.object({
   text: z.string().trim().min(1).max(8000),
-  mode: z.enum(['optimize', 'translate']),
+  /** recast：镜头换了角色或形象，只改描述里的外观 */
+  mode: z.enum(['optimize', 'translate', 'recast']),
+  recast: z
+    .object({
+      name: z.string().max(100),
+      from: z.string().max(4000),
+      to: z.string().max(4000),
+    })
+    .optional(),
   target: z.enum(['image', 'video']).default('image'),
   /** 模型引用 vendor/name:model；不填用第一个已启用的对话模型 */
   model: z.string().optional(),

@@ -44,7 +44,7 @@ Plein is an open-source (AGPL-3.0) AI short-drama creation tool built around an 
 
 - Infinite canvas rendered with PixiJS (WebGL) on a Yjs document model: undo / redo, survives refresh and restart, syncs across tabs
 - Drag, paste or import whole folders of images, videos, audio and Markdown; custom video and audio players
-- Minimap, frame navigation, layers panel, storyboard view, auto-arrange, multi-select toolbar, ⌘K command palette, light / dark themes
+- Minimap, frame navigation, layers panel, Story / Subjects / Shots / Film pages, auto-arrange, multi-select toolbar, ⌘K command palette, light / dark themes
 
 ### Generation nodes
 
@@ -61,18 +61,14 @@ Plein is an open-source (AGPL-3.0) AI short-drama creation tool built around an 
 
 ### Short drama pipeline
 
-| Storyboard                                                                          | Sequence editor                                                                                                           |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| ![Storyboard: shot size, visuals, dialogue and prompts](docs/images/storyboard.png) | ![Sequence (editing timeline) editor: ordering, in / out points, dialogue and subtitle preview](docs/images/sequence.png) |
-
-- Start from a blank canvas or a Markdown script, then add characters, scenes, storyboards, shots, and sequences as needed
-- Edit the storyboard as a table; after "Expand to shots", further table edits show up as a diff under "Sync to shots", and you can sync only the fields you have not changed by hand
-- Shot images, videos and voiceover generate in stages and in batches; retry just the ones that failed
-- Sequence (editing timeline) editor: ordering, in / out points, a five-track timeline (picture, dialogue, SFX, music, subtitles), per-clip transitions and speed, music ducking, loudness normalization, subtitle styles, in-browser preview on the export timeline
+- Five pages take a short film end to end: write the script and split it into shots (Story), settle characters, scenes and props (Subjects), pick the images (Images) and then the videos (Videos) you like while the rest are redone in the background, then add voiceover, music and subtitles and export (Film)
+- Add, remove, duplicate and drag shots at any time; regenerate an image, revise it with one sentence, or use your own
+- Save characters and reuse them in the next episode; fill in missing images, videos and voiceover in one go, and retry just the ones that failed
+- Everything is also nodes and links on the canvas, for free exploration and seeing dependencies
+- Editing timeline: ordering, in / out points, a five-track timeline (picture, dialogue, SFX, music, subtitles), per-clip transitions and speed, music ducking, loudness normalization, subtitle styles, in-browser preview on the export timeline
 - Server-side ffmpeg export to MP4 (9:16 / 16:9, 1080p / 720p) with burned-in Chinese subtitles, optionally aligned by speech recognition
 - Export editing projects (OTIO / FCPXML / SRT) together with their assets
 - Edit subtitle text, timing and visibility sentence by sentence; recognition covers all dialogue, and preview and exports share the saved track. Stable dialogue IDs, speaker bindings and SFX nodes carry through storyboard edits
-- Build a separate animatic from storyboard images and existing dialogue, then export a local draft. Guided next steps, candidate-specific creative reviews, batch checklists, adjacent-shot continuity and rendered-file delivery records are covered in [Advanced reference: from animatic to delivery](docs/guide/creation-workflow.md) (Chinese)
 
 ### Media processing
 

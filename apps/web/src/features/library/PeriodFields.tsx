@@ -52,8 +52,8 @@ export function PeriodFields({
         />
         <div className="flex flex-none gap-1 pb-tight">
           <Button
-            aria-label="往前挪"
-            title="往前挪"
+            aria-label="前移"
+            title="前移"
             disabled={index === 0}
             onClick={() => onMove(-1)}
             variant="quiet"
@@ -62,8 +62,8 @@ export function PeriodFields({
             <Icon name="arrowUp" />
           </Button>
           <Button
-            aria-label="往后挪"
-            title="往后挪"
+            aria-label="后移"
+            title="后移"
             disabled={index === profile.periods.length - 1}
             onClick={() => onMove(1)}
             variant="quiet"

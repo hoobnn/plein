@@ -7,12 +7,15 @@ import {
   setParam,
   setParams,
   editSequenceInstance,
+  removeSequenceInstance,
   reorderSequenceInstances,
   sequenceInstancesOf,
+  splitSequenceInstance,
 } from '@plein/doc'
 import {
   ANIMATIC_TYPE,
   type AnimaticShot,
+  captionLines,
   clipLines,
   createSubtitleTrack,
   duckEnvelope,
@@ -46,6 +49,7 @@ import { useSession } from '../../stores/session'
 import { useCatalog } from '../../stores/catalog'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
+import { shortcut } from '../../ui/keys'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Segmented } from '../../ui/Segmented'
 import { Select } from '../../ui/Select'
@@ -56,59 +60,40 @@ import { Playhead } from './playhead'
 import { Timeline, type TrackItem, type TrimPatch } from './Timeline'
 import { SubtitleEditor } from './SubtitleEditor'
 import { refreshAnimatic, relatedSequences } from './animatic'
-import { DeliveryReview, useDeliveryReviewSession } from './DeliveryReview'
 import { MediaReloadContext } from './media'
 import { overlayMediaProblem } from './overlayMedia'
 import { OverlayEditor } from './OverlayEditor'
 import type { OverlayGeometry } from './OverlayHandles'
 import { sequenceParameterProblem } from './parameters'
 import { sequenceSourceIdentity } from './instanceModel'
-import { SequenceRework } from './SequenceRework'
-import { AddFixedInstance, SequenceInstanceTools } from './SequenceInstanceTools'
 import { AnimaticSettings } from './AnimaticSettings'
 import { ClipSettings } from './ClipSettings'
 import { FilmSettings } from './FilmSettings'
+import { CUT_CLIPS, cutClips, syncFilm } from '../studio/film'
+import { clipName, studioBoards } from '../studio/model'
 import type { Row } from './types'
 
 /** 序列编辑器：调整镜头顺序、入出点，指定每段的对白、音效和字幕，导出成片 */
 export function SequenceEditor() {
   const engine = useCanvas((s) => s.engine)
   const id = useCanvas((s) => s.sequence)
-  const returnTarget = useCanvas((s) => s.sequenceReturn)
   const close = () => closeSequenceEditor(engine, id)
   return (
     <AnimatePresence>
       {engine && id && engine.doc.get(id) && (
-        <GuardedEditor
-          key={id}
-          engine={engine}
-          id={id}
-          onClose={close}
-          returnToBoard={returnTarget?.sequenceId === id}
-        />
+        <GuardedEditor key={id} engine={engine} id={id} onClose={close} />
       )}
     </AnimatePresence>
   )
 }
 
-function GuardedEditor({
-  engine,
-  id,
-  onClose,
-  returnToBoard,
-}: {
-  engine: Engine
-  id: string
-  onClose(): void
-  returnToBoard: boolean
-}) {
+function GuardedEditor({ engine, id, onClose }: { engine: Engine; id: string; onClose(): void }) {
   useEngineVersion(engine)
   const principal = useSession((s) => s.info?.principal)
   const el = engine.doc.get(id)
   if (!el) return null
   const problem = sequenceParameterProblem(el.params, el.nodeType === ANIMATIC_TYPE)
-  if (!problem)
-    return <Editor engine={engine} id={id} onClose={onClose} returnToBoard={returnToBoard} />
+  if (!problem) return <Editor engine={engine} id={id} onClose={onClose} />
   const readOnly = engine.doc.readOnly || !!el.locked || !principal || principal.role === 'viewer'
   const captured = engine.doc.elementMaps.get(id),
     canvasId = useCanvas.getState().canvasId
@@ -197,17 +182,7 @@ const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
 
-function Editor({
-  engine,
-  id,
-  onClose,
-  returnToBoard,
-}: {
-  engine: Engine
-  id: string
-  onClose(): void
-  returnToBoard: boolean
-}) {
+function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose(): void }) {
   // 协作者改了顺序也能看到
   const version = useDocVersion(engine.doc)
   const closing = useOverlayClosing()
@@ -249,17 +224,9 @@ function Editor({
   /** 检查器显示选中镜头的设置还是整部成片的设置 */
   const [tab, setTab] = useState<'clip' | 'film' | 'subtitles' | 'overlays'>('clip')
   const [selectedOverlay, setSelectedOverlay] = useState<string>()
-  const [view, setView] = useState<'edit' | 'delivery'>('edit')
-  const deliverySession = useDeliveryReviewSession()
   const [previewRevision, setPreviewRevision] = useState(0)
   const [animaticError, setAnimaticError] = useState<string | null>(null)
-  const latestDelivery = el?.deliveries?.[0]?.id
   const focusStart = useRef<HTMLDivElement>(null)
-  const seenDelivery = useRef(latestDelivery)
-  useEffect(() => {
-    if (latestDelivery && latestDelivery !== seenDelivery.current) setView('delivery')
-    seenDelivery.current = latestDelivery
-  }, [latestDelivery])
   const [recognizing, setRecognizing] = useState(false)
   const [subtitleError, setSubtitleError] = useState<string | null>(null)
   const [subtitleRecovery, setSubtitleRecovery] = useState<SubtitleRecognitionInfo | null>(null)
@@ -450,7 +417,6 @@ function Editor({
     const at = rows.findIndex((row, i) => rowKey(row, i) === focus.clipInstanceId)
     if (at < 0 || !known) return
     select(focus.clipInstanceId)
-    setView('edit')
     playhead.pause()
     playhead.seek(timeline.clips[at]!.start)
     useCanvas.getState().consumeSequenceFocus(focus.requestId)
@@ -515,8 +481,13 @@ function Editor({
     e.stopPropagation()
     if (e.key === 'Escape') return onClose()
     // 回看页使用原生视频与按钮的按键行为，不控制已经卸载的编辑预览。
-    if (view === 'delivery') return
     if (e.metaKey || e.ctrlKey || e.altKey) return
+    const cut = cutKeys[key]
+    if (cut) {
+      e.preventDefault()
+      if (!e.repeat || key === 'arrowup' || key === 'arrowdown' || key === 'j') cut()
+      return
+    }
     const step = e.shiftKey ? 1 : FRAME
     if (e.key === ' ') {
       e.preventDefault()
@@ -802,6 +773,116 @@ function Editor({
     patch(r ? rowKey(r) : undefined, p)
   }
 
+  /** 播放头落在哪一段、对应素材第几秒；时长没读到或不是剪辑实例时不能剪 */
+  const cutPoint = () => {
+    const at = timeline.clips.findLastIndex((c) => c.length > 0 && c.start <= playhead.t + 0.0005)
+    const r = rows[at]
+    const place = timeline.clips[at]
+    if (!r?.clipInstanceId || !place || r.pending || animatic) return
+    if (videoDuration(r.clip.assetId) === undefined) return
+    const local = Math.min(place.length, Math.max(0, playhead.t - place.start))
+    return { row: r, id: r.clipInstanceId, place, local, source: r.in + local * r.speed }
+  }
+  const { notify } = useCanvas.getState()
+  const cutStep = (action: () => void) => {
+    engine.doc.undo.stopCapturing()
+    engine.doc.ydoc.transact(action, engine.doc.origin)
+    engine.doc.flush()
+    engine.doc.undo.stopCapturing()
+  }
+  const split = () => {
+    if (!writable()) return
+    playhead.pause()
+    const point = cutPoint()
+    if (!point || point.local < 0.1 || point.place.length - point.local < 0.1)
+      return notify('请将播放头移到片段中间再分割')
+    // 画面里自己说的话按时间分到前后两段；另外配的音会接着念完，不用分
+    const text = clipLines(point.row).length ? undefined : point.row.subtitle?.trim()
+    const cues = text ? captionLines(text, point.place.length) : []
+    const part = (keep: (cue: (typeof cues)[number]) => boolean) =>
+      cues
+        .filter(keep)
+        .map((cue) => cue.text)
+        .join('\n')
+    let added: string | undefined
+    cutStep(() => {
+      added = splitSequenceInstance(
+        engine.doc,
+        id,
+        point.id,
+        Number(point.source.toFixed(3)),
+        text
+          ? [part((cue) => cue.start < point.local), part((cue) => cue.end > point.local)]
+          : undefined,
+      )
+    })
+    if (added) select(added)
+  }
+  const trimTo = (edge: 'in' | 'out') => {
+    if (!writable()) return
+    playhead.pause()
+    const point = cutPoint()
+    const left = point && (edge === 'in' ? point.place.length - point.local : point.local)
+    if (!point || left! < 0.1) return notify('请将播放头移到片段中间再修剪')
+    select(point.id)
+    engine.doc.undo.stopCapturing()
+    patch(point.id, { [edge]: Number(point.source.toFixed(3)) })
+    engine.doc.undo.stopCapturing()
+    if (edge === 'in') playhead.seek(point.place.start)
+  }
+  const removeClip = () => {
+    if (!writable() || animatic) return
+    const r = rows[current]
+    if (!r?.clipInstanceId) return
+    if (rows.length === 1) return notify('成片至少需要保留一个片段')
+    const next = rows[current + 1] ?? rows[current - 1]
+    const alone = rows.filter((item) => item.source === r.source).length === 1
+    playhead.pause()
+    cutStep(() => {
+      if (alone && r.source)
+        setParam(engine.doc, id, CUT_CLIPS, [...new Set([...cutClips(el), r.source])])
+      removeSequenceInstance(engine.doc, id, r.clipInstanceId!)
+    })
+    select(next?.clipInstanceId)
+    notify('已从成片中移除片段，原镜头保留', { label: '撤销', run: () => engine.undo() })
+  }
+  /** 手动去掉、但视频还在的镜头 */
+  const dropped = animatic ? [] : cutClips(el).filter((source) => engine.doc.has(source))
+  const restore = () => {
+    if (!writable()) return
+    setParam(engine.doc, id, CUT_CLIPS, [])
+    engine.doc.flush()
+    syncFilm(engine, studioBoards(engine, useCatalog.getState().catalog))
+  }
+  const jumpCut = (delta: number) => {
+    const edges = [...new Set([...timeline.clips.map((c) => c.start), timeline.total])]
+    const target =
+      delta < 0
+        ? edges.findLast((t) => t < playhead.t - 0.02)
+        : edges.find((t) => t > playhead.t + 0.02)
+    if (target === undefined) return
+    playhead.pause()
+    playhead.seek(target)
+    const at = timeline.clips.findLastIndex((c) => c.start <= target + 0.0005)
+    const r = rows[at]
+    if (r) select(rowKey(r, at))
+  }
+  const cutKeys: Record<string, (() => void) | undefined> = {
+    s: split,
+    i: () => trimTo('in'),
+    o: () => trimTo('out'),
+    delete: removeClip,
+    backspace: removeClip,
+    arrowup: () => jumpCut(-1),
+    arrowdown: () => jumpCut(1),
+    j: () => {
+      playhead.pause()
+      playhead.seek(playhead.t - 1)
+    },
+    k: () => playhead.pause(),
+    l: () => playhead.play(),
+  }
+
   /** 导出剪辑工程：和成片同一套合成参数，服务端打包成 OTIO / FCPXML + 素材的 zip */
   const [packing, setPacking] = useState(false)
   const [packError, setPackError] = useState<string | null>(null)
@@ -944,7 +1025,7 @@ function Editor({
       key: rowKey(r, i),
       timingReady,
       index: i,
-      name: r.el?.name ?? `镜头 ${i + 1}`,
+      name: clipName(engine, r.el, i),
       assetId: r.clip.assetId,
       kind: animatic ? 'image' : 'video',
       pending: r.pending,
@@ -973,14 +1054,14 @@ function Editor({
 
   return (
     <Modal
-      label="序列"
+      label="精剪"
       onClose={onClose}
       size="xl"
       initialFocus={focusStart}
       className="seq-editor h-full"
     >
       <ModalHeader
-        title={el?.name ?? '序列'}
+        title="精剪"
         onClose={onClose}
         meta={
           <span className="ui-chip tabular-nums">
@@ -988,21 +1069,6 @@ function Editor({
           </span>
         }
       >
-        {returnToBoard && (
-          <Button variant="quiet" onClick={onClose}>
-            返回分镜表
-          </Button>
-        )}
-        {view === 'edit' && (
-          <Button
-            variant="quiet"
-            title="重新加载素材信息、画面、缩略图和波形，保留剪辑设置与播放位置"
-            onClick={reloadPreview}
-          >
-            <Icon name="retry" />
-            重新加载预览
-          </Button>
-        )}
         {animatic && (
           <>
             <span className="ui-chip">样片 / 草稿</span>
@@ -1064,7 +1130,7 @@ function Editor({
             取消工程导出
           </Button>
         )}
-        {filmAsset && !running && view === 'edit' && (
+        {filmAsset && !running && (
           <AssetDownloadButton
             engine={engine}
             assetId={filmAsset}
@@ -1124,7 +1190,7 @@ function Editor({
           当前画布为只读，仍可预览，暂不能修改或生成新成片。
         </p>
       )}
-      {view === 'edit' && metadata.loading && !packing && (
+      {metadata.loading && !packing && (
         <p
           role="status"
           aria-label="素材信息加载"
@@ -1133,7 +1199,7 @@ function Editor({
           正在读取素材时长与尺寸，预览排布可能暂不完整。
         </p>
       )}
-      {view === 'edit' && metadata.errors.length > 0 && (
+      {metadata.errors.length > 0 && (
         <div
           role="alert"
           aria-label="素材信息读取失败"
@@ -1224,35 +1290,9 @@ function Editor({
         </p>
       )}
 
-      <div ref={focusStart} tabIndex={-1} className="px-4 py-2 outline-none">
-        <Segmented
-          label="序列视图"
-          value={view}
-          options={[
-            { value: 'edit', label: animatic ? '样片编辑预览' : '剪辑预览' },
-            { value: 'delivery', label: '实际 MP4 回看 / 交付' },
-          ]}
-          onChange={setView}
-        />
-      </div>
-      {!animatic && canvasId && view === 'edit' && (
-        <AddFixedInstance
-          engine={engine}
-          canvasId={canvasId}
-          sequenceId={id}
-          writable={writable}
-          readCurrent={() => readSequence(engine, id)}
-          onSelect={select}
-        />
-      )}
-      {view === 'delivery' && el ? (
-        <DeliveryReview engine={engine} node={el} session={deliverySession} />
-      ) : rows.length === 0 ? (
-        <EmptyState
-          icon="video"
-          title="还没有镜头"
-          hint="把视频节点的输出连到序列的「镜头」端口，配音连到「对白」，配乐连到「配乐」。"
-        />
+      <div ref={focusStart} tabIndex={-1} className="outline-none" />
+      {rows.length === 0 ? (
+        <EmptyState icon="video" title="暂无镜头" hint="镜头视频生成后会自动显示在此处。" />
       ) : (
         <div className="seq-edit-body flex min-h-0 flex-1 flex-col">
           <div className="seq-edit-top flex min-h-0 flex-1">
@@ -1280,9 +1320,12 @@ function Editor({
                   value={tab}
                   options={[
                     { value: 'clip', label: '镜头' },
-                    { value: 'film', label: '成片' },
+                    { value: 'film', label: '整片' },
                     { value: 'subtitles', label: '字幕' },
-                    ...(!animatic ? [{ value: 'overlays' as const, label: '叠加' }] : []),
+                    // 画布上接了叠加素材才有得调
+                    ...(!animatic && read.overlaySources.length
+                      ? [{ value: 'overlays' as const, label: '叠加' }]
+                      : []),
                   ]}
                   onChange={setTab}
                 />
@@ -1309,7 +1352,7 @@ function Editor({
                       }))}
                       clips={rows.flatMap((row, index) =>
                         row.source
-                          ? [{ value: row.source, label: row.el?.name ?? `镜头 ${index + 1}` }]
+                          ? [{ value: row.source, label: clipName(engine, row.el, index) }]
                           : [],
                       )}
                       selected={selectedOverlay}
@@ -1379,27 +1422,6 @@ function Editor({
                     />
                   ) : row ? (
                     <>
-                      {row.clipInstanceId && (
-                        <SequenceInstanceTools
-                          key={`instance:${row.clipInstanceId}`}
-                          engine={engine}
-                          canvasId={canvasId}
-                          sequenceId={id}
-                          row={row}
-                          index={current}
-                          writable={writable}
-                          readCurrent={() => readSequence(engine, id)}
-                          onSelect={select}
-                          onNotice={setSubtitleError}
-                        />
-                      )}
-                      <SequenceRework
-                        key={`rework:${row.clipInstanceId ?? row.source}`}
-                        engine={engine}
-                        sequenceId={id}
-                        row={row}
-                        writable={writable}
-                      />
                       <ClipSettings
                         // 素材换了只重置入出点的草稿（它们自己按素材编号重新挂载），
                         // 字幕和音量的草稿要留着：换素材不该把没提交的字丢掉
@@ -1408,6 +1430,7 @@ function Editor({
                         readRow={() =>
                           readSequence(engine, id).rows.find((r, i) => rowKey(r, i) === selected)
                         }
+                        name={clipName(engine, row.el, current)}
                         index={current}
                         count={rows.length}
                         full={duration(row.clip.assetId)}
@@ -1429,6 +1452,32 @@ function Editor({
           <MediaReloadContext.Provider value={previewRevision}>
             <Timeline
               readOnly={readonly}
+              actions={
+                !readonly &&
+                !animatic && (
+                  <>
+                    <Button variant="quiet" size="sm" title="在播放头分割（S）" onClick={split}>
+                      <Icon name="split" size={14} />
+                      分割
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      title={`从成片中移除选中片段（${shortcut('backspace')}）`}
+                      disabled={!row || rows.length === 1}
+                      onClick={removeClip}
+                    >
+                      <Icon name="trash" size={14} />
+                      移除
+                    </Button>
+                    {dropped.length > 0 && (
+                      <Button variant="quiet" size="sm" onClick={restore}>
+                        恢复已移除的 {dropped.length} 个镜头
+                      </Button>
+                    )}
+                  </>
+                )
+              }
               interactionKey={interactionKey}
               readInteractionKey={() =>
                 sequenceInteractionKey(readSequence(engine, id), duration, !writable())

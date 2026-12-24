@@ -35,6 +35,7 @@ function shortValue(key: string, f: FieldSchema, v: unknown) {
   if (v === undefined || v === '') return null
   if (key === 'count') return `${v} ${countUnit(f)}`
   if (key === 'duration') return `${v}s`
+  if (f.title === '画质') return `${f.labels?.[String(v)] ?? v}画质`
   if (f.enum) return f.labels?.[String(v)] ?? aspectLabel(v)
   return `${f.title ?? key} ${v}`
 }
@@ -255,6 +256,7 @@ function ParamControl({
     <div className="ui-field">
       <span className="ui-section-title">{label.replace(/（.*）/, '')}</span>
       {control}
+      {field.description && <span className="ui-help">{field.description}</span>}
     </div>
   )
 }

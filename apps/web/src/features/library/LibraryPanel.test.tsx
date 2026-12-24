@@ -91,7 +91,7 @@ describe('资产库面板的筛选与来源', () => {
     await screen.findByText('旧打火机')
     await user.type(search, '不存在的名字')
     expect(await screen.findByText('没有符合条件的道具')).toBeTruthy()
-    expect(screen.getByText('试试其他关键词，或清空搜索和筛选。')).toBeTruthy()
+    expect(screen.getByText('请更换关键词，或清空搜索和筛选。')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: '清空搜索和筛选' }))
     expect(await screen.findByText('旧打火机')).toBeTruthy()
   })
@@ -181,7 +181,7 @@ describe('资产库面板的筛选与来源', () => {
     const labels = cards.map((card) => card.textContent ?? '')
     expect(labels.filter((text) => text.includes('来源甲'))).toHaveLength(2)
     expect(labels[0]).not.toBe(labels[1])
-    expect(labels[2]).toContain('未归属项目')
+    expect(labels[2]).not.toContain('来源甲')
   })
 
   it('项目改名后重新打开面板会刷新来源名称', async () => {

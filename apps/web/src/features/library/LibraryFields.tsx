@@ -266,7 +266,7 @@ export function SlotField({
             type="button"
             disabled={busy || disabled}
             onClick={() => ref.current?.click()}
-            onDragOver={(e) => e.preventDefault()}
+            data-file-drop
             onDrop={(e) => {
               e.preventDefault()
               void pick([...e.dataTransfer.files])

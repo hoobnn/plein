@@ -94,7 +94,7 @@ export function StoryboardSync({
     if (
       state.engine !== engine ||
       state.canvasId !== canvasId ||
-      (isCurrent ? !isCurrent() : state.storyboard !== boardId) ||
+      (isCurrent && !isCurrent()) ||
       engine.doc.get(boardId)?.nodeType !== 'plein/storyboard'
     )
       return

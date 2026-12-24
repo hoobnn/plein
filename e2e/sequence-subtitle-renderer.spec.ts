@@ -79,7 +79,7 @@ async function setup(
     await zoomTo(page, [id])
     const at = await centerOf(page, id)
     await page.mouse.dblclick(at.x, at.y)
-    const editor = page.getByRole('dialog', { name: '序列', exact: true })
+    const editor = page.getByRole('dialog', { name: '精剪', exact: true })
     await expect(editor).toBeVisible()
     return editor
   }
@@ -382,7 +382,7 @@ async function fixture(page: Page, animated = false) {
   await zoomTo(page, [id])
   const point = await centerOf(page, id)
   await page.mouse.dblclick(point.x, point.y)
-  const editor = page.getByRole('dialog', { name: '序列', exact: true })
+  const editor = page.getByRole('dialog', { name: '精剪', exact: true })
   await expect(editor).toBeVisible()
   const canvas = editor.locator('.seq-stage > canvas')
   await expect.poll(() => canvas.getAttribute('data-decoder')).toBe('element')
@@ -561,7 +561,7 @@ test(
         ),
       )
       .toBe('manual')
-    await f.editor.getByRole('button', { name: '成片', exact: true }).click()
+    await f.editor.getByRole('button', { name: '整片', exact: true }).click()
     await choose(page, f.editor, '字幕渲染', '不烧录（保留SRT）')
     await expect(captions).toHaveCount(0)
     await expect(f.editor.locator('.seq-stage canvas')).toHaveCount(1)

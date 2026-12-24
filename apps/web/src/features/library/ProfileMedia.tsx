@@ -183,7 +183,7 @@ export function ImageStrip({
             type="button"
             disabled={busy}
             onClick={() => ref.current?.click()}
-            onDragOver={(e) => e.preventDefault()}
+            data-file-drop
             onDrop={(e) => {
               e.preventDefault()
               void upload([...e.dataTransfer.files])

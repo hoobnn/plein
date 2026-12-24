@@ -38,6 +38,7 @@ test('选一个插件包：先看清清单权限，确认后装上且默认禁�
   await newProject(page)
   await openCanvasSettings(page)
   const settings = page.getByRole('dialog', { name: '设置', exact: true })
+  await settings.getByRole('button', { name: '高级', exact: true }).click()
   await settings.getByRole('button', { name: /^插件/ }).click()
   await expect(settings.getByRole('button', { name: '安装插件包', exact: true })).toBeEnabled()
   await settings.getByTestId('plugin-install-file').setInputFiles({

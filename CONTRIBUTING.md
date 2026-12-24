@@ -75,7 +75,7 @@ E2E 按文件并行：每个 worker 带一份自己的后端（独立端口 + �
 
 L1–L3 是合并门禁，L4 是发布门禁。mock 通过不能替代 L4；流程验收与成片质量验收分开记录。
 
-授权平台和预算后，`pnpm e2e:real` 运行六镜短剧发布样例。独立的 3D 构图对照实验通过 `pnpm bench:e1` 单独发起，每次完整实验会额外提交 36 次图片生成。
+授权平台和预算后，`pnpm e2e:real` 运行六镜短剧发布样例（目前停用，要先改走「画面」「视频」页）。独立的 3D 构图对照实验通过 `pnpm bench:e1` 单独发起，每次完整实验会额外提交 36 次图片生成。
 
 工具链是 [Vite+](https://viteplus.dev)（命令 `vp`）：Oxfmt 负责格式化代码、样式、Markdown、YAML 和 HTML，Oxlint 做代码检查（含类型感知规则），Vitest 运行单元测试，`vp pack`（tsdown）打包服务端和桌面端。规则和格式选项都写在根目录的 `vite.config.ts`。
 

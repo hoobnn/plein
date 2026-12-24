@@ -47,9 +47,7 @@ it('项目读取失败可原地重试，等待期间不重复读取', async () =
     }
   })
   renderApp(<ProjectOpen id="p-1" />)
-  expect((await screen.findByRole('alert')).textContent).toContain(
-    '打不开这个项目：项目读取暂不可用',
-  )
+  expect((await screen.findByRole('alert')).textContent).toContain('无法打开项目：项目读取暂不可用')
   fail = false
   const retry = screen.getByRole('button', { name: '重新打开' })
   retry.click()
@@ -66,7 +64,7 @@ it('已删除项目链接说明原因，不提供重新打开，可回到项目�
       return Response.json({ message: '项目不存在' }, { status: 404 })
   })
   renderApp(<ProjectOpen id="gone" />)
-  expect((await screen.findByRole('alert')).textContent).toContain('打不开这个项目：项目不存在')
+  expect((await screen.findByRole('alert')).textContent).toContain('无法打开项目：项目不存在')
   // 404 重试也没有意义，不能给无效入口
   expect(screen.queryByRole('button', { name: '重新打开' })).toBeNull()
   screen.getByRole('link', { name: '回到项目列表' }).click()

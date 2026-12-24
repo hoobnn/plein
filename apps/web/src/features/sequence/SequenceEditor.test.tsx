@@ -67,20 +67,6 @@ const field = (name: string) => screen.getByRole<HTMLInputElement>('spinbutton',
 const clip = (f: ReturnType<typeof setup>) =>
   (f.params().clips as Array<Record<string, unknown>>)[0]!
 
-it('从分镜表打开样片后返回原分镜；直接打开样片则关闭回画布', async () => {
-  const f = setup()
-  const board = f.add({ name: '镜头计划', nodeType: 'plein/storyboard' })
-  act(() => useCanvas.getState().openSequence(f.id, undefined, board))
-  await f.user.click(screen.getByRole('button', { name: '返回分镜表' }))
-  expect(useCanvas.getState().sequence).toBeNull()
-  expect(useCanvas.getState().storyboard).toBe(board)
-  act(() => {
-    useCanvas.getState().openStoryboard(null)
-    useCanvas.getState().openSequence(f.id)
-  })
-  expect(screen.queryByRole('button', { name: '返回分镜表' })).toBeNull()
-})
-
 it('异常参数仅显式恢复无效字段，撤销重做保留镜头和其他设置', async () => {
   const f = setup({
     params: {
@@ -101,7 +87,7 @@ it('异常参数仅显式恢复无效字段，撤销重做保留镜头和其他�
   act(() => f.engine.undo())
   expect(screen.getByRole('dialog', { name: '序列参数问题' })).toBeTruthy()
   await f.user.click(screen.getByRole('button', { name: '重做' }))
-  expect(screen.getByRole('dialog', { name: '序列' })).toBeTruthy()
+  expect(screen.getByRole('dialog', { name: '精剪' })).toBeTruthy()
 })
 
 it('锁定参数恢复与预览编辑都遵守只读状态', async () => {
@@ -218,7 +204,7 @@ it.each(['pointercancel', 'blur', 'external'])(
   '混音滑杆 %s 取消草稿，迟到松手不提交且可重新操作',
   async (cancel) => {
     const f = setup()
-    await f.user.click(screen.getByRole('button', { name: '成片' }))
+    await f.user.click(screen.getByRole('button', { name: '整片' }))
     const input = screen.getByRole<HTMLInputElement>('slider', { name: '对白' })
     fireEvent.pointerDown(input, { pointerId: 1, button: 0 })
     fireEvent.change(input, { target: { value: '1.5' } })
@@ -571,7 +557,7 @@ it('样片同字段同帧冲突拒绝覆盖，重新核对修改后清除旧错�
 
 it('样片转场不完整指数拒绝清空，Escape放弃草稿，清空才恢复默认', async () => {
   const f = setup({ animatic: true, params: { transition: '淡入淡出', transitionDuration: 0.8 } })
-  await f.user.click(screen.getByRole('button', { name: '成片' }))
+  await f.user.click(screen.getByRole('button', { name: '整片' }))
   const input = field('转场时长（秒）')
   await f.user.click(input)
   fireEvent.change(input, { target: { value: '0.9' } })
@@ -624,63 +610,6 @@ it('关联同名成片可用键盘选择，旧选项删除后拒绝导航并能�
   expect(screen.getByRole('alert').textContent).toContain('已变化')
   await f.user.click(screen.getByRole('button', { name: '切回成片' }))
   expect(useCanvas.getState().sequence).toBe(targets[0])
-})
-
-it('固定历史候选读取中关闭不写入，重试固定只改变实例，不改变原采用项', async () => {
-  const assets = ['a', 'b'].map(() => crypto.randomUUID().replaceAll('-', '').repeat(2))
-  let release!: (response: Response) => void
-  const gate = new Promise<Response>((resolve) => {
-    release = resolve
-  })
-  mockFetch((request) => {
-    const path = new URL(request.url).pathname
-    if (path === `/api/assets/${assets[0]}/meta`) return Response.json({ duration: 2 })
-    if (path === `/api/assets/${assets[1]}/meta`) return gate
-  })
-  mockResizeObserver()
-  const base = sequenceFixture({})
-  documents.push(base.doc)
-  const source = base.add({
-    nodeType: 'plein/video',
-    adopted: 'current',
-    params: {},
-    ports: { inputs: [], outputs: [{ id: 'video', type: 'video', label: '视频' }] },
-    results: assets.map((assetId, index) => ({
-      id: index === 0 ? 'current' : 'history',
-      runId: `run-${index}`,
-      port: 'video',
-      at: 2 - index,
-      value: { type: 'video' as const, assetId },
-    })),
-  })
-  connect(base.doc, [source, 'video'], [base.id, 'clips'])
-  base.refresh()
-  const f = { ...base, ...renderApp(<SequenceEditor />) }
-  await waitFor(() => expect(field('入点（秒）').max).toBe('2'))
-  const before = f.params().clips
-  const choose = async () => {
-    await f.user.click(screen.getByRole('button', { name: '选定候选并固定素材' }))
-    await f.user.click(screen.getByRole('combobox', { name: '固定具体视频候选' }))
-    await f.user.click(screen.getByRole('option', { name: '历史候选 · history · video' }))
-    await f.user.click(screen.getByRole('combobox', { name: '明确选择新实例声音路线' }))
-    await f.user.click(screen.getByRole('option', { name: '原生声音' }))
-    await f.user.click(screen.getByRole('button', { name: '确认本次实例操作' }))
-  }
-  await choose()
-  const modal = screen.getByRole('dialog', { name: '固定素材与实例操作' })
-  fireEvent.click(modal.querySelector('button[aria-label="关闭"]')!)
-  await act(async () => {
-    release(Response.json({ kind: 'video', duration: 2 }))
-    await gate
-  })
-  expect(f.params().clips).toEqual(before)
-  await choose()
-  await waitFor(() => expect(clip(f).segment).toBeTruthy())
-  expect(clip(f).segment).toMatchObject({
-    asset: { assetId: assets[1] },
-    selection: { nodeId: source, resultId: 'history', runId: 'run-1' },
-  })
-  expect(f.doc.get(source)!.adopted).toBe('current')
 })
 
 it('逐句字幕空文本和倒置时间指向具体字段，隐藏解除导出限制，保留旧轨原值', async () => {

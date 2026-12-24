@@ -19,9 +19,10 @@ import {
 } from 'react'
 import { api, ApiError, assetUrls } from '../../api/client'
 import { elementFor } from '../../canvas/import'
+import { downloadAll } from '../../canvas/grid'
 import { placeElement } from '../../canvas/nodes'
 import { navigate } from '../../router'
-import { useCanvas } from '../../stores/canvas'
+import { switchMode, useCanvas } from '../../stores/canvas'
 import { Button } from '../../ui/Button'
 import { EmptyState } from '../../ui/EmptyState'
 import { bytes, fullTime } from '../../ui/format'
@@ -30,10 +31,18 @@ import { Modal, ModalHeader } from '../../ui/Modal'
 import { AnimatePresence, useOverlayClosing } from '../../ui/motion'
 import { Select } from '../../ui/Select'
 import { useLibrary } from '../library/store'
+import { revealInStudio } from '../studio/reveal'
 import { mediaApi } from './client'
 import { useCompositionSourcePicker } from './CompositionSourcePicker'
 import { referencesAsset, sourceHint } from './source'
-import { useMediaLibrary } from './store'
+import { type MediaPick, useMediaLibrary } from './store'
+
+/** 下载时的文件名：去掉路径不允许的字符，过长时截断 */
+const fileTitle = (name: string) =>
+  name
+    .replace(/[\\/:*?"<>|]/g, ' ')
+    .trim()
+    .slice(0, 60)
 
 function invalidCursor(reason: unknown) {
   return reason instanceof ApiError && reason.status === 400 && reason.code === 'invalid'
@@ -48,7 +57,13 @@ export function MediaLibraryPanel() {
   useEffect(() => {
     if (!target?.canvasId || target.canvasId !== canvasId || !engine || sync !== 'connected') return
     const node = target.nodeId ? engine.doc.get(target.nodeId) : undefined
-    if (!node) useCanvas.getState().notify('来源节点已不在画布上')
+    if (node && referencesAsset(node, target.assetId) && useCanvas.getState().mode !== 'flow') {
+      if (!revealInStudio(engine, node.id)) {
+        switchMode('flow')
+        engine.selection.set([node.id])
+        engine.zoomToFit([node.id])
+      }
+    } else if (!node) useCanvas.getState().notify('来源节点已不在画布上')
     else if (!referencesAsset(node, target.assetId))
       useCanvas.getState().notify('来源节点已不再引用此素材，未执行定位')
     else {
@@ -59,17 +74,34 @@ export function MediaLibraryPanel() {
   }, [target, engine, canvasId, sync])
   return (
     <AnimatePresence>
-      {open && <Panel key={open.projectId ?? 'all'} projectId={open.projectId} />}
+      {open && (
+        <Panel
+          key={open.pick ? `pick:${open.pick.title}` : (open.projectId ?? 'all')}
+          projectId={open.projectId}
+          pick={open.pick}
+        />
+      )}
     </AnimatePresence>
   )
 }
 
-function Panel({ projectId: initialProject }: { projectId?: string }) {
+/** 列表里一项的说明：在哪个项目、哪张画布 */
+function whereabouts(asset: MediaLibraryItem, projects: readonly Project[]) {
+  const source = asset.sources.find((item) => item.type === 'canvas') ?? asset.sources[0]
+  if (!source) return '未关联到现存项目'
+  const project = projects.find((item) => item.id === source.projectId)?.title
+  const canvas = source.type === 'canvas' ? source.label.split(' / ')[0] : ''
+  return [project, canvas !== project && canvas].filter(Boolean).join(' · ') || '资产库'
+}
+
+const nameOf = (asset: MediaLibraryItem) => asset.title || asset.name
+
+function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?: MediaPick }) {
   const close = () => useMediaLibrary.getState().close()
   const [projectId, setProjectId] = useState(initialProject ?? '')
   const [projects, setProjects] = useState<Project[]>([])
   // query 保留组词草稿，searchQuery 只包含已确认的搜索内容。
-  const [kind, setKind] = useState(''),
+  const [kind, setKind] = useState<string>(pick?.kind ?? ''),
     [query, setQuery] = useState(''),
     [searchQuery, setSearchQuery] = useState(''),
     [debounced, setDebounced] = useState('')
@@ -78,6 +110,64 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
   const queryProblemId = useId()
   const [page, setPage] = useState<MediaLibraryPage>({ items: [], nextCursor: null })
   const [selected, setSelected] = useState<MediaLibraryItem | null>(null)
+  const [scope, setScope] = useState<'' | 'adopted' | 'removed'>('')
+  // 多选：挑选素材时用，也用于批量下载
+  const [marking, setMarking] = useState(!!pick)
+  const [marked, setMarked] = useState<readonly MediaLibraryItem[]>([])
+  const downloads = useRef<AbortController | null>(null)
+  const [saving, setSaving] = useState('')
+  useEffect(() => () => downloads.current?.abort(), [])
+  const mark = (asset: MediaLibraryItem) =>
+    setMarked((now) =>
+      now.some((item) => item.id === asset.id)
+        ? now.filter((item) => item.id !== asset.id)
+        : pick && !pick.multiple
+          ? [asset]
+          : [...now, asset],
+    )
+  const finishPick = (items: readonly MediaLibraryItem[]) => {
+    if (!pick || !items.length) return
+    close()
+    pick.onPick([...items])
+  }
+  const download = async (items: readonly MediaLibraryItem[]) => {
+    if (downloads.current || !items.length) return
+    const controller = new AbortController()
+    downloads.current = controller
+    setSaving(`正在下载 1 / ${items.length}`)
+    const result = await downloadAll(
+      items.map((item) => ({ assetId: item.id, name: fileTitle(nameOf(item)) })),
+      controller.signal,
+      (done, failed) =>
+        setSaving(`正在下载 ${Math.min(items.length, done + failed + 1)} / ${items.length}`),
+    )
+    downloads.current = null
+    if (controller.signal.aborted) return
+    setSaving(result.failed.length ? `${result.failed.length} 个文件下载失败，请重试` : '')
+    if (!result.failed.length) setMarked([])
+  }
+  /** 从列表删除或恢复；画布和资产库里的使用不受影响 */
+  const setRemoved = async (items: readonly MediaLibraryItem[], removed: boolean) => {
+    const ids = items.map((item) => item.id)
+    const { notify } = useCanvas.getState()
+    try {
+      await mediaApi.setRemoved(ids, removed)
+    } catch (reason) {
+      return notify((reason as Error).message, undefined, 'app')
+    }
+    setMarked([])
+    setRefresh((n) => n + 1)
+    const undo = () =>
+      void mediaApi.setRemoved(ids, !removed).then(
+        () => setRefresh((n) => n + 1),
+        (reason: Error) => notify(reason.message, undefined, 'app'),
+      )
+    notify(
+      `已${removed ? '删除' : '恢复'} ${ids.length} 个素材`,
+      { label: '撤销', run: undo },
+      'app',
+    )
+  }
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [placeError, setPlaceError] = useState(''),
@@ -172,7 +262,13 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
     }
     mediaApi
       .list(
-        { projectId: projectId || undefined, kind: kind || undefined, q: debounced },
+        {
+          projectId: projectId || undefined,
+          kind: kind || undefined,
+          q: debounced,
+          adopted: scope === 'adopted' ? '1' : undefined,
+          removed: scope === 'removed' ? '1' : undefined,
+        },
         controller.signal,
       )
       .then(
@@ -187,7 +283,7 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
         if (!controller.signal.aborted) setBusy(false)
       })
     return () => controller.abort()
-  }, [projectId, kind, debounced, refresh])
+  }, [projectId, kind, debounced, scope, refresh])
   const more = async () => {
     if (!page.nextCursor || busy) return
     const controller = new AbortController()
@@ -201,6 +297,8 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
           projectId: projectId || undefined,
           kind: kind || undefined,
           q: debounced,
+          adopted: scope === 'adopted' ? '1' : undefined,
+          removed: scope === 'removed' ? '1' : undefined,
           cursor: page.nextCursor,
         },
         controller.signal,
@@ -241,10 +339,12 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
       x: view.x + view.w / 2,
       y: view.y + view.h / 2,
     })
-    engine.selection.set([id])
     close()
+    // 其他页面看不到画布上的元素，放入后直接带过去
+    if (useCanvas.getState().mode !== 'flow') switchMode('flow')
+    engine.selection.set([id])
     engine.zoomToFit([id])
-    useCanvas.getState().notify(`已放入画布：${asset.name}`)
+    useCanvas.getState().notify(`已放入画布：${nameOf(asset)}`)
   }
   const place = async (asset: MediaLibraryItem) => {
     if (!canPlace() || placement.current) return
@@ -269,8 +369,21 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
   }
   return (
     <>
-      <Modal label="素材" onClose={close} isolateKeys size="lg" tall>
-        <ModalHeader title="素材" onClose={close}>
+      <Modal label={pick?.title ?? '素材'} onClose={close} isolateKeys size="lg" tall>
+        <ModalHeader title={pick?.title ?? '素材'} onClose={close}>
+          {!pick && (
+            <Button
+              variant="secondary"
+              aria-pressed={marking}
+              onClick={() => {
+                setMarking(!marking)
+                setMarked([])
+                setSelected(null)
+              }}
+            >
+              {marking ? '取消多选' : '多选'}
+            </Button>
+          )}
           <Button
             variant="secondary"
             onClick={() => setRefresh((n) => n + 1)}
@@ -305,7 +418,7 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
                 setQuery(event.currentTarget.value)
                 setSearchQuery(event.currentTarget.value)
               }}
-              placeholder="搜索素材名称或来源"
+              placeholder="搜索主体、镜头内容、文件名或项目"
               aria-label="搜索素材"
               aria-invalid={queryTooLong}
               aria-describedby={queryTooLong ? queryProblemId : undefined}
@@ -321,15 +434,28 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
             ]}
             className="w-48"
           />
+          {!pick && (
+            <Select
+              aria-label="素材类型"
+              value={kind}
+              onChange={setKind}
+              options={[
+                { value: '', label: '全部类型' },
+                { value: 'image', label: '图片' },
+                { value: 'video', label: '视频' },
+                { value: 'audio', label: '音频' },
+              ]}
+              className="w-28"
+            />
+          )}
           <Select
-            aria-label="素材类型"
-            value={kind}
-            onChange={setKind}
+            aria-label="显示范围"
+            value={scope}
+            onChange={(value) => setScope(value as typeof scope)}
             options={[
-              { value: '', label: '全部类型' },
-              { value: 'image', label: '图片' },
-              { value: 'video', label: '视频' },
-              { value: 'audio', label: '音频' },
+              { value: '', label: '全部版本' },
+              { value: 'adopted', label: '仅已采用' },
+              ...(pick ? [] : [{ value: 'removed', label: '已删除' }]),
             ]}
             className="w-28"
           />
@@ -395,11 +521,24 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
                     type="button"
                     key={asset.id}
                     data-media-asset={asset.id}
-                    aria-label={`查看素材 ${asset.name}`}
-                    aria-pressed={selected?.id === asset.id}
-                    onClick={() => setSelected(selected?.id === asset.id ? null : asset)}
-                    className={`overflow-hidden rounded-xl border bg-surface-2 text-left transition-colors ${selected?.id === asset.id ? 'border-accent' : 'border-line hover:border-ink-subtle hover:bg-surface-3 hover:shadow-2'}`}
+                    aria-label={`${marking ? '选择' : '查看'}素材 ${nameOf(asset)}`}
+                    aria-pressed={
+                      marking
+                        ? marked.some((item) => item.id === asset.id)
+                        : selected?.id === asset.id
+                    }
+                    title={nameOf(asset)}
+                    onClick={() =>
+                      marking ? mark(asset) : setSelected(selected?.id === asset.id ? null : asset)
+                    }
+                    onDoubleClick={() => finishPick([asset])}
+                    className={`relative overflow-hidden rounded-xl border bg-surface-2 text-left transition-colors ${(marking ? marked.some((item) => item.id === asset.id) : selected?.id === asset.id) ? 'border-accent' : 'border-line hover:border-ink-subtle hover:bg-surface-3 hover:shadow-2'}`}
                   >
+                    {marking && marked.some((item) => item.id === asset.id) && (
+                      <span className="absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-accent text-on-accent">
+                        <Icon name="check" size={12} />
+                      </span>
+                    )}
                     <div className="flex aspect-video items-center justify-center overflow-hidden bg-canvas">
                       {asset.kind === 'audio' ? (
                         <Icon name="audio" size={24} />
@@ -415,10 +554,10 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
                       )}
                     </div>
                     <div className="p-3">
-                      <span className="block truncate text-sm font-medium">{asset.name}</span>
+                      <span className="block truncate text-sm font-medium">{nameOf(asset)}</span>
                       <span className="mt-1 block truncate text-xs text-ink-subtle">
-                        {bytes(asset.size)} ·{' '}
-                        {asset.sourceCount ? `${asset.sourceCount} 处来源` : '未关联到现存项目'}
+                        {asset.duration ? `${asset.duration.toFixed(1)} 秒 · ` : ''}
+                        {whereabouts(asset, projects)}
                       </span>
                     </div>
                   </button>
@@ -455,6 +594,10 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
                 asset={detail}
                 onPreview={() => setPreview(detail)}
                 onPlace={() => void place(detail)}
+                onDownload={() => void download([detail])}
+                removed={scope === 'removed'}
+                onRemove={() => void setRemoved([detail], scope !== 'removed')}
+                downloading={saving}
                 placeError={placeError}
                 placeDisabledReason={
                   !engine || !canvasId
@@ -470,6 +613,44 @@ function Panel({ projectId: initialProject }: { projectId?: string }) {
             </div>
           )}
         </div>
+        {marking && (
+          <footer className="flex items-center gap-2 border-t border-line px-5 py-3">
+            <span className="flex-1 text-sm text-ink-muted" role="status">
+              {saving || (marked.length ? `已选 ${marked.length} 个` : '点击素材进行选择')}
+            </span>
+            {marked.length > 0 && marked[0]!.kind === 'audio' && pick && (
+              <MediaPlayer key={marked[0]!.id} asset={marked[0]!} className="h-8" />
+            )}
+            {pick ? (
+              <Button
+                variant="primary"
+                disabled={!marked.length}
+                onClick={() => finishPick(marked)}
+              >
+                使用所选{pick.multiple && marked.length > 1 ? ` ${marked.length} 个` : ''}
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="secondary"
+                  disabled={!marked.length}
+                  onClick={() => void setRemoved(marked, scope !== 'removed')}
+                >
+                  <Icon name={scope === 'removed' ? 'undo' : 'trash'} size={16} />
+                  {scope === 'removed' ? '恢复所选' : '删除所选'}
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={!marked.length || saving.startsWith('正在')}
+                  onClick={() => void download(marked)}
+                >
+                  <Icon name="download" size={16} />
+                  下载所选
+                </Button>
+              </>
+            )}
+          </footer>
+        )}
       </Modal>
       {sourcePicker.picker}
       <AnimatePresence>
@@ -485,10 +666,19 @@ function MediaDetail({
   asset,
   onPreview,
   onPlace,
+  onDownload,
+  removed,
+  onRemove,
+  downloading,
   placeError,
   placeDisabledReason,
   onClose,
 }: {
+  onDownload(): void
+  /** 正在看已删除的素材 */
+  removed: boolean
+  onRemove(): void
+  downloading: string
   asset: MediaLibraryItem
   onPreview(): void
   onPlace(): void
@@ -563,7 +753,8 @@ function MediaDetail({
           ? 'effect'
           : (category as 'character' | 'scene' | 'prop' | 'style' | 'effect'),
         {
-          name: asset.name,
+          // 镜头名太长，不适合当资产名，留给用户填
+          name: nameOf(asset) === asset.name ? asset.name : undefined,
           images: asset.kind === 'image' ? [asset.id] : [],
           videos: asset.kind === 'video' ? [asset.id] : [],
         },
@@ -571,7 +762,7 @@ function MediaDetail({
   }
   return (
     <div className="flex flex-col gap-4">
-      <h3 className="break-words text-base font-medium">{asset.name}</h3>
+      <h3 className="line-clamp-4 break-words text-base font-medium">{nameOf(asset)}</h3>
       {asset.kind === 'audio' ? (
         <MediaPlayer asset={asset} className="w-full" />
       ) : (
@@ -604,6 +795,15 @@ function MediaDetail({
       >
         放入当前画布
       </Button>
+      <Button variant="secondary" disabled={downloading.startsWith('正在')} onClick={onDownload}>
+        <Icon name="download" size={16} />
+        下载
+      </Button>
+      {downloading && (
+        <p role="status" className="text-xs text-ink-subtle">
+          {downloading}
+        </p>
+      )}
       {placeDisabledReason && (
         <p id={placeReasonId} role="status" className="text-xs text-ink-subtle">
           {placeDisabledReason}
@@ -635,6 +835,14 @@ function MediaDetail({
           </Button>
         </div>
       )}
+      <Button variant="secondary" onClick={onRemove}>
+        <Icon name={removed ? 'undo' : 'trash'} size={16} />
+        {removed ? '恢复' : '删除'}
+      </Button>
+      <p className="text-xs text-ink-subtle">
+        删除后不再出现在素材中，画布和资产库里的使用不受影响。不再使用的文件可在「设置 →
+        数据与备份」中清理。
+      </p>
       <section className="flex flex-col gap-2">
         <h4 className="ui-section-title">来源</h4>
         {busy && (
@@ -653,7 +861,7 @@ function MediaDetail({
                   key={`${source.type}/${source.id}/${source.locator}`}
                   className="rounded-lg bg-surface-2 p-3 text-xs"
                 >
-                  <span className="block break-words">
+                  <span className="line-clamp-2 break-words" title={source.label}>
                     {source.type === 'checkpoint'
                       ? '检查点 · '
                       : source.type === 'library'
@@ -725,7 +933,7 @@ function MediaPreview({ asset, onClose }: { asset: MediaLibraryItem; onClose(): 
   const [scale, setScale] = useState(1)
   return (
     <Modal label="素材预览" onClose={onClose} top isolateKeys size="lg" tall>
-      <ModalHeader title={asset.name} onClose={onClose}>
+      <ModalHeader title={nameOf(asset)} onClose={onClose}>
         {asset.kind === 'image' && (
           <>
             <Button

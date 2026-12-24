@@ -20,17 +20,17 @@ describe('loadConfig', () => {
   })
 
   it('把有限的上传和任务上限交给存储与队列，保留已有默认和单位', () => {
-    expect(loadConfig({})).toMatchObject({ maxUpload: 2048 * 1024 * 1024, maxJobs: 4 })
+    expect(loadConfig({})).toMatchObject({ maxUpload: 2048 * 1024 * 1024, maxJobs: 12 })
     expect(loadConfig({ PLEIN_MAX_UPLOAD_MB: '0.25', PLEIN_MAX_JOBS: '2' })).toMatchObject({
       maxUpload: 262144,
       maxJobs: 2,
     })
     expect(loadConfig({ PLEIN_MAX_UPLOAD_MB: '0', PLEIN_MAX_JOBS: '0' })).toMatchObject({
       maxUpload: 0,
-      maxJobs: 4,
+      maxJobs: 12,
     })
     expect(loadConfig({ PLEIN_MAX_JOBS: '-2' }).maxJobs).toBe(1)
-    expect(loadConfig({ PLEIN_MAX_JOBS: 'invalid' }).maxJobs).toBe(4)
+    expect(loadConfig({ PLEIN_MAX_JOBS: 'invalid' }).maxJobs).toBe(12)
     for (const value of ['NaN', 'Infinity', '1e308']) {
       expect(() => loadConfig({ PLEIN_MAX_UPLOAD_MB: value })).toThrow(/PLEIN_MAX_UPLOAD_MB/)
     }

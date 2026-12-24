@@ -15,6 +15,7 @@
 @import "./styles/transitions.css";
 @import "./styles/canvas.css";
 @import "./styles/editor.css";
+@import "./styles/studio.css";
 @import "./styles/storyboard.css";
 @import "./styles/sequence.css";
 @import "./styles/stage.css";

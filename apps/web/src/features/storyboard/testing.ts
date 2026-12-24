@@ -91,7 +91,7 @@ export function storyboardFixture({ count = 2, expanded = false } = {}) {
     templates: [],
   } as unknown as Catalog
   useCatalog.setState({ catalog })
-  useCanvas.setState({ engine, canvasId: 'canvas', storyboard: board, sync: 'connected' })
+  useCanvas.setState({ engine, canvasId: 'canvas', sync: 'connected' })
   if (expanded)
     expandShots(
       engine,

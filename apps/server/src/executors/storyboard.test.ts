@@ -33,10 +33,10 @@ const run = async (visualStyle?: string) => {
 }
 
 describe('分镜生成带全局视觉风格', () => {
-  it('风格非空时在补充要求之后写明风格，并要求画面与运动提示词都体现它', async () => {
+  it('风格非空时在补充要求之后写明风格，并说明它会自动附加', async () => {
     const user = await run('赛博朋克霓虹')
     expect(user).toContain(
-      '全局视觉风格：赛博朋克霓虹。每个镜头的画面提示词和运动提示词都要体现这一风格。',
+      '全局视觉风格：赛博朋克霓虹。这段文字会自动附加到每个镜头，画面提示词和运动提示词里不要重复写画风',
     )
     const style = user.indexOf('全局视觉风格：')
     const script = user.indexOf('<剧本>')

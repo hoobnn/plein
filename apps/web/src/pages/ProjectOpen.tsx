@@ -46,7 +46,7 @@ export function ProjectOpen({ id }: { id: string }) {
     <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center text-sm text-ink-muted">
       {error ? (
         <>
-          <p role="alert">打不开这个项目：{error.message}</p>
+          <p role="alert">无法打开项目：{error.message}</p>
           {error.retryable && (
             <Button
               variant="primary"
