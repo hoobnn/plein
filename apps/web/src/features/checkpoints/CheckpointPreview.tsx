@@ -88,8 +88,10 @@ export function CheckpointPreview({ state }: { state: string }) {
       }
     }
     let off = () => {},
-      offCamera = () => {}
+      offCamera = () => {},
+      offTheme = () => {}
     const dispose = () => {
+      offTheme()
       off()
       offCamera()
       engine.destroy()
@@ -104,6 +106,10 @@ export function CheckpointPreview({ state }: { state: string }) {
           dispose()
           return
         }
+        engine.setTheme(canvasTheme(useTheme.getState().name))
+        offTheme = useTheme.subscribe((s, prev) => {
+          if (s.name !== prev.name) engine.setTheme(canvasTheme(s.name))
+        })
         engine.setTool('hand')
         const { fit, dispose: stopFollowing } = followPreviewCamera(engine)
         offCamera = stopFollowing

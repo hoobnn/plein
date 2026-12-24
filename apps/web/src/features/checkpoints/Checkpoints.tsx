@@ -59,6 +59,7 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
     [previewRevision, setPreviewRevision] = useState(0)
   const engine = useCanvas((s) => s.engine),
     currentId = useCanvas((s) => s.canvasId)
+  const nameInput = useRef<HTMLInputElement>(null)
   const saveController = useRef<AbortController | null>(null)
   const listController = useRef<AbortController | null>(null)
   const canSave = !!canvasId && canvasId === currentId && !!engine && !engine.doc.readOnly
@@ -252,7 +253,14 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
     }
   }
   return (
-    <Modal label="创作检查点" onClose={close} isolateKeys size="lg" tall>
+    <Modal
+      label="创作检查点"
+      onClose={close}
+      isolateKeys
+      size="lg"
+      tall
+      initialFocus={canSave ? nameInput : undefined}
+    >
       <ModalHeader
         title="创作检查点"
         onClose={close}
@@ -278,6 +286,7 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
           <label className="flex min-w-48 flex-1 flex-col gap-tight">
             <span className="ui-label">检查点名称</span>
             <Input
+              ref={nameInput}
               aria-label="检查点名称"
               value={name}
               maxLength={100}
@@ -287,12 +296,7 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
               className="w-full"
             />
           </label>
-          <Button
-            type="submit"
-            variant="primary"
-            className="disabled:bg-transparent disabled:text-ink-muted disabled:ring-1 disabled:ring-line disabled:ring-inset"
-            disabled={saving || !name.trim()}
-          >
+          <Button type="submit" variant="primary" disabled={saving || !name.trim()}>
             {saving ? (waiting ? '等待同步…' : '保存中…') : '保存当前画布'}
           </Button>
           {saving && (
@@ -324,7 +328,7 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
       )}
       <div className="flex min-h-0 flex-1 flex-col compact:flex-row">
         <div
-          className={`ui-scrollbar min-h-0 overflow-y-auto p-4 ${selected ? 'max-compact:max-h-36 max-compact:flex-none compact:w-80 compact:flex-none compact:border-r compact:border-line' : 'flex-1'}`}
+          className={`ui-scrollbar min-h-0 overflow-y-auto p-5 ${selected ? 'max-compact:max-h-36 max-compact:flex-none compact:w-80 compact:flex-none compact:border-r compact:border-line' : 'flex-1'}`}
           aria-busy={loading}
         >
           {!page.items.length ? (
@@ -421,7 +425,7 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
         </div>
         {selected && (
           <section
-            className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-4"
+            className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-5"
             aria-label={`预览检查点 ${selected.name}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -3,6 +3,7 @@ import { createDoc, createElement } from '@plein/doc'
 import * as Y from 'yjs'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
 import { act, renderApp, screen, waitFor } from '../../testing/render'
+import { canvasTheme, useTheme } from '../../stores/theme'
 import { CheckpointPreview } from './CheckpointPreview'
 
 const runtime = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const runtime = vi.hoisted(() => ({
     doc: ReturnType<typeof createDoc>
     destroy: ReturnType<typeof vi.fn>
     setTool: ReturnType<typeof vi.fn>
+    setTheme: ReturnType<typeof vi.fn>
   }>,
 }))
 vi.mock('@plein/canvas-core', async (importOriginal) => {
@@ -32,6 +34,7 @@ vi.mock('@plein/canvas-core', async (importOriginal) => {
       init = () => runtime.init()
       destroy = vi.fn()
       setTool = vi.fn()
+      setTheme = vi.fn()
       onViewChange = () => () => {}
       zoomToFit = () => {}
     },
@@ -71,6 +74,19 @@ it.each(['not-valid-base64!%', 'AQ=='])(
     expect(screen.queryByRole('alert')).toBeNull()
   },
 )
+
+it('预览打开时切换主题，画布跟着换配色', async () => {
+  const f = renderApp(<CheckpointPreview state={snapshot('换主题')} />)
+  await screen.findByText(/换主题/)
+  const engine = runtime.instances[0]!
+  const name = useTheme.getState().name === 'dark' ? 'light' : 'dark'
+  act(() => useTheme.setState({ name }))
+  expect(engine.setTheme).toHaveBeenLastCalledWith(canvasTheme(name))
+  const calls = engine.setTheme.mock.calls.length
+  f.unmount()
+  act(() => useTheme.setState({ name: name === 'dark' ? 'light' : 'dark' }))
+  expect(engine.setTheme).toHaveBeenCalledTimes(calls)
+})
 
 it('切换快照与卸载分别销毁独立预览', async () => {
   const f = renderApp(<CheckpointPreview state={snapshot('第一版')} />)
