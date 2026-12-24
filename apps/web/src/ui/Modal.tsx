@@ -163,7 +163,9 @@ export function Modal({
             data-plein-active={isolateKeys ? '' : undefined}
             className={cn(
               'ui-dialog ui-motion relative flex max-h-full w-full flex-col overflow-hidden bg-menu text-sm text-ink ring-1 ring-line outline-none',
-              fullScreen ? 'rounded-none bg-surface' : 'rounded-xl',
+              fullScreen ? 'rounded-none' : 'rounded-xl',
+              // 工作面板有大段阅读和输入，用实色底，不透出背后的画面
+              (fullScreen || size) && 'bg-surface',
               className,
             )}
           >

@@ -15,6 +15,7 @@ import { Segmented } from '../../ui/Segmented'
 import { Select } from '../../ui/Select'
 import { KIND_ICONS } from './LibraryAdd'
 import { type LibraryTab, useLibrary } from './store'
+import { useUnsavedGuard } from './useUnsavedGuard'
 import { cacheVoice, dropVoice, useVoices, voiceCredentialTag, voiceTraits } from './voices'
 
 type CloseRef = { current: () => void }
@@ -47,7 +48,16 @@ export function useLibraryClose(close: () => void) {
 }
 
 /** 资产库面板顶部的类别切换：各类资产卡，加上「音色」 */
-export function LibraryTabs({ value, disabled }: { value: LibraryTab; disabled?: boolean }) {
+export function LibraryTabs({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: LibraryTab
+  disabled?: boolean
+  /** 当前页要先处理未保存内容时由它接手切换 */
+  onChange?(value: LibraryTab): void
+}) {
   const show = useLibrary((s) => s.show)
   return (
     <fieldset disabled={disabled} className="contents">
@@ -66,7 +76,7 @@ export function LibraryTabs({ value, disabled }: { value: LibraryTab; disabled?:
             { value: 'voice' as const, label: '音色', icon: 'mic' as const },
           ]}
           value={value}
-          onChange={show}
+          onChange={onChange ?? show}
         />
       </div>
     </fieldset>
@@ -88,22 +98,40 @@ export function VoicePanel() {
   const voices = useVoices()
   const [form, setForm] = useState<'clone' | 'design' | 'register' | null>(null)
   const [busy, setBusy] = useState(false)
+  const { onUnsavedChange, leave } = useUnsavedGuard()
+  const [query, setQuery] = useState('')
   const close = () => {
-    if (!busy) show(null)
+    if (busy) return
+    // 表单开着时 Esc 和点遮罩先回到列表，不直接关掉资产库
+    void leave(() => (form ? setForm(null) : show(null)))
   }
   useLibraryClose(close)
+  const q = query.trim().toLowerCase()
+  const shown = voices.data?.filter((v) => !q || v.name.toLowerCase().includes(q))
   return (
     <>
       <ModalHeader
         title="资产库"
-        onClose={close}
+        onClose={() => {
+          if (!busy) void leave(() => show(null))
+        }}
         closeDisabled={busy}
-        meta={<LibraryTabs value="voice" disabled={busy} />}
+        meta={
+          <LibraryTabs
+            value="voice"
+            disabled={busy}
+            onChange={(next) => void leave(() => show(next))}
+          />
+        }
       >
         {!form && (
           <>
-            <Button onClick={() => setForm('design')}>音色设计</Button>
-            <Button onClick={() => setForm('register')}>登记已有音色</Button>
+            <Button variant="secondary" onClick={() => setForm('design')}>
+              音色设计
+            </Button>
+            <Button variant="secondary" onClick={() => setForm('register')}>
+              登记已有音色
+            </Button>
             <Button variant="primary" onClick={() => setForm('clone')}>
               <Icon name="upload" />
               上传声音复刻
@@ -113,7 +141,13 @@ export function VoicePanel() {
       </ModalHeader>
       <div className="ui-scrollbar min-h-0 flex-1 overflow-y-auto p-5">
         {form ? (
-          <VoiceForm mode={form} onBusy={setBusy} onDone={() => setForm(null)} />
+          <VoiceForm
+            mode={form}
+            onBusy={setBusy}
+            onUnsavedChange={onUnsavedChange}
+            onCancel={() => void leave(() => setForm(null))}
+            onDone={() => setForm(null)}
+          />
         ) : voices.isError ? (
           <p role="alert" className="text-sm text-danger">
             音色列表读取失败：{(voices.error as Error).message}
@@ -139,11 +173,42 @@ export function VoicePanel() {
             }
           />
         ) : (
-          <ul className="flex flex-col gap-3">
-            {voices.data.map((v) => (
-              <VoiceRow key={v.id} voice={v} />
-            ))}
-          </ul>
+          <div className="flex flex-col gap-3">
+            {voices.data.length > 6 && (
+              <label className="home-search w-full sm:w-64">
+                <Icon name="search" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜索音色"
+                  aria-label="搜索音色"
+                />
+              </label>
+            )}
+            {shown?.length ? (
+              <ul className="flex flex-col gap-2">
+                {shown.map((v) => (
+                  <VoiceRow key={v.id} voice={v} />
+                ))}
+              </ul>
+            ) : (
+              <EmptyState
+                icon="search"
+                title="没有符合条件的音色"
+                action={
+                  <Button variant="secondary" onClick={() => setQuery('')}>
+                    清空搜索
+                  </Button>
+                }
+              />
+            )}
+            {shown?.some((v) => v.source === 'register' && v.provider === 'doubao/speech') && (
+              <p className="text-xs text-ink-subtle">
+                登记不会验证平台音色或资源版本；合成时请选择该音色所属的声音复刻资源。
+              </p>
+            )}
+          </div>
         )}
       </div>
     </>
@@ -183,13 +248,8 @@ function VoiceRow({ voice }: { voice: Voice }) {
           {credentialTag && <span className="ui-tag">{credentialTag}</span>}
           {traits && <span className="ui-tag">{traits}</span>}
         </div>
-        {voice.source === 'register' && voice.provider === 'doubao/speech' && (
-          <p className="text-xs text-ink-muted">
-            登记不会验证平台音色或资源版本；合成时请选择该音色所属的声音复刻资源。
-          </p>
-        )}
-        <div className="text-xs text-ink-subtle">
-          {provider?.title ?? voice.provider} · <span className="font-mono">{voice.voiceId}</span>
+        <div className="text-xs text-ink-subtle" title={`平台音色 ID：${voice.voiceId}`}>
+          {provider?.title ?? voice.provider}
           {voice.source === 'design'
             ? ' · 设计音色'
             : !voice.sampleAssetId
@@ -279,10 +339,14 @@ function VoiceRow({ voice }: { voice: Voice }) {
 function VoiceForm({
   mode,
   onBusy,
+  onUnsavedChange,
+  onCancel,
   onDone,
 }: {
   mode: 'clone' | 'design' | 'register'
   onBusy(busy: boolean): void
+  onUnsavedChange(unsaved: boolean): void
+  onCancel(): void
   onDone(): void
 }) {
   const catalog = useCatalog((s) => s.catalog)
@@ -313,6 +377,20 @@ function VoiceForm({
   const [pending, setPending] = useState(false)
   const [stage, setStage] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const unsaved = !!(
+    name ||
+    voiceId ||
+    prompt ||
+    previewText ||
+    promptText ||
+    file ||
+    image ||
+    promptFile
+  )
+  useLayoutEffect(() => {
+    onUnsavedChange(unsaved)
+    return () => onUnsavedChange(false)
+  }, [unsaved, onUnsavedChange])
   const selected = providers.find((p) => p.id === provider)
   const spec = mode === 'design' ? selected?.voiceDesign : selected?.voiceClone
   const design = selected?.voiceDesign
@@ -395,7 +473,7 @@ function VoiceForm({
     )
   return (
     <form
-      className="mx-auto flex max-w-xl flex-col gap-5"
+      className="lib-voice-form mx-auto flex max-w-xl flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault()
         void submit()
@@ -625,7 +703,7 @@ function VoiceForm({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <Button disabled={pending} onClick={onDone}>
+        <Button variant="quiet" disabled={pending} onClick={onCancel}>
           取消
         </Button>
         <Button type="submit" variant="primary" disabled={!ready || pending}>
@@ -668,7 +746,7 @@ function VoiceFile({
         onChange={(e) => onChange(e.target.files?.[0] ?? null)}
       />
       <div className="flex items-center gap-3">
-        <Button onClick={() => ref.current?.click()}>
+        <Button variant="secondary" onClick={() => ref.current?.click()}>
           {file ? '更换' : '选择'}
           {label}
         </Button>

@@ -28,6 +28,10 @@
   object-fit: cover;
   transition: transform var(--dur-move) var(--ease-spring);
 }
+/* 角色图多是横向三视图：封面用方形并完整显示，减少上下留白，一屏多看一行 */
+.lib-card-cover[data-kind="character"] {
+  aspect-ratio: 1;
+}
 .lib-card-cover[data-kind="character"] > img {
   object-fit: contain;
 }
@@ -138,6 +142,12 @@
    对齐后还会下沉几像素，小数像素布局下也会差一点，余量让控件最终仍完整露出 */
 .lib-editor-content :is(input, textarea, select, button) {
   scroll-margin-block: var(--spacing-related);
+}
+/* 分类标签排成一行，下拉铺满各自的格子 */
+.lib-tag-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: var(--spacing-block);
 }
 .lib-character-heading {
   display: flex;
@@ -291,11 +301,11 @@
   box-shadow: 0 0 0 2px var(--accent);
 }
 
-/* ── 角色资产：三张竖图与一张横向设定图 ──────── */
+/* ── 角色资产：四类图片两行两列，一屏看全 ──────── */
 
 .lib-character-assets {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
   gap: var(--spacing-block);
 }
@@ -317,14 +327,11 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
-.lib-character-tile[data-character-slot="character_3view"] {
-  grid-column: 1 / -1;
-}
 .lib-character-tile-preview {
   position: relative;
   display: flex;
   width: 100%;
-  height: 192px;
+  height: 160px;
   flex: none;
   align-items: center;
   justify-content: center;
@@ -335,9 +342,6 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-}
-.lib-character-tile[data-character-slot="character_3view"] .lib-character-tile-preview {
-  height: 160px;
 }
 .lib-character-tile-empty {
   display: flex;
@@ -463,10 +467,7 @@
     width: 100%;
   }
   .lib-character-assets {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .lib-character-tile[data-character-slot="face_grid"] {
-    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
   }
   .lib-character-extra-list {
     grid-template-columns: minmax(0, 1fr);
@@ -774,7 +775,12 @@ button.lib-crumb:disabled {
   height: 100%;
   object-fit: cover;
 }
-.lib-strip-add {
+.lib-voice-form .ui-select {
+  width: 100%;
+}
+/* 上传与「从画布选」同高，和旁边的缩略图对齐 */
+.lib-strip-add,
+.lib-image-strip > .ui-drop-tile {
   width: 72px;
   height: 72px;
 }

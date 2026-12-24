@@ -32,6 +32,7 @@ import { LibraryModal, LibraryTabs, useLibraryClose, VoicePanel } from './VoiceP
 import { useLibraryPlacement } from './useLibraryPlacement'
 import { listFocusTarget } from './listFocus'
 import { createdEditing, editorKeyOf, type Editing } from './editorDraft'
+import { useUnsavedGuard } from './useUnsavedGuard'
 import { useWindowKeyDown } from '../../ui/useWindowKeyDown'
 import { Card } from './Card'
 import { Editor } from './LibraryEditor'
@@ -126,12 +127,13 @@ function Panel({ kind: kindId }: { kind: LibraryKind }) {
   const [tags, setTags] = useState<Record<string, string>>({})
   const [editing, setEditing] = useState<Editing | null>(null)
   const [uploadPending, setUploadPending] = useState(false)
+  const { onUnsavedChange, leave } = useUnsavedGuard()
   const searchRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
   const returnFocus = useRef<string | null | undefined>(undefined)
   const focusedCard = useRef<{ id: string; index: number } | null>(null)
   const close = () => {
-    if (!uploadPending) show(null)
+    if (!uploadPending) void leave(() => show(null))
   }
   const seed = useLibrary((s) => s.seed)
   const context = useRef({ kindId, projectId })
@@ -176,8 +178,7 @@ function Panel({ kind: kindId }: { kind: LibraryKind }) {
     )
   }
   /** 返回列表：大图缩回它的卡片 */
-  const back = () => {
-    if (uploadPending) return
+  const leaveEditor = () => {
     parkFocus()
     const id =
       editing?.type === 'item' ? editing.id : editing?.type === 'official' ? editing.item.id : null
@@ -187,6 +188,9 @@ function Panel({ kind: kindId }: { kind: LibraryKind }) {
       document.querySelector('.lib-hero'),
       () => (id ? document.querySelector(`[data-lib-cover="${id}"]`) : null),
     )
+  }
+  const back = () => {
+    if (!uploadPending) void leave(leaveEditor)
   }
 
   useWindowKeyDown(
@@ -304,7 +308,13 @@ function Panel({ kind: kindId }: { kind: LibraryKind }) {
         title="资产库"
         onClose={close}
         closeDisabled={uploadPending}
-        meta={<LibraryTabs value={kindId} disabled={uploadPending} />}
+        meta={
+          <LibraryTabs
+            value={kindId}
+            disabled={uploadPending}
+            onChange={(next) => void leave(() => show(next))}
+          />
+        }
       >
         {!editing && (
           <>
@@ -367,6 +377,7 @@ function Panel({ kind: kindId }: { kind: LibraryKind }) {
           placing={placement.placing}
           onBack={back}
           onUploadPendingChange={setUploadPending}
+          onUnsavedChange={onUnsavedChange}
           onCreated={(id) => {
             setEditing(createdEditing(editing, id))
           }}

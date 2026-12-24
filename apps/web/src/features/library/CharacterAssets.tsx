@@ -324,7 +324,7 @@ function CharacterAssetTile({
         aria-label={assetId ? `预览${slot.label}` : `添加${slot.label}`}
         aria-pressed={!!assetId && selected === assetId}
         disabled={busy || disabled}
-        title={blocked ?? slot.hint}
+        title={blocked ?? undefined}
         onClick={() => (assetId ? onSelect(assetId, slot.label) : input.current?.click())}
         data-file-drop
         onDrop={(e) => {

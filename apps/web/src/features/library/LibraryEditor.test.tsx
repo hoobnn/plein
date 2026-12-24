@@ -202,6 +202,41 @@ describe('资产库条目编辑', () => {
     expect(routes.filter((r) => r.method === 'PATCH')).toHaveLength(2)
   })
 
+  it('有未保存修改时 Esc、换类别都先询问，继续编辑保留内容，放弃后才离开', async () => {
+    const { user } = await openEditor([item({ id: 'lib_1', name: '旧手机' })])
+    const open = async () => {
+      const card = (await screen.findAllByRole('listitem'))[0]!
+      await user.click(within(card).getAllByRole('button')[0]!)
+      return (await screen.findByRole('textbox', { name: '名称' })) as HTMLInputElement
+    }
+    // 没有改动时直接返回列表
+    await open()
+    await user.click(screen.getByRole('button', { name: '返回' }))
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: '名称' })).toBeNull())
+    expect(screen.queryByRole('button', { name: '放弃修改' })).toBeNull()
+
+    const name = await open()
+    await user.type(name, '（新）')
+    await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: '继续编辑' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '继续编辑' })).toBeNull())
+    expect(name.value).toBe('旧手机（新）')
+
+    await user.click(screen.getByRole('button', { name: '角色' }))
+    await user.click(await screen.findByRole('button', { name: '放弃修改' }))
+    await waitFor(() => expect(useLibrary.getState().open).toBe('character'))
+    expect(screen.queryByDisplayValue('旧手机（新）')).toBeNull()
+  })
+
+  it('名称为空时不保存，提示并聚焦名称', async () => {
+    const { user, routes } = await openEditor([])
+    await user.click(screen.getAllByRole('button', { name: '新建道具' })[0]!)
+    await user.click(await screen.findByRole('button', { name: '保存' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('请先填写道具名称')
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '名称' }))
+    expect(routes.filter((r) => r.method === 'POST')).toHaveLength(0)
+  })
+
   it('关闭后重开同条目继续保存，旧应答不覆盖新草稿且写入按提交顺序完成', async () => {
     const target = item({ id: 'lib_1', name: '跨会话保存基线' })
     const submitted: string[] = []

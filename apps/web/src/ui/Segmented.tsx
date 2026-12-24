@@ -61,7 +61,8 @@ export function Segmented<T extends string>({
           value={optionKey(o.value)}
           disabled={disabled || o.disabled}
           aria-label={iconOnly ? o.label : undefined}
-          title={o.label}
+          // 文字已经显示时不再弹出同样的提示
+          title={iconOnly ? o.label : undefined}
           data-slot="toggle-group-item"
           className={cn('ui-seg-item', iconOnly && 'ui-icon-btn')}
         >

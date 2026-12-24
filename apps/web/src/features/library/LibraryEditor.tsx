@@ -8,7 +8,7 @@ import {
   sceneViewImages,
 } from '@plein/nodes'
 import type { CharacterImageSlot, LibraryItem } from '@plein/protocol'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api } from '../../api/client'
 import { Button } from '../../ui/Button'
@@ -64,6 +64,7 @@ export function Editor({
   onPlace,
   onProduce,
   onUploadPendingChange,
+  onUnsavedChange,
 }: {
   kind: LibraryKindSpec
   item?: LibraryItem
@@ -78,6 +79,8 @@ export function Editor({
   onPlace(input: PlaceInput): Promise<void>
   onProduce(item: LibraryItem, slot: CharacterImageSlot): Promise<void>
   onUploadPendingChange(pending: boolean): void
+  /** 有没有还没保存的修改；返回、关闭和换类别前要先问 */
+  onUnsavedChange(unsaved: boolean): void
 }) {
   const lib = useLibrary(
     useShallow((s) => ({ update: s.update, create: s.create, remove: s.remove })),
@@ -87,6 +90,7 @@ export function Editor({
   const character = kind.id === 'character'
   const [draft, setDraft] = useState(() => draftOf(kind, item, official, projectId, seed))
   const editor = useRef<HTMLDivElement>(null)
+  const nameField = useRef<HTMLInputElement>(null)
   const actions = useRef<HTMLElement>(null)
   const parkActionFocus = (button: HTMLButtonElement) => {
     if (document.activeElement === button) actions.current?.focus({ preventScroll: true })
@@ -136,6 +140,18 @@ export function Editor({
     [kind, item, official, projectId],
   )
   const dirty = !readOnly && JSON.stringify(draft) !== initial
+  // 新建时以打开时的预填内容为准：什么都没填就离开不用问
+  const opened = useRef(JSON.stringify(draft))
+  // 正在保存的就是当前内容时也不用问：请求已经发出，离开不会丢
+  const [submitting, setSubmitting] = useState<string | null>(null)
+  const unsaved =
+    !readOnly &&
+    JSON.stringify(draft) !== submitting &&
+    (item ? dirty : JSON.stringify(draft) !== opened.current)
+  useLayoutEffect(() => {
+    onUnsavedChange(unsaved)
+    return () => onUnsavedChange(false)
+  }, [unsaved, onUnsavedChange])
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }))
 
   const body = () => ({
@@ -188,9 +204,16 @@ export function Editor({
     if (session.active) setBusy(false)
   }
   const save = async (placingAfterSave = false): Promise<LibraryItem | null> => {
+    // 没有名称的条目没法用 @ 引用，也分不清是哪一个
+    if (!readOnly && !draft.name.trim() && pendingUploads === 0) {
+      setError(`请先填写${kind.title}名称。`)
+      nameField.current?.focus()
+      return null
+    }
     const session = beginMutation(true)
     if (!session) return null
     const submitted = draft
+    setSubmitting(JSON.stringify(submitted))
     try {
       const payload = body()
       let resolvedSource = false
@@ -222,6 +245,7 @@ export function Editor({
         setError(`保存失败：${(err as Error).message}。请稍后重试。`)
       return null
     } finally {
+      if (session.active) setSubmitting(null)
       finishMutation(session)
     }
   }
@@ -421,6 +445,7 @@ export function Editor({
         <label className="ui-field">
           <span className="ui-label">名称</span>
           <Input
+            ref={nameField}
             value={draft.name}
             readOnly={readOnly}
             maxLength={60}
@@ -430,7 +455,7 @@ export function Editor({
         </label>
       )}
       {kind.tags.length > 0 && (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="lib-tag-grid">
           {kind.tags.map((t) => (
             <div key={t.id} className="ui-field">
               <span className="ui-label">{t.label}</span>
@@ -440,8 +465,12 @@ export function Editor({
                 <Select
                   aria-label={t.label}
                   value={draft.tags[t.id] ?? ''}
-                  options={[{ value: '', label: '不限' }, ...t.options.map((v) => ({ value: v }))]}
+                  options={[
+                    { value: '', label: '未设置' },
+                    ...t.options.map((v) => ({ value: v })),
+                  ]}
                   onChange={(v) => patch({ tags: { ...draft.tags, [t.id]: v } })}
+                  className="w-full"
                 />
               )}
             </div>
@@ -537,6 +566,7 @@ export function Editor({
           <label className="ui-field min-w-0 flex-1">
             <span className="sr-only">名称</span>
             <input
+              ref={nameField}
               className="lib-character-name"
               aria-label="名称"
               value={draft.name}

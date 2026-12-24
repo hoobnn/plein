@@ -166,7 +166,7 @@ export function ImageStrip({
         </span>
         {hint && <span className="truncate font-normal text-ink-subtle">{hint}</span>}
       </span>
-      <div className="flex flex-wrap gap-2">
+      <div className="lib-image-strip flex flex-wrap gap-2">
         {images.map((id) => (
           <ProfileImage
             key={id}

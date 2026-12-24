@@ -161,7 +161,7 @@ export function Card({
       </div>
       {favoriteError && (
         <p role="alert" className="mx-3 mb-3 rounded-lg bg-danger/5 px-2 py-2 text-xs text-danger">
-          {favoriteError}。点击星标重试。
+          {favoriteError}
         </p>
       )}
     </li>

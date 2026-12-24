@@ -93,7 +93,7 @@ export function LibraryUpdatesPanel({ item }: { item: LibraryItem }) {
     }
   }
   return (
-    <section className="rounded-xl border border-line p-3" aria-label="跨画布资产更新">
+    <section className="border-t border-line pt-3" aria-label="跨画布资产更新">
       <Button
         variant="secondary"
         onClick={() => {
