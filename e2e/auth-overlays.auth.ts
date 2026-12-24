@@ -19,8 +19,8 @@ async function authenticated(page: Page) {
   return project as { id: string; lastCanvasId: string }
 }
 async function login(page: Page) {
-  await page.getByPlaceholder('邮箱', { exact: true }).fill(account.email)
-  await page.getByPlaceholder('密码', { exact: true }).fill(account.password)
+  await page.getByLabel('邮箱', { exact: true }).fill(account.email)
+  await page.getByLabel('密码', { exact: true }).fill(account.password)
   await page.getByRole('button', { name: '登录', exact: true }).click()
 }
 

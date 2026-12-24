@@ -12,9 +12,9 @@ const account = {
 test('真实创建所有者并退出，登录区分服务失败和密码错误，等待时防止重复提交', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '创建所有者账号' })).toBeVisible()
-  await page.getByPlaceholder('名字（可选）').fill(account.name)
-  await page.getByPlaceholder('邮箱', { exact: true }).fill(account.email)
-  await page.getByPlaceholder('密码（至少 8 位）').fill(account.password)
+  await page.getByLabel('名字（可选）', { exact: true }).fill(account.name)
+  await page.getByLabel('邮箱', { exact: true }).fill(account.email)
+  await page.getByLabel('密码（至少 8 位）', { exact: true }).fill(account.password)
   let setups = 0
   let releaseSetup!: () => void
   const setupHeld = new Promise<void>((resolve) => {
@@ -31,11 +31,11 @@ test('真实创建所有者并退出，登录区分服务失败和密码错误�
       ;(el as HTMLFormElement).requestSubmit()
     })
     await expect(page.getByRole('button', { name: '正在创建…', exact: true })).toBeDisabled()
-    await expect(page.getByPlaceholder('名字（可选）')).toBeDisabled()
+    await expect(page.getByLabel('名字（可选）', { exact: true })).toBeDisabled()
     await expect.poll(() => setups).toBe(1)
     releaseSetup()
     await expect(page.getByRole('alert')).toContainText('账号创建暂不可用')
-    await expect(page.getByPlaceholder('邮箱', { exact: true })).toHaveValue(account.email)
+    await expect(page.getByLabel('邮箱', { exact: true })).toHaveValue(account.email)
   } finally {
     releaseSetup()
   }
@@ -55,23 +55,23 @@ test('真实创建所有者并退出，登录区分服务失败和密码错误�
     await route.fulfill({ status: 503, json: { message: '登录服务暂不可用' } })
   })
   try {
-    await page.getByPlaceholder('邮箱', { exact: true }).fill(account.email)
-    await page.getByPlaceholder('密码', { exact: true }).fill(account.password)
+    await page.getByLabel('邮箱', { exact: true }).fill(account.email)
+    await page.getByLabel('密码', { exact: true }).fill(account.password)
     await page.locator('form').evaluate((el) => {
       ;(el as HTMLFormElement).requestSubmit()
       ;(el as HTMLFormElement).requestSubmit()
     })
     await expect(page.getByRole('button', { name: '正在登录…', exact: true })).toBeDisabled()
     await expect.poll(() => writes).toBe(1)
-    await expect(page.getByPlaceholder('邮箱', { exact: true })).toBeDisabled()
+    await expect(page.getByLabel('邮箱', { exact: true })).toBeDisabled()
     release()
     await expect(page.getByRole('alert')).toContainText('登录服务暂不可用')
     await expect(page.getByRole('alert')).not.toContainText('邮箱或密码不正确')
-    await page.getByPlaceholder('密码', { exact: true }).fill('wrong-password-1019')
+    await page.getByLabel('密码', { exact: true }).fill('wrong-password-1019')
     await page.getByRole('button', { name: '登录', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText('邮箱或密码不正确')
     await page.screenshot({ path: test.info().outputPath('login-retry.png') })
-    await page.getByPlaceholder('密码', { exact: true }).fill(account.password)
+    await page.getByLabel('密码', { exact: true }).fill(account.password)
     await page.getByRole('button', { name: '登录', exact: true }).click()
     await expect(page.getByRole('heading', { name: '我的项目' })).toBeVisible()
     expect(writes).toBe(3)
