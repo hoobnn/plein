@@ -20,6 +20,7 @@ import {
 import { api, ApiError, assetUrls } from '../../api/client'
 import { elementFor } from '../../canvas/import'
 import { downloadAll } from '../../canvas/grid'
+import { formatTimecode } from '../../canvas/media'
 import { placeElement } from '../../canvas/nodes'
 import { navigate } from '../../router'
 import { switchMode, useCanvas } from '../../stores/canvas'
@@ -116,6 +117,11 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
   const [marked, setMarked] = useState<readonly MediaLibraryItem[]>([])
   const downloads = useRef<AbortController | null>(null)
   const [saving, setSaving] = useState('')
+  const [feedback, setFeedback] = useState<{
+    text: string
+    failed?: boolean
+    undo?(): void
+  } | null>(null)
   useEffect(() => () => downloads.current?.abort(), [])
   const mark = (asset: MediaLibraryItem) =>
     setMarked((now) =>
@@ -149,24 +155,25 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
   /** 从列表删除或恢复；画布和资产库里的使用不受影响 */
   const setRemoved = async (items: readonly MediaLibraryItem[], removed: boolean) => {
     const ids = items.map((item) => item.id)
-    const { notify } = useCanvas.getState()
+    setFeedback(null)
     try {
       await mediaApi.setRemoved(ids, removed)
     } catch (reason) {
-      return notify((reason as Error).message, undefined, 'app')
+      return setFeedback({ text: (reason as Error).message, failed: true })
     }
     setMarked([])
     setRefresh((n) => n + 1)
-    const undo = () =>
-      void mediaApi.setRemoved(ids, !removed).then(
-        () => setRefresh((n) => n + 1),
-        (reason: Error) => notify(reason.message, undefined, 'app'),
-      )
-    notify(
-      `已${removed ? '删除' : '恢复'} ${ids.length} 个素材`,
-      { label: '撤销', run: undo },
-      'app',
-    )
+    // 画布上方的提示条会被这个面板盖住，结果和撤销直接写在面板里
+    setFeedback({
+      text: `已${removed ? '删除' : '恢复'} ${ids.length} 个素材`,
+      undo: () => {
+        setFeedback(null)
+        void mediaApi.setRemoved(ids, !removed).then(
+          () => setRefresh((n) => n + 1),
+          (reason: Error) => setFeedback({ text: `撤销失败：${reason.message}`, failed: true }),
+        )
+      },
+    })
   }
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -232,6 +239,14 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
     }
   }, [placementScope])
   const visibleItems = searching || queryTooLong ? [] : page.items
+  const narrowed = !!query.trim() || !!scope || !!projectId || (!pick && !!kind)
+  const clearFilters = () => {
+    setQuery('')
+    setSearchQuery('')
+    setScope('')
+    setProjectId('')
+    if (!pick) setKind('')
+  }
   useEffect(() => () => request.current?.abort(), [])
   useEffect(() => {
     const controller = new AbortController()
@@ -344,7 +359,7 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
     if (useCanvas.getState().mode !== 'flow') switchMode('flow')
     engine.selection.set([id])
     engine.zoomToFit([id])
-    useCanvas.getState().notify(`已放入画布：${nameOf(asset)}`)
+    useCanvas.getState().notify(`已添加到画布：${nameOf(asset)}`)
   }
   const place = async (asset: MediaLibraryItem) => {
     if (!canPlace() || placement.current) return
@@ -486,6 +501,30 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
             </Button>
           </div>
         )}
+        {feedback && (
+          <div
+            role={feedback.failed ? 'alert' : 'status'}
+            className={`flex min-h-10 flex-none items-center gap-3 border-b border-line bg-surface-2 px-5 text-sm ${feedback.failed ? 'text-danger' : ''}`}
+          >
+            <span className="min-w-0 break-words">{feedback.text}</span>
+            {feedback.undo && (
+              <Button variant="secondary" size="sm" onClick={feedback.undo}>
+                撤销
+              </Button>
+            )}
+            <Button
+              aria-label="收起提示"
+              title="收起提示"
+              variant="quiet"
+              size="sm"
+              iconOnly
+              className="ml-auto"
+              onClick={() => setFeedback(null)}
+            >
+              <Icon name="x" size={14} />
+            </Button>
+          </div>
+        )}
         <div className="flex min-h-0 flex-1">
           <div
             ref={list}
@@ -502,7 +541,9 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
                       ? '正在读取素材…'
                       : error
                         ? '素材读取失败'
-                        : '没有找到素材'
+                        : narrowed
+                          ? '没有找到素材'
+                          : '还没有素材'
                 }
                 hint={
                   queryTooLong
@@ -511,11 +552,22 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
                       ? undefined
                       : error
                         ? '可以点击上方重试，或调整筛选后重新读取。'
-                        : '可以调整筛选；导入和生成的图片、视频、音频都会在这里。'
+                        : narrowed
+                          ? '请更换关键词，或清空搜索和筛选。'
+                          : '导入和生成的图片、视频、音频都会在这里。'
+                }
+                action={
+                  narrowed && !queryTooLong && !busy && !searching && !error ? (
+                    <Button variant="secondary" onClick={clearFilters}>
+                      清空搜索和筛选
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : (
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+              <div
+                className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${detail ? 'lg:grid-cols-4' : 'lg:grid-cols-5'}`}
+              >
                 {visibleItems.map((asset) => (
                   <button
                     type="button"
@@ -539,7 +591,7 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
                         <Icon name="check" size={12} />
                       </span>
                     )}
-                    <div className="flex aspect-video items-center justify-center overflow-hidden bg-canvas">
+                    <div className="relative flex aspect-4/3 items-center justify-center overflow-hidden bg-canvas">
                       {asset.kind === 'audio' ? (
                         <Icon name="audio" size={24} />
                       ) : (
@@ -552,11 +604,16 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
                           className="h-full w-full object-contain"
                         />
                       )}
+                      {asset.kind !== 'image' && (
+                        <span className="ui-badge absolute bottom-2 left-2">
+                          <Icon name={asset.kind === 'video' ? 'play' : 'audio'} size={12} />
+                          {asset.duration ? formatTimecode(Math.round(asset.duration)) : null}
+                        </span>
+                      )}
                     </div>
-                    <div className="p-3">
+                    <div className="px-3 py-2">
                       <span className="block truncate text-sm font-medium">{nameOf(asset)}</span>
                       <span className="mt-1 block truncate text-xs text-ink-subtle">
-                        {asset.duration ? `${asset.duration.toFixed(1)} 秒 · ` : ''}
                         {whereabouts(asset, projects)}
                       </span>
                     </div>
@@ -601,9 +658,9 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
                 placeError={placeError}
                 placeDisabledReason={
                   !engine || !canvasId
-                    ? '打开一张画布后可以放入'
+                    ? '打开一张画布后可以添加'
                     : readOnly
-                      ? '当前画布为只读，不能放入素材'
+                      ? '当前画布为只读，不能添加素材'
                       : placing
                         ? '正在读取素材源工程…'
                         : undefined
@@ -762,7 +819,9 @@ function MediaDetail({
   }
   return (
     <div className="flex flex-col gap-4">
-      <h3 className="line-clamp-4 break-words text-base font-medium">{nameOf(asset)}</h3>
+      <h3 className="line-clamp-3 break-words text-sm font-medium" title={nameOf(asset)}>
+        {nameOf(asset)}
+      </h3>
       {asset.kind === 'audio' ? (
         <MediaPlayer asset={asset} className="w-full" />
       ) : (
@@ -770,8 +829,15 @@ function MediaDetail({
           type="button"
           aria-label="放大查看素材"
           onClick={onPreview}
-          className="overflow-hidden rounded-lg bg-canvas"
+          title={asset.kind === 'video' ? '播放视频' : '放大查看'}
+          className="relative overflow-hidden rounded-lg bg-canvas"
         >
+          {asset.kind === 'video' && (
+            <span className="ui-badge absolute bottom-2 left-2">
+              <Icon name="play" size={12} />
+              播放
+            </span>
+          )}
           <MediaImage
             src={assetUrls.variant(asset.id, asset.kind === 'video' ? 'poster' : 'thumb-1024')}
             alt={asset.name}
@@ -793,12 +859,26 @@ function MediaDetail({
         aria-describedby={placeDisabledReason ? placeReasonId : undefined}
         onClick={onPlace}
       >
-        放入当前画布
+        添加到画布
       </Button>
-      <Button variant="secondary" disabled={downloading.startsWith('正在')} onClick={onDownload}>
-        <Icon name="download" size={16} />
-        下载
-      </Button>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="secondary" disabled={downloading.startsWith('正在')} onClick={onDownload}>
+          <Icon name="download" size={16} />
+          下载
+        </Button>
+        <Button
+          variant="secondary"
+          title={
+            removed
+              ? undefined
+              : '删除后不再出现在素材中，画布和资产库里的使用不受影响。不再使用的文件可在「设置 → 数据与备份」中清理。'
+          }
+          onClick={onRemove}
+        >
+          <Icon name={removed ? 'undo' : 'trash'} size={16} />
+          {removed ? '恢复' : '删除'}
+        </Button>
+      </div>
       {downloading && (
         <p role="status" className="text-xs text-ink-subtle">
           {downloading}
@@ -815,9 +895,10 @@ function MediaDetail({
         </p>
       )}
       {asset.kind !== 'audio' && (
-        <div className="flex flex-col gap-2">
+        <div className="flex gap-2">
           {asset.kind === 'image' && (
             <Select
+              className="flex-1"
               aria-label="存为资产类别"
               value={category}
               onChange={setCategory}
@@ -830,19 +911,11 @@ function MediaDetail({
               ]}
             />
           )}
-          <Button variant="secondary" onClick={save}>
+          <Button variant="secondary" className="flex-1" onClick={save}>
             存入资产库
           </Button>
         </div>
       )}
-      <Button variant="secondary" onClick={onRemove}>
-        <Icon name={removed ? 'undo' : 'trash'} size={16} />
-        {removed ? '恢复' : '删除'}
-      </Button>
-      <p className="text-xs text-ink-subtle">
-        删除后不再出现在素材中，画布和资产库里的使用不受影响。不再使用的文件可在「设置 →
-        数据与备份」中清理。
-      </p>
       <section className="flex flex-col gap-2">
         <h4 className="ui-section-title">来源</h4>
         {busy && (

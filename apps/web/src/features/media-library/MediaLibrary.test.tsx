@@ -53,7 +53,7 @@ interface Options {
   page?: MediaLibraryPage
   sources?: MediaSource[]
   handler?: Handler
-  /** 打开一张画布，让「放入当前画布」可用。 */
+  /** 打开一张画布，让「添加到画布」可用。 */
   canvas?: boolean
 }
 
@@ -113,6 +113,29 @@ afterEach(() => {
   useCanvas.setState({ engine: null, canvasId: null })
 })
 
+it('删除素材后在面板内提示并可撤销', async () => {
+  const removed: unknown[] = []
+  const { user, lists } = await openPanel({
+    page: { items: [asset({ id: 'a1', name: '一号.png' })], nextCursor: null },
+    handler: async (request) => {
+      if (request.method === 'GET') return undefined
+      removed.push(await request.json())
+      return new Response(null, { status: 204 })
+    },
+  })
+  await user.click(await screen.findByRole('button', { name: '查看素材 一号.png' }))
+  await user.click(await screen.findByRole('button', { name: '删除' }))
+  const panel = screen.getByRole('dialog', { name: '素材' })
+  await user.click(await within(panel).findByRole('button', { name: '撤销' }))
+  await waitFor(() => expect(removed).toHaveLength(2))
+  expect(removed).toEqual([
+    expect.objectContaining({ removed: true }),
+    expect.objectContaining({ removed: false }),
+  ])
+  await waitFor(() => expect(lists.length).toBeGreaterThanOrEqual(3))
+  expect(within(panel).queryByText('已删除 1 个素材')).toBeNull()
+})
+
 describe('素材面板的搜索与筛选', () => {
   it('搜索按内容过滤卡片，超长时保留输入并说明上限，不再发请求', async () => {
     const { user, lists } = await openPanel({
@@ -135,7 +158,7 @@ describe('素材面板的搜索与筛选', () => {
     // 超长内容不进入请求
     expect(lists.every((entry) => entry.q.length <= 200)).toBe(true)
     // 超长时详情不参与，避免在不可见的结果上操作
-    expect(screen.queryByRole('button', { name: '放入当前画布' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '添加到画布' })).toBeNull()
   })
 
   it('空白与特殊字符按原样查询，筛选切换带上新的类型', async () => {
@@ -371,9 +394,9 @@ describe('素材面板的只读与无画布状态', () => {
     })
     // 没有画布时也停用，并说明要打开画布
     await user.click(card('一号.png'))
-    const place = await screen.findByRole('button', { name: '放入当前画布' })
+    const place = await screen.findByRole('button', { name: '添加到画布' })
     expect(place.hasAttribute('disabled')).toBe(true)
-    expect(screen.getByText('打开一张画布后可以放入')).toBeTruthy()
+    expect(screen.getByText('打开一张画布后可以添加')).toBeTruthy()
   })
 
   it('读取素材源工程失败时单独说明，不盖掉列表自己的错误', async () => {
@@ -388,7 +411,7 @@ describe('素材面板的只读与无画布状态', () => {
       },
     })
     await user.click(card('一号.png'))
-    await user.click(await screen.findByRole('button', { name: '放入当前画布' }))
+    await user.click(await screen.findByRole('button', { name: '添加到画布' }))
     // 放入失败给出可读原因
     expect(await screen.findByText(/读取素材源工程失败/)).toBeTruthy()
     // 列表本身的错误条没有被这次失败占用：列表级错误一定带重试按钮
@@ -415,14 +438,12 @@ describe('素材面板的只读与无画布状态', () => {
       },
     })
     await user.click(card('一号.png'))
-    await user.click(screen.getByRole('button', { name: '放入当前画布' }))
+    await user.click(screen.getByRole('button', { name: '添加到画布' }))
     expect(await screen.findByText('正在读取素材源工程…')).toBeTruthy()
     await user.click(card('二号.png'))
     await waitFor(() => expect(oldRequest?.signal.aborted).toBe(true))
     finish(json({ sources: [] }))
-    expect(screen.getByRole('button', { name: '放入当前画布' }).hasAttribute('disabled')).toBe(
-      false,
-    )
+    expect(screen.getByRole('button', { name: '添加到画布' }).hasAttribute('disabled')).toBe(false)
     expect(Array.from(useCanvas.getState().engine!.doc.elements())).toHaveLength(0)
     await user.click(card('二号.png'))
     expect(screen.queryByRole('heading', { name: '二号.png' })).toBeNull()
