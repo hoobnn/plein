@@ -42,6 +42,11 @@ export function LibraryUpdatesPanel({ item }: { item: LibraryItem }) {
   const [open, setOpen] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const errorRef = useRef<HTMLParagraphElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  // 按钮在表单最底部，展开的内容要滚进视野才看得到
+  useEffect(() => {
+    if (open && ready) content.current?.scrollIntoView({ block: 'nearest' })
+  }, [open, ready])
   useEffect(() => {
     if (open && error) errorRef.current?.scrollIntoView({ block: 'nearest' })
   }, [open, error])
@@ -110,12 +115,14 @@ export function LibraryUpdatesPanel({ item }: { item: LibraryItem }) {
         </p>
       )}
       {open && (
-        <div className="mt-3 flex flex-col gap-3">
+        <div ref={content} className="mt-3 flex flex-col gap-3">
           <p className="text-xs text-ink-subtle">
             保存设定后，在这里选择要同步的画布与字段。固定的卡片保留当前设定和参考素材。
           </p>
           <Button
             size="sm"
+            variant="secondary"
+            className="self-start"
             disabled={busy || read.loading}
             onClick={() => {
               setNotice('')
@@ -142,7 +149,7 @@ export function LibraryUpdatesPanel({ item }: { item: LibraryItem }) {
                 {!card.changes.length && <p className="text-xs text-ink-subtle">与资产库一致</p>}
                 {card.changes.map((change) => (
                   <details key={change.field} className="mt-2">
-                    <summary className="text-sm">
+                    <summary className="cursor-pointer text-sm">
                       <label>
                         <input
                           type="checkbox"
@@ -161,16 +168,16 @@ export function LibraryUpdatesPanel({ item }: { item: LibraryItem }) {
                       </label>{' '}
                       · 查看差异
                     </summary>
-                    <div className="grid gap-2 text-xs compact:grid-cols-2">
-                      <div>
-                        <b>画布当前</b>
-                        <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all">
+                    <div className="mt-2 grid gap-2 text-xs compact:grid-cols-2">
+                      <div className="min-w-0 rounded-md bg-surface-2 p-2">
+                        <b className="ui-label">画布当前</b>
+                        <pre className="ui-scrollbar mt-1 max-h-36 overflow-auto font-sans whitespace-pre-wrap wrap-anywhere">
                           {display(change.before)}
                         </pre>
                       </div>
-                      <div>
-                        <b>资产库新版</b>
-                        <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all">
+                      <div className="min-w-0 rounded-md bg-surface-2 p-2">
+                        <b className="ui-label">资产库新版</b>
+                        <pre className="ui-scrollbar mt-1 max-h-36 overflow-auto font-sans whitespace-pre-wrap wrap-anywhere">
                           {display(change.after)}
                         </pre>
                       </div>
@@ -190,6 +197,7 @@ export function LibraryUpdatesPanel({ item }: { item: LibraryItem }) {
             ))}
             <Button
               variant="primary"
+              className="self-start"
               disabled={busy || !Object.values(selection).some((value) => value.length)}
               onClick={() => void apply('update')}
             >
