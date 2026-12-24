@@ -3,7 +3,7 @@ import type { CanvasElement } from '@plein/doc'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import { focusGenerator } from '../../canvas/presets'
-import type { NodeInfo } from '../../canvas/nodes'
+import { fieldsOf, type NodeInfo } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { Button } from '../../ui/Button'
@@ -60,6 +60,7 @@ export function RecipeLibrary({
     }
   }, [])
   if (!available.length) return null
+  const fields = new Map(fieldsOf(node))
   const close = () => {
     requestId.current++
     pending.current = null
@@ -138,9 +139,9 @@ export function RecipeLibrary({
         {opened && (
           <Modal label="创作配方" onClose={close} isolateKeys size="md">
             <ModalHeader title="创作配方" onClose={close} />
-            <div className="flex min-h-0 flex-col gap-3 px-5 pb-5">
+            <div className="flex min-h-0 flex-col gap-3 px-5 py-4">
               <p className="ui-help flex-none">
-                先选做法，再编辑草稿。保留当前模型，不会自动生成。
+                套用后写进当前节点的提示词和参数，保留当前模型，不会自动生成。
               </p>
               <Input
                 aria-label="搜索创作配方"
@@ -165,63 +166,69 @@ export function RecipeLibrary({
                   return (
                     <article
                       key={preset.id}
-                      className="flex flex-col gap-3 rounded-xl border border-line p-4"
+                      className="flex flex-col gap-related rounded-xl border border-line p-3"
                     >
-                      {guide && (
-                        <div className="rounded-lg bg-surface-2 p-3">
+                      <div className="flex items-start gap-block">
+                        {guide && (
                           <div
-                            className={`grid ${guide.cells.length === 4 ? 'grid-cols-2' : 'grid-cols-3'} gap-tight`}
+                            className={`grid w-28 flex-none ${guide.cells.length === 4 ? 'grid-cols-2' : 'grid-cols-3'} gap-0.5`}
                             aria-label={`${preset.title}结构示意`}
                           >
                             {guide.cells.map((cell) => (
                               <span
                                 key={cell}
-                                className="rounded-sm border border-line px-1 py-3 text-center text-xs text-ink-muted"
+                                className="truncate rounded-xs bg-surface-3 py-1 text-center text-2xs text-ink-muted"
                               >
                                 {cell}
                               </span>
                             ))}
                           </div>
-                          <p className="mt-2 text-xs text-ink-subtle">结构示意 · 非生成效果</p>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <h3 className="text-sm font-semibold">{preset.title}</h3>
+                          {preset.description && (
+                            <p className="mt-1 ui-help">{preset.description}</p>
+                          )}
                         </div>
-                      )}
-                      <div>
-                        <h3 className="text-sm font-semibold">{preset.title}</h3>
-                        {preset.description && <p className="mt-1 ui-help">{preset.description}</p>}
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="flex-none"
+                          disabled={busy}
+                          aria-label={`套用「${preset.title}」到草稿`}
+                          title="写进当前节点的提示词和参数，可撤销；不会自动生成"
+                          onClick={() => void adopt(preset)}
+                        >
+                          套用
+                        </Button>
                       </div>
-                      <p className="text-sm text-ink-muted">
-                        {guide?.inputs ?? '按提示词填写内容，参考素材需自行添加。'}
-                      </p>
                       <p className="ui-help">
+                        {guide?.inputs ?? '按提示词填写内容，参考素材需自行添加。'}
                         {guide?.note ?? '先检查实际输入和模型能力，再手动生成并审片。'}
                       </p>
-                      <p className="ui-help">
-                        来源：
-                        {catalog?.plugins.find((p) => p.id === preset.plugin)?.name ??
-                          preset.plugin}{' '}
-                        ·{' '}
-                        {catalog?.plugins.find((p) => p.id === preset.plugin)?.version ??
-                          '版本未知'}
-                        <br />
-                        生成效果待实测
-                      </p>
                       <details className="text-xs text-ink-subtle">
-                        <summary className="cursor-pointer">查看提示词与参数</summary>
-                        <p className="mt-2 whitespace-pre-wrap break-words">{preset.template}</p>
+                        <summary className="cursor-pointer">提示词与参数</summary>
+                        <p className="mt-2 whitespace-pre-wrap break-words text-ink-muted">
+                          {preset.template}
+                        </p>
                         {preset.params && (
-                          <pre className="mt-2 whitespace-pre-wrap break-words">
-                            {JSON.stringify(preset.params, null, 2)}
-                          </pre>
+                          <p className="mt-2 break-words">
+                            {Object.entries(preset.params)
+                              .map(([key, value]) => {
+                                const field = fields.get(key)
+                                return `${field?.title ?? key} ${field?.labels?.[String(value)] ?? (typeof value === 'object' ? JSON.stringify(value) : String(value))}`
+                              })
+                              .join(' · ')}
+                          </p>
                         )}
+                        <p className="mt-2">
+                          来源：
+                          {catalog?.plugins.find((p) => p.id === preset.plugin)?.name ??
+                            preset.plugin}{' '}
+                          {catalog?.plugins.find((p) => p.id === preset.plugin)?.version ??
+                            '版本未知'}
+                        </p>
                       </details>
-                      <Button
-                        variant="secondary"
-                        className="mt-auto self-start"
-                        disabled={busy}
-                        onClick={() => void adopt(preset)}
-                      >
-                        套用「{preset.title}」到草稿
-                      </Button>
                     </article>
                   )
                 })}

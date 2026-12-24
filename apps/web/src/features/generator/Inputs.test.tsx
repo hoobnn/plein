@@ -485,7 +485,7 @@ describe('多模态参考名称', () => {
     expect(groups[1]!.className).toContain('w-12')
     // 正文没引用到的图回退素材名
     expect(within(groups[2]!).getByText('素材1')).toBeTruthy()
-    expect(groups[2]!.className).toContain('max-w-40')
+    expect(groups[2]!.className).toContain('max-w-52')
   })
 
   it('未送入的连线条目保留预览、替换、排序与断开入口', async () => {

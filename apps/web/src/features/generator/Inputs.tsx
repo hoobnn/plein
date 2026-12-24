@@ -41,6 +41,7 @@ import { useRef, useState } from 'react'
 import { importFiles } from '../../canvas/import'
 import { beginImport } from '../../canvas/importProgress'
 import { selectedModel } from '../../canvas/modelParams'
+import { outlineFullTitle } from '../../canvas/outline'
 import { fieldsOf, upstreams, type NodeInfo, type Upstream } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
@@ -92,7 +93,6 @@ export function Inputs({
   el,
   node,
   ups,
-  trailing,
   prepared,
   preparing,
   preparationError,
@@ -102,8 +102,6 @@ export function Inputs({
   el: CanvasElement
   node: NodeInfo
   ups: Map<string, Upstream[]>
-  /** 第一行右侧的操作（对结果的操作） */
-  trailing?: React.ReactNode
   prepared?: PreparedInput | null
   preparing?: boolean
   preparationError?: boolean
@@ -482,7 +480,11 @@ export function Inputs({
   const captions = sentItems.map((item) => {
     const kind = item.kind ?? 'image'
     const ordinal = kind === 'image' ? item.index : ++kindSeen[kind]
-    return mentionNames.get(`${kind}:${ordinal}`) ?? item.name
+    const source = item.elementId ? engine.doc.get(item.elementId) : undefined
+    return (
+      mentionNames.get(`${kind}:${ordinal}`) ??
+      (source?.kind === 'node' ? outlineFullTitle(engine.doc, source, catalog) : item.name)
+    )
   })
   /** 相邻、同一来源且说明相同的瓦片算一组：组长写一次名字，宽度横跨整组。 */
   const groupSizes = sentItems.map((item, i) => {
@@ -593,13 +595,12 @@ export function Inputs({
   const hasTiles = tiles.length > 0
   const hasAdds = media.some((port) => port.multiple || !(ups.get(port.id) ?? []).length)
   // 没有媒体端口 / 连线的节点也要显示服务端报告的未送入项（例如 @ 的参考图不被支持）。
-  if (!hasTiles && !hasAdds && !texts.length && !unsentItems.length && !trailing && !toolbar)
-    return null
+  if (!hasTiles && !hasAdds && !texts.length && !unsentItems.length && !toolbar) return null
   return (
     // 拖拽换序的上下文：主行与未送入折叠区共用，放下才写文档，Esc 取消不写
     <DndContext sensors={sensors} collisionDetection={collision} onDragEnd={onDragEnd}>
       <div className="plein-generator-inputs flex flex-col gap-1 px-4 pt-2">
-        <div className="plein-generator-input-tools flex flex-wrap items-center gap-2 pr-9">
+        <div className="plein-generator-input-tools flex flex-wrap items-center gap-related">
           {hasAdds && (
             <>
               <Button
@@ -745,16 +746,18 @@ export function Inputs({
             )}
           </AnimatePresence>
           {toolbar}
-          {trailing && (
-            // 结果操作可能排到面板外：让它能换行，别把最后一个按钮裁掉
-            <div
-              role="toolbar"
-              aria-label="结果操作"
-              className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-tight"
-            >
-              {trailing}
-            </div>
-          )}
+          <div className="ml-auto flex min-w-0 items-baseline gap-related text-xs text-ink-subtle">
+            {/* 确认状态和计数放同一行：单独占一行会把下面的参考图挤下去再弹回，挂在瓦片上的选图弹层也跟着跳 */}
+            {preparing && (
+              <span role="status" className="truncate">
+                {preparationError ? '输入确认失败，请在实际输入处重试' : '正在确认参考素材…'}
+              </span>
+            )}
+            <span className="flex-none max-sm:hidden">参考素材</span>
+            <span className="flex-none">
+              送入 {sentItems.length} 项{countsText ? `（${countsText}）` : ''}
+            </span>
+          </div>
         </div>
         {node.capability === 'video.generate' &&
           (mode ?? node.defaults?.mode ?? 'text') === 'text' &&
@@ -788,18 +791,6 @@ export function Inputs({
           className="plein-generator-references flex min-w-0 flex-col gap-1"
           aria-label="参考素材"
         >
-          <div className="flex items-baseline gap-2 text-2xs text-ink-subtle">
-            <span className="font-medium text-ink-muted">参考素材</span>
-            <span>
-              送入 {sentItems.length} 项{countsText ? `（${countsText}）` : ''}
-            </span>
-            {/* 确认状态和计数放同一行：单独占一行会把下面的参考图挤下去再弹回，挂在瓦片上的选图弹层也跟着跳 */}
-            {preparing && (
-              <span role="status" className="truncate">
-                {preparationError ? '输入确认失败，请在实际输入处重试' : '正在确认参考素材…'}
-              </span>
-            )}
-          </div>
           {/* 主行可排序的 edgeId：按送入顺序排列 */}
           <SortableContext items={sortableIds} strategy={horizontalListSortingStrategy}>
             <div
@@ -902,7 +893,7 @@ export function Inputs({
                               disabled={at <= 0}
                               onClick={() => moveUpstream(port, up.edgeId, -1)}
                             >
-                              ↑
+                              <Icon name="chevronLeft" size={12} />
                             </Button>
                             <Button
                               variant="quiet"
@@ -911,7 +902,7 @@ export function Inputs({
                               disabled={at < 0 || at >= order.length - 1}
                               onClick={() => moveUpstream(port, up.edgeId, 1)}
                             >
-                              ↓
+                              <Icon name="chevronRight" size={12} />
                             </Button>
                           </>
                         )}

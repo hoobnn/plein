@@ -53,6 +53,21 @@ const KIND_LABELS: Record<CanvasElement['kind'], string> = {
   frame: '分组',
 }
 
+/**
+ * 脱离图层树单独出现时的名称（生成历史、审片、参考素材）：没改过名的节点前面带上所在分组，
+ * 「镜头 01 · 画面」一眼分得出是哪一镜，不会一排都叫「生成图片」。
+ */
+export function outlineFullTitle(
+  doc: { get(id: string): CanvasElement | undefined },
+  el: CanvasElement,
+  catalog: Catalog | null,
+) {
+  const title = outlineTitle(el, catalog)
+  const own = el.name && el.name !== findNode(catalog, el.nodeType)?.title
+  const group = own || !el.parentId ? undefined : doc.get(el.parentId)?.name
+  return group ? `${group} · ${title}` : title
+}
+
 /** 列表里显示的名称：自定义名 → 节点类型名 → Markdown 首行 → 元素类型 */
 export function outlineTitle(el: CanvasElement, catalog: Catalog | null) {
   const type = el.kind === 'node' ? findNode(catalog, el.nodeType)?.title : undefined

@@ -338,6 +338,10 @@
     flex: none;
     overflow-y: visible;
   }
+  .plein-generator .plein-input-preview-details {
+    position: static;
+    box-shadow: none;
+  }
 }
 .plein-generator {
   container-type: inline-size;
@@ -353,9 +357,10 @@
 .plein-generator-footer {
   margin-top: auto;
   flex-shrink: 0;
-  z-index: 1;
+  position: relative;
+  z-index: 2;
   background: var(--surface);
-  box-shadow: none;
+  border-top: 1px solid var(--line);
 }
 .plein-generator-toolbar {
   display: flex;
@@ -442,74 +447,109 @@
   min-width: 0;
 }
 
-/* 辅助区保持稳定的纵向层级，展开预览不挤走主编辑区。 */
+/* 底栏第一行：镜头与风格在左，实际输入在右；放不下时实际输入换到下一行，都不裁切。 */
 .plein-generator-inspectors {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-tight) var(--spacing-block);
+}
+.plein-shot-presets {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
   flex-direction: column;
   gap: var(--spacing-tight);
-  padding-block: var(--spacing-related);
-  border-top: 1px solid var(--line);
 }
-.plein-generator-inspectors > * {
-  width: 100%;
+.plein-shot-chip {
+  display: inline-flex;
+  height: var(--h-sm);
+  max-width: 100%;
+  align-items: center;
+  gap: var(--spacing-tight);
+  padding-inline: var(--spacing-related);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  color: var(--ink-muted);
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.plein-shot-chip:hover {
+  background: var(--hover);
+}
+.plein-shot-chip[aria-expanded="true"] {
+  background: var(--active);
+}
+.plein-shot-chip[data-set] {
+  color: var(--ink);
+  padding-left: var(--spacing-tight);
+}
+.plein-shot-chip .studio-direction-art {
+  width: 30px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+}
+[data-preset="plein/shot-extreme-long"] .scene-figure {
+  transform: scale(0.45);
+  transform-origin: 48px 60px;
+}
+[data-preset="plein/shot-detail"] .studio-scene {
+  transform: scale(2);
+}
+.plein-input-preview {
   min-width: 0;
+  flex: 1 1 calc(var(--spacing) * 48);
 }
-/* 辅助区不再自带滚动（原先与正文滚动嵌套，展开后会把标题、提示词滚出去）：
-   由展开的详情区单独承担滚动，高度随面板收放，提示词始终留在可视区。 */
-.plein-generator-body > .plein-generator-inspectors {
-  flex: 0 1 auto;
-}
-/* 两个收起的检查项共用一行。任一展开或显示错误时恢复整行，正文可以滚动。 */
-@container (min-width: 560px) {
-  .plein-generator-inspectors:has(.plein-shot-presets):has(
-      .plein-input-preview-toggle[aria-expanded="false"]
-    ):not(:has(details[open], [role="alert"], [role="status"])) {
-    flex-direction: row;
-    align-items: center;
-    gap: 0;
-    padding-block: var(--spacing-tight);
-  }
-  .plein-generator-inspectors:has(.plein-input-preview-toggle[aria-expanded="false"]):not(
-      :has(details[open], [role="alert"], [role="status"])
-    )
-    > .plein-shot-presets {
-    flex: none;
-    width: 34%;
-    border-right: 1px solid var(--line);
-  }
-}
-.plein-generator-inspectors > .plein-input-preview {
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column;
+.plein-input-preview:has([role="alert"], .text-warning[role="status"]) {
+  flex-basis: 100%;
 }
 .plein-input-preview-toggle {
-  flex: none;
+  width: 100%;
   justify-content: flex-start;
   gap: var(--spacing-related);
-  padding-inline: 0;
+  padding-inline: var(--spacing-related);
   background: transparent;
 }
+/* 展开后盖在正文上方、贴着底栏，不挤压提示词；模型和参数仍在下面，可以边改边核对。 */
 .plein-input-preview-details {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--spacing-group);
-  flex: 0 1 auto;
-  min-height: 96px;
-  max-height: 280px;
+  max-height: max(96px, calc(100cqh - 196px));
   overflow-y: auto;
   overscroll-behavior: contain;
-  margin-top: var(--spacing-related);
-  padding: var(--spacing-block);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  padding: var(--spacing-block) var(--spacing-group);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
 }
 .plein-input-preview-wide {
   grid-column: 1 / -1;
 }
+.plein-input-preview-main {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: var(--spacing-block) var(--spacing-group);
+}
+/* 宽面板分两栏：左边是最终提示词，右边是费用和参数。 */
 @container (min-width: 640px) {
-  .plein-input-preview-details {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  .plein-input-preview-main:has([data-main]) {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .plein-input-preview-main > [data-main] {
+    grid-row: 1 / span 2;
+  }
+  .plein-input-preview-main > :not([data-main]) {
+    grid-column: 2;
+    align-self: start;
   }
 }
 

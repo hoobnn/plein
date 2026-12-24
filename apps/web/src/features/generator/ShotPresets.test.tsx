@@ -50,7 +50,8 @@ it('选择预设保留正文，手改提示冲突与已改动，风格卡显式�
     )
   }
   const { user } = renderApp(<Subject />)
-  await user.click(screen.getByText('镜头与风格'))
+  // 不用展开就能看到每一栏，没选的写「自动」
+  expect(screen.getByRole('button', { name: /^运镜/ }).textContent).toContain('自动')
   const choose = async (slot: string, option: string) => {
     await user.click(screen.getByRole('button', { name: new RegExp(`^${slot}`) }))
     await user.click(

@@ -135,7 +135,7 @@ export function ReferenceTile({
         zIndex: isDragging ? 1 : undefined,
       }}
       className={`group/tile relative flex flex-none text-xs text-ink-subtle ${
-        group === 1 ? 'max-w-40 items-center gap-related' : 'w-12 flex-col items-start gap-tight'
+        group === 1 ? 'max-w-52 items-center gap-related' : 'w-12 flex-col items-start gap-tight'
       }`}
     >
       <div className="relative size-12 shrink-0">
@@ -181,7 +181,7 @@ export function ReferenceTile({
             title={`管理参考 ${index}：${name}`}
             className="absolute bottom-0.5 left-0.5 z-20 flex size-5 items-center justify-center rounded-md bg-surface/95 text-sm text-ink opacity-0 shadow-1 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 aria-expanded:opacity-100"
           >
-            ⋯
+            <Icon name="more" size={14} />
           </button>
         )}
       </div>
@@ -231,90 +231,98 @@ export function ReferenceTile({
             label={`管理参考 ${index}`}
             width={220}
           >
-            <p className="truncate px-2 py-1 text-xs text-ink-subtle" title={name}>
-              {name}
-            </p>
-            {origin && <p className="px-2 pb-1 text-2xs text-ink-subtle">来自：{origin}</p>}
-            {draggable && onMove && (
-              <>
+            <div className="flex flex-col">
+              <p className="truncate px-2 py-1 text-xs text-ink-subtle" title={name}>
+                {name}
+              </p>
+              {origin && <p className="px-2 pb-1 text-2xs text-ink-subtle">来自：{origin}</p>}
+              {draggable && onMove && (
+                <>
+                  <Button
+                    variant="menu"
+                    disabled={!canPrevious}
+                    aria-label={`向前移动参考 ${index}`}
+                    onClick={() => act(() => onMove(-1))}
+                  >
+                    <Icon name="chevronLeft" size={14} />
+                    向前移动
+                  </Button>
+                  <Button
+                    variant="menu"
+                    disabled={!canNext}
+                    aria-label={`向后移动参考 ${index}`}
+                    onClick={() => act(() => onMove(1))}
+                  >
+                    <Icon name="chevronRight" size={14} />
+                    向后移动
+                  </Button>
+                </>
+              )}
+              {onReplace && (
                 <Button
                   variant="menu"
-                  disabled={!canPrevious}
-                  aria-label={`向前移动参考 ${index}`}
-                  onClick={() => act(() => onMove(-1))}
+                  aria-label={`替换参考 ${index}`}
+                  onClick={() => act(onReplace)}
                 >
-                  <span aria-hidden="true">←</span>向前移动
+                  <Icon name="retry" size={14} />
+                  从画布替换
                 </Button>
+              )}
+              {onUpload && (
                 <Button
                   variant="menu"
-                  disabled={!canNext}
-                  aria-label={`向后移动参考 ${index}`}
-                  onClick={() => act(() => onMove(1))}
+                  aria-label={`上传替换参考 ${index}`}
+                  onClick={() => act(onUpload)}
                 >
-                  <span aria-hidden="true">→</span>向后移动
+                  <Icon name="upload" size={14} />
+                  上传替换
                 </Button>
-              </>
-            )}
-            {onReplace && (
-              <Button
-                variant="menu"
-                aria-label={`替换参考 ${index}`}
-                onClick={() => act(onReplace)}
-              >
-                <Icon name="retry" size={14} />
-                从画布替换
-              </Button>
-            )}
-            {onUpload && (
-              <Button
-                variant="menu"
-                aria-label={`上传替换参考 ${index}`}
-                onClick={() => act(onUpload)}
-              >
-                <Icon name="upload" size={14} />
-                上传替换
-              </Button>
-            )}
-            {onPickRole && role && (
-              <Button
-                variant="menu"
-                onClick={() => {
-                  const target = anchor
-                  setAnchor(null)
-                  if (target) onPickRole(target)
-                }}
-              >
-                <Icon name="image" size={14} />
-                选择{role.name}的参考图…
-              </Button>
-            )}
-            {onToggleRequired && (
-              <Button
-                variant="menu"
-                aria-label={required ? '取消必需参考' : '设为必需参考'}
-                onClick={() => act(onToggleRequired)}
-              >
-                <Icon name="star" size={14} />
-                {required ? '取消必需参考' : '设为必需参考'}
-              </Button>
-            )}
-            {onLocate && (
-              <Button variant="menu" aria-label={`定位参考 ${index}`} onClick={() => act(onLocate)}>
-                <Icon name="locate" size={14} />
-                定位来源
-              </Button>
-            )}
-            {onRemove && (
-              <Button
-                variant="menu"
-                className="text-danger"
-                aria-label={`断开「${name}」`}
-                onClick={() => act(onRemove)}
-              >
-                <Icon name="x" size={14} />
-                断开参考
-              </Button>
-            )}
+              )}
+              {onPickRole && role && (
+                <Button
+                  variant="menu"
+                  onClick={() => {
+                    const target = anchor
+                    setAnchor(null)
+                    if (target) onPickRole(target)
+                  }}
+                >
+                  <Icon name="image" size={14} />
+                  选择{role.name}的参考图…
+                </Button>
+              )}
+              {onToggleRequired && (
+                <Button
+                  variant="menu"
+                  aria-label={required ? '取消必需参考' : '设为必需参考'}
+                  onClick={() => act(onToggleRequired)}
+                >
+                  <Icon name="star" size={14} />
+                  {required ? '取消必需参考' : '设为必需参考'}
+                </Button>
+              )}
+              {onLocate && (
+                <Button
+                  variant="menu"
+                  aria-label={`定位参考 ${index}`}
+                  onClick={() => act(onLocate)}
+                >
+                  <Icon name="locate" size={14} />
+                  定位来源
+                </Button>
+              )}
+              {onRemove && (
+                <Button
+                  variant="menu"
+                  className="text-danger"
+                  aria-label={`断开「${name}」`}
+                  onClick={() => act(onRemove)}
+                >
+                  <Icon name="x" size={14} />
+                  断开参考
+                </Button>
+              )}
+            </div>
           </Popover>
         )}
       </AnimatePresence>

@@ -49,6 +49,7 @@ export function ParamsPill({
   aspect,
   options,
   fixed = [],
+  lead,
   onChange,
 }: {
   fields: Array<[string, FieldSchema]>
@@ -59,6 +60,8 @@ export function ParamsPill({
   /** 不可调、但摘要里要写出来的值 */
   fixed?: string[]
   options?: ModelOptions
+  /** 摘要最前面的内容，如配音的音色名 */
+  lead?: React.ReactNode
   onChange(key: string, v: unknown): void
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
@@ -85,8 +88,13 @@ export function ParamsPill({
         ) : (
           <Icon name="sliders" />
         )}
-        <span title={summary} className="min-w-0 truncate text-left text-sm tabular-nums">
-          {summary || '参数'}
+        <span
+          title={summary || undefined}
+          className="min-w-0 truncate text-left text-sm tabular-nums"
+        >
+          {lead}
+          {lead && summary ? ' · ' : ''}
+          {summary || (lead ? '' : '参数')}
         </span>
         {audio && (
           <span title={audioOn ? '生成音频' : '不生成音频'} className="flex items-center">

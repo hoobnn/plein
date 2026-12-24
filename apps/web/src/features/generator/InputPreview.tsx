@@ -9,6 +9,7 @@ import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { useCanvas } from '../../stores/canvas'
 import { previewInputKey } from './previewKey'
+import { VoiceName } from './VoiceName'
 
 /** 改动后多久重新准备一次实际输入：打字时不逐字请求 */
 const DEBOUNCE_MS = 400
@@ -235,8 +236,7 @@ function previewSummary(p: PreparedInput) {
   const audios = values.filter((value) => value.type === 'audio').length
   if (videos) parts.push(`${videos} 段参考视频`)
   if (audios) parts.push(`${audios} 段参考音频`)
-  if (p.voice) parts.push(`音色 ${p.voice.voiceId}`)
-  return parts.map((part, index) => (
+  const list = parts.map((part, index) => (
     <span key={part}>
       {index > 0 && ' · '}
       {part}
@@ -264,6 +264,13 @@ function previewSummary(p: PreparedInput) {
       )}
     </span>
   ))
+  return p.voice?.voiceId ? (
+    <>
+      {list} · 音色 <VoiceName voice={p.voice} />
+    </>
+  ) : (
+    list
+  )
 }
 
 /**
@@ -315,11 +322,7 @@ export function InputPreview({
   ) : null
   if (!data)
     return status ? (
-      <div
-        className="plein-input-preview min-w-0 px-4"
-        data-testid="input-preview"
-        aria-busy={loading}
-      >
+      <div className="plein-input-preview" data-testid="input-preview" aria-busy={loading}>
         {status}
       </div>
     ) : null
@@ -345,11 +348,19 @@ export function InputPreview({
 
   return (
     <div
-      className="plein-input-preview min-w-0 px-4"
+      className="plein-input-preview"
       data-testid="input-preview"
       aria-busy={loading}
+      role="group"
+      aria-label="实际输入"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !open || e.defaultPrevented) return
+        e.stopPropagation()
+        setOpen(false)
+      }}
     >
-      {status}
+      {/* 已有上次的输入时，更新只在开关上转圈；整句说明留给读屏，不把底栏顶高又弹回 */}
+      {loading && !error && !syncPending ? <div className="sr-only">{status}</div> : status}
       <Button
         onClick={() => setOpen(!open)}
         aria-expanded={open}
@@ -381,7 +392,7 @@ export function InputPreview({
               ))}
             </ul>
           )}
-          <div className="flex min-w-0 flex-col gap-3">
+          <div className="plein-input-preview-main">
             {data.model && (
               <section className="flex items-center gap-2">
                 <h4 className="ui-section-title">费用</h4>
@@ -394,7 +405,7 @@ export function InputPreview({
               </section>
             )}
             {data.prompt && (
-              <section className="flex flex-col gap-tight">
+              <section data-main className="flex min-w-0 flex-col gap-tight">
                 <h4 className="ui-section-title flex items-center gap-2">
                   最终提示词
                   <Button
@@ -422,12 +433,12 @@ export function InputPreview({
               </section>
             )}
             {(params.length > 0 || nested.length > 0 || data.voice) && (
-              <section className="flex flex-wrap items-center gap-tight">
+              <section className="flex min-w-0 flex-wrap items-center gap-tight">
                 <h4 className="ui-section-title mr-1">有效参数</h4>
                 {data.voice && (
                   <span className="ui-chip h-auto max-w-full min-h-(--h-xs) py-tight">
                     <span className="ui-scrollbar min-w-0 max-h-24 overflow-y-auto whitespace-pre-wrap break-all">
-                      音色 {data.voice.voiceId}
+                      音色 <VoiceName voice={data.voice} />
                     </span>
                   </span>
                 )}

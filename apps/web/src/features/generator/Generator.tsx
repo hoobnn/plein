@@ -1,7 +1,13 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import type { Engine } from '@plein/canvas-core'
 import { type CanvasElement, primaryResult, setParam } from '@plein/doc'
-import { ASSET_NODE_TYPES, firstPlaceholder, presetsFor, type VideoMode } from '@plein/nodes'
+import {
+  ASSET_NODE_TYPES,
+  firstPlaceholder,
+  presetsFor,
+  type VideoMode,
+  voiceOf,
+} from '@plein/nodes'
 import type { Catalog } from '@plein/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useEngineVersion, useFollow } from '../../canvas/hooks'
@@ -36,6 +42,7 @@ import { optionRecord, replaceModelOptions } from './modelOptions'
 import { ContinuedFrom } from './ContinuedFrom'
 import { MaskField } from './MaskField'
 import { Inputs } from './Inputs'
+import { VoiceName } from './VoiceName'
 import { LibrarySave } from './LibrarySave'
 import { ModelPicker } from './ModelPicker'
 import { ModePicker } from './ModePicker'
@@ -56,6 +63,9 @@ import { Icon } from '../../ui/icons'
 /** 生成节点需要提示词和输入预览；只有入口的节点使用紧凑面板。 */
 const EDITOR_W = 840
 const EDITOR_H = 360
+/** 台词、音效和配乐只有几行文字，矮面板给画布多留空间；长文本用「放大编辑」 */
+const AUDIO_EDITOR_H = 292
+const isAudioNode = (node: NodeInfo) => !!node.capability?.startsWith('audio.')
 const ASSET_EDITOR_W = 720
 const INLINE_EDITOR_W = 640
 /** 面板离左右浮层、顶栏的间距（--chrome-inset）与顶栏占用高度（--chrome-top） */
@@ -103,8 +113,8 @@ function GeneratorHost({ engine }: { engine: Engine }) {
       : isPure(node)
         ? INLINE_EDITOR_W
         : EDITOR_W,
-    height: EDITOR_H,
-    grow: true,
+    height: isAudioNode(node) ? AUDIO_EDITOR_H : EDITOR_H,
+    grow: !isAudioNode(node),
   }
   const content = registered?.content
   return (
@@ -600,24 +610,33 @@ export function GeneratorPanel({
         }
       }}
     >
-      <div className="plein-generator-body ui-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <NameField
-          value={el.name ?? node.title}
-          onChange={(name) => {
-            if (engine.doc.readOnly) {
-              useCanvas.getState().notify('画布已变为只读，名称未保存')
-              return false
-            }
-            return saveElementName(engine, el.id, name)
-          }}
-          hint="改名时同步当前画布引用"
-          trailing={
-            canvasId && ASSET_NODE_TYPES.has(node.type) ? (
-              <LibrarySave engine={engine} el={el} />
-            ) : null
+      <NameField
+        value={el.name ?? node.title}
+        onChange={(name) => {
+          if (engine.doc.readOnly) {
+            useCanvas.getState().notify('画布已变为只读，名称未保存')
+            return false
           }
-        />
-        {(node.inputs.length > 0 || actions) && (
+          return saveElementName(engine, el.id, name)
+        }}
+        hint="改名时同步当前画布引用"
+        trailing={
+          <>
+            {canvasId && ASSET_NODE_TYPES.has(node.type) && <LibrarySave engine={engine} el={el} />}
+            {actions && (
+              <div
+                role="toolbar"
+                aria-label="结果操作"
+                className="flex min-w-0 flex-wrap items-center justify-end gap-tight"
+              >
+                {actions}
+              </div>
+            )}
+          </>
+        }
+      />
+      <div className="plein-generator-body ui-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {node.inputs.length > 0 && (
           <Inputs
             engine={engine}
             el={el}
@@ -626,7 +645,6 @@ export function GeneratorPanel({
             prepared={input.data}
             preparing={input.loading || input.stale || !!input.error}
             preparationError={!!input.error}
-            trailing={actions}
             toolbar={
               presets.length > 0 ? (
                 <RecipeLibrary key={el.id} engine={engine} el={el} node={node} />
@@ -695,7 +713,10 @@ export function GeneratorPanel({
             )}
           </div>
         )}
-        {!pure && (
+      </div>
+      {!pure && (
+        // 镜头与风格、实际输入和生成工具栏固定在底部，正文再长也不用滚动去找。
+        <footer className="plein-generator-footer flex flex-col gap-1 px-4 py-2">
           <div className="plein-generator-inspectors">
             {pk && (
               <ShotPresets engine={engine} el={el} node={node} catalog={catalog} promptKey={pk} />
@@ -711,11 +732,6 @@ export function GeneratorPanel({
               onRetry={input.retry}
             />
           </div>
-        )}
-      </div>
-      {!pure && (
-        // 生成工具栏保持一行，独立于正文滚动。
-        <footer className="plein-generator-footer flex flex-col gap-1 px-4 py-2">
           {hiddenInstruction && (
             <SpeechInstruction
               doc={engine.doc}
@@ -729,7 +745,7 @@ export function GeneratorPanel({
           )}
           {((problem && !onlyPromptMissing) || (!running && el.run?.status === 'failed')) && (
             <p
-              className={`text-xs ${problem ? 'text-ink-subtle' : 'text-danger'}`}
+              className={`line-clamp-2 text-xs ${problem ? 'text-warning' : 'text-danger'}`}
               title={problem ?? el.run?.error ?? undefined}
             >
               {problem ??
@@ -777,6 +793,12 @@ export function GeneratorPanel({
                     params={params}
                     readParams={() => engine.doc.get(el.id)?.params ?? {}}
                     aspect={ak}
+                    lead={
+                      node.capability === 'audio.speech' ? (
+                        // 音色可能由角色卡带入：有准备好的实际输入时以它为准
+                        <VoiceName voice={input.data?.voice ?? voiceOf(params.voice)} />
+                      ) : undefined
+                    }
                     options={modelOptions}
                     // 模型只能出 1 张时张数不可选，摘要里照样写出来
                     fixed={

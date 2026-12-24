@@ -89,7 +89,7 @@ function setup() {
 it('可搜索并显示输入说明，等待不重复核对，采用保留模型且一次撤销', async () => {
   const f = setup()
   await f.open()
-  expect(screen.getByText('结构示意 · 非生成效果')).toBeTruthy()
+  expect(screen.getByLabelText('角色三视图结构示意')).toBeTruthy()
   const search = screen.getByRole('textbox', { name: '搜索创作配方' })
   fireEvent.change(search, { target: { value: '不存在' } })
   expect(screen.getByText('没有匹配的配方，请更换关键词。')).toBeTruthy()
