@@ -66,13 +66,32 @@ export function ParamsPill({
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const [more, setMore] = useState(false)
-  const summary = [...fields.map(([k, f]) => shortValue(k, f, params[k])), ...fixed]
+  // 选项很多的节点（剪辑）只写核心项和改过的：一串「常规 · 弹出 · 无」看不出各是什么
+  const crowded = fields.filter(([, f]) => f.enum).length > 3
+  const changed = (k: string, f: FieldSchema) =>
+    params[k] !== undefined && params[k] !== '' && params[k] !== f.default
+  const named = (k: string, f: FieldSchema) =>
+    changed(k, f) ? `${f.title ?? k} ${f.labels?.[String(params[k])] ?? params[k]}` : null
+  const summary = [
+    ...fields.map(([k, f]) =>
+      crowded && f.enum && k !== aspect && k !== 'resolution'
+        ? named(k, f)
+        : shortValue(k, f, params[k]),
+    ),
+    ...fixed,
+    // 收在「更多参数」里的数值（语速、放大倍数）改过才写出来
+    ...Object.entries(rest).map(([k, f]) =>
+      f.type === 'number' || f.type === 'integer' ? named(k, f) : null,
+    ),
+  ]
     .filter(Boolean)
     .join(' · ')
   const hasRest = Object.keys(rest).length > 0
   const audio = fields.find(([, f]) => f.widget === 'audio')
   const audioOn = audio ? (params[audio[0]] ?? audio[1].default) !== false : false
-  const ratio = aspect ? parseAspect(params[aspect]) : null
+  // 画幅不能在这里改的节点（分镜）不画画幅图标
+  const shape = aspect && fields.some(([k]) => k === aspect) ? params[aspect] : undefined
+  const ratio = shape === undefined ? null : parseAspect(shape)
   return (
     <>
       <Button
@@ -83,7 +102,7 @@ export function ParamsPill({
       >
         {ratio ? (
           <AspectGlyph ratio={ratio} size={16} />
-        ) : aspect && params[aspect] === 'auto' ? (
+        ) : shape === 'auto' ? (
           <AutoAspectGlyph size={16} />
         ) : (
           <Icon name="sliders" />

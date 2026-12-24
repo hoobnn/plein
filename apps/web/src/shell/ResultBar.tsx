@@ -59,6 +59,17 @@ function nodeFor(catalog: Catalog | null, capability: string) {
   return list.find((n) => n.type.startsWith('plein/')) ?? list[0]
 }
 
+/** 全屏查看：生成节点打开审片（能看候选），素材只看这一份 */
+function viewMedia(el: CanvasElement, media: ResultActionMedia) {
+  const name = el.name ?? (media.kind === 'image' ? '图片' : '视频')
+  const result = el.kind === 'node' ? primaryResult(el) : undefined
+  useCanvas
+    .getState()
+    .view(
+      result ? { kind: 'result', nodeId: el.id, resultId: result.id, name } : { ...media, name },
+    )
+}
+
 /**
  * 选中画布上的图片 / 视频素材时浮在它下方的工具条。
  * 生成节点不用它：同样的操作放在节点下方生成器的第一行（见 ResultActions）。
@@ -75,8 +86,8 @@ function ResultBarHost({ engine }: { engine: Engine }) {
   const canvasId = useCanvas((s) => s.canvasId)
   const ids = engine.selection.values()
   const el = ids.length === 1 ? engine.scene.get(ids[0]!) : undefined
-  // 生成节点的结果操作在生成器里；锁定的节点没有生成器，仍用浮动工具条
-  const media = el && (el.kind !== 'node' || el.locked) ? mediaOf(el) : null
+  // 生成节点的结果操作在生成器里；锁定的节点和只读画布没有生成器，仍用浮动工具条
+  const media = el && (el.kind !== 'node' || el.locked || engine.doc.readOnly) ? mediaOf(el) : null
   // 加工工具要覆盖音频，所以另算一份含音频的
   const resultValue = el?.kind === 'node' ? primaryResult(el)?.value : undefined
   const shownMedia = media
@@ -131,10 +142,8 @@ function ResultBarHost({ engine }: { engine: Engine }) {
     !el ||
     (!media && !asset && !analysis) ||
     !style ||
-    // 只读画布仍要能看见拉片清单与源版本入口，其余操作不展示
-    (engine.doc.readOnly &&
-      !analysis &&
-      (el.kind !== 'video' || el.params?.compositionSource === undefined))
+    // 只读画布仍要能看见拉片清单、源版本入口，以及下载和全屏查看，其余操作不展示
+    (engine.doc.readOnly && !analysis && !media)
   )
     return null
 
@@ -159,7 +168,24 @@ function ResultBarHost({ engine }: { engine: Engine }) {
       )}
       {analysis && analysisEntry && analysisEntry(el)}
       {engine.doc.readOnly ? (
-        <SourceRestoreButton engine={engine} element={el} className="ui-bar-btn" />
+        <>
+          <SourceRestoreButton engine={engine} element={el} className="ui-bar-btn" />
+          {media && (
+            <>
+              <AssetDownloadButton
+                engine={engine}
+                elementId={el.id}
+                assetId={media.assetId}
+                name={el.name ?? '素材'}
+                className="ui-bar-btn"
+              />
+              <Button variant="toolbar" onClick={() => viewMedia(el, media)}>
+                <Icon name="expand" size={14} />
+                全屏查看
+              </Button>
+            </>
+          )}
+        </>
       ) : (
         media && (
           <ResultActions
@@ -219,7 +245,7 @@ export function ResultActions({
   const { reference: stage } = resultOf(el)
   const editNode = media.kind === 'image' && !stage ? regionEditNode(catalog) : undefined
   const [at, setAt] = useState('')
-  const { notify, view } = useCanvas.getState()
+  const { notify } = useCanvas.getState()
   const imageNode = nodeFor(catalog, 'image.generate')
   const videoNode = nodeFor(catalog, 'video.generate')
   const presets = imageNode
@@ -414,14 +440,7 @@ export function ResultActions({
         iconOnly
         aria-label="全屏查看"
         title="全屏查看"
-        onClick={() => {
-          const result = el.kind === 'node' ? primaryResult(el) : undefined
-          view(
-            result
-              ? { kind: 'result', nodeId: el.id, resultId: result.id, name }
-              : { ...media, name },
-          )
-        }}
+        onClick={() => viewMedia(el, media)}
       >
         <Icon name="expand" size={14} />
       </Button>

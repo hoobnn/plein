@@ -113,6 +113,7 @@ export function Toolbar({ canImport }: { canImport: boolean }) {
   const engine = useCanvas((s) => s.engine)
   const tool = useCanvas((s) => s.tool)
   const history = useCanvas((s) => s.history)
+  const readOnly = useCanvas((s) => !!s.engine?.doc.readOnly)
   const fileRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
   // 右键菜单、添加菜单里的“上传”借用这里的文件选择框
@@ -141,7 +142,12 @@ export function Toolbar({ canImport }: { canImport: boolean }) {
         <>
           <Button
             label="上传"
-            hint="图片、视频、音频、Markdown、TXT、DOCX；也可以拖入或粘贴"
+            hint={
+              readOnly
+                ? '只读画布不能添加素材'
+                : '图片、视频、音频、Markdown、TXT、DOCX；也可以拖入或粘贴'
+            }
+            disabled={readOnly}
             onClick={() => fileRef.current?.click()}
           >
             <Icon name="upload" />

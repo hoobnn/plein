@@ -17,8 +17,8 @@ export function ShortcutHint() {
 
 function Hint({ engine, onClose }: { engine: Engine; onClose(): void }) {
   useEngineVersion(engine)
-  // 选中元素时顶部要放它的工具条，先让开
-  if (engine.selection.values().length) return null
+  // 空画布中央已有同样的说明；选中元素时顶部要放它的工具条，先让开
+  if (engine.selection.values().length || !engine.contentBounds()) return null
   return (
     <div
       role="note"

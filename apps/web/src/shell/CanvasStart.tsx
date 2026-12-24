@@ -17,7 +17,7 @@ const STARTS: Start[] = [
   { type: 'plein/scene', title: '场景', detail: '设定故事发生地', icon: 'scene' },
   { type: 'plein/image', title: '图片', detail: '从一个画面开始', icon: 'image' },
   { type: 'plein/video', title: '视频', detail: '创作一个动态片段', icon: 'video' },
-  { type: AGENT_START, title: '让小满帮我搭', detail: '说出创意，小满搭画布', icon: 'sparkle' },
+  { type: AGENT_START, title: '小满搭建', detail: '说出创意，由小满搭好画布', icon: 'sparkle' },
 ]
 
 /** 空画布的快捷入口与添加菜单共用节点声明，不运行节点。 */

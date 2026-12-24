@@ -66,3 +66,35 @@ it('分辨率未选时在摘要和选项里显示模型默认值', async () => {
     'true',
   )
 })
+
+it('选项很多时摘要只写画幅、分辨率和改过的项，并带上名称', () => {
+  const pick = (title: string, values: string[]): FieldSchema => ({
+    type: 'string',
+    title,
+    enum: values,
+    default: values[0],
+  })
+  renderApp(
+    <ParamsPill
+      aspect="aspectRatio"
+      fields={[
+        ['aspectRatio', pick('画幅', ['9:16', '16:9'])],
+        ['resolution', pick('分辨率', ['1080p', '720p'])],
+        ['subtitleStyle', pick('字幕样式', ['常规', '醒目'])],
+        ['transition', pick('转场', ['无', '叠化'])],
+      ]}
+      rest={{ clipVolume: { type: 'number', title: '镜头原声音量', default: 1 } }}
+      params={{
+        aspectRatio: '9:16',
+        resolution: '1080p',
+        subtitleStyle: '常规',
+        transition: '叠化',
+        clipVolume: 0.5,
+      }}
+      onChange={() => {}}
+    />,
+  )
+  expect(screen.getByRole('button', { name: '参数' }).textContent).toBe(
+    '9:16 · 1080p · 转场 叠化 · 镜头原声音量 0.5',
+  )
+})

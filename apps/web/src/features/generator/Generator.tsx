@@ -65,6 +65,10 @@ const EDITOR_W = 840
 const EDITOR_H = 360
 /** 台词、音效和配乐只有几行文字，矮面板给画布多留空间；长文本用「放大编辑」 */
 const AUDIO_EDITOR_H = 292
+/** 设定卡通常只有几句描述 */
+const ASSET_EDITOR_H = 340
+/** 没有提示词的节点（剪辑、样片）只有入口和参数 */
+const ENTRY_EDITOR_H = 248
 const isAudioNode = (node: NodeInfo) => !!node.capability?.startsWith('audio.')
 const ASSET_EDITOR_W = 720
 const INLINE_EDITOR_W = 640
@@ -107,14 +111,21 @@ function GeneratorHost({ engine }: { engine: Engine }) {
     return registered?.lockedEntry ? registered.lockedEntry({ engine, el }) : null
   // 特殊节点的尺寸在注册表里登记；其余按形态取（资产卡宽、纯文本窄、默认标准宽）。
   // 默认面板标记 grow：高度随窗口增长，长提示词的编辑区能占到剩余高度。
+  const height = !promptKey(node)
+    ? ENTRY_EDITOR_H
+    : isAudioNode(node)
+      ? AUDIO_EDITOR_H
+      : ASSET_NODE_TYPES.has(node.type)
+        ? ASSET_EDITOR_H
+        : undefined
   const size = registered?.size ?? {
     width: ASSET_NODE_TYPES.has(node.type)
       ? ASSET_EDITOR_W
       : isPure(node)
         ? INLINE_EDITOR_W
         : EDITOR_W,
-    height: isAudioNode(node) ? AUDIO_EDITOR_H : EDITOR_H,
-    grow: !isAudioNode(node),
+    height: height ?? EDITOR_H,
+    grow: height === undefined,
   }
   const content = registered?.content
   return (
@@ -749,7 +760,7 @@ export function GeneratorPanel({
               title={problem ?? el.run?.error ?? undefined}
             >
               {problem ??
-                `上次生成失败：${el.run?.error ?? '生成失败'}。此为历史结果，当前输入请以「实际输入」为准。`}
+                `上次生成失败：${(el.run?.error ?? '生成失败').replace(/[。.]+$/, '')}。此为历史结果，当前输入请以「实际输入」为准。`}
             </p>
           )}
           <div className="plein-generator-toolbar">

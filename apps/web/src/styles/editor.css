@@ -133,6 +133,13 @@
   flex-shrink: 1;
 }
 
+/* 步骤切换排到第二行时，打开的侧栏会压住居中的它：靠右让开 */
+@media (min-width: 640px) and (max-width: 899px) {
+  :root:has(.plein-sidebar-group) .mode-switch {
+    justify-self: end;
+  }
+}
+
 /* 工作流左侧栏：项目 / 画布、页签、图层树、底部收起。
    定位与层叠在面板组浮层上：库的面板组占据旧侧栏的位置，面板装侧栏本体。 */
 .plein-sidebar-group {

@@ -43,6 +43,7 @@ import { beginImport } from '../../canvas/importProgress'
 import { selectedModel } from '../../canvas/modelParams'
 import { outlineFullTitle } from '../../canvas/outline'
 import { fieldsOf, upstreams, type NodeInfo, type Upstream } from '../../canvas/nodes'
+import { assetUrls } from '../../api/client'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { Button } from '../../ui/Button'
@@ -591,7 +592,10 @@ export function Inputs({
         (ref) => ref.elementId === r.elementId && ref.reason === 'unsupported',
       ),
   )
-  const candidates = filterReferenceCandidates(referenceCandidates(engine, el, media), canvasQuery)
+  const candidates = filterReferenceCandidates(
+    referenceCandidates(engine, el, media, catalog),
+    canvasQuery,
+  )
   const hasTiles = tiles.length > 0
   const hasAdds = media.some((port) => port.multiple || !(ups.get(port.id) ?? []).length)
   // 没有媒体端口 / 连线的节点也要显示服务端报告的未送入项（例如 @ 的参考图不被支持）。
@@ -600,7 +604,7 @@ export function Inputs({
     // 拖拽换序的上下文：主行与未送入折叠区共用，放下才写文档，Esc 取消不写
     <DndContext sensors={sensors} collisionDetection={collision} onDragEnd={onDragEnd}>
       <div className="plein-generator-inputs flex flex-col gap-1 px-4 pt-2">
-        <div className="plein-generator-input-tools flex flex-wrap items-center gap-related">
+        <div className="plein-generator-input-tools flex empty:hidden flex-wrap items-center gap-related">
           {hasAdds && (
             <>
               <Button
@@ -707,19 +711,36 @@ export function Inputs({
                             else useCanvas.getState().notify('无法添加该参考，请重新选择')
                           }}
                         >
-                          <Icon
-                            name={
-                              c.outputType === 'video'
-                                ? 'video'
-                                : c.outputType === 'audio'
-                                  ? 'audio'
-                                  : 'image'
-                            }
-                            size={16}
-                          />
+                          <span className="flex size-6 flex-none items-center justify-center overflow-hidden rounded-xs bg-surface-3">
+                            {c.media ? (
+                              <img
+                                src={assetUrls.variant(
+                                  c.media.assetId,
+                                  c.media.kind === 'video' ? 'poster' : 'thumb-256',
+                                )}
+                                alt=""
+                                loading="lazy"
+                                className="size-full object-cover"
+                              />
+                            ) : (
+                              <Icon
+                                name={
+                                  c.outputType === 'video'
+                                    ? 'video'
+                                    : c.outputType === 'audio'
+                                      ? 'audio'
+                                      : 'image'
+                                }
+                                size={14}
+                              />
+                            )}
+                          </span>
                           <span className="min-w-0 flex-1 text-left">
                             <span className="block truncate">{c.sourceName}</span>
-                            <span className="ui-menu-desc">{c.portLabel}</span>
+                            <span className="ui-menu-desc">
+                              {c.portLabel}
+                              {!c.media && c.outputType !== 'audio' && ' · 还没有结果'}
+                            </span>
                           </span>
                         </Button>
                       ))}
@@ -746,18 +767,21 @@ export function Inputs({
             )}
           </AnimatePresence>
           {toolbar}
-          <div className="ml-auto flex min-w-0 items-baseline gap-related text-xs text-ink-subtle">
-            {/* 确认状态和计数放同一行：单独占一行会把下面的参考图挤下去再弹回，挂在瓦片上的选图弹层也跟着跳 */}
-            {preparing && (
-              <span role="status" className="truncate">
-                {preparationError ? '输入确认失败，请在实际输入处重试' : '正在确认参考素材…'}
+          {/* 只有文本口的节点（分镜）不写「送入 0 项」 */}
+          {(media.length > 0 || hasTiles || preparing) && (
+            <div className="ml-auto flex min-w-0 items-baseline gap-related text-xs text-ink-subtle">
+              {/* 确认状态和计数放同一行：单独占一行会把下面的参考图挤下去再弹回，挂在瓦片上的选图弹层也跟着跳 */}
+              {preparing && (
+                <span role="status" className="truncate">
+                  {preparationError ? '输入确认失败，请在实际输入处重试' : '正在确认参考素材…'}
+                </span>
+              )}
+              <span className="flex-none max-sm:hidden">参考素材</span>
+              <span className="flex-none">
+                送入 {sentItems.length} 项{countsText ? `（${countsText}）` : ''}
               </span>
-            )}
-            <span className="flex-none max-sm:hidden">参考素材</span>
-            <span className="flex-none">
-              送入 {sentItems.length} 项{countsText ? `（${countsText}）` : ''}
-            </span>
-          </div>
+            </div>
+          )}
         </div>
         {node.capability === 'video.generate' &&
           (mode ?? node.defaults?.mode ?? 'text') === 'text' &&

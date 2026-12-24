@@ -343,6 +343,37 @@
     box-shadow: none;
   }
 }
+/* 小窗口里带镜头条的面板：整体滚动，只把模型、参数和生成固定在底部，提示词始终看得到 */
+@container node-editor (max-height: 320px) {
+  .plein-generator:has(.plein-shot-presets) {
+    overflow-y: auto;
+  }
+  .plein-generator:has(.plein-shot-presets) > .plein-generator-body {
+    flex: none;
+    overflow-y: visible;
+  }
+  .plein-generator:has(.plein-shot-presets) > .plein-generator-footer {
+    display: contents;
+  }
+  .plein-generator:has(.plein-shot-presets) > .plein-generator-footer > * {
+    flex: none;
+    padding: var(--spacing-tight) var(--spacing-group);
+  }
+  .plein-generator:has(.plein-shot-presets) > .plein-generator-footer > .plein-generator-toolbar {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .plein-generator:has(.plein-shot-presets) .plein-input-preview-details {
+    position: static;
+    max-height: none;
+    padding-inline: 0;
+    border-top: 0;
+    box-shadow: none;
+  }
+}
 .plein-generator {
   container-type: inline-size;
   background: var(--surface);
