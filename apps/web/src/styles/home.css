@@ -28,7 +28,11 @@
 /* 首页顶栏和正文共用一条居中的栏：整条顶栏加 96px 会把栏右推、与正文错位。
    改为栏左缘离窗口不足 96px 时，顶栏和正文一起补齐差额，任何窗口宽度都对齐 */
 :root[data-desktop="darwin"] .home-col {
-  padding-left: max(2.5rem, var(--app-titlebar-left) - max(0, (100vw - 72rem) / 2));
+  /* max() 里的 0 必须带单位，否则整条声明失效、左内边距变成 0 */
+  padding-left: max(
+    calc(var(--spacing) * 10),
+    var(--app-titlebar-left) - max(0px, (100vw - 72rem) / 2)
+  );
 }
 
 /* 首页顶栏：平时透明，内容滚到下面时才出底色和分隔线 */

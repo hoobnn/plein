@@ -329,23 +329,6 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
             {error}
           </p>
         )}
-        {listError && (
-          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-danger">
-            <p>
-              {projects ? '项目列表刷新失败' : '项目列表加载失败'}：{listError.message}
-            </p>
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label="重新加载项目"
-              disabled={list.isFetching}
-              onClick={() => void reloadProjects()}
-            >
-              {list.isFetching ? '正在重试…' : '重新加载'}
-            </Button>
-          </div>
-        )}
-
         <section aria-label="项目列表" className="home-projects">
           <div className="home-section-heading home-projects-heading">
             <h2 className="home-section-title">{q ? '搜索结果' : '最近项目'}</h2>
@@ -353,6 +336,25 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
               <HomeSearch scope="项目" value={query} onChange={setQuery} />
             )}
           </div>
+          {listError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center gap-2 text-sm text-danger mb-group"
+            >
+              <p>
+                {projects ? '项目列表刷新失败' : '项目列表加载失败'}：{listError.message}
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label="重新加载项目"
+                disabled={list.isFetching}
+                onClick={() => void reloadProjects()}
+              >
+                {list.isFetching ? '正在重试…' : '重新加载'}
+              </Button>
+            </div>
+          )}
           {!projects && !listError && (
             <div role="status" className="home-loading">
               <span className="ui-spinner size-4" />
@@ -579,7 +581,7 @@ function ProjectCard({
               onClick={open}
               onAuxClick={deleting ? (e) => e.preventDefault() : undefined}
               aria-disabled={deleting || undefined}
-              className="block truncate text-base font-medium"
+              className="block truncate text-base leading-6 font-medium"
               title={c.title}
               draggable={false}
             >
