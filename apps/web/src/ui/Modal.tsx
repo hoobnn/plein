@@ -127,6 +127,8 @@ export function Modal({
     >
       <Dialog.Portal>
         <Dialog.Backdrop
+          // 面板里再开面板时也要遮住下面一层，否则两层同色叠在一起分不清
+          forceRender
           render={<m.div {...backdropMotion} />}
           className={`ui-dialog-scrim ui-motion pointer-events-auto fixed inset-0 bg-scrim supports-backdrop-filter:backdrop-blur-xs ${top ? 'z-50' : 'z-40'}`}
         />

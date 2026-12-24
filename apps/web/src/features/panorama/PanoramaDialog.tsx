@@ -216,149 +216,159 @@ export default function PanoramaDialog({
     />
   )
   return (
-    <Modal label="全景浏览与视角截图" onClose={close} top isolateKeys size="md">
+    <Modal label="全景浏览与视角截图" onClose={close} top isolateKeys size="lg">
       <ModalHeader title={`${item.name} · 全景`} onClose={close} />
-      <div className="ui-scrollbar flex min-h-0 flex-col gap-4 overflow-y-auto p-5">
-        <p className="ui-help">拖动查看朝向，滚轮调整垂直视角。方向键微调，+ / − 调整视角。</p>
-        <div className="flex min-h-48 justify-center rounded-xl border border-line bg-surface-2 p-2">
-          {loading ? (
-            <p role="status" className="self-center text-sm">
-              正在读取全景…
+      <div className="ui-scrollbar flex min-h-0 flex-col gap-5 overflow-y-auto p-5 compact:flex-row">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex min-h-48 flex-1 items-center justify-center rounded-xl border border-line bg-surface-2 p-2">
+            {loading ? (
+              <p role="status" className="self-center text-sm">
+                正在读取全景…
+              </p>
+            ) : (
+              source && (
+                <canvas
+                  ref={canvas}
+                  aria-label="全景透视预览"
+                  role="img"
+                  tabIndex={0}
+                  className="block max-h-96 w-full touch-none object-contain"
+                  onPointerDown={(e) => {
+                    if (busy) return
+                    e.currentTarget.focus()
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                    drag.current = {
+                      id: e.pointerId,
+                      x: e.clientX,
+                      y: e.clientY,
+                      yaw: pose.yaw,
+                      pitch: pose.pitch,
+                    }
+                  }}
+                  onPointerMove={(e) => {
+                    const start = drag.current
+                    if (!start || start.id !== e.pointerId || busy) return
+                    setPose((p) => ({
+                      ...p,
+                      yaw: yawOf(start.yaw - (e.clientX - start.x) * 0.3),
+                      pitch: clamp(start.pitch + (e.clientY - start.y) * 0.3, -80, 80),
+                    }))
+                  }}
+                  onPointerUp={() => {
+                    drag.current = null
+                  }}
+                  onPointerCancel={() => {
+                    drag.current = null
+                  }}
+                  onLostPointerCapture={() => {
+                    drag.current = null
+                  }}
+                  onKeyDown={(e) => {
+                    if (busy) return
+                    const changes: Partial<PanoramaPose> =
+                      e.key === 'ArrowLeft'
+                        ? { yaw: yawOf(pose.yaw - 5) }
+                        : e.key === 'ArrowRight'
+                          ? { yaw: yawOf(pose.yaw + 5) }
+                          : e.key === 'ArrowUp'
+                            ? { pitch: clamp(pose.pitch + 5, -80, 80) }
+                            : e.key === 'ArrowDown'
+                              ? { pitch: clamp(pose.pitch - 5, -80, 80) }
+                              : ['+', '='].includes(e.key)
+                                ? { fov: clamp(pose.fov - 5, 25, 100) }
+                                : e.key === '-'
+                                  ? { fov: clamp(pose.fov + 5, 25, 100) }
+                                  : {}
+                    if (Object.keys(changes).length) {
+                      e.preventDefault()
+                      setPose((p) => ({ ...p, ...changes }))
+                    }
+                  }}
+                />
+              )
+            )}
+          </div>
+          <p className="ui-help">拖动查看朝向，滚轮调整垂直视角。方向键微调，+ / − 调整视角。</p>
+        </div>
+        <div className="flex min-w-0 flex-none flex-col gap-4 compact:w-80">
+          {!source && !loading && (
+            <Button
+              variant="secondary"
+              className="self-start"
+              onClick={() => setRetry((value) => value + 1)}
+            >
+              重新读取全景
+            </Button>
+          )}
+          <div className="grid gap-3 sm:grid-cols-3 compact:grid-cols-1">
+            {control('yaw', '朝向（度）', -180, 180)}
+            {control('pitch', '俯仰（度）', -80, 80)}
+            {control('fov', '垂直视角（度）', 25, 100)}
+          </div>
+          <div className="ui-field">
+            <span className="ui-label">截图画幅</span>
+            <Select
+              className="w-full"
+              aria-label="截图画幅"
+              value={pose.format}
+              disabled={busy}
+              options={[
+                { value: 'landscape', label: '横屏 16:9' },
+                { value: 'portrait', label: '竖屏 9:16' },
+                { value: 'square', label: '方形 1:1' },
+              ]}
+              onChange={(value) =>
+                setPose((p) => ({ ...p, format: value as PanoramaPose['format'] }))
+              }
+            />
+          </div>
+          <label className="ui-field">
+            <span className="ui-label">视角名称</span>
+            <Input
+              aria-label="视角名称"
+              value={name}
+              maxLength={20}
+              disabled={busy || !writable}
+              aria-invalid={!!nameProblem}
+              onChange={(e) => setName(e.target.value)}
+            />
+            {nameProblem && (
+              <span role="alert" className="text-xs text-danger">
+                {nameProblem}
+              </span>
+            )}
+          </label>
+          <label className="ui-field">
+            <span className="ui-label">视角描述</span>
+            <textarea
+              aria-label="视角描述"
+              className="ui-input"
+              value={description}
+              maxLength={800}
+              disabled={busy || !writable}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </label>
+          <p className="ui-help">
+            保存后截图（{size.width}×{size.height}
+            ）成为这个场景的一个视角，生成时只使用这张截图；原全景保留。
+          </p>
+          {full && (
+            <p role="status" className="ui-help">
+              已达到 24 个视角上限，请先移除不需要的视角。
             </p>
-          ) : (
-            source && (
-              <canvas
-                ref={canvas}
-                aria-label="全景透视预览"
-                role="img"
-                tabIndex={0}
-                className="block max-h-96 max-w-full touch-none rounded-lg"
-                onPointerDown={(e) => {
-                  if (busy) return
-                  e.currentTarget.focus()
-                  e.currentTarget.setPointerCapture(e.pointerId)
-                  drag.current = {
-                    id: e.pointerId,
-                    x: e.clientX,
-                    y: e.clientY,
-                    yaw: pose.yaw,
-                    pitch: pose.pitch,
-                  }
-                }}
-                onPointerMove={(e) => {
-                  const start = drag.current
-                  if (!start || start.id !== e.pointerId || busy) return
-                  setPose((p) => ({
-                    ...p,
-                    yaw: yawOf(start.yaw - (e.clientX - start.x) * 0.3),
-                    pitch: clamp(start.pitch + (e.clientY - start.y) * 0.3, -80, 80),
-                  }))
-                }}
-                onPointerUp={() => {
-                  drag.current = null
-                }}
-                onPointerCancel={() => {
-                  drag.current = null
-                }}
-                onLostPointerCapture={() => {
-                  drag.current = null
-                }}
-                onKeyDown={(e) => {
-                  if (busy) return
-                  const changes: Partial<PanoramaPose> =
-                    e.key === 'ArrowLeft'
-                      ? { yaw: yawOf(pose.yaw - 5) }
-                      : e.key === 'ArrowRight'
-                        ? { yaw: yawOf(pose.yaw + 5) }
-                        : e.key === 'ArrowUp'
-                          ? { pitch: clamp(pose.pitch + 5, -80, 80) }
-                          : e.key === 'ArrowDown'
-                            ? { pitch: clamp(pose.pitch - 5, -80, 80) }
-                            : ['+', '='].includes(e.key)
-                              ? { fov: clamp(pose.fov - 5, 25, 100) }
-                              : e.key === '-'
-                                ? { fov: clamp(pose.fov + 5, 25, 100) }
-                                : {}
-                  if (Object.keys(changes).length) {
-                    e.preventDefault()
-                    setPose((p) => ({ ...p, ...changes }))
-                  }
-                }}
-              />
-            )
+          )}
+          {!writable && (
+            <p role="status" className="ui-help">
+              当前仅可浏览，不能保存视角。
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-danger">
+              {error}
+            </p>
           )}
         </div>
-        {!source && !loading && (
-          <Button
-            variant="secondary"
-            className="self-start"
-            onClick={() => setRetry((value) => value + 1)}
-          >
-            重新读取全景
-          </Button>
-        )}
-        <div className="grid gap-4 sm:grid-cols-3">
-          {control('yaw', '朝向（度）', -180, 180)}
-          {control('pitch', '俯仰（度）', -80, 80)}
-          {control('fov', '垂直视角（度）', 25, 100)}
-        </div>
-        <Select
-          aria-label="截图画幅"
-          value={pose.format}
-          disabled={busy}
-          options={[
-            { value: 'landscape', label: '横屏 16:9' },
-            { value: 'portrait', label: '竖屏 9:16' },
-            { value: 'square', label: '方形 1:1' },
-          ]}
-          onChange={(value) => setPose((p) => ({ ...p, format: value as PanoramaPose['format'] }))}
-        />
-        <label className="ui-field">
-          <span className="ui-label">视角名称</span>
-          <Input
-            aria-label="视角名称"
-            value={name}
-            maxLength={20}
-            disabled={busy || !writable}
-            aria-invalid={!!nameProblem}
-            onChange={(e) => setName(e.target.value)}
-          />
-          {nameProblem && (
-            <span role="alert" className="text-xs text-danger">
-              {nameProblem}
-            </span>
-          )}
-        </label>
-        <label className="ui-field">
-          <span className="ui-label">视角描述</span>
-          <textarea
-            aria-label="视角描述"
-            className="ui-input"
-            value={description}
-            maxLength={800}
-            disabled={busy || !writable}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </label>
-        <p className="ui-help">
-          截图为 {size.width}×{size.height}{' '}
-          PNG，保存到此场景的命名视角；生成时只使用该视角的截图。原全景保留为截取来源。
-        </p>
-        {full && (
-          <p role="status" className="ui-help">
-            已达到 24 个视角上限，请先移除不需要的视角。
-          </p>
-        )}
-        {!writable && (
-          <p role="status" className="ui-help">
-            当前仅可浏览，不能保存视角。
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="text-sm text-danger">
-            {error}
-          </p>
-        )}
       </div>
       <footer className="flex justify-end gap-2 border-t border-line px-5 py-3">
         <Button variant="secondary" onClick={close}>

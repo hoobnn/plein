@@ -112,7 +112,7 @@ function ScenePrepContent({ engine, sceneId }: { engine: Engine; sceneId: string
       onClose={close}
       isolateKeys
       size="lg"
-      className="h-full"
+      tall={model.views.length > 0}
     >
       <ModalHeader
         title={`场景准备 · ${model.name}`}
@@ -147,14 +147,12 @@ function ScenePrepContent({ engine, sceneId }: { engine: Engine; sceneId: string
           </section>
         )}
         <div className="space-y-5 p-5">
-          <details className="text-xs text-ink-subtle">
-            <summary className="w-fit cursor-pointer">说明</summary>
-            <p className="mt-2">空间关系以创作者记录为准。</p>
-          </details>
           {model.views.length === 0 ? (
             <EmptyState
+              icon="scene"
               title="还没有命名视角"
-              fill
+              hint="为这个场景保存几个常用机位，如「门口」「窗边反打」。之后在镜头里写 @场景名/视角名，这里会列出每个视角用在哪些镜头、人物站在哪里。"
+              wide
               action={
                 <Button variant="primary" disabled={opening} onClick={() => void editViews()}>
                   {opening ? '打开中…' : '编辑视角'}

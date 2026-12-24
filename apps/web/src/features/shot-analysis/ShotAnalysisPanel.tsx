@@ -14,6 +14,8 @@ import { formatTimecode } from '../../canvas/media'
 import { useCanvas } from '../../stores/canvas'
 import { Button } from '../../ui/Button'
 import { EmptyState } from '../../ui/EmptyState'
+import { stampTime } from '../../ui/format'
+import { Icon } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Select } from '../../ui/Select'
 import { cancelNode, runNode } from '../runs/run'
@@ -44,6 +46,7 @@ export function ShotAnalysisPanel({
   const busy = starting || el?.run?.status === 'running' || el?.run?.status === 'queued'
   const readOnly = engine.doc.readOnly || el?.locked === true
   const report = analysisManifest(engine.doc, id, selected)
+  const adopted = !!report && el?.adopted === report.result.id
   const candidates =
     el?.results?.filter(
       (result) =>
@@ -148,7 +151,7 @@ export function ShotAnalysisPanel({
           <Button variant="secondary" disabled={readOnly} onClick={() => void cancelNode(id)}>
             取消处理
           </Button>
-        ) : (
+        ) : report ? (
           <Button
             variant="secondary"
             disabled={readOnly}
@@ -156,21 +159,15 @@ export function ShotAnalysisPanel({
           >
             重新检测切点
           </Button>
-        )}
+        ) : null}
       </ModalHeader>
-      <div className="min-h-0 overflow-y-auto p-4 sm:p-6">
-        <p className="ui-help mb-3">
-          视频最长 10 分钟、最长边 4096 像素、512 MiB；最多 100
-          个镜头。切点依据画面差异，可以手动调整。片段为 30 fps 重编码，每段至少 1/30
-          秒，时长误差最多一帧；原音轨包含对白、音乐和环境声。
-        </p>
+      <div className="min-h-0 overflow-y-auto p-5">
         {readOnly && (
           <p className="ui-help mb-3">当前只读：可以查看已有清单，不能编辑、处理或放入画布。</p>
         )}
         {busy && (
           <p role="status" className="ui-help mb-3">
-            {el?.run?.message ??
-              '正在本机处理，关闭面板后任务继续；服务重启会从冻结输入重新执行本地阶段。'}
+            {el?.run?.message ?? '正在本机处理，关闭面板后会继续。'}
           </p>
         )}
         {(error || el?.run?.error) && (
@@ -179,13 +176,13 @@ export function ShotAnalysisPanel({
           </p>
         )}
         {candidates.length > 0 && (
-          <div className="mb-4 flex items-center gap-3">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
             <Select
               aria-label="拉片清单版本"
               value={report?.result.id ?? selected ?? ''}
               options={candidates.map((result, index) => ({
                 value: result.id,
-                label: `清单 ${index + 1} · ${new Date(result.at).toLocaleString()}`,
+                label: `清单 ${index + 1} · ${stampTime(result.at)}`,
               }))}
               onChange={(value) => {
                 viewEpoch.current++
@@ -195,27 +192,30 @@ export function ShotAnalysisPanel({
             {report && (
               <Button
                 variant="secondary"
-                disabled={readOnly || busy}
+                disabled={readOnly || busy || adopted}
+                title="采用后，连到这个节点的下游使用这份清单"
                 onClick={() => adoptResultManually(engine.doc, id, report.result.id)}
               >
-                采用此清单
+                {adopted ? '已采用' : '采用此清单'}
+              </Button>
+            )}
+            {report && (
+              <Button
+                variant="secondary"
+                className="ml-auto"
+                title="让模型描述所选镜头，并转为分镜草稿；开始前会先核对费用"
+                onClick={() =>
+                  useCanvas
+                    .getState()
+                    .openAiAnalysis({ kind: 'local', nodeId: id, resultId: report.result.id })
+                }
+              >
+                <Icon name="wand" />
+                AI 拉片
               </Button>
             )}
           </div>
         )}
-        {report ? (
-          <Button
-            variant="secondary"
-            className="mb-4"
-            onClick={() =>
-              useCanvas
-                .getState()
-                .openAiAnalysis({ kind: 'local', nodeId: id, resultId: report.result.id })
-            }
-          >
-            可选 AI 分析与分镜草稿（默认关闭）
-          </Button>
-        ) : null}
         {report ? (
           <Report
             key={report.result.id}
@@ -229,7 +229,9 @@ export function ShotAnalysisPanel({
         ) : (
           <EmptyState
             title={selected ? '这份拉片清单已移除或无法读取' : '还没有拉片结果'}
-            hint="连入一段本地视频，点击检测。关键帧、视频片段和原音轨都会保存为新素材。"
+            icon="video"
+            wide
+            hint="把一段视频连到这个节点，再点「检测切点」。会按画面变化拆成镜头并取出关键帧，保存为新素材。视频最长 10 分钟、512 MB，最多 100 个镜头。"
             action={
               !busy && (
                 <Button variant="primary" disabled={readOnly} onClick={() => void start()}>
@@ -318,19 +320,23 @@ function Report({
   }
   return (
     <div>
-      <div className="mb-4 rounded-xl border border-line p-4">
-        <label className="mb-2 block text-sm" htmlFor={cutsId}>
+      <div className="mb-4 rounded-xl border border-line p-3">
+        <label className="ui-label mb-1 block" htmlFor={cutsId}>
           切点（秒数或时间码，逗号分隔；留空表示整段）
         </label>
         <textarea
           id={cutsId}
-          className="ui-input min-h-16 w-full"
+          rows={manifest.scenes.length > 24 ? 3 : 1}
+          className="ui-input w-full"
           value={cuts}
           disabled={disabled}
           onChange={(event) => setCuts(event.target.value)}
         />
         <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
-          <label className="flex items-center gap-2">
+          <label
+            className="flex items-center gap-2"
+            title="片段按 30 fps 重新编码，每段至少 1/30 秒，时长误差最多一帧"
+          >
             <input
               type="checkbox"
               checked={clips}
@@ -339,7 +345,7 @@ function Report({
             />
             提取视频片段
           </label>
-          <label className="flex items-center gap-2">
+          <label className="flex items-center gap-2" title="原音轨包含对白、音乐和环境声">
             <input
               type="checkbox"
               checked={audio}
@@ -348,11 +354,9 @@ function Report({
             />
             提取原音轨
           </label>
-          <Button variant="primary" disabled={disabled} onClick={() => void run()}>
-            按这些切点处理
-          </Button>
           <Button
             variant="quiet"
+            className="ml-auto"
             disabled={disabled}
             onClick={() => {
               setCuts(
@@ -366,6 +370,9 @@ function Report({
             }}
           >
             重新载入切点
+          </Button>
+          <Button variant="primary" disabled={disabled} onClick={() => void run()}>
+            按这些切点处理
           </Button>
         </div>
       </div>
@@ -381,9 +388,12 @@ function Report({
         >
           全选镜头
         </Button>
-        <Button variant="quiet" onClick={() => setPicked(new Set())}>
+        <Button variant="quiet" disabled={!selectedIds.length} onClick={() => setPicked(new Set())}>
           清空选择
         </Button>
+        <span className="text-xs text-ink-subtle tabular-nums">
+          已选 {selectedIds.length} / {manifest.scenes.length}
+        </span>
         <Button
           variant="secondary"
           disabled={disabled || !selectedIds.length}
@@ -407,7 +417,7 @@ function Report({
           </Button>
         )}
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {manifest.scenes.map((scene, index) => (
           <section key={scene.id} className="overflow-hidden rounded-xl border border-line">
             <label className="flex items-center gap-2 p-3 text-sm">
@@ -432,10 +442,15 @@ function Report({
               src={assetUrls.original(scene.frame.assetId)}
               alt={`镜头 ${index + 1} 关键帧`}
             />
-            <div className="p-3 text-xs text-ink-muted">
-              采样请求 {scene.frame.at.toFixed(3)} 秒
-              {scene.frame.actualAt !== undefined &&
-                ` · 实际帧 ${scene.frame.actualAt.toFixed(3)} 秒`}
+            <div
+              className="px-3 py-2 text-xs text-ink-muted"
+              title={`采样 ${scene.frame.at.toFixed(3)} 秒${
+                scene.frame.actualAt === undefined
+                  ? ''
+                  : `，实际帧 ${scene.frame.actualAt.toFixed(3)} 秒`
+              }`}
+            >
+              关键帧 {formatTimecode(scene.frame.actualAt ?? scene.frame.at)}
             </div>
             {scene.clip && (
               <ClipVideo
