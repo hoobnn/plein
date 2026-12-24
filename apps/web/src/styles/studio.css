@@ -1123,6 +1123,7 @@ button.studio-frame:hover {
   font-size: var(--text-sm);
 }
 .studio-portrait {
+  position: relative;
   display: grid;
   min-height: 180px;
   max-height: 320px;
@@ -1132,9 +1133,14 @@ button.studio-frame:hover {
   border-radius: var(--radius-lg);
   background: var(--surface-2);
 }
+.studio-portrait-remove {
+  position: absolute;
+  top: var(--spacing-related);
+  right: var(--spacing-related);
+}
 .studio-portrait img {
   width: 100%;
-  max-height: 320px;
+  max-height: min(320px, 32vh);
   object-fit: contain;
 }
 .studio-ref {
@@ -1192,6 +1198,13 @@ button.studio-frame:hover {
   overflow: auto;
   margin: 0 auto;
 }
+/* 只读时和编辑时同样的字号与留白 */
+.studio-writer-text {
+  padding: var(--spacing-group) var(--spacing-panel) 20vh;
+  font-size: 16px;
+  line-height: 1.9;
+  white-space: pre-wrap;
+}
 .studio-writer > div {
   height: 100%;
 }
@@ -1206,14 +1219,39 @@ button.studio-frame:hover {
   font-size: 16px;
   line-height: 1.9;
 }
+.studio-writer-tools,
+.studio-writer-error,
+.studio-story-idea {
+  width: 100%;
+  max-width: 760px;
+  flex: none;
+  margin: 0 auto;
+}
+.studio-writer-tools .script-tools {
+  padding: 0 var(--spacing-related) var(--spacing-tight);
+}
+.studio-writer-error {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-related);
+  padding: var(--spacing-tight) var(--spacing-panel);
+  font-size: var(--text-sm);
+  color: var(--danger);
+}
+.studio-story-idea {
+  padding: var(--spacing-tight) var(--spacing-related) var(--spacing-related);
+}
 .studio-split {
   width: 320px;
 }
-.studio-split .plein-generator-model {
-  width: 100%;
+:is(.studio-split, .studio-subject-panel) .plein-generator-model {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 132px;
+  justify-content: flex-start;
   background: var(--surface-2);
 }
-.studio-split .plein-generator-model > span:first-of-type {
+:is(.studio-split, .studio-subject-panel) .plein-generator-model > span:first-of-type {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1221,78 +1259,72 @@ button.studio-frame:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: var(--spacing-page);
-}
-.studio-start-cards {
-  display: grid;
-  width: min(840px, 100%);
-  grid-template-columns: repeat(3, 1fr);
+  /* 放不下时从顶部开始排，标题不会被顶出可滚动范围 */
+  justify-content: safe center;
   gap: var(--spacing-group);
 }
-.studio-start-cards button {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-related);
-  padding: var(--spacing-section);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
-  box-shadow: var(--shadow-1);
-  font-size: var(--text-sm);
-  text-align: left;
-  color: var(--ink-subtle);
-}
-.studio-start-cards button:hover:not(:disabled) {
-  box-shadow: var(--shadow-2);
-}
-.studio-start-cards strong {
-  margin-top: var(--spacing-related);
-  font-size: var(--text-lg);
-  font-weight: 500;
-  color: var(--ink);
-}
-
 .studio-start {
   overflow-y: auto;
+  padding-block: var(--spacing-group);
 }
 .studio-idea {
   display: flex;
-  width: min(680px, 100%);
+  width: min(760px, 100%);
   flex-direction: column;
-  align-items: center;
-  gap: var(--spacing-section);
+  gap: var(--spacing-group);
 }
-.studio-idea > textarea {
-  width: 100%;
-  resize: none;
-  padding: var(--spacing-group) var(--spacing-section);
+.studio-idea > h1 {
+  text-align: center;
+}
+.studio-idea-box {
   border-radius: var(--radius-xl);
   background: var(--surface);
   box-shadow: var(--shadow-1);
-  font-size: 20px;
-  line-height: 1.6;
-  outline: none;
 }
-.studio-idea > textarea:focus {
+.studio-idea-box:focus-within {
   box-shadow:
     var(--shadow-1),
     0 0 0 2px var(--accent);
+}
+.studio-idea-box > textarea {
+  display: block;
+  width: 100%;
+  resize: none;
+  field-sizing: content;
+  min-height: 88px;
+  max-height: 200px;
+  padding: var(--spacing-group) var(--spacing-panel) var(--spacing-related);
+  background: transparent;
+  font-size: var(--text-lg);
+  line-height: 1.6;
+  outline: none;
+}
+.studio-idea-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--spacing-related) var(--spacing-group);
+  padding: var(--spacing-related) var(--spacing-block) var(--spacing-block) var(--spacing-panel);
+}
+.studio-idea-foot > p {
+  min-width: 200px;
+  flex: 1;
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  color: var(--ink-subtle);
 }
 .studio-examples {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
   gap: var(--spacing-related);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   color: var(--ink-subtle);
 }
-.studio-examples > span {
-  width: 100%;
-  text-align: center;
-}
 .studio-examples button {
-  padding: var(--spacing-related) var(--spacing-block);
+  min-height: var(--h-sm);
+  padding: 0 var(--spacing-block);
   border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--ink);
@@ -1300,64 +1332,94 @@ button.studio-frame:hover {
 .studio-examples button:hover {
   background: var(--active);
 }
-.studio-choice {
+.studio-idea-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-block);
+  padding-top: var(--spacing-related);
+}
+.studio-choice,
+.studio-idea-model {
   display: flex;
   width: 100%;
   flex-wrap: wrap;
-  align-items: stretch;
+  align-items: center;
   gap: var(--spacing-related);
 }
-.studio-choice > span {
+.studio-choice > span,
+.studio-idea-model > span {
   width: 72px;
-  align-self: center;
+  flex: none;
   color: var(--ink-subtle);
 }
-.studio-choice > button {
+.studio-choice > [role="radiogroup"] {
   display: flex;
-  min-height: 48px;
+  min-width: 0;
   flex: 1;
-  flex-direction: column;
+  flex-wrap: wrap;
+  gap: var(--spacing-related);
+}
+.studio-choice [role="radio"] {
+  display: flex;
+  min-height: 36px;
+  flex: 1;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-lg);
+  gap: 0 var(--spacing-related);
+  padding-inline: var(--spacing-related);
+  border-radius: var(--radius-md);
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--text-base);
+  white-space: nowrap;
 }
-.studio-choice > button:hover {
+.studio-choice [role="radio"]:has(> svg) {
+  flex-basis: 116px;
+  flex-wrap: nowrap;
+}
+.studio-choice [role="radio"]:hover {
   background: var(--surface-2);
 }
-.studio-choice > button[aria-checked="true"] {
-  box-shadow: inset 0 0 0 2px var(--accent);
+.studio-choice [role="radio"][aria-checked="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
   font-weight: 500;
 }
 .studio-choice[data-wrap] {
-  position: relative;
-  display: grid;
-  padding-left: 80px;
-  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  align-items: flex-start;
 }
 .studio-choice[data-wrap] > span {
-  position: absolute;
-  top: 10px;
-  left: 0;
+  line-height: 36px;
 }
-.studio-choice[data-wrap] > button {
-  min-height: 40px;
-  font-size: var(--text-sm);
-}
-.studio-choice-more {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--spacing-related);
-  padding-top: var(--spacing-related);
-}
-.studio-idea-settings {
+.studio-choice[data-wrap] > [role="radiogroup"] {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--spacing-group);
-  padding-top: var(--spacing-block);
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+}
+.studio-idea-inset {
+  width: auto;
+  margin-left: 80px;
+}
+.studio-look-swatch {
+  width: 28px;
+  height: 20px;
+  flex: none;
+  border-radius: var(--radius-xs);
+}
+.studio-look {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--spacing-related);
+  padding: 6px var(--spacing-related);
+  border-radius: var(--radius-md);
+  text-align: left;
+}
+.studio-look:hover {
+  background: var(--hover);
+}
+.studio-look[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .studio-drafting {
   display: flex;
@@ -1371,32 +1433,21 @@ button.studio-frame:hover {
   font-weight: 400;
   color: var(--ink-subtle);
 }
-.studio-setup {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: var(--spacing-group);
-  padding: var(--spacing-group);
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-}
-.studio-setup p {
-  flex: 1;
-}
-
 /* 做到哪了：全页只有这里是黑色大按钮，点它就对 */
 .studio[data-guided] {
   flex-direction: column;
   gap: var(--spacing-block);
 }
 .studio-guide {
+  position: relative;
   display: flex;
-  min-height: 64px;
+  min-height: 48px;
   flex: none !important;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacing-block) var(--spacing-group);
-  padding: var(--spacing-block) var(--spacing-group);
+  gap: var(--spacing-tight) var(--spacing-related);
+  overflow: hidden;
+  padding: 6px 6px 6px var(--spacing-group);
   border-radius: var(--radius-xl);
   background: var(--surface);
   box-shadow: var(--shadow-1);
@@ -1404,9 +1455,26 @@ button.studio-frame:hover {
 .studio-guide > p {
   min-width: 200px;
   flex: 1;
-  font-size: var(--text-lg);
-  line-height: 1.4;
+  font-size: var(--text-base);
+  font-weight: 500;
 }
+.studio-guide > .ui-btn {
+  border-radius: var(--radius-lg);
+}
+.studio-guide-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--accent-soft);
+}
+.studio-guide-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform var(--dur-slow) var(--ease-standard);
+}
+
 /* 画面、视频页：全部镜头摊开挑 */
 .studio-board {
   display: flex;
@@ -1681,8 +1749,9 @@ button.studio-frame:hover {
   .studio-paper {
     min-height: 60vh;
   }
-  .studio-start-cards {
-    grid-template-columns: 1fr;
+  /* 设定面板排在列表下面时各占一半，列表不被挤没 */
+  .studio-subjects > .studio-subject-panel {
+    flex: 0 0 50%;
   }
 }
 /* 小窗口里步骤切换排到第二行 */

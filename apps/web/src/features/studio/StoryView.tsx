@@ -12,12 +12,21 @@ import { Input } from '../../ui/Input'
 import { Segmented } from '../../ui/Segmented'
 import { ModelPicker } from '../generator/ModelPicker'
 import { useLibrary } from '../library/store'
+import { ScriptToolbar } from '../script/ScriptToolbar'
 import { connectedBoard } from '../script/storyboard'
 import { useScriptWriter } from '../script/useScriptWriter'
 import { setLook, splitScript } from './actions'
 import { Field } from './Field'
 import { StageSettings } from './GenerateSettings'
-import { lastAspect, type Progress, rememberAspect, splitWishes, wishSplit } from './guide'
+import {
+  ideaOf,
+  lastAspect,
+  type Progress,
+  rememberAspect,
+  splitWishes,
+  updateIdea,
+  wishSplit,
+} from './guide'
 import { IdeaStart } from './IdeaStart'
 import { aspectOf, setMainAspect } from './film'
 import { failureText, isBusy, scriptsOf, type StudioBoard } from './model'
@@ -69,6 +78,8 @@ export function StoryView({
     return (
       <IdeaStart engine={engine} aspect={lastAspect()} onAspect={rememberAspect} onWrite={create} />
     )
+  const drafting = progress?.step === 'write' && current === scripts[0]
+  const idea = drafting ? ideaOf(engine) : undefined
   return (
     <div className="studio-story">
       <section className="studio-paper" aria-label="故事正文">
@@ -92,7 +103,17 @@ export function StoryView({
             </Button>
           )}
         </div>
-        {progress?.step === 'write' && progress.busy ? (
+        {drafting && idea && (
+          <Field
+            className="studio-story-idea"
+            label="创意"
+            value={idea.text}
+            rows={1}
+            readOnly={engine.doc.readOnly || progress.busy}
+            onCommit={(text) => updateIdea(engine, text)}
+          />
+        )}
+        {drafting && progress.busy ? (
           <div className="studio-writer studio-drafting" role="status">
             <span className="ui-spinner size-5" />
             正在根据创意编写故事，完成后显示在这里，可以继续修改
@@ -101,7 +122,15 @@ export function StoryView({
           <Writer key={current.id} engine={engine} id={current.id} />
         )}
       </section>
-      <SplitPanel key={`split:${current.id}`} engine={engine} script={current} boards={boards} />
+      <SplitPanel
+        key={`split:${current.id}`}
+        engine={engine}
+        script={current}
+        boards={boards}
+        guided={
+          current === scripts[0] && (progress?.step === 'write' || progress?.step === 'split')
+        }
+      />
     </div>
   )
 }
@@ -118,21 +147,39 @@ function Writer({ engine, id }: { engine: Engine; id: string }) {
   const writer = useScriptWriter({ engine, id, isCurrent, onClose: () => {} }, true)
   if (!writer.editable)
     return (
-      <div className="studio-writer ui-scrollbar whitespace-pre-wrap">
+      <div className="studio-writer studio-writer-text ui-scrollbar">
         {engine.doc.get(id)?.text}
       </div>
     )
-  return <div ref={writer.attach} className="studio-writer" />
+  return (
+    <>
+      <div className="studio-writer-tools">
+        <ScriptToolbar run={writer.run} insertFile={writer.insertFile} />
+      </div>
+      {writer.error && (
+        <div role="alert" className="studio-writer-error">
+          <p className="min-w-0 flex-1">{writer.error}</p>
+          <Button variant="quiet" size="sm" onClick={() => writer.setError(null)}>
+            关闭
+          </Button>
+        </div>
+      )}
+      <div ref={writer.attach} className="studio-writer" />
+    </>
+  )
 }
 
 function SplitPanel({
   engine,
   script,
   boards,
+  guided,
 }: {
   engine: Engine
   script: CanvasElement
   boards: StudioBoard[]
+  /** 顶部的创作进度正在处理这份剧本，拆分按钮和失败原因都在那里 */
+  guided: boolean
 }) {
   const catalog = useCatalog((s) => s.catalog)
   const boardId = connectedBoard(engine.doc, script.id)
@@ -280,7 +327,7 @@ function SplitPanel({
               />
             </div>
           ))}
-        {info && (
+        {info && !readOnly && (
           <div>
             <span className="studio-label">拆分模型</span>
             <ModelPicker
@@ -300,9 +347,14 @@ function SplitPanel({
             />
           </div>
         )}
-        {failure && <p className="text-xs text-danger">拆分失败：{failure}</p>}
+        {running && (
+          <p className="text-xs text-ink-subtle" role="note">
+            正在拆分，此时的修改在下次拆分时生效。
+          </p>
+        )}
+        {failure && !guided && <p className="text-xs text-danger">拆分失败：{failure}</p>}
       </div>
-      {!readOnly && count > 0 && (
+      {!readOnly && !guided && (
         <footer className="border-t border-line p-3">
           <Button
             variant="secondary"

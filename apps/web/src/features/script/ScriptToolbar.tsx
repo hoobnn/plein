@@ -5,6 +5,7 @@ import { Icon, type IconName } from '../../ui/icons'
 import { withShortcut } from '../../ui/keys'
 import type { useScriptWriter } from './useScriptWriter'
 import { insertMarkup, type WritingCommand } from './writing'
+import './script.css'
 
 const snippets: { command: WritingCommand; label: string; icon?: IconName; key?: string }[] = [
   { command: 'scene', label: '场景', icon: 'scene' },

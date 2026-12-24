@@ -9,6 +9,36 @@ import { useLibrary } from '../library/store'
 import { Field } from './Field'
 import { useSavedItems } from './SavedSubjects'
 import { LOOK_GROUPS, lookLabel, LOOKS } from './looks'
+import { LookSwatch } from './LookSwatch'
+
+/** 名称下面直接写出描述，不用逐个悬停才知道区别 */
+function LookOption({
+  label,
+  value,
+  selected,
+  onPick,
+}: {
+  label: string
+  value: string
+  selected: boolean
+  onPick(value: string): void
+}) {
+  return (
+    <button
+      type="button"
+      className="studio-look"
+      title={value}
+      aria-pressed={selected}
+      onClick={() => onPick(value)}
+    >
+      <LookSwatch look={value} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm">{label}</span>
+        <span className="block truncate text-xs text-ink-subtle">{value}</span>
+      </span>
+    </button>
+  )
+}
 
 /** 画风：从预设中选择，或直接改写描述。 */
 export function LookField({
@@ -25,6 +55,10 @@ export function LookField({
   const mine = items.filter((item) => item.kind === 'style' && item.description.trim())
   const text = value.trim()
   const savable = !!text && !lookLabel(text) && !mine.some((item) => item.description === text)
+  const pick = (look: string) => {
+    onChange(look)
+    setAnchor(null)
+  }
   const save = async () => {
     setAnchor(null)
     const name = await promptDialog({
@@ -55,9 +89,10 @@ export function LookField({
             aria-expanded={!!anchor}
             onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
           >
+            <LookSwatch look={text} />
             {lookLabel(value) ??
               mine.find((item) => item.description === text)?.name ??
-              (text ? '自定义' : '选择')}
+              (text ? '自定义' : '自动')}
             <Icon name="chevronDown" size={14} />
           </Button>
         )}
@@ -68,7 +103,7 @@ export function LookField({
         value={value}
         rows={2}
         readOnly={readOnly}
-        placeholder="例如：岭南水彩手绘，薄雾透亮，留纸纹"
+        placeholder="自动：由剧本内容决定。也可以填写，例如：岭南水彩手绘，薄雾透亮"
         onCommit={onChange}
       />
       <AnimatePresence>
@@ -77,28 +112,27 @@ export function LookField({
             anchor={anchor}
             placement="below"
             label="画风预设"
-            width={320}
+            width={400}
             onClose={() => setAnchor(null)}
           >
-            <div className="ui-scrollbar max-h-96 overflow-y-auto p-2">
+            <div className="p-2">
+              {text && (
+                <Button variant="quiet" size="sm" className="mb-2" onClick={() => pick('')}>
+                  恢复自动
+                </Button>
+              )}
               {(mine.length > 0 || savable) && (
                 <section className="pb-3">
                   <h4 className="studio-label">我的画风</h4>
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="grid grid-cols-2 gap-1">
                     {mine.map((item) => (
-                      <Button
+                      <LookOption
                         key={item.id}
-                        variant="quiet"
-                        size="sm"
-                        title={item.description}
-                        aria-pressed={item.description === text}
-                        onClick={() => {
-                          onChange(item.description)
-                          setAnchor(null)
-                        }}
-                      >
-                        <span className="truncate">{item.name}</span>
-                      </Button>
+                        label={item.name}
+                        value={item.description}
+                        selected={item.description === text}
+                        onPick={pick}
+                      />
                     ))}
                   </div>
                   {savable && (
@@ -112,21 +146,15 @@ export function LookField({
               {LOOK_GROUPS.map((group) => (
                 <section key={group} className="pb-3">
                   <h4 className="studio-label">{group}</h4>
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="grid grid-cols-2 gap-1">
                     {LOOKS.filter((look) => look.group === group).map((look) => (
-                      <Button
+                      <LookOption
                         key={look.label}
-                        variant="quiet"
-                        size="sm"
-                        title={look.value}
-                        aria-pressed={look.value === value.trim()}
-                        onClick={() => {
-                          onChange(look.value)
-                          setAnchor(null)
-                        }}
-                      >
-                        {look.label}
-                      </Button>
+                        label={look.label}
+                        value={look.value}
+                        selected={look.value === text}
+                        onPick={pick}
+                      />
                     ))}
                   </div>
                 </section>

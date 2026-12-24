@@ -72,6 +72,8 @@ export interface Progress {
   since?: number
   failure?: Failure
   filmId?: string
+  /** 剧本还是空的，写好才能开始这一步 */
+  empty?: boolean
 }
 
 const IDEA = 'studioIdea'
@@ -155,7 +157,9 @@ export function progressOf(
   if (!shots.length) {
     if (!script) return null
     if (!script.text?.trim()) {
-      if (!script.params?.[IDEA]) return null
+      // 从剧本开始：先占住这一条，开始打字时页面不会突然下移
+      if (!script.params?.[IDEA])
+        return { step: 'split', ready: 0, total: 1, busy: false, empty: true }
       const draft = draftOf(engine, script.id)
       return {
         step: 'write',
@@ -291,10 +295,33 @@ export function plantIdea(engine: Engine, idea: Idea, settings: FilmSettings = {
   return id
 }
 
-const ideaOf = (engine: Engine) =>
+export const ideaOf = (engine: Engine) =>
   scriptsOf(engine)
     .map((script) => script.params?.[IDEA] as Idea | undefined)
     .find(Boolean)
+
+/** 故事还没生成出来时改创意，再次生成按新的来 */
+export function updateIdea(engine: Engine, text: string) {
+  const { doc } = engine
+  const script = scriptsOf(engine)[0]
+  const idea = script?.params?.[IDEA] as Idea | undefined
+  if (!script || !idea || !text.trim() || doc.readOnly) return
+  const next = { ...idea, text: text.trim() }
+  const draft = draftOf(engine, script.id)
+  doc.undo.stopCapturing()
+  doc.ydoc.transact(() => {
+    setParams(doc, script.id, { [IDEA]: next })
+    if (!draft) return
+    const prompt = String(draft.params?.prompt ?? '')
+    setParams(doc, draft.id, {
+      prompt: prompt.includes(idea.text)
+        ? prompt.replace(idea.text, () => next.text)
+        : storyPrompt(next, []),
+    })
+  }, doc.origin)
+  doc.flush()
+  doc.undo.stopCapturing()
+}
 
 /** 写好的故事放进剧本。只填空的，用户自己动过笔就不覆盖。 */
 function collectStory(engine: Engine) {
@@ -417,6 +444,8 @@ async function perform(
 interface GuideStore {
   /** 正在自动往下做的画布；只在本次打开期间有效，重开后要用户再点一次，不会自己花钱 */
   active: string | null
+  /** 失败原因、跳过的步骤属于哪张画布；换画布后不带过去 */
+  owner: string | null
   /** 做到哪一步之前停下 */
   until: 'cast' | 'videos' | 'done'
   /** 已经发起、还在等结果的那一步 */
@@ -428,6 +457,7 @@ interface GuideStore {
 
 const IDLE: GuideStore = {
   active: null,
+  owner: null,
   until: 'videos',
   launched: null,
   error: null,
@@ -449,10 +479,14 @@ async function launch(
 ) {
   if (useGuide.getState().starting) return
   useGuide.setState({ starting: true, launched: step, error: null })
-  const before = useCanvas.getState().notice
+  const { notice: before, canvasId: owner } = useCanvas.getState()
   const ok = await perform(engine, step, boards, subjects, ask).catch(() => false)
   const canvas = useCanvas.getState()
-  if (canvas.engine !== engine) return useGuide.setState(IDLE)
+  if (canvas.engine !== engine) {
+    // 已经换到别的画布时，那边的进度不受影响
+    if (useGuide.getState().owner === owner) useGuide.setState(IDLE)
+    return
+  }
   if (ok) return useGuide.setState({ starting: false })
   const reason = canvas.notice !== before ? canvas.notice : null
   onCancel?.()
@@ -474,8 +508,10 @@ export function goOn(
   { ask = true, onCancel }: { ask?: boolean; onCancel?: () => void } = {},
 ) {
   const early = ['write', 'split', 'cast', 'pictures'].includes(progress.step)
+  const { canvasId } = useCanvas.getState()
   useGuide.setState({
-    active: useCanvas.getState().canvasId,
+    active: canvasId,
+    owner: canvasId,
     // 自己写的剧本，分好镜头先停下来让人核对
     until: !early ? 'done' : progress.step === 'split' && !ideaOf(engine) ? 'cast' : 'videos',
     error: null,
@@ -507,14 +543,14 @@ export function advance(
 ): (() => void) | undefined {
   const guide = useGuide.getState()
   const canvasId = useCanvas.getState().canvasId
+  if (guide.owner !== canvasId) {
+    useGuide.setState({ ...IDLE, owner: canvasId })
+    return
+  }
   // 中途停下或重新打开后，写好的故事照样放进剧本，不用再生成一次
   if (progress?.step === 'write' && !progress.busy && !guide.starting && collectStory(engine))
     return
   if (!progress || !guide.active || guide.starting) return
-  if (guide.active !== canvasId) {
-    useGuide.setState(IDLE)
-    return
-  }
   if (progress.busy) return
   const shots = boards.reduce((n, board) => n + board.shots.length, 0)
   const stop =

@@ -25,6 +25,18 @@ const DOING: Record<Step, string> = {
   done: '',
 }
 
+const FAILED: Record<Step, string> = {
+  write: '故事生成失败',
+  split: '拆分镜头失败',
+  cast: '主体图生成失败',
+  pictures: '画面生成失败',
+  videos: '视频生成失败',
+  voices: '配音生成失败',
+  music: '配乐生成失败',
+  film: '成片合成失败',
+  done: '',
+}
+
 const NEXT: Record<Step, { say: string; button: string }> = {
   write: { say: '创意已保存，可以生成故事', button: '生成故事' },
   split: { say: '故事已就绪，可以拆分镜头', button: '拆分镜头' },
@@ -111,9 +123,10 @@ export function GuideBar({
     (step === 'cast' || (progress.ready > 0 && (step === 'pictures' || step === 'videos')))
   return (
     <section className="studio-guide" aria-label="创作进度">
+      {working && !error && <span className="ui-spinner size-4" aria-hidden="true" />}
       <p role="status" className={error ? 'text-danger' : undefined}>
         {error
-          ? `当前步骤失败：${error.text}`
+          ? `${FAILED[step]}：${error.text}`
           : working
             ? step === 'videos' && !active && undecided
               ? `视频正在后台生成，${undecided} 个画面待确认`
@@ -126,7 +139,9 @@ export function GuideBar({
                   ? `视频已生成，${unseenVideos} 个待确认`
                   : step === 'videos' && progress.ready
                     ? `已生成 ${progress.ready} / ${progress.total} 个视频`
-                    : next.say}
+                    : progress.empty
+                      ? '输入或粘贴剧本后，可以拆分镜头'
+                      : next.say}
       </p>
       {step === 'videos' &&
         !error &&
@@ -146,7 +161,6 @@ export function GuideBar({
       {working && !error ? (
         <>
           {progress.busy && <Elapsed since={progress.since} />}
-          <span className="ui-spinner size-5" />
           {active && (
             <Button
               variant="quiet"
@@ -210,6 +224,7 @@ export function GuideBar({
             <Button
               variant={deciding ? 'secondary' : 'primary'}
               size="lg"
+              disabled={progress.empty}
               onClick={() => {
                 // 说了都喜欢，重做过的也换成最新那版再去做视频
                 const before = useReview.getState().seen
@@ -227,6 +242,11 @@ export function GuideBar({
             </Button>
           )}
         </>
+      )}
+      {working && !error && progress.total > 1 && (
+        <span className="studio-guide-bar" aria-hidden="true">
+          <span style={{ transform: `scaleX(${progress.ready / progress.total})` }} />
+        </span>
       )}
     </section>
   )

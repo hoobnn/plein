@@ -1,17 +1,20 @@
 import type { Engine } from '@plein/canvas-core'
-import { useState } from 'react'
+import { composingKey } from '@plein/canvas-core/keyboard'
+import { type KeyboardEvent, type ReactNode, useState } from 'react'
 import { openProviderSettings } from '../../canvas/runStatus'
 import { switchMode } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Input } from '../../ui/Input'
+import { withShortcut } from '../../ui/keys'
 import { useLibrary } from '../library/store'
 import { StageSettings } from './GenerateSettings'
 import { goOn, type Idea, missingAbilities, plantIdea } from './guide'
 import { lastFilm } from './known'
 import { LookNotice, rejectsRealPeople, useVideoModel } from './LookNotice'
 import { LOOKS } from './looks'
+import { LookSwatch } from './LookSwatch'
 import { useSavedItems } from './SavedSubjects'
 import type { FilmSettings } from './settings'
 
@@ -40,6 +43,7 @@ function Choice<T extends string | number>({
   value,
   options,
   wrap = false,
+  more,
   onChange,
 }: {
   label: string
@@ -47,29 +51,42 @@ function Choice<T extends string | number>({
   wrap?: boolean
   value: T
   options: ReadonlyArray<{ label: string; hint?: string; value: NoInfer<T> }>
+  /** 跟在选项后面的入口 */
+  more?: ReactNode
   onChange(value: T): void
 }) {
+  const picked = options.findIndex((option) => option.value === value)
+  // 单选组只占一个 Tab 位，组内用方向键切换
+  const move = (event: KeyboardEvent<HTMLElement>, at: number) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
+    if (!step) return
+    event.preventDefault()
+    const next = (at + step + options.length) % options.length
+    onChange(options[next]!.value)
+    event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role=radio]')[next]?.focus()
+  }
   return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      className="studio-choice"
-      data-wrap={wrap || undefined}
-    >
-      <span>{label}</span>
-      {options.map((option) => (
-        <button
-          key={option.label}
-          type="button"
-          role="radio"
-          aria-checked={option.value === value}
-          title={wrap ? String(option.value) : undefined}
-          onClick={() => onChange(option.value)}
-        >
-          {option.label}
-          {option.hint && <small>{option.hint}</small>}
-        </button>
-      ))}
+    <div className="studio-choice" data-wrap={wrap || undefined}>
+      <span aria-hidden="true">{label}</span>
+      <div role="radiogroup" aria-label={label}>
+        {options.map((option, i) => (
+          <button
+            key={option.label}
+            type="button"
+            role="radio"
+            aria-checked={i === picked}
+            tabIndex={i === Math.max(0, picked) ? 0 : -1}
+            title={label === '画风' ? String(option.value) : undefined}
+            onClick={() => onChange(option.value)}
+            onKeyDown={(event) => move(event, i)}
+          >
+            <LookSwatch look={String(option.value)} />
+            {option.label}
+            {option.hint && <small>{option.hint}</small>}
+          </button>
+        ))}
+      </div>
+      {more}
     </div>
   )
 }
@@ -128,18 +145,54 @@ export function IdeaStart({
           begin()
         }}
       >
-        <h1 className="text-2xl font-medium">输入创意</h1>
-        <textarea
-          aria-label="创意"
-          rows={3}
-          value={text}
-          readOnly={readOnly}
-          placeholder="用一句话描述故事内容"
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => event.stopPropagation()}
-        />
-        <div className="studio-examples">
-          <span>示例</span>
+        <h1 className="text-xl font-medium">输入创意</h1>
+        <div className="studio-idea-box">
+          <textarea
+            aria-label="创意"
+            rows={3}
+            value={text}
+            readOnly={readOnly}
+            placeholder="用一句话描述故事内容"
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              event.stopPropagation()
+              if (
+                event.key === 'Enter' &&
+                (event.metaKey || event.ctrlKey) &&
+                !composingKey(event.nativeEvent) &&
+                !missing.length &&
+                !readOnly
+              ) {
+                event.preventDefault()
+                begin()
+              }
+            }}
+          />
+          {missing.length > 0 ? (
+            <div className="studio-idea-foot" role="alert">
+              <p>尚未配置模型平台，无法{missing.join('、')}。请在设置中填写平台密钥。</p>
+              <Button type="button" variant="primary" size="lg" onClick={openProviderSettings}>
+                前往设置
+              </Button>
+            </div>
+          ) : (
+            <div className="studio-idea-foot">
+              <p>自动生成故事和画面，平台按用量计费。生成视频前需要确认。</p>
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                disabled={readOnly || !text.trim()}
+                title={text.trim() ? withShortcut('开始创作', 'mod+enter') : '请先输入创意'}
+              >
+                <Icon name="sparkle" />
+                开始创作
+              </Button>
+            </div>
+          )}
+        </div>
+        <div className="studio-examples" role="group" aria-label="示例">
+          <span aria-hidden="true">示例</span>
           {EXAMPLES.map((example) => (
             <button
               key={example}
@@ -151,7 +204,7 @@ export function IdeaStart({
             </button>
           ))}
         </div>
-        <div className="w-full">
+        <div className="studio-idea-options">
           <Choice<string>
             label="画风"
             wrap={allLooks}
@@ -172,84 +225,62 @@ export function IdeaStart({
                       : []),
                   ]
             }
+            more={
+              <Button
+                type="button"
+                variant="quiet"
+                aria-expanded={allLooks}
+                onClick={() => setAllLooks(!allLooks)}
+              >
+                {allLooks ? '收起' : `更多画风（${LOOKS.length}）`}
+                <Icon name={allLooks ? 'chevronUp' : 'chevronDown'} size={14} />
+              </Button>
+            }
             onChange={setLook}
           />
-          <div className="pt-2 empty:hidden">
+          {allLooks && (
+            <Input
+              className="studio-idea-inset"
+              aria-label="自定义画风"
+              placeholder="自定义画风，例如：岭南水彩手绘，薄雾透亮"
+              value={custom ? look : ''}
+              readOnly={readOnly}
+              onChange={(event) => setLook(event.target.value)}
+              onKeyDown={(event) => event.stopPropagation()}
+            />
+          )}
+          <div className="studio-idea-inset empty:hidden">
             <LookNotice look={look} videoModel={videoModel} />
           </div>
-          <div className="studio-choice-more">
-            {allLooks && (
-              <Input
-                className="min-w-0 flex-1"
-                aria-label="自定义画风"
-                placeholder="自定义画风，例如：岭南水彩手绘，薄雾透亮"
-                value={custom ? look : ''}
-                readOnly={readOnly}
-                onChange={(event) => setLook(event.target.value)}
-                onKeyDown={(event) => event.stopPropagation()}
+          <Choice<Idea['aspectRatio']>
+            label="画幅"
+            value={shape}
+            options={SHAPES}
+            onChange={setShape}
+          />
+          <Choice<number>
+            label="时长"
+            value={shotCount}
+            options={LENGTHS}
+            onChange={setShotCount}
+          />
+          {(['image', 'video'] as const).map((stage) => (
+            <div key={stage} className="studio-idea-model">
+              <span>{stage === 'image' ? '画面生成' : '视频生成'}</span>
+              <StageSettings
+                stage={stage}
+                value={settings[stage] ?? {}}
+                ratio={shape}
+                fixedRatio
+                onChange={(_what, patch) =>
+                  setSettings({ ...settings, [stage]: { ...settings[stage], ...patch } })
+                }
               />
-            )}
-            <Button
-              type="button"
-              variant="quiet"
-              size="sm"
-              aria-expanded={allLooks}
-              onClick={() => setAllLooks(!allLooks)}
-            >
-              {allLooks ? '收起' : `更多画风（${LOOKS.length}）`}
-              <Icon name={allLooks ? 'chevronUp' : 'chevronDown'} size={14} />
-            </Button>
-          </div>
+            </div>
+          ))}
         </div>
-        <Choice<Idea['aspectRatio']>
-          label="画幅"
-          value={shape}
-          options={SHAPES}
-          onChange={setShape}
-        />
-        <Choice<number> label="时长" value={shotCount} options={LENGTHS} onChange={setShotCount} />
-        <details className="studio-more w-full">
-          <summary>生成设置</summary>
-          <div className="studio-idea-settings">
-            {(['image', 'video'] as const).map((stage) => (
-              <div key={stage}>
-                <span className="studio-label">{stage === 'image' ? '画面' : '视频'}</span>
-                <StageSettings
-                  stage={stage}
-                  value={settings[stage] ?? {}}
-                  ratio={shape}
-                  fixedRatio
-                  onChange={(_what, patch) =>
-                    setSettings({ ...settings, [stage]: { ...settings[stage], ...patch } })
-                  }
-                />
-              </div>
-            ))}
-          </div>
-        </details>
-        {missing.length > 0 ? (
-          <div className="studio-setup" role="alert">
-            <p>
-              尚未配置模型平台，无法{missing.join('、')}
-              。请在设置中填写平台密钥。
-            </p>
-            <Button type="button" variant="primary" size="lg" onClick={openProviderSettings}>
-              前往设置
-            </Button>
-          </div>
-        ) : (
-          <>
-            <Button type="submit" variant="primary" size="lg" disabled={readOnly || !text.trim()}>
-              <Icon name="sparkle" />
-              开始创作
-            </Button>
-            <p className="text-xs text-ink-subtle">
-              将使用已配置的平台生成故事和画面，平台按用量计费。生成视频前需要确认。
-            </p>
-          </>
-        )}
       </form>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap justify-center gap-2">
         <Button variant="quiet" disabled={readOnly} onClick={onWrite}>
           使用已有剧本
         </Button>
