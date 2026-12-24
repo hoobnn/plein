@@ -1,5 +1,7 @@
 import { useState, useSyncExternalStore } from 'react'
+import { findNode } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
+import { useCatalog } from '../../stores/catalog'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { useAgent } from './store'
@@ -15,6 +17,7 @@ export function AgentSelection({
   signature?: string
 }) {
   const engine = useCanvas((s) => s.engine)
+  const catalog = useCatalog((s) => s.catalog)
   const [expanded, setExpanded] = useState(false)
   const snapshot = useSyncExternalStore(
     (notify) =>
@@ -27,7 +30,8 @@ export function AgentSelection({
           const element = engine?.doc.get(id)
           return {
             id,
-            name: element?.name || element?.nodeType || element?.kind || id,
+            name:
+              element?.name || findNode(catalog, element?.nodeType)?.title || element?.kind || id,
             missing: !element,
           }
         }),

@@ -279,7 +279,7 @@ export function SkillBrowser({
               return (
                 <article
                   key={skill.id}
-                  className="rounded-lg border border-line p-3"
+                  className="rounded-lg border border-line px-3 py-2"
                   aria-label={`技能：${skill.title}`}
                 >
                   <div className="flex items-start gap-2">
@@ -301,13 +301,16 @@ export function SkillBrowser({
                       />
                     </span>
                   </div>
-                  <p className="mt-2 text-xs leading-relaxed text-ink-muted">{skill.description}</p>
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <p className="mt-1 line-clamp-2 text-xs text-ink-muted" title={skill.description}>
+                    {skill.description}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
                     <Button
                       aria-label={`查看技能：${skill.title}`}
                       aria-expanded={expanded === skill.id}
                       variant="quiet"
                       size="xs"
+                      className="-ml-2"
                       onClick={() => setExpanded(expanded === skill.id ? null : skill.id)}
                     >
                       查看指引与工具

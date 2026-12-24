@@ -14,6 +14,7 @@ import { api } from '../../api/client'
 import { queryKeys } from '../../api/query'
 import { canvasBottomSpace } from '../../canvas/floatingPanel'
 import { renderMarkdown } from '../../canvas/markdown'
+import { findNode } from '../../canvas/nodes'
 import { useRoute } from '../../router'
 import { EditPlanRow } from './EditPlanCard'
 import { useAgent } from './store'
@@ -24,6 +25,7 @@ import { agentSuggestions, suggestionNeedsInput } from './suggestions'
 import { useDocVersion, useSelectionVersion } from '../../canvas/hooks'
 import { existingTargets, useAgentTargets } from './targets'
 import { useCanvas } from '../../stores/canvas'
+import { useCatalog } from '../../stores/catalog'
 import { useSession } from '../../stores/session'
 import { Button } from '../../ui/Button'
 import { shortTime } from '../../ui/format'
@@ -706,6 +708,7 @@ export function Transcript({
     )
   }
 
+  const waiting = items.some((it) => it.type === 'approval' && it.status === 'pending')
   return (
     <div
       ref={ref}
@@ -721,13 +724,19 @@ export function Transcript({
       className="ui-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 py-3"
     >
       {items.map((it) =>
-        // 计划进度直接画在计划卡片上，不再单列一行
+        // 计划进度和待确认都有自己的卡片，不再单列一行
         it.type === 'tool' && HIDDEN_TOOLS.has(it.name) ? null : <Item key={it.id} item={it} />,
       )}
       {running && (
         <div className="flex items-center gap-2 py-1 text-xs text-ink-subtle">
-          <span className="ui-spinner size-3" />
-          {worker} 正在处理…
+          {waiting ? (
+            '确认后继续处理'
+          ) : (
+            <>
+              <span className="ui-spinner size-3" />
+              {worker} 正在处理…
+            </>
+          )}
         </div>
       )}
       {!running && lastTurn && <TurnStatusCard turn={lastTurn} />}
@@ -818,7 +827,7 @@ function Item({ item }: { item: AgentItem }) {
   return <ToolRow item={item} />
 }
 
-const HIDDEN_TOOLS = new Set(['update_plan'])
+const HIDDEN_TOOLS = new Set(['update_plan', 'await_approval'])
 
 const PLAN_STATUS: Record<string, string> = {
   pending: '小满想这样做',
@@ -1037,6 +1046,7 @@ function Markdown({ text }: { text: string }) {
 function ToolRow({ item }: { item: Extract<AgentItem, { type: 'tool' }> }) {
   const [open, setOpen] = useState(false)
   const engine = useCanvas((s) => s.engine)
+  const catalog = useCatalog((s) => s.catalog)
   const targetId = item.detail?.split(' · ')[0]
   const target = useSyncExternalStore(
     (notify) =>
@@ -1054,6 +1064,9 @@ function ToolRow({ item }: { item: Extract<AgentItem, { type: 'tool' }> }) {
     : engine && known.current && known.current.id === targetId
       ? `${known.current.name}（已删除）`
       : item.detail
+          ?.split(' · ')
+          .map((part) => findNode(catalog, part)?.title ?? part)
+          .join(' · ')
   // 插件能力的名字从插件来
   const { data: plugins } = useQuery({
     queryKey: queryKeys.capabilities,
