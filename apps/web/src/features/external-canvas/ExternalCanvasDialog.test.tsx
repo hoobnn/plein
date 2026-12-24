@@ -66,7 +66,7 @@ it('从编辑器打开全能画布，选项目，比对双方正文和坐标，�
   expect(within(diff).getByText('第二稿')).toBeTruthy()
   expect(within(diff).getByText('坐标 0, 40')).toBeTruthy()
   expect(within(diff).getByRole('region', { name: '线上引用' }).textContent).toContain(
-    '角色图 · 首帧remote-picture',
+    '角色图 · 首帧',
   )
   await user.click(within(diff).getByRole('button', { name: '用 Plein 版本更新线上画布' }))
   expect(await screen.findByText('已完成「用 Plein 版本更新线上画布」')).toBeTruthy()

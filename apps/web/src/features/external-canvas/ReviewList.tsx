@@ -82,22 +82,19 @@ export function ReviewList({
       {(rows.length > 1 || filter || scope !== 'all') && (
         <search
           aria-label="筛选同步节点"
-          className="flex flex-wrap items-end gap-2 px-4 py-2 sm:px-5"
+          className="flex flex-wrap items-center gap-2 px-5 pt-3 pb-2"
         >
-          <label
-            htmlFor={id}
-            className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-ink-muted"
-          >
-            查找同步节点
+          <div className="min-w-40 flex-1">
             <Input
               id={id}
+              aria-label="查找同步节点"
               type="search"
               className="w-full text-ink"
               value={filter}
-              placeholder="搜索标题、正文或节点 ID"
+              placeholder="搜索标题或正文"
               onChange={(e) => onFilter(e.target.value)}
             />
-          </label>
+          </div>
           <Select
             aria-label="同步状态"
             className="max-w-full"
@@ -108,7 +105,7 @@ export function ReviewList({
         </search>
       )}
       {onImport && (importable.length > 0 || picked.size > 0) && (
-        <div className="flex flex-wrap items-center gap-2 px-4 py-2 sm:px-5">
+        <div className="flex flex-wrap items-center gap-2 px-5 pb-2">
           {importable.length > 0 && (
             <Button
               disabled={busy || (!allChecked && !next.length)}
@@ -152,7 +149,7 @@ export function ReviewList({
           )}
         </div>
       )}
-      <div className="grid compact:grid-cols-[minmax(12rem,0.35fr)_minmax(0,1fr)]">
+      <div className="grid border-t border-line compact:grid-cols-[minmax(12rem,0.35fr)_minmax(0,1fr)]">
         <nav
           aria-label="同步节点"
           className="ui-scrollbar min-w-0 max-h-48 space-y-1 overflow-auto border-b border-line p-2 compact:max-h-96 compact:border-r compact:border-b-0"

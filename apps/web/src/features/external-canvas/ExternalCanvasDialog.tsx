@@ -272,7 +272,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
       <ModalHeader title="线上画布同步" onClose={onClose} />
       <div className="ui-scrollbar min-h-0 overflow-auto">
         <form
-          className="space-y-block p-group"
+          className="space-y-block p-5"
           onSubmit={(event) => {
             event.preventDefault()
             if (target.trim())
@@ -283,7 +283,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
         >
           <div className="grid grid-cols-1 items-end gap-related sm:grid-cols-[auto_minmax(0,1fr)_auto]">
             <div className="ui-field">
-              <label className="block text-xs text-ink-muted" htmlFor={fieldId + '-provider'}>
+              <label className="ui-label" htmlFor={fieldId + '-provider'}>
                 同步渠道
               </label>
               <Select
@@ -301,7 +301,7 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
               />
             </div>
             <div className="ui-field">
-              <label htmlFor={fieldId} className="block text-xs text-ink-muted">
+              <label htmlFor={fieldId} className="ui-label">
                 线上项目链接或 ID
               </label>
               <Input
@@ -395,37 +395,53 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
                 disabled={busy}
               />
             )}
-          </div>
-          {preview && (
-            <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor={fieldId + '-direction'} className="text-xs text-ink-muted">
-                同步方向
-              </label>
-              <Select
-                id={fieldId + '-direction'}
-                aria-label="同步方向"
-                value={direction}
-                disabled={busy}
-                options={[
-                  { value: 'both', label: '双向同步' },
-                  { value: 'pull', label: '线上 → Plein' },
-                  { value: 'push', label: 'Plein → 线上' },
-                ]}
-                onChange={(value) => changeDirection(value as SyncDirection)}
-              />
-              {direction !== 'push' && (
-                <Button
-                  variant="quiet"
-                  size="sm"
-                  aria-expanded={showAssets}
+            {preview && (
+              <>
+                <label htmlFor={fieldId + '-direction'} className="ml-auto text-xs text-ink-muted">
+                  同步方向
+                </label>
+                <Select
+                  id={fieldId + '-direction'}
+                  aria-label="同步方向"
+                  value={direction}
                   disabled={busy}
-                  onClick={() => setShowAssets(!showAssets)}
-                >
-                  选择相关素材
-                </Button>
-              )}
-            </div>
-          )}
+                  options={[
+                    { value: 'both', label: '双向同步' },
+                    { value: 'pull', label: '线上 → Plein' },
+                    { value: 'push', label: 'Plein → 线上' },
+                  ]}
+                  onChange={(value) => changeDirection(value as SyncDirection)}
+                />
+                {direction !== 'push' && (
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    aria-expanded={showAssets}
+                    disabled={busy}
+                    onClick={() => setShowAssets(!showAssets)}
+                  >
+                    选择相关素材
+                  </Button>
+                )}
+              </>
+            )}
+            {preview && canvasChannels[preview.provider].publish && direction !== 'pull' && (
+              <PublishMedia
+                busy={busy}
+                onPublish={(localAssetId) => {
+                  const ref = writeTarget(preview)
+                  void run('正在上传素材…', async (signal) => {
+                    setPreview(null)
+                    const receipt = await publishMedia(canvasId, ref, localAssetId, signal)
+                    await refreshAfter(ref, signal, '素材已保存到线上画布', {
+                      localId: null,
+                      remoteId: receipt.nodeId,
+                    })
+                  })
+                }}
+              />
+            )}
+          </div>
           {preview && showAssets && direction !== 'push' && (
             <MediaTransfer
               key={mediaTarget(preview).target}
@@ -442,22 +458,6 @@ export function ExternalCanvasDialog({ canvasId, onClose }: { canvasId: string; 
             resolvedTarget={preview?.resolvedTarget}
             target={preview ? { provider: preview.provider, target: preview.target } : undefined}
           />
-          {preview && canvasChannels[preview.provider].publish && direction !== 'pull' && (
-            <PublishMedia
-              busy={busy}
-              onPublish={(localAssetId) => {
-                const ref = writeTarget(preview)
-                void run('正在上传素材…', async (signal) => {
-                  setPreview(null)
-                  const receipt = await publishMedia(canvasId, ref, localAssetId, signal)
-                  await refreshAfter(ref, signal, `素材已保存到线上节点 ${receipt.nodeId}`, {
-                    localId: null,
-                    remoteId: receipt.nodeId,
-                  })
-                })
-              }}
-            />
-          )}
           {!preview && !busy && !error && (
             <p className="text-xs text-ink-muted">
               一键导入会添加新增节点和全部可用素材。已关联节点的修改可在差异列表中处理。

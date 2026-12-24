@@ -198,7 +198,7 @@ export function ExternalWatchControl({
     active.target.provider === shown.provider &&
     active.target.target === shown.target
   return (
-    <div className="flex items-center justify-between gap-4 border-t border-line px-4 py-3 sm:px-5">
+    <div className="flex items-center justify-between gap-4 border-t border-line pt-3">
       <div>
         <p className="text-sm font-medium">编辑时同步已关联节点</p>
         <p className="text-xs text-ink-muted">

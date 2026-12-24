@@ -309,7 +309,7 @@ test(
     await dialog.getByRole('combobox', { name: 'Plein 素材' }).click()
     await page.getByRole('option', { name: /封面定稿/ }).click()
     await dialog.getByRole('button', { name: '保存到线上画布' }).click()
-    await expect(dialog.getByRole('status')).toHaveText('素材已保存到线上节点 node_cover')
+    await expect(dialog.getByRole('status')).toHaveText('素材已保存到线上画布')
     await expect(dialog.getByRole('region', { name: '节点差异' })).toContainText('封面定稿')
     expect(published).toEqual({ ...ref, localAssetId })
   },

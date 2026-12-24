@@ -6,7 +6,7 @@ import {
   type ExternalPlatform,
   type ExternalTarget,
 } from '@plein/protocol'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import { json, request } from '../../api/http'
@@ -32,7 +32,11 @@ export function UploadMedia(props: Props) {
 function UploadSession({ canvasId, assetId, name, className }: Props & { canvasId: string }) {
   const cache = useQueryClient()
   const key = ['external-upload-destination', canvasId]
-  const { data: last } = useQuery<Destination>({ queryKey: key, enabled: false, gcTime: Infinity })
+  const { data: last } = useQuery<Destination>({
+    queryKey: key,
+    queryFn: skipToken,
+    gcTime: Infinity,
+  })
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')

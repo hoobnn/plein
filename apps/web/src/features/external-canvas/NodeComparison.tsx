@@ -85,7 +85,12 @@ function Content({
   }
   return (
     <section className="min-w-0 rounded-lg border border-line p-3" aria-label={label}>
-      <h4 className="mb-2 text-xs font-medium text-ink-muted">{label}</h4>
+      <h4
+        className="mb-2 text-xs font-medium text-ink-muted"
+        title={id ? `节点 ID：${id}` : undefined}
+      >
+        {label}
+      </h4>
       {value ? (
         <>
           <p className="font-medium wrap-anywhere">{value.title || '无标题'}</p>
@@ -105,7 +110,6 @@ function Content({
       ) : (
         <p className="text-ink-muted">没有对应节点</p>
       )}
-      {id && <p className="mt-3 font-mono text-xs text-ink-muted wrap-anywhere">{id}</p>}
       {action}
     </section>
   )
@@ -320,7 +324,11 @@ export function RowDetails({
           <p className="my-1 text-xs text-ink-muted">写回时保留线上的引用及顺序。</p>
           <ol className="list-decimal space-y-1 pl-5 text-sm">
             {references.map((reference) => (
-              <li key={reference.key} className="wrap-anywhere">
+              <li
+                key={reference.key}
+                className="wrap-anywhere"
+                title={reference.sourceId ? `节点 ID：${reference.sourceId}` : undefined}
+              >
                 {reference.source ? (
                   <button
                     type="button"
@@ -337,11 +345,6 @@ export function RowDetails({
                   reference.label
                 )}
                 {reference.usage && ` · ${referenceUsage[reference.usage] ?? reference.usage}`}
-                {reference.sourceId && (
-                  <span className="ml-2 font-mono text-xs text-ink-muted">
-                    {reference.sourceId}
-                  </span>
-                )}
               </li>
             ))}
           </ol>
