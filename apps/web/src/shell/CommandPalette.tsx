@@ -1,15 +1,17 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import { CapabilityError } from '@plein/capabilities'
-import { isEditableTarget } from '@plein/canvas-core'
+import { type Engine, isEditableTarget } from '@plein/canvas-core'
 import type { PluginCapabilityInfo } from '@plein/protocol'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, api } from '../api/client'
 import { queryKeys } from '../api/query'
 import { type LocalCapability, localCapabilities, localContext } from '../canvas/capabilities'
 import { useAgent } from '../features/agent/store'
 import { reopenWelcome } from '../features/onboarding/reopen'
-import { useCanvas } from '../stores/canvas'
+import { useLibrary } from '../features/library/store'
+import { goStage, type StudioTab } from '../features/studio/store'
+import { switchMode, useCanvas } from '../stores/canvas'
 import { useCatalog } from '../stores/catalog'
 import { Icon, type IconName } from '../ui/icons'
 import { shortcut } from '../ui/keys'
@@ -32,13 +34,141 @@ type Command =
   | { kind: 'local'; cap: LocalCapability; input: Record<string, unknown> }
   | { kind: 'plugin'; cap: PluginCapabilityInfo }
 
+/** 切换页面、调整视图和打开面板：只改界面，不动画布内容 */
+interface Action {
+  id: string
+  group: '前往' | '视图' | '打开'
+  title: string
+  hint: string
+  icon: IconName
+  shortcut?: string
+  /** 标题里没有、但用户可能会输入的说法 */
+  words?: string
+  run(): void
+}
+
 type Item =
   | { kind: 'cap'; command: Command }
+  | { kind: 'action'; action: Action }
   | { kind: 'agent'; text: string }
-  | { kind: 'welcome' }
 
-const WELCOME_TITLE = '打开新手引导'
-const WELCOME_WORDS = ['新手引导', '引导', '欢迎', '入门', '教程']
+const PAGES: Array<{ tab: StudioTab | 'flow'; title: string; hint: string; icon: IconName }> = [
+  { tab: 'story', title: '故事', hint: '写想法和剧本，拆分镜头', icon: 'story' },
+  { tab: 'subjects', title: '主体', hint: '角色、场景和道具', icon: 'character' },
+  { tab: 'image', title: '画面', hint: '每个镜头的画面', icon: 'image' },
+  { tab: 'video', title: '视频', hint: '每个镜头的视频', icon: 'video' },
+  { tab: 'film', title: '成片', hint: '预览、剪辑和导出', icon: 'timeline' },
+  { tab: 'flow', title: '画布', hint: '节点、连线和自由创作', icon: 'workflow' },
+]
+
+function paletteActions(engine: Engine | null, canvasId: string | null): Action[] {
+  const { mode, selection } = useCanvas.getState()
+  const pages: Action[] = canvasId
+    ? PAGES.map(({ tab, title, hint, icon }, i) => ({
+        id: `page-${tab}`,
+        group: '前往',
+        title,
+        hint,
+        icon,
+        shortcut: `alt+${i + 1}`,
+        words: '前往 页面 切换',
+        run: () => (tab === 'image' || tab === 'video' ? goStage(tab) : switchMode(tab)),
+      }))
+    : []
+  const view: Action[] =
+    engine && mode === 'flow'
+      ? [
+          {
+            id: 'view-fit',
+            group: '视图',
+            title: '适应画布',
+            hint: '缩放到能看见全部内容',
+            icon: 'fit',
+            shortcut: 'shift+1',
+            words: '缩放 全部',
+            run: () => engine.zoomToFit(),
+          },
+          ...(selection
+            ? [
+                {
+                  id: 'view-selection',
+                  group: '视图' as const,
+                  title: '缩放到选中',
+                  hint: '放大显示选中的元素',
+                  icon: 'locate' as const,
+                  shortcut: 'shift+2',
+                  words: '定位',
+                  run: () => engine.zoomToFit(engine.selection.values()),
+                },
+              ]
+            : []),
+        ]
+      : []
+  const open: Action[] = [
+    ...(canvasId
+      ? [
+          {
+            id: 'open-tasks',
+            group: '打开' as const,
+            title: '任务',
+            hint: '排队、运行中和最近结束的任务',
+            icon: 'tasks' as const,
+            words: '进度 失败',
+            run: () => useCanvas.getState().toggleTasks(true),
+          },
+          {
+            id: 'open-history',
+            group: '打开' as const,
+            title: '生成历史',
+            hint: '这张画布生成过的结果',
+            icon: 'history' as const,
+            words: '记录 版本',
+            run: () => useCanvas.getState().toggleHistory(true),
+          },
+          {
+            id: 'open-library',
+            group: '打开' as const,
+            title: '资产库',
+            hint: '保存的角色、场景、道具、风格和音色',
+            icon: 'library' as const,
+            run: () => useLibrary.getState().show('character'),
+          },
+        ]
+      : []),
+    {
+      id: 'open-shortcuts',
+      group: '打开',
+      title: '快捷键',
+      hint: '查看当前页面的快捷键',
+      icon: 'keyboard',
+      shortcut: '?',
+      words: '键盘 帮助',
+      run: () => useCanvas.getState().toggleShortcuts(true),
+    },
+    {
+      id: 'open-settings',
+      group: '打开',
+      title: '设置',
+      hint: '模型平台、备份和插件',
+      icon: 'settings',
+      words: '密钥 主题 模型',
+      run: () => window.dispatchEvent(new CustomEvent('plein:open-settings')),
+    },
+    {
+      id: 'open-welcome',
+      group: '打开',
+      title: '新手引导',
+      hint: '重新查看模型平台设置和开始方式',
+      icon: 'info',
+      words: '欢迎 入门 教程',
+      run: reopenWelcome,
+    },
+  ]
+  return [...pages, ...view, ...open]
+}
+
+const groupOf = (item: Item) =>
+  item.kind === 'cap' ? '操作' : item.kind === 'action' ? item.action.group : '助手'
 
 /** 命令说明的第一句：列表里只放得下一行 */
 const brief = (text: string) => text.split(/[。：]/)[0] ?? text
@@ -109,16 +239,23 @@ function Palette({ canvasId, onClose }: { canvasId: string | null; onClose(): vo
   }, [engine, selection, plugins, canvasId])
 
   const q = query.trim()
+  // 面板开着时页面和选区不变，动作清单只算一次
+  const actions = useMemo(() => paletteActions(engine, canvasId), [engine, canvasId])
   const items = useMemo<Item[]>(() => {
-    const hits = commands.filter(
-      ({ cap }) => !q || cap.title.includes(q) || cap.name.includes(q.toLowerCase()),
-    )
-    const out: Item[] = hits.map((command) => ({ kind: 'cap', command }))
-    if (!q || WELCOME_WORDS.some((w) => w.includes(q) || q.includes(w)))
-      out.push({ kind: 'welcome' })
+    const term = q.toLowerCase()
+    const match = (...texts: Array<string | undefined>) =>
+      !term || texts.some((text) => text?.toLowerCase().includes(term))
+    const out: Item[] = [
+      ...commands
+        .filter(({ cap }) => match(cap.title, cap.name, brief(cap.description)))
+        .map((command) => ({ kind: 'cap' as const, command })),
+      ...actions
+        .filter((action) => match(action.title, action.hint, action.words))
+        .map((action) => ({ kind: 'action' as const, action })),
+    ]
     if (q && canvasId) out.push({ kind: 'agent', text: q })
     return out
-  }, [commands, q, canvasId])
+  }, [commands, actions, q, canvasId])
 
   useEffect(() => {
     list.current
@@ -128,8 +265,8 @@ function Palette({ canvasId, onClose }: { canvasId: string | null; onClose(): vo
 
   const run = async (item: Item) => {
     onClose()
-    if (item.kind === 'welcome') {
-      reopenWelcome()
+    if (item.kind === 'action') {
+      item.action.run()
       return
     }
     if (!engine) return
@@ -270,71 +407,86 @@ function Palette({ canvasId, onClose }: { canvasId: string | null; onClose(): vo
           </p>
         )}
         {items.map((item, i) => (
-          <div
-            key={item.kind === 'cap' ? `${item.command.kind}:${item.command.cap.name}` : item.kind}
-            id={`plein-palette-${i}`}
-            data-index={i}
-            role="option"
-            aria-selected={i === active}
-            tabIndex={-1}
-            className="plein-palette-item ui-menu-item cursor-pointer"
-            style={{ '--i': i } as React.CSSProperties}
-            onPointerMove={() => setActive(i)}
-            onClick={() => void run(item)}
-            onKeyDown={() => {}}
+          <Fragment
+            key={
+              item.kind === 'cap'
+                ? `${item.command.kind}:${item.command.cap.name}`
+                : item.kind === 'action'
+                  ? item.action.id
+                  : item.kind
+            }
           >
-            {item.kind === 'cap' ? (
-              <>
-                <span className="flex size-7 flex-none items-center justify-center plein-palette-icon rounded-md bg-hover text-ink-muted">
-                  <Icon
-                    name={
-                      ICONS[item.command.cap.name] ??
-                      (item.command.kind === 'plugin' ? 'puzzle' : 'sparkle')
-                    }
-                  />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{item.command.cap.title}</span>
-                  <span className="truncate text-2xs text-ink-subtle">
-                    {brief(item.command.cap.description)}
-                  </span>
-                </span>
-                {item.command.kind === 'local' && item.command.cap.palette?.shortcut && (
-                  <kbd className="ui-keycap flex-none">
-                    {shortcut(item.command.cap.palette.shortcut)}
-                  </kbd>
-                )}
-                {item.command.kind === 'plugin' && (
-                  <span className="flex-none text-2xs text-ink-subtle">
-                    {item.command.cap.plugin}
-                  </span>
-                )}
-              </>
-            ) : item.kind === 'welcome' ? (
-              <>
-                <span className="flex size-7 flex-none items-center justify-center plein-palette-icon rounded-md bg-hover text-ink-muted">
-                  <Icon name="info" />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{WELCOME_TITLE}</span>
-                  <span className="truncate text-2xs text-ink-subtle">
-                    重新查看模型平台设置和开始方式
-                  </span>
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="flex size-7 flex-none items-center justify-center">
-                  <Mascot mood="idle" size={26} />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">让小满来做</span>
-                  <span className="truncate text-2xs text-ink-subtle">「{item.text}」</span>
-                </span>
-                <kbd className="ui-keycap flex-none">{shortcut('enter')}</kbd>
-              </>
+            {(i === 0 || groupOf(items[i - 1]!) !== groupOf(item)) && (
+              <div role="presentation" className="ui-menu-label">
+                {groupOf(item)}
+              </div>
             )}
-          </div>
+            <div
+              id={`plein-palette-${i}`}
+              data-index={i}
+              role="option"
+              aria-selected={i === active}
+              tabIndex={-1}
+              className="plein-palette-item ui-menu-item flex-none cursor-pointer"
+              style={{ '--i': i } as React.CSSProperties}
+              onPointerMove={() => setActive(i)}
+              onClick={() => void run(item)}
+              onKeyDown={() => {}}
+            >
+              {item.kind === 'cap' ? (
+                <>
+                  <span className="flex size-7 flex-none items-center justify-center plein-palette-icon rounded-md bg-hover text-ink-muted">
+                    <Icon
+                      name={
+                        ICONS[item.command.cap.name] ??
+                        (item.command.kind === 'plugin' ? 'puzzle' : 'sparkle')
+                      }
+                    />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate">{item.command.cap.title}</span>
+                    <span className="truncate text-2xs text-ink-subtle">
+                      {brief(item.command.cap.description)}
+                    </span>
+                  </span>
+                  {item.command.kind === 'local' && item.command.cap.palette?.shortcut && (
+                    <kbd className="ui-keycap flex-none">
+                      {shortcut(item.command.cap.palette.shortcut)}
+                    </kbd>
+                  )}
+                  {item.command.kind === 'plugin' && (
+                    <span className="flex-none text-2xs text-ink-subtle">
+                      {item.command.cap.plugin}
+                    </span>
+                  )}
+                </>
+              ) : item.kind === 'action' ? (
+                <>
+                  <span className="flex size-7 flex-none items-center justify-center plein-palette-icon rounded-md bg-hover text-ink-muted">
+                    <Icon name={item.action.icon} />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate">{item.action.title}</span>
+                    <span className="truncate text-2xs text-ink-subtle">{item.action.hint}</span>
+                  </span>
+                  {item.action.shortcut && (
+                    <kbd className="ui-keycap flex-none">{shortcut(item.action.shortcut)}</kbd>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span className="flex size-7 flex-none items-center justify-center">
+                    <Mascot mood="idle" size={26} />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate">让小满来做</span>
+                    <span className="truncate text-2xs text-ink-subtle">「{item.text}」</span>
+                  </span>
+                  {i === active && <kbd className="ui-keycap flex-none">{shortcut('enter')}</kbd>}
+                </>
+              )}
+            </div>
+          </Fragment>
         ))}
       </div>
     </Modal>

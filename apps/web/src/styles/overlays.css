@@ -264,3 +264,9 @@
 :root .ui-dialog-scrim[data-ending-style] {
   animation: ui-fade-out var(--dur-exit) var(--ease-standard) forwards;
 }
+
+/* 更新说明放在面板里：小节标题不能比面板自己的标题还大 */
+.plein-md.update-notes :is(h1, h2, h3) {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}

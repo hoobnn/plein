@@ -34,7 +34,11 @@ function setup(selection: string[] = []) {
   })
   const engine = {
     doc,
-    selection: { values: () => (selection.length ? selection : [a, b]), set: vi.fn() },
+    selection: {
+      values: () => (selection.length ? selection : [a, b]),
+      set: vi.fn(),
+      clear: vi.fn(),
+    },
     camera: { viewRect: { x: 0, y: 0, w: 1000, h: 800 } },
   } as unknown as Engine
   useCanvas.setState({ engine })
@@ -42,6 +46,27 @@ function setup(selection: string[] = []) {
 }
 
 describe('命令面板的行为', () => {
+  it('按名称搜到页面和面板，回车直接前往', async () => {
+    mockFetch((request) =>
+      new URL(request.url).pathname === '/api/capabilities' ? Response.json([]) : undefined,
+    )
+    const { user } = setup()
+    useCanvas.setState({ mode: 'shots' })
+    await user.keyboard('{Control>}k{/Control}')
+    await user.type(await screen.findByRole('combobox'), '成片')
+    expect(screen.getAllByRole('option')[0]!.textContent).toContain('成片')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(useCanvas.getState().mode).toBe('film'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    const opened = vi.fn()
+    window.addEventListener('plein:open-settings', opened, { once: true })
+    await user.keyboard('{Control>}k{/Control}')
+    await user.type(await screen.findByRole('combobox'), '密钥')
+    await user.keyboard('{Enter}')
+    expect(opened).toHaveBeenCalledOnce()
+  })
+
   it('对选区打组后能撤销回去', async () => {
     mockFetch((request) => {
       const path = new URL(request.url).pathname

@@ -17,6 +17,7 @@ const PAGES: Group = {
   items: [
     ['故事 / 主体 / 画面 / 视频 / 成片 / 画布', [`${k('alt+1')} … 6`]],
     ['撤销 / 重做', [k('mod+z')], [k('mod+shift+z')]],
+    ['命令面板', [k('mod+k')]],
     ['快捷键面板', ['?']],
   ],
 }
@@ -50,6 +51,7 @@ const STUDIO_GROUPS: Group[] = [
       ['删除选中的镜头', [k('backspace')]],
     ],
   },
+  PAGES,
   {
     title: '成片与精剪',
     items: [
@@ -62,7 +64,6 @@ const STUDIO_GROUPS: Group[] = [
       ['精剪：后退 1 秒 / 暂停 / 播放', ['J'], ['K'], ['L']],
     ],
   },
-  PAGES,
 ]
 
 const GROUPS: Group[] = [
@@ -84,6 +85,7 @@ const GROUPS: Group[] = [
   {
     title: '视图',
     items: [
+      ['故事 / 主体 / 画面 / 视频 / 成片 / 画布', [`${k('alt+1')} … 6`]],
       ['缩放', [MOD, '滚轮'], ['双指捏合']],
       ['移动画布', ['右键拖动'], ['空格拖动'], ['滚轮']],
       ['适应画布', [k('shift+1')]],
@@ -139,9 +141,9 @@ export function Shortcuts() {
       {open && (
         <Modal label="快捷键" onClose={close} align="bottom" size="md">
           <ModalHeader title="快捷键" onClose={close} divider={false} />
-          <div className="grid min-h-0 gap-x-8 gap-y-6 overflow-y-auto px-5 pb-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="ui-scrollbar min-h-0 gap-x-8 overflow-y-auto px-5 sm:columns-2 lg:columns-3">
             {groups.map((g) => (
-              <section key={g.title}>
+              <section key={g.title} className="break-inside-avoid pb-5">
                 <h3 className="ui-section-title mb-2">{g.title}</h3>
                 <ul className="flex flex-col">
                   {g.items.map(([label, ...combos]) => (

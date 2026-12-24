@@ -152,7 +152,7 @@ const statusOf = (state: DesktopUpdateState): { title: string; hint: string; ico
     case 'checking':
       return { title: '正在检查更新…', hint: '正在获取最新版本与更新内容。', icon: 'retry' }
     case 'available':
-      return { title: '发现新版本', hint: '查看下方更新内容，准备好后即可下载。', icon: 'retry' }
+      return { title: '发现新版本', hint: '查看下方更新内容，准备好后即可下载。', icon: 'download' }
     case 'downloading':
       return {
         title: (state.progress?.percent ?? 0) >= 100 ? '正在校验更新包…' : '正在下载更新',
@@ -265,8 +265,6 @@ export function UpdateContent({ scroll = false }: { scroll?: boolean } = {}) {
           )}
         </section>
 
-        <UpdateSchedule state={state} />
-
         {release && (
           <section className="flex min-w-0 flex-col gap-3" aria-label="更新内容">
             <h3 className="text-sm font-semibold">{release.name || '此版本的新内容'}</h3>
@@ -288,10 +286,12 @@ export function UpdateContent({ scroll = false }: { scroll?: boolean } = {}) {
               target="_blank"
               rel="noopener noreferrer"
             >
-              在浏览器中查看完整发布说明 ↗
+              在浏览器中查看完整发布说明
             </a>
           </section>
         )}
+
+        <UpdateSchedule state={state} />
       </div>
       <div className="flex flex-none flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
         <p className="text-xs text-ink-subtle">
@@ -427,7 +427,7 @@ function UpdateSchedule({ state }: { state: DesktopUpdateState }) {
 
 function ReleaseNote({ note }: { note: string }) {
   const html = useMemo(() => renderReleaseNotes(note), [note])
-  const className = 'plein-md text-sm break-words text-ink-muted [&_pre]:max-w-full'
+  const className = 'plein-md update-notes text-sm break-words text-ink-muted [&_pre]:max-w-full'
   // oxlint-disable-next-line react/no-danger -- Markdown 禁止 HTML，feed HTML 经白名单重建。
   return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />
 }
