@@ -223,6 +223,21 @@ describe('任务队列', () => {
     }
   })
 
+  it('画布被删除：运行中和排队的任务都停掉，不再调用平台', async () => {
+    const { server } = await boot({ PLEIN_MAX_JOBS: '1' })
+    mock(server, { latencyMs: 600 })
+    const { id, doc } = await canvas(server)
+    const nodes = ['a', 'b'].map((prompt) => addNode(doc, 'plein/image', { params: { prompt } }))
+    const jobs = nodes.map((node) => server.runs.start(id, node, 'local'))
+    await until(() => doc.get(nodes[0]!)?.run?.status === 'running')
+    const waits = jobs.map((job) => server.runs.wait(job))
+    server.runs.cancelCanvas(id)
+    expect(await Promise.all(waits)).toEqual(['canceled', 'canceled'])
+    // 结束后再问，按记录回答
+    expect(await server.runs.wait(jobs[1]!)).toBe('canceled')
+    expect(server.runs.store.get(jobs[1]!)?.started_at ?? null).toBeNull()
+  })
+
   it('取消排队中的任务', async () => {
     const { server } = await boot({ PLEIN_MAX_JOBS: '1' })
     mock(server, { latencyMs: 300 })
