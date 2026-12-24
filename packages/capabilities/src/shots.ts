@@ -5,6 +5,7 @@ import {
   newShotId,
   SHOT_SIZES,
   Shot,
+  ShotCut,
   ShotDialogue,
   STORYBOARD_TYPE,
 } from '@plein/nodes'
@@ -48,6 +49,12 @@ const fields = z.object({
   cameraAngle: z.string().describe('机位角度，如平视、低角度仰拍、过肩'),
   camera: z.string().describe('摄影机：机身、镜头、焦距、光圈，如 85mm 中长焦，f/1.4 浅景深'),
   palette: z.string().describe('配色，如青橙对比色调'),
+  cuts: z
+    .array(ShotCut)
+    .max(12)
+    .describe(
+      '一段视频内依次切换的分段（至少两段才生效）：seconds 占的秒数、shotSize 景别、cameraMotion 运镜、text 画面与动作；整组替换，空数组取消分段。总时长仍由 duration 决定，各段按比例缩放',
+    ),
 })
 const patchFields = fields.partial().strict()
 

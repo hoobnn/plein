@@ -10,6 +10,17 @@ import {
 
 export const SHOT_SIZES = ['远景', '全景', '中景', '近景', '特写'] as const
 
+/** 一段视频内部的一个分段：从上一段切过来，占用一部分时长 */
+export const ShotCut = z.object({
+  /** 占多少秒；镜头总时长变化时按比例缩放 */
+  seconds: z.number().min(0.5).max(30),
+  shotSize: z.enum(SHOT_SIZES).optional(),
+  cameraMotion: z.string().optional(),
+  /** 这一段的画面与动作 */
+  text: z.string().default(''),
+})
+export type ShotCut = z.infer<typeof ShotCut>
+
 /** 一行分镜。id 稳定，重新生成按镜号对齐 */
 export const Shot = z.object({
   id: z.string(),
@@ -40,6 +51,8 @@ export const Shot = z.object({
   camera: z.string().optional(),
   /** 配色；同上 */
   palette: z.string().optional(),
+  /** 一段视频内依次切换的几个分段；不填就是一个连续镜头。只合入视频提示词 */
+  cuts: z.array(ShotCut).max(12).optional(),
   /** 用户手改过：重新生成时不覆盖 */
   edited: z.boolean().optional(),
 })
@@ -67,6 +80,7 @@ export const ShotDraft = Shot.omit({
   assetBindings: true,
   camera: true,
   palette: true,
+  cuts: true,
 }).extend({
   dialogue: z.array(ShotDialogue.omit({ id: true, speaker: true })).default([]),
 })
@@ -154,6 +168,37 @@ const spokenPrompt = (shot: Shot) =>
     .map((line) => `${line.character.trim()}说：“${line.line.trim()}”`)
     .join('；')
 
+const tenth = (value: number) => Math.round(value * 10) / 10
+
+/** 各分段的起止时间，按比例铺满镜头时长；少于两段时为空 */
+export function cutTimes(shot: Pick<Shot, 'duration' | 'cuts'>, duration = shot.duration) {
+  const cuts = shot.cuts ?? []
+  if (cuts.length < 2) return []
+  const total = cuts.reduce((sum, cut) => sum + cut.seconds, 0)
+  let at = 0
+  return cuts.map((cut) => {
+    const from = at
+    at += cut.seconds
+    return { cut, from: tenth((from / total) * duration), to: tenth((at / total) * duration) }
+  })
+}
+
+/** 分段写成带时间的分镜说明；一段内容都没写时不附加 */
+function cutsPrompt(shot: Shot, duration: number) {
+  // 提交的是整秒；只差零头时保留写好的切换点，由最后一段补齐
+  const times = cutTimes(shot, Math.abs(duration - shot.duration) < 1 ? shot.duration : duration)
+  const last = times.at(-1)
+  if (last && last.from < duration) last.to = duration
+  if (!times.some(({ cut }) => cut.text.trim() || cut.shotSize || cut.cameraMotion?.trim()))
+    return ''
+  const lines = times.map(({ cut, from, to }, i) => {
+    const look = [cut.shotSize, cut.cameraMotion?.trim()].filter(Boolean).join('，')
+    const body = [look, cut.text.trim()].filter(Boolean).join('：')
+    return `${i ? '切镜，' : ''}${from}–${to} 秒${body ? `，${body}` : ''}`
+  })
+  return `本段视频共 ${times.length} 个分镜，按时间依次切换：${lines.join('；')}。`
+}
+
 /** 推导某个角色的节点按当前分镜该有的参数值。资产 @ 引用和音色要找画布上的卡片，由调用方给出 */
 export function planParams(
   shot: Shot,
@@ -173,8 +218,11 @@ export function planParams(
     return { text: line?.line ?? '', voice, instruction: shot.emotion.trim() }
   }
   if (role === 'sfx') return { prompt: shot.sfx, duration: shot.duration }
+  const seconds = Math.max(1, Math.min(30, Math.round(shot.duration)))
+  const cuts = role === 'video' ? cutsPrompt(shot, seconds) : ''
   const direction = [
-    shot.shotSize && `景别：${shot.shotSize}`,
+    // 分段各有自己的景别和运镜，整段的不再写，免得互相矛盾
+    !cuts && shot.shotSize && `景别：${shot.shotSize}`,
     shot.cameraAngle?.trim() && `机位：${shot.cameraAngle.trim()}`,
     shot.camera?.trim() && `摄影：${shot.camera.trim()}`,
     shot.lighting.trim() && `光影：${shot.lighting.trim()}`,
@@ -203,7 +251,8 @@ export function planParams(
     prompt: [
       shot.motionPrompt || shot.description,
       direction,
-      shot.cameraMotion?.trim() && `运镜：${shot.cameraMotion.trim()}`,
+      !cuts && shot.cameraMotion?.trim() && `运镜：${shot.cameraMotion.trim()}`,
+      cuts,
       look(shot.motionPrompt || shot.description),
       spokenPrompt(shot),
     ]
@@ -213,7 +262,7 @@ export function planParams(
           !all.slice(0, i).some((previous) => String(previous).includes(String(part))),
       )
       .join(' '),
-    duration: Math.max(1, Math.min(30, Math.round(shot.duration))),
+    duration: seconds,
   }
 }
 
@@ -262,6 +311,9 @@ export function planVersion(shots: Shot[]): string {
       ...(s.cameraAngle ? [`角度:${s.cameraAngle}`] : []),
       ...(s.camera ? [`摄影:${s.camera}`] : []),
       ...(s.palette ? [`配色:${s.palette}`] : []),
+      ...(s.cuts?.length
+        ? [s.cuts.map((c) => [c.seconds, c.shotSize ?? '', c.cameraMotion ?? '', c.text])]
+        : []),
     ]),
   )
   let h = 0x811c9dc5

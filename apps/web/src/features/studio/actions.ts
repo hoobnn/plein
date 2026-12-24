@@ -17,7 +17,7 @@ import {
   setParams,
   updateElement,
 } from '@plein/doc'
-import { type ShotAssetBinding, STORYBOARD_TYPE } from '@plein/nodes'
+import { type Shot, type ShotAssetBinding, STORYBOARD_TYPE } from '@plein/nodes'
 import type { Catalog, LibraryItem, StoryboardBatchPlan } from '@plein/protocol'
 import { api } from '../../api/client'
 import { isSyncPending, syncPendingRetryDelay } from '../../api/syncPending'
@@ -509,6 +509,11 @@ export async function recastShots(
   if (!card || !to || !from || to === from) return
   const looks = bigrams(from.replaceAll(before.name, ''))
   const fields = ['description', 'imagePrompt', 'motionPrompt'] as const
+  /** 描述里会写到外观的几处文字，分段按序号 */
+  const textsOf = (shot: Shot): Array<[(typeof fields)[number] | number, string]> => [
+    ...fields.map((field) => [field, shot[field]] as [typeof field, string]),
+    ...(shot.cuts ?? []).map((cut, i) => [i, cut.text] as [number, string]),
+  ]
   const parts = [...doc.elements()]
     .filter((el) => el.nodeType === STORYBOARD_TYPE)
     .flatMap((board) =>
@@ -520,8 +525,7 @@ export async function recastShots(
           )
         )
           return []
-        return fields.flatMap((field) => {
-          const text = shot[field]
+        return textsOf(shot).flatMap(([field, text]) => {
           const hits = [...bigrams(text.replaceAll(before.name, ''))].filter((two) =>
             looks.has(two),
           )
@@ -553,21 +557,28 @@ export async function recastShots(
       for (const boardId of new Set(parts.map((part) => part.boardId))) {
         const ids: string[] = []
         const shots = shotsOf(doc.get(boardId)).map((shot) => {
-          const patch = Object.fromEntries(
-            parts.flatMap((part, i) =>
-              // 等待期间用户改过的不覆盖
-              part.boardId === boardId &&
-              part.shotId === shot.id &&
-              shot[part.field] === part.text &&
-              next[i] !== part.text
-                ? [[part.field, next[i]]]
-                : [],
-            ),
+          const now = new Map(textsOf(shot))
+          const hits = parts.flatMap((part, i) =>
+            // 等待期间用户改过的不覆盖
+            part.boardId === boardId &&
+            part.shotId === shot.id &&
+            now.get(part.field) === part.text &&
+            next[i] !== part.text
+              ? [[part.field, next[i]!] as const]
+              : [],
           )
-          if (!Object.keys(patch).length) return shot
+          if (!hits.length) return shot
           ids.push(shot.id)
           changed.add(shot.id)
-          return { ...shot, ...patch, edited: true }
+          const cuts = new Map(hits.filter(([field]) => typeof field === 'number'))
+          return {
+            ...shot,
+            ...Object.fromEntries(hits.filter(([field]) => typeof field === 'string')),
+            ...(cuts.size
+              ? { cuts: shot.cuts!.map((cut, i) => ({ ...cut, text: cuts.get(i) ?? cut.text })) }
+              : {}),
+            edited: true,
+          }
         })
         if (!ids.length) continue
         writeStoryboardShots(doc, boardId, shots)

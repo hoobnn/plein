@@ -120,7 +120,8 @@ const FIELDS: ReadonlyArray<{
 ]
 
 /** 镜头列表里的一行拍法：景别和运镜 */
-export function shotLine(shot: Pick<Shot, 'shotSize' | 'cameraMotion'>) {
+export function shotLine(shot: Pick<Shot, 'shotSize' | 'cameraMotion' | 'cuts'>) {
+  if ((shot.cuts?.length ?? 0) > 1) return `${shot.cuts!.length} 个分段`
   const move = shot.cameraMotion?.trim()
   return [shot.shotSize, move && (presetOf(move)?.title ?? move)].filter(Boolean).join(' · ')
 }
@@ -133,6 +134,7 @@ export function Directing({
   stage,
   value,
   mixed = false,
+  segmented = false,
   readOnly,
   total = 0,
   onChange,
@@ -143,6 +145,8 @@ export function Directing({
   value: Directions
   /** 几镜一起改：空着表示各不相同 */
   mixed?: boolean
+  /** 已拆成分段：景别和运镜在各分段里设 */
+  segmented?: boolean
   readOnly: boolean
   /** 全片镜头数，用在「应用到全部」上 */
   total?: number
@@ -151,7 +155,11 @@ export function Directing({
   onApplyAll?(patch: Directions): void
 }) {
   const [open, setOpen] = useState<{ key: Key; anchor: HTMLElement } | null>(null)
-  const fields = FIELDS.filter((field) => stage === 'video' || field.key !== 'cameraMotion')
+  const fields = FIELDS.filter((field) =>
+    segmented
+      ? field.key !== 'cameraMotion' && field.key !== 'shotSize'
+      : stage === 'video' || field.key !== 'cameraMotion',
+  )
   const field = open && FIELDS.find((item) => item.key === open.key)
   const change = (key: Key, text: string) => onChange({ [key]: text } as Directions)
   return (
@@ -169,7 +177,7 @@ export function Directing({
               key={item.key}
               type="button"
               className="studio-direction"
-              aria-label={`${item.label}：${shown || (mixed ? '多个值' : '自动')}`}
+              aria-label={`${item.label}：${shown || (mixed && value[item.key] === undefined ? '多个值' : '自动')}`}
               aria-expanded={open?.key === item.key}
               data-set={!!text || undefined}
               disabled={readOnly}
@@ -189,7 +197,9 @@ export function Directing({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-ink-subtle">{item.label}</span>
-                <span className="block truncate">{shown || (mixed ? '多个值' : '自动')}</span>
+                <span className="block truncate">
+                  {shown || (mixed && value[item.key] === undefined ? '多个值' : '自动')}
+                </span>
               </span>
             </button>
           )

@@ -10,6 +10,7 @@ import { Select } from '../../ui/Select'
 import { acceptShots } from './decide'
 import { ClipInputs } from './ClipInputs'
 import { chainShots, clipLimits, clipMode, neighbor, setClipMode } from './clip'
+import { Cuts } from './Cuts'
 import { Directing } from './Directing'
 import { Field } from './Field'
 import { byBoard } from './film'
@@ -192,7 +193,9 @@ export function ShotPanel({
     <aside className="studio-panel studio-shot-panel" aria-label="镜头详情">
       <div className="ui-scrollbar flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
         <Field
-          label={stage === 'image' ? '画面描述' : '动态描述'}
+          label={
+            stage === 'image' ? '画面描述' : (data.cuts?.length ?? 0) > 1 ? '整体描述' : '动态描述'
+          }
           value={data[promptKey] || data.description}
           rows={5}
           readOnly={readOnly}
@@ -202,9 +205,11 @@ export function ShotPanel({
             save(data.description.trim() ? { [promptKey]: text } : { description: text })
           }
         />
+        {stage === 'video' && <Cuts shot={data} readOnly={readOnly} onChange={save} />}
         <Directing
           stage={stage}
           value={data}
+          segmented={stage === 'video' && (data.cuts?.length ?? 0) > 1}
           readOnly={readOnly}
           total={all.length}
           onChange={save}

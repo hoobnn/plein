@@ -312,13 +312,22 @@ export function removeClipInput(engine: Engine, shot: StudioShot, input: ClipInp
   step(engine, () => {
     drop(engine, [input])
     // 后面的素材编号前移，动态描述里写的 @图片N 跟着改
-    const before = shot.shot.motionPrompt
-    const after = before.replace(/@(图片|视频|音频)(\d+)/g, (token, name: string, at: string) => {
-      const index = Number(at)
-      if (name !== MEDIA_NAME[input.kind] || index < input.index) return token
-      return index === input.index ? input.label : `@${name}${index - 1}`
-    })
-    if (after !== before) updateShot(engine, shot.boardId, shot.shot.id, { motionPrompt: after })
+    const renumber = (text: string) =>
+      text.replace(/@(图片|视频|音频)(\d+)/g, (token, name: string, at: string) => {
+        const index = Number(at)
+        if (name !== MEDIA_NAME[input.kind] || index < input.index) return token
+        return index === input.index ? input.label : `@${name}${index - 1}`
+      })
+    const { motionPrompt, cuts } = shot.shot
+    const patch = {
+      motionPrompt: renumber(motionPrompt),
+      ...(cuts ? { cuts: cuts.map((cut) => ({ ...cut, text: renumber(cut.text) })) } : {}),
+    }
+    if (
+      patch.motionPrompt !== motionPrompt ||
+      patch.cuts?.some((cut, i) => cut.text !== cuts![i]!.text)
+    )
+      updateShot(engine, shot.boardId, shot.shot.id, patch)
     if (shot.video) tidyFrame(engine, shot.video)
   })
 }

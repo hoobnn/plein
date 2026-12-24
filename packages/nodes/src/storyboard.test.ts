@@ -297,3 +297,24 @@ it('每镜运镜仅进入视频计划，改变计划版本；空运镜兼容旧�
     prompt,
   )
 })
+
+it('分段按比例铺满时长，只进视频提示词，并取代整段的景别和运镜', () => {
+  const plain = { ...shot(1, '雨夜追逐'), cameraMotion: '跟拍' }
+  const cut: Shot = {
+    ...plain,
+    duration: 10,
+    cuts: [
+      { seconds: 2, shotSize: '全景', text: '两人冲进巷口' },
+      { seconds: 3, cameraMotion: '推近', text: '他回头' },
+    ],
+  }
+  const { prompt, duration } = planParams(cut, 'video')
+  expect(duration).toBe(10)
+  expect(prompt).toContain('0–4 秒，全景：两人冲进巷口；切镜，4–10 秒，推近：他回头')
+  expect(prompt).not.toContain('景别：')
+  expect(prompt).not.toContain('跟拍')
+  expect(planParams(cut, 'image').prompt).toBe(planParams({ ...plain }, 'image').prompt)
+  expect(planVersion([cut])).not.toBe(planVersion([{ ...cut, cuts: undefined }]))
+  // 只剩一段等于没有分段
+  expect(planParams({ ...cut, cuts: cut.cuts!.slice(0, 1) }, 'video').prompt).toContain('跟拍')
+})

@@ -1,5 +1,5 @@
 import type { Engine } from '@plein/canvas-core'
-import { type MouseEvent, useEffect, useRef, useState } from 'react'
+import { type MouseEvent, type SyntheticEvent, useEffect, useRef, useState } from 'react'
 import { assetUrls } from '../../api/client'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
@@ -144,6 +144,13 @@ export function ShotGrid({
   )
 }
 
+/** 模型给的尺寸常和画幅差几个像素：差得不多就铺满，免得露出细边；差得多照样完整显示 */
+const fill = ({ currentTarget: img }: SyntheticEvent<HTMLImageElement>) => {
+  const box = img.clientWidth / img.clientHeight
+  const own = img.naturalWidth / img.naturalHeight
+  img.style.objectFit = Math.abs(Math.log(own / box)) < 0.06 ? 'cover' : ''
+}
+
 const working = (shot: StudioShot, stage: Stage) =>
   isBusy(shot[stage]) || (stage === 'image' && isBusy(shot.revision))
 
@@ -203,7 +210,7 @@ function Card({
       >
         {media ? (
           stage === 'image' ? (
-            <img loading="lazy" alt="" src={assetUrls.variant(media, 'thumb-1024')} />
+            <img loading="lazy" alt="" src={assetUrls.variant(media, 'thumb-1024')} onLoad={fill} />
           ) : (
             <Clip id={media} />
           )
@@ -213,6 +220,7 @@ function Card({
             alt=""
             className="opacity-40"
             src={assetUrls.variant(shot.imageId, 'thumb-1024')}
+            onLoad={fill}
           />
         ) : (
           <span className="studio-card-text">{shot.shot.description || '暂无描述'}</span>
@@ -315,7 +323,7 @@ function Clip({ id }: { id: string }) {
         />
       ) : (
         <>
-          <img loading="lazy" alt="" src={assetUrls.variant(id, 'poster')} />
+          <img loading="lazy" alt="" src={assetUrls.variant(id, 'poster')} onLoad={fill} />
           <span className="studio-card-play">
             <Icon name="play" size={14} />
           </span>
