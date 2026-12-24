@@ -4,6 +4,7 @@ import { m } from 'motion/react'
 import { type ReactNode, useEffect, useRef } from 'react'
 import { Button } from './Button'
 import { cn } from './cn'
+import { NoticeToast } from './NoticeToast'
 import { Icon } from './icons'
 import {
   degradedOverlayMotion,
@@ -33,6 +34,7 @@ export function Modal({
   tall = false,
   initialFocus,
   finalFocus,
+  notice = true,
   className = '',
   children,
 }: {
@@ -54,6 +56,8 @@ export function Modal({
   initialFocus?: Dialog.Popup.Props['initialFocus']
   /** 关闭后继续同一项编辑时，可返回对应的行内输入框。 */
   finalFocus?: Dialog.Popup.Props['finalFocus']
+  /** 在面板里显示全局提示；面板自己安排位置时关掉 */
+  notice?: boolean
   /** 面板的尺寸和布局 */
   className?: string
   children: ReactNode
@@ -172,6 +176,7 @@ export function Modal({
             )}
           >
             {children}
+            {notice && <NoticeToast />}
           </Dialog.Popup>
         </Dialog.Viewport>
       </Dialog.Portal>

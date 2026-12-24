@@ -113,7 +113,7 @@ export async function createScenePlan(
           ...nodeElement(node, { model, request }),
           x: at.x,
           y: at.y + index * 230,
-          name: `模型逐镜草稿 · ${id}`,
+          name: `镜头 ${report.manifest.scenes.findIndex((item) => item.id === id) + 1} · 分析草稿`,
         }),
       )
     }

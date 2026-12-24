@@ -146,7 +146,7 @@ export function describeGroupRun(name: string, r: GroupRun) {
 
 /** 按影响重做的提示语 */
 export function describeImpactRun(r: GroupRun) {
-  return describeRun('重做受影响的结果', r)
+  return describeRun('重新生成受影响的结果', r)
 }
 
 /** 运行到此处 / 运行下游的提示语 */

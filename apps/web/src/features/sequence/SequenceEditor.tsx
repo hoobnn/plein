@@ -51,9 +51,9 @@ import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { shortcut, withShortcut } from '../../ui/keys'
 import { Modal, ModalHeader } from '../../ui/Modal'
+import { NoticeToast } from '../../ui/NoticeToast'
 import { Segmented } from '../../ui/Segmented'
 import { Select } from '../../ui/Select'
-import { Toast } from '../../ui/Toast'
 import { SequencePreview } from './SequencePreview'
 import { AnimatePresence, useOverlayClosing } from '../../ui/motion'
 import { EmptyState } from '../../ui/EmptyState'
@@ -169,35 +169,6 @@ function GuardedEditor({ engine, id, onClose }: { engine: Engine; id: string; on
         </Button>
       </div>
     </Modal>
-  )
-}
-
-/** 页面顶上的提示条被对话框盖住，编辑时的提示改在预览上方显示 */
-function EditorNotice() {
-  const notice = useCanvas((s) => s.notice)
-  const action = useCanvas((s) => s.noticeAction)
-  return (
-    <AnimatePresence>
-      {notice && (
-        <Toast
-          action={
-            action && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  useCanvas.getState().notify(null)
-                  action.run()
-                }}
-              >
-                {action.label}
-              </Button>
-            )
-          }
-        >
-          {notice}
-        </Toast>
-      )}
-    </AnimatePresence>
   )
 }
 
@@ -1103,6 +1074,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
       size="xl"
       initialFocus={focusStart}
       className="seq-editor h-full"
+      notice={false}
     >
       <ModalHeader
         title={animatic ? '样片' : '精剪'}
@@ -1332,7 +1304,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
       ) : (
         <div className="seq-edit-body flex min-h-0 flex-1 flex-col">
           <div className="seq-edit-top flex min-h-0 flex-1">
-            <EditorNotice />
+            <NoticeToast />
             <SequencePreview
               key={previewRevision}
               rows={rows.map((row) => ({
