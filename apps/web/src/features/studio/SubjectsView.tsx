@@ -5,7 +5,7 @@ import {
   subjectImageNode,
 } from '@plein/capabilities'
 import { type Engine, isEditableTarget } from '@plein/canvas-core'
-import { type CanvasElement, setParams } from '@plein/doc'
+import { adoptResultManually, type CanvasElement, currentResult, setParams } from '@plein/doc'
 import { voiceOf } from '@plein/nodes'
 import type { Asset } from '@plein/protocol'
 import { useQuery } from '@tanstack/react-query'
@@ -13,12 +13,13 @@ import { useEffect, useRef, useState } from 'react'
 import { api, assetUrls } from '../../api/client'
 import { useCanvas } from '../../stores/canvas'
 import { Button } from '../../ui/Button'
-import { confirmDialog, promptDialog } from '../../ui/Dialog'
+import { choiceDialog, confirmDialog, promptDialog } from '../../ui/Dialog'
 import { EmptyState } from '../../ui/EmptyState'
 import { Icon } from '../../ui/icons'
 import { AnimatePresence } from '../../ui/motion'
 import { Popover } from '../../ui/Popover'
 import { Segmented } from '../../ui/Segmented'
+import { useWindowKeyDown } from '../../ui/useWindowKeyDown'
 import { VoicePicker } from '../../ui/VoicePicker'
 import { coverOf, saveCardToLibrary } from '../library/canvas'
 import { useLibrary } from '../library/store'
@@ -33,11 +34,14 @@ import {
   recastShots,
   reuseSaved,
   removeSubjects,
+  setSubjectDraw,
   setSubjectKind,
+  subjectDraw,
   updateSubject,
 } from './actions'
 import { Field } from './Field'
-import { overlayOpen } from './keys'
+import { StageSettings } from './GenerateSettings'
+import { overlayOpen, plainKey } from './keys'
 import { ownMatch, savedMatches } from './known'
 import {
   type CastSubjectKind,
@@ -48,9 +52,19 @@ import {
   SUBJECT_KINDS,
   type SubjectKind,
   subjectReferences,
+  takesOf,
 } from './model'
 import { SavedSubjects, useSavedItems } from './SavedSubjects'
+import { inheritedSettings } from './settings'
 import { useStudio } from './store'
+
+/** 外观描述的提示：写什么才画得准 */
+const APPEARANCE: Record<SubjectKind, string> = {
+  character: '年龄、长相、发型、服装',
+  scene: '空间结构、陈设、材质、光线',
+  prop: '形状、颜色、材质、尺寸',
+  style: '媒介、色调、光线、质感',
+}
 
 const kindInfo = (kind: SubjectKind) => SUBJECT_KINDS.find((item) => item.kind === kind)!
 
@@ -61,6 +75,41 @@ export function SubjectsView({ engine, subjects }: { engine: Engine; subjects: S
   const [picker, setPicker] = useState<HTMLElement | null>(null)
   const readOnly = engine.doc.readOnly
   const current = subjects.find((subject) => subject.key === selected)
+  // 输入框和浮层自己处理 Esc；其余时候收起设定面板，焦点回到卡片
+  useWindowKeyDown((event) => {
+    if (event.key !== 'Escape' || !current || !plainKey(event)) return
+    event.preventDefault()
+    select(null)
+    document.querySelector<HTMLElement>('.studio-subject[aria-pressed="true"]')?.focus()
+  })
+  /** 早先自动归为角色的物件和地点 */
+  const misfiled = readOnly
+    ? []
+    : subjects.flatMap(({ id, name, likely }) => (id && likely ? [{ id, name, kind: likely }] : []))
+  const misfiledAs = [...new Set(misfiled.map(({ kind }) => kindInfo(kind).label))].join('或')
+  const refile = async () => {
+    const answer = await choiceDialog({
+      title: '更正主体类型',
+      message: `将${misfiled.map(({ name }) => `「${name}」`).join('')}改为${misfiledAs}。已有参考图画的是人物，需要重新生成，共调用模型 ${misfiled.length} 次。`,
+      confirmLabel: '更正并重新生成',
+      alternateLabel: '仅更正类型',
+    })
+    if (!answer || useCanvas.getState().engine !== engine) return
+    setSubjectKind(engine, misfiled)
+    if (answer === 'alternate') {
+      useCanvas.getState().notify(`已更正 ${misfiled.length} 个主体的类型`, {
+        label: '撤销',
+        run: () => engine.undo(),
+      })
+      return
+    }
+    setBusy(true)
+    for (const { id } of misfiled) {
+      if (useCanvas.getState().engine !== engine) break
+      await generateSubjectImage(engine, id)
+    }
+    setBusy(false)
+  }
   // 道具和只出现一次的场景不催着出图，需要时在各自的面板里生成
   const drawable = subjects.filter(
     (subject) =>
@@ -223,8 +272,23 @@ export function SubjectsView({ engine, subjects }: { engine: Engine; subjects: S
             </Button>
           </div>
         )}
+        {misfiled.length > 0 && (
+          <div className="studio-hint" role="note">
+            <p className="min-w-0 flex-1">
+              {misfiled.map(({ name }) => `「${name}」`).join('')}
+              目前按角色处理，参考图会画成人物。建议改为
+              {misfiledAs}。
+            </p>
+            <Button variant="secondary" size="sm" busy={busy} onClick={() => void refile()}>
+              更正类型
+            </Button>
+          </div>
+        )}
         {SUBJECT_KINDS.map((info) => {
-          const list = subjects.filter((subject) => subject.kind === info.kind)
+          // 出场多的排前面，主角不会落在一堆只出现一次的内容后面
+          const list = subjects
+            .filter((subject) => subject.kind === info.kind)
+            .sort((a, b) => b.shots - a.shots)
           if (info.kind === 'style' && !list.length) return null
           return (
             <section
@@ -248,6 +312,7 @@ export function SubjectsView({ engine, subjects }: { engine: Engine; subjects: S
                     type="button"
                     className="studio-subject"
                     aria-pressed={subject.key === current?.key}
+                    title={subject.name}
                     onClick={() => select(subject.key === current?.key ? null : subject.key)}
                   >
                     <span className="studio-cover">
@@ -262,7 +327,11 @@ export function SubjectsView({ engine, subjects }: { engine: Engine; subjects: S
                       ) : (
                         <span className="flex flex-col items-center gap-2 text-xs text-ink-subtle">
                           <Icon name={info.icon} size={24} />
-                          暂无图片
+                          {isFailed(engine, subject) ? (
+                            <span className="text-danger">生成失败</span>
+                          ) : (
+                            '暂无图片'
+                          )}
                         </span>
                       )}
                       {subject.running && !!subject.images[0] && (
@@ -314,6 +383,9 @@ export function SubjectsView({ engine, subjects }: { engine: Engine; subjects: S
   )
 }
 
+const isFailed = (engine: Engine, subject: StudioSubject) =>
+  !!subject.id && subjectImageNode(engine.doc, subject.id)?.run?.status === 'failed'
+
 function SubjectPanel({
   engine,
   subject,
@@ -327,9 +399,11 @@ function SubjectPanel({
   const [adding, setAdding] = useState<HTMLElement | null>(null)
   const [browsing, setBrowsing] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [kind, setKind] = useState<CastSubjectKind>(
+  // 还没建设定时先记在这里；建好后以文档为准
+  const [pickedKind, setKind] = useState<CastSubjectKind>(
     subject.kind === 'style' ? 'character' : subject.kind,
   )
+  const kind = subject.id && subject.kind !== 'style' ? subject.kind : pickedKind
   const recasting = useStudio((s) => s.recasting)
   const [draft, setDraft] = useState(() =>
     subject.id
@@ -342,6 +416,9 @@ function SubjectPanel({
   const references = card ? subjectReferences(engine, card) : []
   const node = card && subjectImageNode(engine.doc, card.id)
   const failure = failureText(node)
+  const takes = takesOf(node, 'image')
+  const adopted = node && currentResult(node)?.id
+  const draw = card && subject.kind !== 'style' ? subjectDraw(engine, card) : undefined
   /** 第一次操作时才真正建好设定，用户不用先「创建」再「生成」 */
   const ensure = async () => {
     if (subject.id) return subject.id
@@ -377,6 +454,12 @@ function SubjectPanel({
     window.addEventListener('paste', on)
     return () => window.removeEventListener('paste', on)
   }, [])
+  const detach = (sourceId: string) => {
+    engine.doc.undo.stopCapturing()
+    detachReference(engine.doc, subject.id!, sourceId)
+    engine.doc.undo.stopCapturing()
+    useCanvas.getState().notify('已移除图片', { label: '撤销', run: () => engine.undo() })
+  }
   const closeMenu = () => {
     setAdding(null)
     setBrowsing(false)
@@ -414,6 +497,20 @@ function SubjectPanel({
           ) : (
             <EmptyState compact icon="image" title="暂无图片" />
           )}
+          {/* 有多张时在下面的缩略图上移除 */}
+          {!readOnly && references.length === 1 && (
+            <Button
+              variant="secondary"
+              size="xs"
+              iconOnly
+              className="studio-portrait-remove"
+              aria-label="移除图片"
+              title="从主体中移除，图片仍保留在画布中"
+              onClick={() => detach(references[0]!.sourceId)}
+            >
+              <Icon name="x" size={12} />
+            </Button>
+          )}
         </div>
         {references.length > 1 && (
           <div className="flex flex-wrap gap-2" role="group" aria-label="全部图片">
@@ -435,13 +532,35 @@ function SubjectPanel({
                     type="button"
                     className="studio-cast-remove"
                     aria-label="移除图片"
-                    onClick={() => detachReference(engine.doc, subject.id!, ref.sourceId)}
+                    title="从主体中移除，图片仍保留在画布中"
+                    onClick={() => detach(ref.sourceId)}
                   >
                     <Icon name="x" size={12} />
                   </button>
                 )}
               </span>
             ))}
+          </div>
+        )}
+        {takes.length > 1 && (
+          <div>
+            <span className="studio-label">生成版本</span>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="生成版本">
+              {takes.map((take, i) => (
+                <button
+                  key={take.id}
+                  type="button"
+                  className="studio-take"
+                  disabled={readOnly}
+                  aria-label={`第 ${takes.length - i} 版`}
+                  aria-pressed={take.id === adopted}
+                  title={take.id === adopted ? '当前版本' : '采用此版本'}
+                  onClick={() => adoptResultManually(engine.doc, node!.id, take.id)}
+                >
+                  <img alt="" src={assetUrls.variant(take.value.assetId, 'thumb-256')} />
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {failure && <p className="text-xs text-danger">生成失败：{failure}</p>}
@@ -550,7 +669,7 @@ function SubjectPanel({
               value={kind}
               onChange={(next) => {
                 setKind(next)
-                if (card) setSubjectKind(engine, card.id, next)
+                if (card) setSubjectKind(engine, [{ id: card.id, kind: next }])
               }}
               options={SUBJECT_KINDS.flatMap((item) =>
                 item.kind === 'style' ? [] : [{ value: item.kind, label: item.label }],
@@ -570,18 +689,60 @@ function SubjectPanel({
           />
         )}
         <Field
-          label="外观描述"
+          label={subject.kind === 'style' ? '画风描述' : '外观描述'}
           value={card ? subject.description : draft}
           rows={6}
           readOnly={readOnly}
-          placeholder={
-            subject.kind === 'character' ? '年龄、发型、穿着、神态' : '空间、材质、光线、显著特征'
-          }
+          placeholder={APPEARANCE[subject.kind === 'style' ? 'style' : kind]}
           onCommit={(description) => {
             if (card) updateSubject(engine, card.id, { description })
             else setDraft(description)
           }}
         />
+        {!readOnly && subject.kind !== 'style' && (
+          <div>
+            <span className="studio-label">生成设置</span>
+            <StageSettings
+              stage="image"
+              value={draw?.settings ?? inheritedSettings(engine, 'image', new Set())}
+              ratio={draw?.ratio}
+              fixedRatio
+              onChange={(_what, patch) => void act(async (id) => setSubjectDraw(engine, id, patch))}
+            />
+          </div>
+        )}
+        {draw && (
+          <details className="studio-more">
+            <summary>完整提示词</summary>
+            <Field
+              className="pt-2"
+              label="完整提示词"
+              hideLabel
+              value={draw.prompt}
+              rows={5}
+              readOnly={readOnly}
+              onCommit={(prompt) =>
+                setSubjectDraw(engine, card!.id, { prompt: prompt.trim() || draw.standard })
+              }
+            />
+            {draw.prompt !== draw.standard && (
+              <div className="flex items-center gap-2 pt-1">
+                <p className="min-w-0 flex-1 text-xs text-ink-subtle">
+                  已单独修改，不再随外观描述和画风更新。
+                </p>
+                {!readOnly && (
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    onClick={() => setSubjectDraw(engine, card!.id, { prompt: draw.standard })}
+                  >
+                    恢复自动
+                  </Button>
+                )}
+              </div>
+            )}
+          </details>
+        )}
         {card && recasting === card.id && (
           <p role="status" className="flex items-center gap-2 text-xs text-ink-muted">
             <span className="ui-spinner size-4" />
@@ -602,6 +763,12 @@ function SubjectPanel({
             />
           </div>
         )}
+        {card && subject.kind === 'character' && (
+          <details className="studio-more">
+            <summary>时期、服装与表情</summary>
+            <ProfileSummary engine={engine} el={card} />
+          </details>
+        )}
         {card && !readOnly && subject.images.length > 0 && (
           <KeepSubject engine={engine} card={card} />
         )}
@@ -618,12 +785,6 @@ function SubjectPanel({
             <Icon name="trash" size={14} />
             {subject.shots ? `删除，并从 ${subject.shots} 个镜头中移除` : '删除'}
           </Button>
-        )}
-        {card && subject.kind === 'character' && (
-          <details className="studio-more">
-            <summary>时期、服装与表情</summary>
-            <ProfileSummary engine={engine} el={card} />
-          </details>
         )}
       </div>
     </aside>

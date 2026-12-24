@@ -23,6 +23,7 @@ import { writeStoryboardShots } from '@plein/capabilities'
 import { findNode, targetImages } from '../../canvas/nodes'
 import { expandedNodes, shotsOf, type ShotSource, syncExpanded } from '../storyboard/model'
 import { reviewNodesForShot } from '../storyboard/reviewModel'
+import { introducedInStory, kindByName } from './subjectKind'
 
 /**
  * 工作室视图的只读模型：把画布上的分镜表、镜头节点、设定卡翻译成用户认识的
@@ -86,6 +87,8 @@ export interface StudioSubject {
   images: string[]
   shots: number
   running: boolean
+  /** 自动归为角色、但名字像物件或地点：建议的类型 */
+  likely?: Exclude<CastSubjectKind, 'character'>
 }
 
 export const isBusy = (el: CanvasElement | undefined) =>
@@ -256,9 +259,6 @@ export function studioBoards(engine: Engine, catalog: Catalog | null = null): St
   })
 }
 
-const SCENE_NAME =
-  /(?:[室厅街楼梯店馆院站桥口场园村城屋房巷洞台廊厢]|公路|马路|道路|海边|河边|路边)$/
-
 /** 拆镜头时一并给出的人物、场景、道具清单 */
 function listedSubjects(doc: Engine['doc'], boards: readonly StudioBoard[]) {
   const listed = new Map<string, ShotSubject>()
@@ -276,6 +276,8 @@ export function studioSubjects(engine: Engine, boards: readonly StudioBoard[]): 
   const uses = new Map<string, number>()
   const missing = new Map<string, { shots: number; kind: CastSubjectKind }>()
   const listed = listedSubjects(doc, boards)
+  const stories = scriptsOf(engine).map((script) => script.text ?? '')
+  const speaking = new Set<string>()
   for (const { shot } of boards.flatMap((board) => board.shots)) {
     const speakers = shot.dialogue.map((line) => line.character.trim()).filter(Boolean)
     const names = new Set([...shot.characters.map((name) => name.trim()), ...speakers])
@@ -284,6 +286,7 @@ export function studioSubjects(engine: Engine, boards: readonly StudioBoard[]): 
       if (!name || isNarration(name)) continue
       const el = resolveShotAsset(doc, name, shot.assetBindings?.[name])
       if (el) {
+        if (speakers.includes(name)) speaking.add(el.id)
         if (!seen.has(el.id)) uses.set(el.id, (uses.get(el.id) ?? 0) + 1)
         seen.add(el.id)
         continue
@@ -293,7 +296,9 @@ export function studioSubjects(engine: Engine, boards: readonly StudioBoard[]): 
         // 有清单时按清单分类；清单外的多半是一带而过的物件
         kind:
           listed.get(name)?.kind ??
-          (SCENE_NAME.test(name) ? 'scene' : listed.size ? 'prop' : 'character'),
+          (introducedInStory(stories, name)
+            ? 'character'
+            : (kindByName(name) ?? (listed.size ? 'prop' : 'character'))),
       }
       if (speakers.includes(name)) entry.kind = 'character'
       entry.shots++
@@ -308,12 +313,22 @@ export function studioSubjects(engine: Engine, boards: readonly StudioBoard[]): 
     const sources = [...doc.edges()]
       .filter((edge) => edge.to[0] === el.id && edge.to[1] === 'references')
       .map((edge) => doc.get(edge.from[0]))
+    const name = el.name?.trim() ?? ''
+    const description = String(el.params?.description ?? '')
+    // 早先没有出场清单时，物件也按角色建，并拿剧情叙述当外观；用户写过外观的不再提示
+    const auto =
+      info.kind === 'character' &&
+      !!name &&
+      !speaking.has(el.id) &&
+      !introducedInStory(stories, name) &&
+      (!description.trim() || description.trim() === firstMention(engine, name))
     return {
       key: el.id,
       id: el.id,
-      name: el.name?.trim() || `未命名${info.label}`,
+      name: name || `未命名${info.label}`,
       kind: info.kind,
-      description: String(el.params?.description ?? ''),
+      likely: auto ? kindByName(name) : undefined,
+      description,
       images: subjectImages(engine, el),
       shots: uses.get(el.id) ?? 0,
       running: sources.some(isBusy),

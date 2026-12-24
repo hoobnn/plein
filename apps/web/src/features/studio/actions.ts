@@ -9,6 +9,7 @@ import {
 } from '@plein/capabilities'
 import type { Engine } from '@plein/canvas-core'
 import {
+  adoptResultManually,
   type CanvasElement,
   deleteElements,
   elementPorts,
@@ -47,7 +48,7 @@ import {
 } from './known'
 import { type CastSubjectKind, firstMention, type StudioSubject, SUBJECT_KINDS } from './model'
 import { optionRecord } from '../generator/modelOptions'
-import { inheritedSettings, QUALITY, refitSize, tierOf } from './settings'
+import { inheritedSettings, pickSettings, QUALITY, refitSize, tierOf } from './settings'
 import { type Stage, useStudio } from './store'
 
 /** 工作室里的动作：用户只说「生成这一镜」，展开、同步、预检和提交都在这里完成。 */
@@ -753,26 +754,92 @@ export function setLook(engine: Engine, boardId: string, look: string) {
   doc.undo.stopCapturing()
 }
 
-/** 更正主体类型：参考图要求随类型更新，已有图片保留。 */
-export function setSubjectKind(engine: Engine, cardId: string, kind: CastSubjectKind) {
+/** 更正主体类型：参考图要求随类型更新，已有图片保留；一步撤销。 */
+export function setSubjectKind(
+  engine: Engine,
+  changes: ReadonlyArray<{ id: string; kind: CastSubjectKind }>,
+) {
   const { doc } = engine
-  const card = doc.get(cardId)
-  const nodeType = SUBJECT_KINDS.find((item) => item.kind === kind)!.type
-  if (!card || doc.readOnly || card.nodeType === nodeType) return
-  const node = subjectImageNode(doc, cardId)
+  if (doc.readOnly) return
   const style = visualStyle(engine)
-  const follows = node && node.params?.prompt === subjectImagePrompt(card, style)
   doc.undo.stopCapturing()
   doc.ydoc.transact(() => {
-    updateElement(doc, cardId, { nodeType })
-    if (follows)
-      setParams(doc, node.id, {
-        prompt: subjectImagePrompt({ ...card, nodeType }, style),
-        aspectRatio: REFERENCE_IMAGES[kind].aspect,
-      })
+    for (const { id, kind } of changes) {
+      const card = doc.get(id)
+      const nodeType = SUBJECT_KINDS.find((item) => item.kind === kind)!.type
+      if (!card || card.nodeType === nodeType) continue
+      const node = subjectImageNode(doc, id)
+      const follows = node && node.params?.prompt === subjectImagePrompt(card, style)
+      // 自动填的剧情叙述里有别的人物和动作，留着会把物件画成人
+      const plot = firstMention(engine, card.name?.trim() ?? '')
+      const next = {
+        ...card,
+        nodeType,
+        params:
+          kind !== 'character' && plot && String(card.params?.description ?? '').trim() === plot
+            ? { ...card.params, description: '' }
+            : card.params,
+      }
+      updateElement(doc, id, { nodeType })
+      if (next.params !== card.params) setParams(doc, id, { description: '' })
+      if (follows)
+        setParams(doc, node.id, {
+          prompt: subjectImagePrompt(next, style),
+          aspectRatio: REFERENCE_IMAGES[kind].aspect,
+        })
+    }
   }, doc.origin)
   doc.flush()
   doc.undo.stopCapturing()
+}
+
+/** 单独调过出图参数的节点，生成时不再套用全片设置 */
+const tuned = new Set<string>()
+
+const untouched = (node: CanvasElement) => !node.results?.length && !tuned.has(node.id)
+
+/** 主体参考图的提示词和生成设置；还没有出图节点时给出将要使用的值 */
+export function subjectDraw(engine: Engine, card: CanvasElement) {
+  const node = subjectImageNode(engine.doc, card.id)
+  const standard = subjectImagePrompt(card, visualStyle(engine))
+  const fresh = !node || untouched(node)
+  return {
+    prompt: String(node?.params?.prompt ?? standard),
+    standard,
+    settings: {
+      ...pickSettings(node?.params),
+      ...(fresh ? inheritedSettings(engine, 'image', new Set(node ? [node.id] : [])) : {}),
+    },
+    ratio: String(
+      node?.params?.aspectRatio ??
+        REFERENCE_IMAGES[
+          (SUBJECT_KINDS.find((item) => item.type === card.nodeType)?.kind ??
+            'prop') as CastSubjectKind
+        ].aspect,
+    ),
+  }
+}
+
+/** 改主体参考图的提示词或生成设置，不运行 */
+export function setSubjectDraw(engine: Engine, cardId: string, patch: Record<string, unknown>) {
+  const ctx = context(engine)
+  const card = engine.doc.get(cardId)
+  if (!ctx || !card) return
+  const { settings } = subjectDraw(engine, card)
+  engine.doc.undo.stopCapturing()
+  const id =
+    subjectImageNode(engine.doc, cardId)?.id ??
+    addSubjectImage(engine.doc, nodeFactory(ctx.catalog), cardId, visualStyle(engine))
+  const node = id ? engine.doc.get(id) : undefined
+  if (node) {
+    const next = { ...settings, ...patch }
+    setParams(engine.doc, node.id, {
+      ...fitSettings(ctx.catalog, 'image', { ...node.params, ...next }, next),
+    })
+    if (Object.keys(patch).some((key) => key !== 'prompt')) tuned.add(node.id)
+    engine.doc.flush()
+  } else notify('没有可用的图片模型，请先在设置中启用')
+  engine.doc.undo.stopCapturing()
 }
 
 /** 删除主体：从全部镜头中移除，设定和它专用的参考图一起删掉；一步撤销。 */
@@ -836,7 +903,7 @@ export async function generateSubjectImage(engine: Engine, cardId: string) {
   if (!node) return notify('没有可用的图片模型，请先在设置中启用')
   const el = engine.doc.get(node)
   // 还没单独调过的，和镜头画面用同一套模型与画质
-  if (el && !el.results?.length) {
+  if (el && untouched(el)) {
     const settings = inheritedSettings(engine, 'image', new Set([node]))
     if (Object.keys(settings).length)
       setParams(
@@ -846,7 +913,40 @@ export async function generateSubjectImage(engine: Engine, cardId: string) {
       )
     engine.doc.flush()
   }
-  await runById(engine, node)
+  await runAndAdopt(engine, node)
+}
+
+/** 重新生成的结果默认只进候选；用户点了重新生成就是要换掉旧图，做好后在这里换上。 */
+async function runAndAdopt(engine: Engine, nodeId: string) {
+  const { doc } = engine
+  const { results, run: last } = doc.get(nodeId) ?? {}
+  const before = results?.[0]?.id
+  if (!(await runById(engine, nodeId))) return
+  // 还没出过图的，第一张自动就是当前图
+  if (!before) return
+  let queued = false
+  const settle = () => {
+    queued = false
+    if (useCanvas.getState().engine !== engine) return stop()
+    const el = doc.get(nodeId)
+    const newest = el?.results?.[0]?.id
+    if (newest && newest !== before) {
+      stop()
+      if (el.adopted !== newest) adoptResultManually(doc, nodeId, newest)
+    } else if (
+      !el ||
+      (el.run?.id !== last?.id && ['failed', 'canceled'].includes(el.run?.status ?? ''))
+    )
+      stop()
+  }
+  // 文档回调里不直接写文档，放到下一个任务
+  const schedule = () => {
+    if (queued) return
+    queued = true
+    setTimeout(settle)
+  }
+  const stop = doc.subscribe(schedule)
+  schedule()
 }
 
 export async function runById(engine: Engine, nodeId: string) {
