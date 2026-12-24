@@ -64,7 +64,8 @@ async function findFont(): Promise<SubtitleFont | null> {
 
 /**
  * 读字体文件 name 表里的字体族名（OTF / TTF / TTC，合集里每个字型各一个）。
- * 优先“首选族名”（nameID 16），没有再用 nameID 1；取 Windows 平台的英文名。
+ * 取 nameID 1，没有才用“首选族名”（nameID 16）：libass 只按 nameID 1 匹配字体文件，
+ * 如冬青黑体的首选族名是 Hiragino Sans GB，写进样式会找不到字、整片空白。取 Windows 平台的英文名。
  * 只读文件头和 name 表，不把十几 MB 的字体整个读进来。
  */
 export async function fontFamilies(file: string): Promise<string[]> {
@@ -126,5 +127,5 @@ function familyName(table: Buffer): string | undefined {
     for (let k = 0; k + 1 < raw.length; k += 2) text += String.fromCharCode(raw.readUInt16BE(k))
     found.set(id, text)
   }
-  return found.get(16) ?? found.get(1)
+  return found.get(1) ?? found.get(16)
 }

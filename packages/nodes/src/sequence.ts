@@ -777,9 +777,8 @@ function unmappedSubtitleEvidence(track: SequenceSubtitleTrack | undefined) {
 export function subtitleExportProblem(params: SequenceParams, arranged: ArrangedClip[]) {
   if (!params.subtitles) return undefined
   if (subtitleTrackStale(params, arranged))
-    return '字幕已过期，请在序列编辑器按当前素材重建或重新识别字幕后再导出'
-  if (params.asrTiming && !params.subtitleTrack)
-    return '请先在序列编辑器识别全部对白并检查字幕，再导出'
+    return '字幕已过期，请在精剪中按当前素材重建或重新识别字幕后再导出'
+  if (params.asrTiming && !params.subtitleTrack) return '请先在精剪中识别全部对白并检查字幕，再导出'
   const invalid = params.subtitleTrack?.cues.some(
     (q) => !q.hidden && (q.end <= q.start || !q.text.trim()),
   )

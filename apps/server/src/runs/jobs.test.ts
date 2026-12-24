@@ -577,7 +577,7 @@ describe.skipIf(!ffmpeg)('序列导出', () => {
       setParams(doc, seq, { transition: '叠化', transitionDuration: 0.4, asrTiming: true })
       const missingModel = await runFrame(server, id, frame, { video: true })
       expect(missingModel.summary).toMatchObject({ succeeded: 0, failed: 1 })
-      expect(doc.get(seq)?.run?.error).toContain('请先在序列编辑器识别全部对白')
+      expect(doc.get(seq)?.run?.error).toContain('请先在精剪中识别全部对白')
       expect(transcriptions()).toHaveLength(0)
 
       const asrModel = mockModel('audio.transcribe')
