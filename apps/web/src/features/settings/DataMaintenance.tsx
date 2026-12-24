@@ -7,6 +7,7 @@ import { BackupList } from './BackupList'
 import { SymlinkList } from './SymlinkList'
 import { MaintenanceForm } from './MaintenanceForm'
 import { queryClient } from '../../api/query'
+import { desktop } from '../../desktop'
 import { maintenanceApi } from './maintenance-client'
 
 const statusKey = ['maintenance', 'status'] as const
@@ -114,8 +115,11 @@ export function DataMaintenance() {
                 </p>
               )}
               <p className="mt-2 text-ink-muted">
-                当前数据仍在使用。先关闭 Plein，再以此目录作为 PLEIN_DATA_DIR
-                启动服务；桌面端可将副本中的文件复制到原数据目录。不要在运行时覆盖数据库。
+                当前数据仍在使用。
+                {desktop
+                  ? '完全退出 Plein 后，将副本中的文件复制到原数据目录。'
+                  : '先关闭 Plein，再以此目录作为 PLEIN_DATA_DIR 启动服务。'}
+                不要在运行时覆盖数据库。
               </p>
             </div>
           )}

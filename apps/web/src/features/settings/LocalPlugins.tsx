@@ -13,7 +13,7 @@ import { useCatalog } from '../../stores/catalog'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Switch } from '../../ui/Switch'
-import { Modal } from '../../ui/Modal'
+import { Modal, ModalHeader } from '../../ui/Modal'
 import { useCanvas } from '../../stores/canvas'
 
 /** 插件安装共用统一请求层；失败文案在调用处按安装阶段细化。 */
@@ -65,6 +65,15 @@ function permissionTags(p: Pick<LocalPluginInfo, 'permissions'>) {
   if (perm.assets === 'write') tags.push('读写素材')
   if (perm.media) tags.push('媒体处理')
   return tags
+}
+
+const CONTRIBUTION_LABELS: Record<string, string> = {
+  nodes: '节点',
+  providers: '模型平台',
+  templates: '模板',
+  elements: '元素',
+  prompts: '提示词预设',
+  capabilities: '画布能力',
 }
 
 function contributesText(p: LocalPluginInfo) {
@@ -256,7 +265,7 @@ export function LocalPlugins() {
       )}
       {list.length === 0 ? (
         <p className="ui-note text-ink-muted">
-          还没有本机插件。把插件文件夹放进数据目录的 plugins/ 里，再点「重新扫描」。
+          还没有本机插件。可以安装 ZIP 插件包，或把插件文件夹放进数据目录的 plugins/ 后重新扫描。
         </p>
       ) : (
         <ul className="rounded-lg ring-1 ring-line" data-testid="local-plugins">
@@ -389,8 +398,8 @@ export function LocalPlugins() {
       </div>
       {preview && (
         <Modal label="安装本机插件" onClose={closePreview} top isolateKeys size="sm">
-          <div className="ui-scrollbar flex min-h-0 flex-col gap-3 overflow-y-auto p-6">
-            <h2 className="text-lg font-semibold">安装 {preview.manifest.name}</h2>
+          <ModalHeader title={`安装 ${preview.manifest.name}`} onClose={closePreview} />
+          <div className="ui-scrollbar flex min-h-0 flex-col gap-3 overflow-y-auto p-5">
             <p className="text-sm text-ink-muted">
               {preview.manifest.id} · {preview.manifest.version} · 插件 API{' '}
               {preview.manifest.engines.plein}
@@ -417,7 +426,7 @@ export function LocalPlugins() {
                 .filter(([, ids]) => ids.length)
                 .map(([kind, ids]) => (
                   <li key={kind}>
-                    {kind}：{ids.join('、')}
+                    {CONTRIBUTION_LABELS[kind] ?? kind}：{ids.join('、')}
                   </li>
                 ))}
             </ul>
@@ -426,7 +435,7 @@ export function LocalPlugins() {
               安装后默认禁用。仅在你启用时运行插件；现有同 ID 插件不会被覆盖。
             </p>
           </div>
-          <footer className="flex flex-none justify-end gap-2 border-t border-line px-6 py-4">
+          <footer className="flex flex-none justify-end gap-2 border-t border-line px-5 py-3">
             <Button variant="quiet" onClick={closePreview}>
               取消
             </Button>

@@ -134,7 +134,6 @@ test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
     const panel = page.getByRole('dialog', { name: '设置', exact: true })
     await expect(panel).toBeVisible()
     await page.setViewportSize({ width: 1000, height: 240 })
-    await panel.getByRole('button', { name: '高级', exact: true }).click()
     const lastSection = panel
       .getByRole('navigation', { name: '设置分区' })
       .getByRole('button')

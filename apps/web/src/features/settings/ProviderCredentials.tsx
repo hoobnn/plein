@@ -373,7 +373,7 @@ export function ProviderCredentials({
       </div>
       {!optional && savedGroups.length === 0 && drafts.length > 0 && (
         <p className="ui-note text-ink-muted">
-          填好密钥并启用后，「{provider.title}」的模型就能在节点里选到。
+          填好密钥并保存后自动启用，「{provider.title}」的模型就能在节点里选到。
         </p>
       )}
       <ul aria-label="密钥组" className="flex flex-col gap-3">

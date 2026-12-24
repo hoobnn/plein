@@ -85,7 +85,7 @@ export function BackupList({
       <div className="ui-help space-y-1">
         <p>备份包含项目、素材、历史、平台密钥和本机插件。</p>
         {!backups.length ? (
-          <p>尚无备份，可以先点“立即备份”。</p>
+          <p>尚无备份，可以先点「立即备份」。</p>
         ) : (
           lastBackupAt != null && <p>最近成功 {stampTime(lastBackupAt)}</p>
         )}

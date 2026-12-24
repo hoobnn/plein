@@ -406,6 +406,24 @@ describe('平台保存与检查', () => {
   })
 })
 
+describe('首次配置', () => {
+  it.each([
+    ['填好密钥', 'placeholder-key', true],
+    ['没填密钥', '', undefined],
+  ])('停用的平台%s后保存，启用字段为 %s', async (_, key, enabled) => {
+    const { user, fetch } = renderRow({}, { row: { ...provider, enabled: false } })
+    await openMore(user)
+    await screen.findByRole<HTMLInputElement>('spinbutton', { name: '模拟耗时（毫秒）' })
+    fireEvent.change(latency(), { target: { value: '12' } })
+    fireEvent.focusOut(latency())
+    if (key) await user.type(secret(), key)
+    await user.click(screen.getByRole('button', { name: '仅保存' }))
+    await waitFor(() => expect(writes(fetch)).toHaveLength(1))
+    expect(JSON.parse(writes(fetch)[0]![1]!.body as string).enabled).toBe(enabled)
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('已保存'))
+  })
+})
+
 describe('平台数值校验', () => {
   it('未完成数字阻止保存，折叠不清除错误，修正后可保存', async () => {
     const { user, fetch } = renderRow()

@@ -12,10 +12,8 @@ import { Icon, type IconName } from '../../ui/icons'
 import { Modal } from '../../ui/Modal'
 import { useOverlayClosing } from '../../ui/motion'
 import { SlideSwap } from '../../ui/Slide'
-import { ProviderRow } from '../settings/ProviderSettings'
+import { ProviderRow, RECOMMENDED, recommendedRank } from '../settings/ProviderSettings'
 
-/** 推荐先接入的平台排在前面 */
-const RECOMMENDED = ['volc/ark', 'doubao/speech']
 const usable = (p: ProviderInfo) => p.enabled && p.configured
 
 export function WelcomeDialog({ onClose }: { onClose(): void }) {
@@ -40,7 +38,7 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
 
   const providers = [...(catalog?.providers ?? [])]
     .filter((p) => p.id !== 'plein/mock')
-    .sort((a, b) => rank(a.id) - rank(b.id))
+    .sort((a, b) => recommendedRank(a.id) - recommendedRank(b.id))
   const ready = (catalog?.providers ?? []).filter(usable)
 
   const start = async (type?: string) => {
@@ -71,7 +69,7 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-semibold">欢迎使用 Plein</h2>
           <p className="mt-tight text-sm text-ink-subtle">
-            从一句创意开始，剧本、分镜、镜头与配音在画布上铺开，和 AI Agent 一起完成你的作品。
+            从一句创意或一份剧本开始，依次完成故事、主体、画面、视频和成片。
           </p>
         </div>
         <Button aria-label="关闭" title="关闭（Esc）" onClick={dismiss} variant="quiet" iconOnly>
@@ -105,7 +103,7 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
         ))}
       </ol>
 
-      <div className="ui-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-6 pb-2">
+      <div className="ui-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-6 pt-px pb-4">
         <SlideSwap index={step} className="flex flex-col gap-4">
           {step === 0 ? (
             <>
@@ -114,7 +112,7 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
                 <b className="font-medium text-ink">火山方舟</b>（文本、图像、视频）和
                 <b className="font-medium text-ink">豆包语音</b>（配音）。密钥只保存在这台电脑上。
               </p>
-              <ul className="rounded-lg ring-1 ring-line">
+              <ul className="flex flex-col gap-related">
                 {providers.map((p) => (
                   <ProviderRow
                     key={p.id}
@@ -132,20 +130,20 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
               <p className="text-sm text-ink-muted">
                 {ready.length
                   ? `已可以使用：${ready.map((p) => p.title).join('、')}。选一种方式开始：`
-                  : '还没有可用的模型平台。可以先把流程搭好，运行前再到设置里填密钥。'}
+                  : '还没有可用的模型平台。可以先写故事、搭流程，生成前再到「设置 → 模型平台」填密钥。'}
               </p>
               <div className="grid gap-3">
                 <StartCard
-                  icon="plus"
+                  icon="video"
                   title="从创意开始"
-                  hint="输入一句创意，依次生成故事、画面和视频"
+                  hint="输入一句创意，生成短片"
                   disabled={creating}
                   onClick={() => void start()}
                 />
                 <StartCard
                   icon="pencil"
                   title="从剧本开始"
-                  hint="粘贴剧本并拆分为镜头"
+                  hint="粘贴剧本并拆分镜头"
                   disabled={creating}
                   onClick={() => void start(SCRIPT_START)}
                 />
@@ -199,11 +197,6 @@ export function WelcomeDialog({ onClose }: { onClose(): void }) {
       </footer>
     </Modal>
   )
-}
-
-function rank(id: string) {
-  const i = RECOMMENDED.indexOf(id)
-  return i === -1 ? RECOMMENDED.length : i
 }
 
 function StartCard(props: {

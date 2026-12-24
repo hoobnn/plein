@@ -8,7 +8,6 @@ import { slowFile } from './slow-file'
 async function openPlugins(page: Page) {
   await openCanvasSettings(page)
   const settings = page.getByRole('dialog', { name: '设置', exact: true })
-  await settings.getByRole('button', { name: '高级', exact: true }).click()
   await settings.getByRole('button', { name: /^插件/ }).click()
   return { settings, toggle: settings.locator('[data-plugin="acme/echo"]').getByRole('switch') }
 }

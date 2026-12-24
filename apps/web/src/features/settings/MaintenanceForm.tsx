@@ -32,6 +32,12 @@ export function MaintenanceForm({
   const [drafts, setDrafts] = useState<Partial<Record<NumberKey, string>>>({})
   const [invalid, setInvalid] = useState<Partial<Record<NumberKey, boolean>>>({})
   const enabled = autoDraft ?? settings.autoBackup
+  // 关掉自动备份后隐藏的字段不提交，也不算改动
+  const dirty =
+    enabled !== settings.autoBackup ||
+    [...(enabled ? scheduleFields : []), ...cleanupFields].some(
+      ([key]) => drafts[key] !== undefined && drafts[key] !== String(settings[key]),
+    )
 
   function renderField([key, title, maximum]: Field) {
     const id = `${formId}-${key}`
@@ -96,44 +102,44 @@ export function MaintenanceForm({
         })
       }}
     >
-      <section className="flex flex-col gap-block" aria-label="自动备份">
-        <div className="flex items-center justify-between gap-block">
-          <h3 className="text-sm font-semibold text-ink">自动备份</h3>
-          <Switch
-            label="启用自动备份"
-            checked={enabled}
-            disabled={locked}
-            onChange={(checked) => {
-              setAutoDraft(checked)
-              onEdit()
-            }}
-          />
-        </div>
-        {enabled && (
-          <>
-            <div className="grid gap-block sm:grid-cols-2">{scheduleFields.map(renderField)}</div>
-            <div className="ui-help space-y-1">
-              <p>保存后立即清理超出份数的旧备份，待恢复的备份和恢复前快照会保留。</p>
-              {nextBackupAt != null && <p>下次备份 {stampTime(nextBackupAt)}</p>}
-            </div>
-          </>
-        )}
-      </section>
-      <section className="flex flex-col gap-block" aria-label="素材清理规则">
-        <h3 className="text-sm font-semibold text-ink">素材清理规则</h3>
-        <div className="grid gap-block sm:grid-cols-2">{cleanupFields.map(renderField)}</div>
-        <div className="flex items-center gap-related">
-          <Button type="submit" variant="primary" disabled={locked}>
-            保存设置
-          </Button>
-          {(enabled !== settings.autoBackup ||
-            Object.keys(drafts).some(
-              (key) =>
-                (enabled || cleanupFields.some(([name]) => name === key)) &&
-                drafts[key as NumberKey] !== String(settings[key as NumberKey]),
-            )) && <span className="ui-help">有未保存的更改</span>}
-        </div>
-      </section>
+      <div className="grid gap-x-section gap-y-group compact:grid-cols-2">
+        <section className="flex flex-col gap-block" aria-label="自动备份">
+          <div className="flex h-5 items-center justify-between gap-block">
+            <h3 className="text-sm font-semibold text-ink">自动备份</h3>
+            <Switch
+              label="启用自动备份"
+              checked={enabled}
+              disabled={locked}
+              onChange={(checked) => {
+                setAutoDraft(checked)
+                onEdit()
+              }}
+            />
+          </div>
+          {enabled && (
+            <>
+              <div className="grid gap-block sm:grid-cols-2">{scheduleFields.map(renderField)}</div>
+              <div className="ui-help space-y-1">
+                <p>保存后立即清理超出份数的旧备份，待恢复的备份和恢复前快照会保留。</p>
+                {nextBackupAt != null && <p>下次备份 {stampTime(nextBackupAt)}</p>}
+              </div>
+            </>
+          )}
+        </section>
+        <section className="flex flex-col gap-block" aria-label="素材清理规则">
+          <h3 className="flex h-5 items-center text-sm font-semibold text-ink">素材清理规则</h3>
+          <div className="grid gap-block sm:grid-cols-2">{cleanupFields.map(renderField)}</div>
+          <p className="ui-help">
+            超过保留期且没有引用的素材，在下方「存储空间」检查后移入回收站。
+          </p>
+        </section>
+      </div>
+      <div className="flex items-center gap-related">
+        <Button type="submit" variant="primary" disabled={locked || !dirty}>
+          保存设置
+        </Button>
+        {dirty && <span className="ui-help">有未保存的更改</span>}
+      </div>
     </form>
   )
 }

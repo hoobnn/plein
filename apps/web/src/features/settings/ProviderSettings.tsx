@@ -27,8 +27,9 @@ function providerState(
   p: ProviderInfo,
   check: { testing: boolean; failed: boolean },
 ): { label: string; tone: string } {
+  // 从没配置过的平台写「未配置」，「已停用」只留给用户关掉的平台
+  if (!p.configured) return { label: '未配置', tone: p.enabled ? 'ui-tag-warning' : '' }
   if (!p.enabled) return { label: '已停用', tone: '' }
-  if (!p.configured) return { label: '未配置', tone: 'ui-tag-warning' }
   if (check.failed) return { label: '校验失败', tone: 'ui-tag-danger' }
   if (check.testing) return { label: '校验中', tone: '' }
   // 连接测试只做本地检查的平台（testScope 为 configuration）没验证过密钥，不能标成已连接
@@ -39,6 +40,16 @@ function providerState(
     ? { label: `已连接 · ${p.activeCredentialLabel}`, tone: 'ui-tag-success' }
     : { label: '已连接', tone: 'ui-tag-success' }
 }
+
+/** 推荐先接入的平台，设置和首次引导里都排在前面 */
+export const RECOMMENDED = ['volc/ark', 'doubao/speech']
+export const recommendedRank = (id: string) => {
+  const i = RECOMMENDED.indexOf(id)
+  return i === -1 ? RECOMMENDED.length : i
+}
+
+const hasSecrets = (card: { secrets?: Record<string, string> }) =>
+  Object.keys(card.secrets ?? {}).length > 0
 
 /** 还没保存过任何密钥组时，本地校验结果固定存这个键；请求里不会带它 */
 const NO_CREDENTIAL = 'no-credential'
@@ -344,7 +355,11 @@ export function ProviderRow({
       // settings 与已保存一致时不带：服务端整体替换，带上旧值会把别的窗口刚保存的设置冲掉
       const settingsChanged = !sameSettings(settings, config?.settings)
       const next = await api.updateProviderConfig(provider.id, {
-        ...(enableOnSave ? { enabled: true } : {}),
+        // 第一次填好密钥就启用：填密钥就是为了用，不再要求回头找开关
+        ...(enableOnSave ||
+        (!provider.configured && !provider.enabled && [...update, ...add].some(hasSecrets))
+          ? { enabled: true }
+          : {}),
         ...(settingsChanged ? { settings } : {}),
         ...(update.length || add.length
           ? {
@@ -669,7 +684,7 @@ export function ProviderRow({
 
   return (
     <li
-      className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 rounded-xl bg-surface p-4 ring-1 ring-line"
+      className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 rounded-xl bg-surface px-4 py-3 ring-1 ring-line"
       data-provider={provider.id}
     >
       <button
@@ -880,17 +895,22 @@ export function ProviderSettings({
         </Group>
       )}
       {catalog && (
-        <Group title="已安装的平台" hint="启用并填好密钥后，节点里才能选到这个平台的模型">
+        <Group
+          title="已安装的平台"
+          hint={`填好密钥并启用后，节点里才能选到这个平台的模型。已连接 ${connected} / 共 ${catalog.providers.length} 个平台`}
+        >
           {catalog.providers.length === 0 ? (
             <p className="text-sm text-ink-subtle">还没有安装模型平台插件。</p>
           ) : (
             <>
-              <p className="text-xs text-ink-subtle">
-                已连接 {connected} / 共 {catalog.providers.length} 个平台
-              </p>
               <ul aria-label="平台" className="flex flex-col gap-2">
                 {[...catalog.providers]
-                  .sort((a, b) => Number(b.configured) - Number(a.configured))
+                  .sort(
+                    (a, b) =>
+                      Number(b.enabled && b.configured) - Number(a.enabled && a.configured) ||
+                      recommendedRank(a.id) - recommendedRank(b.id) ||
+                      Number(b.configured) - Number(a.configured),
+                  )
                   .map((p) => (
                     <ProviderRow
                       key={p.id}
@@ -957,13 +977,10 @@ function DefaultModels({
   }
   return (
     <div className="flex flex-col gap-2">
-      <ul className="rounded-lg ring-1 ring-line">
+      <ul className="grid gap-x-section gap-y-related compact:grid-cols-2">
         {rows.map((r) => (
-          <li
-            key={r.cap}
-            className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0"
-          >
-            <span className="w-20 flex-none text-sm">{capabilityLabel(r.cap)}</span>
+          <li key={r.cap} className="flex min-w-0 items-center gap-related">
+            <span className="w-16 flex-none text-sm text-ink-muted">{capabilityLabel(r.cap)}</span>
             <Select
               disabled={disabled || saving.includes(r.cap)}
               aria-label={`默认${capabilityLabel(r.cap)}模型`}

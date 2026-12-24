@@ -59,12 +59,13 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
   const localCli = !!agentStatus?.agents.some((a) => a.id !== 'builtin')
   const providers = catalog?.providers ?? []
   const plugins = catalog?.plugins ?? []
+  const builtin = plugins.filter((p) => p.builtin)
   const sections: Array<{
     id: Section
     label: string
     icon: IconName
     badge?: number
-    /** 技术向分区收进「高级」，排在常用分区之后 */
+    /** 技术向分区归在「高级」标题下，排在常用分区之后 */
     advanced?: boolean
   }> = [
     {
@@ -73,7 +74,7 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
       icon: 'sparkle',
       badge: providers.filter((p) => p.enabled && p.configured).length,
     },
-    { id: 'appearance', label: '外观', icon: 'palette' },
+    { id: 'appearance', label: '通用', icon: 'sliders' },
     { id: 'data' as const, label: '数据与备份', icon: 'folder' as const },
     ...(desktop ? [{ id: 'updates' as const, label: '应用更新', icon: 'download' as const }] : []),
     ...(localCli
@@ -87,9 +88,6 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
     { id: 'plugins', label: '插件', icon: 'puzzle', badge: plugins.length, advanced: true },
   ]
   const current = sections.find((s) => s.id === section) ?? sections[0]!
-  // 高级里都是给开发和扩展用的，做片子用不到，平时收着
-  const [advanced, setAdvanced] = useState(!!current.advanced)
-  const expanded = advanced || !!current.advanced
 
   return (
     <Modal
@@ -109,45 +107,37 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
         {sections.map((s, i) => (
           <Fragment key={s.id}>
             {s.advanced && !sections[i - 1]?.advanced && (
-              <button
-                type="button"
-                aria-expanded={expanded}
-                className="mt-2 flex h-8 flex-none items-center gap-block rounded-md px-related text-sm text-ink-subtle hover:bg-hover hover:text-ink"
-                onClick={() => setAdvanced(!expanded)}
-              >
-                <Icon name={expanded ? 'chevronDown' : 'chevronRight'} />
+              <h3 className="mt-block mb-tight hidden flex-none px-related text-2xs font-semibold text-ink-subtle sm:block">
                 高级
-              </button>
+              </h3>
             )}
-            {(!s.advanced || expanded) && (
-              <button
-                type="button"
-                aria-current={s.id === current.id ? 'page' : undefined}
-                onClick={() => setSection(s.id)}
-                className={`settings-nav-item flex h-8 flex-none items-center gap-block rounded-md px-related text-sm transition-colors ${
-                  s.id === current.id ? 'text-ink' : 'text-ink-muted hover:bg-hover hover:text-ink'
-                }`}
-              >
-                <Icon name={s.icon} />
-                <span className="flex-1 text-left">{s.label}</span>
-                {!!s.badge && (
-                  <span className="hidden text-2xs text-ink-subtle tabular-nums sm:inline">
-                    {s.badge}
-                  </span>
-                )}
-              </button>
-            )}
+            <button
+              type="button"
+              aria-current={s.id === current.id ? 'page' : undefined}
+              onClick={() => setSection(s.id)}
+              className={`settings-nav-item flex h-8 flex-none items-center gap-block rounded-md px-related text-sm transition-colors ${
+                s.id === current.id ? 'text-ink' : 'text-ink-muted hover:bg-hover hover:text-ink'
+              }`}
+            >
+              <Icon name={s.icon} />
+              <span className="flex-1 text-left">{s.label}</span>
+              {!!s.badge && (
+                <span className="hidden text-2xs text-ink-subtle tabular-nums sm:inline">
+                  {s.badge}
+                </span>
+              )}
+            </button>
           </Fragment>
         ))}
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ModalHeader title={current.label} onClose={onClose} divider={false} />
-        <div className="settings-content ui-scrollbar flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto p-5">
+        <div className="settings-content ui-scrollbar flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-5 pt-tight pb-5">
           {/* 分区导航是竖排的：内容按上下方向滑入 */}
           <SlideSwap
             index={sections.indexOf(current)}
             axis="y"
-            className="flex w-full max-w-4xl flex-col gap-6"
+            className="flex w-full flex-col gap-6"
             preserveState
           >
             {current.id === 'appearance' && (
@@ -192,7 +182,7 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
             {current.id === 'mcp' && (
               <Group
                 title="让其他 AI 应用连进来"
-                hint="对外开放 Plein 自己的 MCP，只接受本机的连接"
+                hint="生成令牌后，Claude Code、Cursor、Claude Desktop 等应用可以用同一套工具操作画布；只接受本机的连接"
               >
                 <ExternalMcp />
               </Group>
@@ -201,39 +191,38 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
             {current.id === 'plugins' && (
               <Group
                 title="本机插件"
-                hint="数据目录 plugins/ 下的第三方插件。默认不启用，看过它要的权限再打开；启用后在单独的进程里运行"
+                hint="第三方插件默认不启用，看过它要的权限再打开；启用后在单独的进程里运行"
               >
                 <LocalPlugins />
               </Group>
             )}
             {current.id === 'plugins' && (
-              <Group title="内置插件">
-                <ul className="rounded-lg ring-1 ring-line">
-                  {plugins
-                    .filter((p) => p.builtin)
-                    .map((p) => (
-                      <li
-                        key={p.id}
-                        className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 last:border-b-0"
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm">{p.name}</span>
-                          <span className="block truncate text-xs text-ink-subtle">
-                            {p.id} · {p.version}
-                          </span>
-                          {p.error && (
-                            <span className="mt-tight block text-xs break-words text-danger">
-                              {p.error}
-                            </span>
-                          )}
+              <Group
+                title="内置插件"
+                hint={`随应用提供，共 ${builtin.length} 个${builtin.every((p) => p.status === 'active') ? '，均已加载' : ''}`}
+              >
+                <ul className="grid gap-x-group rounded-lg px-block py-tight ring-1 ring-line compact:grid-cols-2">
+                  {builtin.map((p) => (
+                    <li
+                      key={p.id}
+                      className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-related"
+                    >
+                      <span className="min-w-0 truncate text-sm" title={p.id}>
+                        {p.name}
+                      </span>
+                      <span className="flex-1 text-xs text-ink-subtle tabular-nums">
+                        {p.version}
+                      </span>
+                      {p.status !== 'active' && (
+                        <span className="ui-tag ui-tag-danger">加载失败</span>
+                      )}
+                      {p.error && (
+                        <span className="basis-full pb-tight text-xs break-words text-danger">
+                          {p.error}
                         </span>
-                        <span
-                          className={`ui-tag ${p.status === 'active' ? 'ui-tag-success' : 'ui-tag-danger'}`}
-                        >
-                          {p.status === 'active' ? '已加载' : '加载失败'}
-                        </span>
-                      </li>
-                    ))}
+                      )}
+                    </li>
+                  ))}
                 </ul>
               </Group>
             )}

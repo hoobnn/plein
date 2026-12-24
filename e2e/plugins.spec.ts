@@ -22,7 +22,6 @@ test(
     await newProject(page)
     await openCanvasSettings(page)
     const settings = page.getByRole('dialog', { name: '设置' })
-    await settings.getByRole('button', { name: '高级', exact: true }).click()
     await settings.getByRole('button', { name: /^插件/ }).click()
     await settings.getByRole('button', { name: '重新扫描' }).click()
     const row = settings.locator('[data-plugin="acme/echo"]')
@@ -49,7 +48,6 @@ test(
 
     // 停用：节点从目录里撤下，画布上已有的保留
     await openCanvasSettings(page)
-    await settings.getByRole('button', { name: '高级', exact: true }).click()
     await settings.getByRole('button', { name: /^插件/ }).click()
     await row.getByRole('switch', { name: '启用 Acme 回声' }).click()
     await expect(row).toContainText('未启用')

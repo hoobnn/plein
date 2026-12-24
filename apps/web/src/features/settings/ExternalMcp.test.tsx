@@ -2,8 +2,20 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { queryKeys } from '../../api/query'
 import { mockFetch } from '../../testing/fetch'
-import { act, fireEvent, renderApp, screen, waitFor } from '../../testing/render'
+import { act, fireEvent, renderApp, screen, waitFor, within } from '../../testing/render'
 import { ExternalMcp } from './ExternalMcp'
+
+type User = ReturnType<typeof renderApp>['user']
+
+/** 撤销会让应用立即断开，要在确认框里再点一次 */
+const confirmRevoke = async (user: User, label: string) => {
+  const dialog = await screen.findByRole('dialog', { name: /^撤销/ })
+  await user.click(within(dialog).getByRole('button', { name: label }))
+}
+const revokeAll = async (user: User) => {
+  await user.click(screen.getByRole('button', { name: '撤销全部' }))
+  await confirmRevoke(user, '撤销全部')
+}
 
 it('生成和关闭令牌直接同步状态，不重复读取状态接口', async () => {
   let enabled = false
@@ -40,7 +52,7 @@ it('生成和关闭令牌直接同步状态，不重复读取状态接口', asyn
     (await screen.findByRole<HTMLButtonElement>('button', { name: '新增令牌' })).disabled,
   ).toBe(false)
 
-  await user.click(screen.getByRole('button', { name: '关闭全部' }))
+  await revokeAll(user)
   expect(
     (await screen.findByRole<HTMLButtonElement>('button', { name: '生成连接令牌' })).disabled,
   ).toBe(false)
@@ -120,12 +132,12 @@ it('关闭失败保留配置和开启状态，提示后可重试', async () => {
   const config = await screen.findByTestId('external-mcp-config')
   const before = config.textContent
 
-  await user.click(screen.getByRole('button', { name: /^关闭全部$/ }))
+  await revokeAll(user)
   expect((await screen.findByRole('alert')).textContent).toContain('暂时无法保存连接设置')
   expect(config.textContent).toBe(before)
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: /^关闭全部$/ }).disabled).toBe(false)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: /^撤销全部$/ }).disabled).toBe(false)
 
-  await user.click(screen.getByRole('button', { name: /^关闭全部$/ }))
+  await revokeAll(user)
   expect(screen.queryByTestId('external-mcp-config')).toBeNull()
   expect(
     (await screen.findByRole<HTMLButtonElement>('button', { name: '生成连接令牌' })).disabled,
@@ -238,7 +250,8 @@ it.each(['issue', 'revoke'] as const)('%s 成功后旧后台状态响应不能�
     refresh = queryClient.refetchQueries({ queryKey: queryKeys.mcpExternal })
   })
   await waitFor(() => expect(reads).toBe(2))
-  await user.click(screen.getByRole('button', { name: wasEnabled ? '关闭全部' : '生成连接令牌' }))
+  if (wasEnabled) await revokeAll(user)
+  else await user.click(screen.getByRole('button', { name: '生成连接令牌' }))
   const currentLabel = wasEnabled ? '生成连接令牌' : '新增令牌'
   await screen.findByRole('button', { name: currentLabel })
   await act(async () => {
@@ -285,6 +298,7 @@ it('生成时带名称和权限范围，列出已有令牌并可单独撤销', a
   expect(posted).toEqual([{ name: '只读代理', scopes: ['read'] }])
 
   await user.click(screen.getByRole('button', { name: '撤销令牌 旧令牌' }))
+  await confirmRevoke(user, '撤销令牌')
   await waitFor(() => expect(screen.queryByText('旧令牌')).toBeNull())
   expect(screen.getByText('只读代理', { selector: 'span' })).toBeTruthy()
 })

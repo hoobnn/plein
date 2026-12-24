@@ -103,7 +103,7 @@ describe('设置对话框的生命周期', () => {
     fireEvent.change(noteInput(), { target: { value: '草稿内容' } })
 
     // 切到别的分区再回来
-    await userClick(screen.getByRole('button', { name: '外观' }))
+    await userClick(screen.getByRole('button', { name: '通用' }))
     await userClick(providerSection())
     await waitFor(() =>
       expect(screen.getByRole<HTMLInputElement>('textbox', { name: '备注' }).value).toBe(
@@ -200,7 +200,7 @@ describe('设置对话框的生命周期', () => {
     })
 
     // 切走分区：这一行被折叠，读取还挂着
-    await userClick(screen.getByRole('button', { name: '外观' }))
+    await userClick(screen.getByRole('button', { name: '通用' }))
     // 切回来并重新展开：这次读取拿到新值
     await userClick(providerSection())
     await waitFor(() => expect(screen.getByText('已安装的平台')).toBeTruthy())
