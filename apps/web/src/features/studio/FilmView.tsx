@@ -1,4 +1,4 @@
-import { captionLines, TRANSITIONS } from '@plein/nodes'
+import { TRANSITIONS } from '@plein/nodes'
 import type { Engine } from '@plein/canvas-core'
 import { currentResult, setParams } from '@plein/doc'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -16,6 +16,8 @@ import { Select } from '../../ui/Select'
 import { Slider } from '../../ui/Slider'
 import { useWindowKeyDown } from '../../ui/useWindowKeyDown'
 import { useMediaLibrary } from '../media-library/store'
+import { Volume } from '../sequence/fields/Volume'
+import { useExportNotice } from '../sequence/useExportNotice'
 import { cancelNode } from '../runs/run'
 import {
   exportFilm,
@@ -24,6 +26,7 @@ import {
   generateVoices,
   missingVoices,
   musicOf,
+  offerVideos,
   placeMusic,
   setMusic,
   syncFilm,
@@ -50,7 +53,9 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
   const sequence = sequencesOf(engine)[0]
   const musicNode = sequence && musicOf(engine, sequence.id)
   const song = musicNode?.assetId
+  useExportNotice(sequence, '成片')
   const volume = Number(sequence?.params?.musicVolume ?? 0.35)
+  const original = Number(sequence?.params?.clipVolume ?? 1)
   const captions = sequence?.params?.subtitles !== false
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -61,6 +66,9 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
   const video = useRef<HTMLVideoElement>(null)
   const voice = useRef<HTMLAudioElement>(null)
   const now = useRef(0)
+  const reel = useRef<HTMLDivElement>(null)
+  /** 主动定位的次数：同一镜内拖动也要把画面对到新位置 */
+  const [sought, setSought] = useState(0)
   const index = Math.max(
     0,
     clips.findLastIndex((clip) => clip.start <= time),
@@ -70,6 +78,7 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
   const seek = useCallback((value: number) => {
     now.current = value
     setTime(value)
+    setSought((count) => count + 1)
     if (audio.current) audio.current.currentTime = value
   }, [])
   useEffect(() => {
@@ -104,14 +113,23 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
     const el = video.current
     if (!el || !clip) return
     el.playbackRate = clip.speed
+    el.volume = Math.min(1, original)
     const at = clip.from + (now.current - clip.start) * clip.speed
-    if (Math.abs(el.currentTime - at) > 0.3) el.currentTime = Math.max(0, at)
+    if (Math.abs(el.currentTime - at) > (playing ? 0.3 : 0.03)) el.currentTime = Math.max(0, at)
     if (playing) void el.play().catch(() => {})
     else el.pause()
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 只在换镜头、播放和暂停时对齐，不逐帧校正
-  }, [playing, shot?.key, shot?.videoId, clip?.start])
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- 只在换镜头、定位、播放和暂停时对齐，不逐帧校正
+  }, [playing, shot?.key, shot?.videoId, clip?.start, sought, original])
+  // 镜头多时，正在播放的那一段始终留在胶片条可见范围内
+  useEffect(() => {
+    reel.current
+      ?.querySelector('[aria-current]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [index])
   // 配音一句接一句
-  const lineKey = (shot?.voices ?? [])
+  // 剪开的后半段接着念；单独挪到别处时不从头再念一遍
+  const repeated = !!clip?.silent && clips[index - 1]?.shot !== shot
+  const lineKey = (repeated ? [] : (shot?.voices ?? []))
     .flatMap((item) => (item.needed && item.assetId ? [item.assetId] : []))
     .join()
   useEffect(() => {
@@ -169,10 +187,9 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
   const readOnly = engine.doc.readOnly
   const videos = all.filter((item) => !item.videoId)
   const silent = missingVoices(all.filter((item) => item.imageId || item.videoId)).length
+  const at = time - clip.start + 0.001
   const line = captions
-    ? captionLines(shot.voices.map((voice) => voice.text).join('\n'), clip.length).findLast(
-        (cue) => cue.start <= time - clip.start + 0.001,
-      )
+    ? clip.cues.findLast((cue) => cue.start <= at && at <= cue.end + 0.002)
     : undefined
   const film = sequence && currentResult(sequence)?.value
   const filmId = film?.type === 'video' ? film.assetId : undefined
@@ -182,14 +199,16 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
   const run = async (action: () => Promise<unknown>) => {
     setPlaying(false)
     setStarting(true)
-    await action()
-    setStarting(false)
+    try {
+      await action()
+    } finally {
+      setStarting(false)
+    }
   }
   const openEditor = () => {
+    if (videos.length === all.length) return offerVideos(engine, boards, '精剪')
     const id = syncFilm(engine, boards)
     if (!id) return
-    if (videos.length === all.length)
-      return useCanvas.getState().notify('精剪需要视频，请先生成镜头视频')
     setPlaying(false)
     useCanvas.getState().openSequence(id)
   }
@@ -216,9 +235,6 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
         ) : (
           <p className="max-w-lg px-6 text-center text-lg text-ink-muted">{shot.title}</p>
         )}
-        <span className="studio-caption">
-          {shot.index} · {shot.title}
-        </span>
         {line && (
           <p
             className="studio-subtitle"
@@ -234,12 +250,29 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
       )}
       {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- 台词已经显示为字幕 */}
       <audio ref={voice} />
+      <Slider
+        aria-label="播放位置"
+        aria-valuetext={`${clock(time)}，共 ${clock(total)}`}
+        className="flex-none"
+        min={0}
+        max={total}
+        step={0.1}
+        largeStep={1}
+        value={Math.min(time, total)}
+        onValueChange={seek}
+        onKeyDown={(event) => {
+          if (event.key !== ' ') return
+          event.preventDefault()
+          setPlaying(!playing)
+        }}
+      />
       <div className="studio-actions">
         <Button
           variant="primary"
           iconOnly
           size="lg"
           aria-label={playing ? '暂停' : '播放'}
+          title={playing ? '暂停（空格）' : '播放（空格）'}
           onClick={() => setPlaying(!playing)}
         >
           <Icon name={playing ? 'pause' : 'play'} />
@@ -247,7 +280,9 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
         <span className="text-sm tabular-nums">
           {clock(time)} <span className="text-ink-subtle">/ {clock(total)}</span>
         </span>
-        <span className="flex-1" />
+        <span className="studio-film-shot" title={shot.title}>
+          {shot.index} · {shot.title}
+        </span>
         {!readOnly && (
           <>
             {silent > 0 && (
@@ -317,7 +352,11 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
             </Button>
           ))}
       </div>
-      {failure && <p className="text-xs text-danger">导出失败：{failure}</p>}
+      {failure && !exporting && (
+        <p role="alert" className="ui-scrollbar max-h-16 overflow-y-auto text-xs text-danger">
+          导出失败：{failure}
+        </p>
+      )}
       <AnimatePresence>
         {outputAnchor && (
           <Popover
@@ -355,7 +394,7 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
           </Popover>
         )}
       </AnimatePresence>
-      <div className="studio-reel ui-scrollbar" role="group" aria-label="全片镜头">
+      <div ref={reel} className="studio-reel ui-scrollbar" role="group" aria-label="全片镜头">
         {clips.map((item, i) => (
           <button
             key={`${item.shot.key}:${item.from}`}
@@ -381,9 +420,14 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
                 }
               />
             ) : (
-              <span className="tabular-nums">{item.shot.index}</span>
+              <Icon name="image" size={16} />
             )}
-            {!item.shot.videoId && <span className="studio-reel-still">图</span>}
+            <span className="studio-reel-index">{item.shot.index}</span>
+            {!item.shot.videoId && item.shot.imageId && (
+              <span className="studio-reel-still" title="尚无视频，预览时以画面代替">
+                画面
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -405,7 +449,6 @@ function OutputPanel({
   onChange(patch: Record<string, unknown>): void
 }) {
   const transition = String(params.transition ?? '无')
-  const volume = Number(params.clipVolume ?? 1)
   return (
     <div className="flex flex-col gap-4 p-2">
       {OUTPUT_FIELDS.map((field) => (
@@ -430,19 +473,13 @@ function OutputPanel({
           onChange={(value) => onChange({ transition: value })}
         />
       </div>
-      <div className="flex items-center gap-3 text-sm">
-        视频原声
-        <Slider
-          aria-label="视频原声音量"
-          className="flex-1"
-          min={0}
-          max={1}
-          step={0.05}
-          value={volume}
-          onValueChange={(value) => onChange({ clipVolume: value })}
-        />
-      </div>
-      <p className="text-xs text-ink-subtle">导出时生效，已导出的成片不变</p>
+      <Volume
+        label="视频原声"
+        aria="视频原声音量"
+        value={Number(params.clipVolume ?? 1)}
+        onChange={(clipVolume) => onChange({ clipVolume })}
+      />
+      <p className="text-xs text-ink-subtle">修改后需重新导出；已导出的成片不变</p>
     </div>
   )
 }
@@ -511,20 +548,12 @@ function MusicPanel({
         </div>
       )}
       {song && (
-        <div className="flex items-center gap-3 text-sm">
-          音量
-          <Slider
-            aria-label="配乐音量"
-            className="flex-1"
-            min={0}
-            max={1}
-            step={0.05}
-            value={volume}
-            onValueChange={(value) =>
-              void act((id) => setParams(engine.doc, id, { musicVolume: value }))
-            }
-          />
-        </div>
+        <Volume
+          label="音量"
+          aria="配乐音量"
+          value={volume}
+          onChange={(value) => void act((id) => setParams(engine.doc, id, { musicVolume: value }))}
+        />
       )}
       <label className="block">
         <span className="studio-label">配乐描述</span>
@@ -551,16 +580,16 @@ function MusicPanel({
         ))}
       </div>
       {error && <p className="text-xs text-danger">生成失败：{error}</p>}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           variant="primary"
-          className="flex-1"
+          className="w-full"
           busy={busy || pending}
           disabled={!wish.trim()}
           onClick={() => void act((id) => generateMusic(engine, id, wish.trim(), total))}
         >
           <Icon name="sparkle" size={16} />
-          生成
+          {song ? '重新生成' : '生成配乐'}
         </Button>
         <Button variant="secondary" className="flex-1" onClick={() => file.current?.click()}>
           <Icon name="upload" size={16} />

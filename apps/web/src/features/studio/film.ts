@@ -13,7 +13,7 @@ import {
   setParams,
   updateElement,
 } from '@plein/doc'
-import { SEQUENCE_TYPE } from '@plein/nodes'
+import { captionLines, SEQUENCE_TYPE } from '@plein/nodes'
 import type { Asset } from '@plein/protocol'
 import { findNode, nodeElement, placeElement } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
@@ -174,6 +174,31 @@ export interface FilmClip {
   speed: number
   /** 剪开的后半段不重复念台词 */
   silent?: boolean
+  /** 这一段依次显示的字幕，时间从片段开头算起；和导出用的是同一份 */
+  cues: FilmCue[]
+}
+
+export interface FilmCue {
+  start: number
+  end: number
+  text: string
+}
+
+/** 精剪里改过的字幕优先，没改过才按台词排 */
+function clipCues(
+  shot: StudioShot,
+  length: number,
+  silent: boolean,
+  row: Clip | undefined,
+  track: { cues?: unknown } | undefined,
+): FilmCue[] {
+  if (row && Array.isArray(track?.cues))
+    return (track.cues as Array<FilmCue & { source?: string; hidden?: boolean }>).filter(
+      (cue) => cue.source === row.clipInstanceId && !cue.hidden && cue.text.trim(),
+    )
+  const written = row?.subtitle?.trim()
+  if (!written && silent) return []
+  return captionLines(written || shot.voices.map((voice) => voice.text).join('\n'), length)
 }
 
 /** 播放清单：剪辑里已有的按剪辑的顺序和修剪来，还没有视频的镜头用画面顶上。 */
@@ -184,6 +209,7 @@ export function filmClips(
 ): FilmClip[] {
   const sequence = sequencesOf(engine)[0]
   const cut = new Set(cutClips(sequence))
+  const track = sequence?.params?.subtitleTrack as { cues?: unknown } | undefined
   const byVideo = new Map(
     shots.flatMap((shot) => (shot.videoId ? [[shot.video!.id, shot] as const] : [])),
   )
@@ -201,7 +227,9 @@ export function filmClips(
     const speed = row?.speed ?? 1
     const end = Math.min(row?.out ?? Infinity, full ?? Infinity)
     const length = Number.isFinite(end) ? Math.max(0.1, (end - from) / speed) : shot.shot.duration
-    clips.push({ shot, start: at, length, from, speed, silent: !!row && seen.has(row.source) })
+    const silent = !!row && seen.has(row.source)
+    const cues = clipCues(shot, length, silent, row, track)
+    clips.push({ shot, start: at, length, from, speed, silent, cues })
     if (row) seen.add(row.source)
     at += length
   }
@@ -262,13 +290,26 @@ export async function generateVoices(
       if (voice.node && !(await runById(engine, voice.node.id))) return
 }
 
+/** 一个镜头视频都没有：说明原因，并直接给出能补上的操作。 */
+export function offerVideos(engine: Engine, boards: readonly StudioBoard[], purpose: string) {
+  const shots = boards.flatMap((board) => board.shots)
+  const pictures = shots.filter((shot) => !shot.imageId)
+  const role = pictures.length ? 'image' : 'video'
+  useCanvas.getState().notify(`还没有镜头视频，暂时无法${purpose}`, {
+    label: role === 'image' ? '生成画面' : '生成视频',
+    run: () =>
+      void generateShots(engine, role, byBoard(pictures.length ? pictures : shots), {
+        reuseExisting: true,
+      }),
+  })
+}
+
 /** 导出 MP4：缺视频时先问，配音没配完也说清楚。 */
 export async function exportFilm(engine: Engine, boards: readonly StudioBoard[]) {
   const shots = boards.flatMap((board) => board.shots)
   const missing = shots.filter((shot) => !shot.videoId)
   const silent = missingVoices(shots.filter((shot) => shot.videoId)).length
-  if (missing.length === shots.length)
-    return useCanvas.getState().notify('没有可导出的视频，请先生成镜头视频')
+  if (missing.length === shots.length) return offerVideos(engine, boards, '导出')
   if (missing.length) {
     const answer = await choiceDialog({
       title: `${missing.length} 个镜头缺少视频`,
