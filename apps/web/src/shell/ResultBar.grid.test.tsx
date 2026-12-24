@@ -55,6 +55,7 @@ it.each(['edit', 'back'] as const)(
     let release: (() => void) | undefined
     mockFetch((request) => {
       const path = new URL(request.url).pathname
+      if (path === '/api/media/caps') return Response.json({ ffmpeg: false })
       if (path === '/api/assets/source')
         return new Response(new Blob(['source'], { type: 'image/png' }))
       if (path === '/api/assets' && request.method === 'POST') {

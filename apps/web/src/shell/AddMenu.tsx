@@ -74,6 +74,8 @@ const EDITING_TYPES = new Set([
   'plein/animatic',
   'plein/motion',
   'plein/shot-analysis',
+  'plein/shot-scene-draft',
+  'plein/shot-summary-draft',
 ])
 function nodeSection(node: NodeInfo) {
   if (SUBJECT_TYPES.has(node.type)) return '主体设定'

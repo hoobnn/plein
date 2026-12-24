@@ -11,7 +11,7 @@ import {
 import { assetUrls } from '../api/client'
 import { useCanvas } from '../stores/canvas'
 import { useCatalog } from '../stores/catalog'
-import { outlineTitle } from '../canvas/outline'
+import { outlineFullTitle } from '../canvas/outline'
 import { Button } from '../ui/Button'
 import { Icon } from '../ui/icons'
 import { Modal, ModalHeader } from '../ui/Modal'
@@ -64,7 +64,7 @@ function Review({ viewer }: { viewer: View }) {
   )
   const element = doc?.get(viewer.nodeId ?? '')
   const catalog = useCatalog((s) => s.catalog)
-  const liveName = element ? outlineTitle(element, catalog) : null
+  const liveName = element && doc ? outlineFullTitle(doc, element, catalog) : null
   const [knownName, setKnownName] = useState(viewer.name)
   if (liveName !== null && liveName !== knownName) setKnownName(liveName)
   const name = liveName ?? knownName
@@ -227,8 +227,10 @@ function Review({ viewer }: { viewer: View }) {
             <>
               <Button
                 aria-label="预览上一个候选"
+                title="上一个候选（←）"
                 disabled={candidates.length === 1 && !!result}
-                variant="secondary"
+                variant="quiet"
+                iconOnly
                 onClick={() => step(-1)}
               >
                 <Icon name="chevronLeft" />
@@ -238,8 +240,10 @@ function Review({ viewer }: { viewer: View }) {
               </span>
               <Button
                 aria-label="预览下一个候选"
+                title="下一个候选（→）"
                 disabled={candidates.length === 1 && !!result}
-                variant="secondary"
+                variant="quiet"
+                iconOnly
                 onClick={() => step(1)}
               >
                 <Icon name="chevronRight" />
@@ -247,6 +251,7 @@ function Review({ viewer }: { viewer: View }) {
               <Button
                 disabled={!result || adopted || doc?.readOnly}
                 variant="primary"
+                title={adopted ? '下游正在使用这个候选' : '采用此候选（Enter），下游改用它'}
                 onClick={adopt}
               >
                 {adopted ? '已采用' : '采用此候选'}
@@ -267,94 +272,29 @@ function Review({ viewer }: { viewer: View }) {
             来源节点已删除，恢复节点后可继续审片。
           </p>
         )}
-        {element && doc && result && value && 'assetId' in value && (
-          <div className="max-h-56 shrink-0 overflow-auto border-b border-line px-4 py-2">
-            {creativeReviewTarget(element, result.port)?.resultId === result.id ? (
-              <CreativeReviewForm doc={doc} node={element} stale={stale} port={result.port} />
-            ) : (
-              <p className="text-xs text-ink-subtle">
-                正在预览其他候选；采用此候选后可记录创作验收。
-              </p>
-            )}
-          </div>
-        )}
-        {engine && element && result && (
-          <CandidateInputEvidence
-            engine={engine}
-            canvasId={canvasId}
-            viewer={viewer}
-            result={result}
-            catalog={catalog}
-          />
-        )}
-        {kind === 'image' && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-xs">
-            <Button
-              aria-label="缩小图片"
-              variant="secondary"
-              onClick={() => setZoom((z) => Math.max(0.25, z / 1.25))}
-            >
-              −
-            </Button>
-            <Button
-              aria-label="重置图片视图"
-              title="重置缩放和位置"
-              variant="secondary"
-              onClick={() => {
-                stopDrag()
-                setZoom(1)
-                setPan({ x: 0, y: 0 })
-              }}
-            >
-              {Math.round(zoom * 100)}%
-            </Button>
-            <Button
-              aria-label="放大图片"
-              variant="secondary"
-              onClick={() => setZoom((z) => Math.min(8, z * 1.25))}
-            >
-              +
-            </Button>
-            {candidates.some((r) => r.value.type === 'image' && r.id !== selected) && (
-              <>
-                <Select
-                  aria-label="对比候选"
-                  className="ui-input"
-                  value={compare}
-                  options={[
-                    { value: '', label: '不对比' },
-                    ...candidates
-                      .filter((r) => r.value.type === 'image' && r.id !== selected)
-                      .map((r) => ({ value: r.id, label: label(r) })),
-                  ]}
-                  onChange={(value) => {
-                    setCompare(value)
-                    setComparisonNotice(null)
-                  }}
-                />
-                {otherId && (
-                  <Select
-                    aria-label="对比方式"
-                    className="ui-input"
-                    value={comparison}
-                    options={[
-                      { value: 'side', label: '并排' },
-                      { value: 'slider', label: '滑杆' },
-                    ]}
-                    onChange={(value) => setComparison(value as 'side' | 'slider')}
-                  />
+        {/* 验收与输入对照收起时并排一行，把高度留给画面；展开的那个占整行 */}
+        {element && result && (
+          <div className="flex shrink-0 flex-wrap items-start border-b border-line">
+            {element && doc && result && value && 'assetId' in value && (
+              <div className="max-h-56 min-w-0 flex-1 basis-80 overflow-auto px-4 py-2 has-[details[open]]:basis-full">
+                {creativeReviewTarget(element, result.port)?.resultId === result.id ? (
+                  <CreativeReviewForm doc={doc} node={element} stale={stale} port={result.port} />
+                ) : (
+                  <p className="text-xs text-ink-subtle">
+                    正在预览其他候选；采用此候选后可记录创作验收。
+                  </p>
                 )}
-              </>
+              </div>
             )}
-            <span className="text-ink-subtle">
-              滚轮缩放，拖动查看
-              {candidates.length > 1
-                ? '；左右键浏览，Enter 采用'
-                : candidates.length === 1
-                  ? '；Enter 采用'
-                  : null}
-            </span>
-            {comparisonNotice && <span role="status">{comparisonNotice}</span>}
+            {engine && element && result && (
+              <CandidateInputEvidence
+                engine={engine}
+                canvasId={canvasId}
+                viewer={viewer}
+                result={result}
+                catalog={catalog}
+              />
+            )}
           </div>
         )}
         <div
@@ -412,7 +352,14 @@ function Review({ viewer }: { viewer: View }) {
                   draggable={false}
                   {...imageEvents(imageKey)}
                   style={{ visibility: imageLoads[imageKey]?.failed ? 'hidden' : undefined }}
-                  className={`max-h-full min-w-0 object-contain ${otherId && comparison === 'side' ? 'w-1/2' : 'max-w-full'}`}
+                  className={`min-w-0 object-contain ${
+                    !otherId
+                      ? 'max-h-full max-w-full'
+                      : comparison === 'side'
+                        ? 'max-h-full w-1/2'
+                        : // 滑杆对比两张图必须按同一个框缩放，否则尺寸不同时对不齐
+                          'absolute inset-0 h-full w-full'
+                  }`}
                 />
                 {otherId && (
                   <img
@@ -461,6 +408,25 @@ function Review({ viewer }: { viewer: View }) {
                     ),
                 )}
               </div>
+              {otherId &&
+                result &&
+                other &&
+                // 滑杆模式左侧露出的是 B，标签跟着画面走
+                (comparison === 'slider' ? [other, result] : [result, other]).map((r, i) => (
+                  <span
+                    key={r.id}
+                    className={`ui-badge pointer-events-none absolute top-4 z-10 ${i ? 'right-4' : 'left-4'}`}
+                  >
+                    {label(r)}
+                  </span>
+                ))}
+              {otherId && comparison === 'slider' && (
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-y-4 w-px bg-white/80"
+                  style={{ left: `calc(16px + (100% - 32px) * ${split / 100})` }}
+                />
+              )}
               {otherId && comparison === 'slider' && (
                 <Slider
                   aria-label="图片对比滑杆"
@@ -514,6 +480,79 @@ function Review({ viewer }: { viewer: View }) {
             <p className="text-white">候选已移除或素材不可用</p>
           )}
         </div>
+        {kind === 'image' && (
+          <div className="flex shrink-0 flex-wrap items-center gap-related border-t border-line px-4 py-2 text-xs">
+            <Button
+              aria-label="缩小图片"
+              variant="quiet"
+              iconOnly
+              onClick={() => setZoom((z) => Math.max(0.25, z / 1.25))}
+            >
+              <Icon name="zoomOut" />
+            </Button>
+            <Button
+              aria-label="重置图片视图"
+              title="重置缩放和位置"
+              variant="quiet"
+              className="tabular-nums"
+              onClick={() => {
+                stopDrag()
+                setZoom(1)
+                setPan({ x: 0, y: 0 })
+              }}
+            >
+              {Math.round(zoom * 100)}%
+            </Button>
+            <Button
+              aria-label="放大图片"
+              variant="quiet"
+              iconOnly
+              onClick={() => setZoom((z) => Math.min(8, z * 1.25))}
+            >
+              <Icon name="zoomIn" />
+            </Button>
+            {candidates.some((r) => r.value.type === 'image' && r.id !== selected) && (
+              <>
+                <Select
+                  aria-label="对比候选"
+                  className="ui-input"
+                  value={compare}
+                  options={[
+                    { value: '', label: '不对比' },
+                    ...candidates
+                      .filter((r) => r.value.type === 'image' && r.id !== selected)
+                      .map((r) => ({ value: r.id, label: label(r) })),
+                  ]}
+                  onChange={(value) => {
+                    setCompare(value)
+                    setComparisonNotice(null)
+                  }}
+                />
+                {otherId && (
+                  <Select
+                    aria-label="对比方式"
+                    className="ui-input"
+                    value={comparison}
+                    options={[
+                      { value: 'side', label: '并排' },
+                      { value: 'slider', label: '滑杆' },
+                    ]}
+                    onChange={(value) => setComparison(value as 'side' | 'slider')}
+                  />
+                )}
+              </>
+            )}
+            <span className="ml-auto text-ink-subtle max-compact:hidden">
+              滚轮缩放，拖动查看
+              {candidates.length > 1
+                ? '；左右键浏览，Enter 采用'
+                : candidates.length === 1
+                  ? '；Enter 采用'
+                  : null}
+            </span>
+            {comparisonNotice && <span role="status">{comparisonNotice}</span>}
+          </div>
+        )}
       </div>
     </Modal>
   )

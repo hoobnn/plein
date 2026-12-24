@@ -30,6 +30,8 @@ import { audioSplitPlan } from './audioSegments'
 import { useMediaDeriver } from './mediaRequests'
 import { useCreationTools } from './media-tools/useCreationTools'
 import type { MediaTarget } from '../canvas/media'
+import { playheadOf } from '../canvas/continueShot'
+import { CropArea } from './media-tools/CropArea'
 import { AdvancedVideo, type AdvancedVideoOperation } from './media-tools/AdvancedVideo'
 import { TranscriptionSplitPlan } from './media-tools/TranscriptionSplitPlan'
 export type { MediaTarget } from '../canvas/media'
@@ -154,6 +156,19 @@ export function MediaTools({
       : ''
   const cropWidth = remaining(meta?.width, num(values.left ?? '0'))
   const cropHeight = remaining(meta?.height, num(values.top ?? '0'))
+  /** 预览框跟着数字走；数字还不合法时不画框 */
+  const cropDraft = (() => {
+    const rect = cropRect(
+      {
+        left: num(values.left ?? '0'),
+        top: num(values.top ?? '0'),
+        width: num(values.width?.trim() || cropWidth),
+        height: num(values.height?.trim() || cropHeight),
+      },
+      { width: meta?.width, height: meta?.height },
+    )
+    return 'error' in rect ? null : rect
+  })()
   const scopeText = (op: MediaOp) => {
     const targets = applicable(op),
       kinds = new Set(targets.map((t) => t.kind))
@@ -379,7 +394,7 @@ export function MediaTools({
             anchor={anchorEl}
             onClose={() => setOpen(false)}
             label={label}
-            width={280}
+            width={form === 'crop' ? 320 : 280}
             scrollKey={form ?? 'actions'}
           >
             {form ? (
@@ -400,7 +415,24 @@ export function MediaTools({
                 )}
                 {form === 'crop' && (
                   <>
-                    <div className="grid grid-cols-2 gap-2">
+                    {formTargets.length === 1 && meta?.width && meta.height && (
+                      <CropArea
+                        assetId={formTargets[0]!.assetId}
+                        kind={formTargets[0]!.kind}
+                        size={{ width: meta.width, height: meta.height }}
+                        rect={cropDraft}
+                        onChange={(rect) => {
+                          setError(null)
+                          setValues({
+                            left: String(rect.left),
+                            top: String(rect.top),
+                            width: String(rect.width),
+                            height: String(rect.height),
+                          })
+                        }}
+                      />
+                    )}
+                    <div className="grid grid-cols-4 gap-2">
                       {field('left', '左', '0')}
                       {field('top', '上', '0')}
                       {field('width', '宽', cropWidth, cropWidth)}
@@ -410,7 +442,7 @@ export function MediaTools({
                       {meta?.width !== undefined &&
                         meta?.height !== undefined &&
                         `${formTargets[0]?.kind === 'video' ? '视频' : '图片'} ${meta.width} × ${meta.height} 像素。`}
-                      左、上为距画面左上角的像素数；宽高留空时裁到右侧和下侧边缘。
+                      在画面上拖动选择范围，也可以直接填数字。
                       {formTargets[0]?.kind === 'video' &&
                         '视频按摆正后的画面裁剪，宽高须为偶数；保留首条音轨，输出新 MP4。'}
                     </p>
@@ -583,74 +615,6 @@ export function MediaTools({
                   </p>
                 )}
                 <fieldset disabled={!writable} aria-label="本地处理">
-                  {first.kind === 'video' && list.length === 1 && (
-                    <>
-                      <Button
-                        variant="menu"
-                        disabled={!caps?.ffmpeg || !caps.regionRepair}
-                        title={
-                          !caps?.ffmpeg
-                            ? '本机缺少 ffmpeg'
-                            : !caps.regionRepair
-                              ? '本机缺少区域插值滤镜'
-                              : '用周围背景填补固定矩形'
-                        }
-                        onClick={() => {
-                          setOpen(false)
-                          setAdvanced('repair-region')
-                        }}
-                      >
-                        区域修补（本地插值）
-                      </Button>
-                      <Button
-                        variant="menu"
-                        disabled={!caps?.ffmpeg}
-                        title={
-                          !caps?.ffmpeg ? '本机缺少 ffmpeg' : '用另一个视频替换指定时间段的画面'
-                        }
-                        onClick={() => {
-                          setOpen(false)
-                          setAdvanced('replace-range')
-                        }}
-                      >
-                        片段替换
-                      </Button>
-                    </>
-                  )}
-                  {first.kind === 'video' && list.length === 1 && (
-                    <Button
-                      variant="menu"
-                      disabled={caps?.ffmpeg === false}
-                      title={
-                        caps?.ffmpeg === false ? '本机缺少 ffmpeg，无法检测切点与抽帧' : undefined
-                      }
-                      onClick={() => {
-                        if (!creation.check()) return
-                        const source = engine.doc.get(first.elId)
-                        if (
-                          engine.doc.readOnly ||
-                          !source ||
-                          elementMedia(source)?.assetId !== first.assetId
-                        ) {
-                          notify('原视频已变化，请重新选择')
-                          return
-                        }
-                        const id = deriveNode(
-                          engine,
-                          useCatalog.getState().catalog,
-                          first.elId,
-                          SHOT_ANALYSIS_TYPE,
-                          { inputPort: 'video', sourceAssetId: first.assetId },
-                        )
-                        if (id) {
-                          setOpen(false)
-                          useCanvas.getState().openShotAnalysis(id)
-                        } else notify('没有找到本地拉片节点，请刷新节点目录')
-                      }}
-                    >
-                      本地拉片
-                    </Button>
-                  )}
                   {actions.includes('crop') && (
                     <Button
                       variant="menu"
@@ -754,11 +718,81 @@ export function MediaTools({
                       variant="menu"
                       className="justify-between"
                       onClick={() => {
-                        setValues({ at: '0:00' })
+                        // 正在画布上播放时，默认取当前画面
+                        const time = list.length === 1 ? playheadOf(first.elId) : null
+                        setValues({ at: formatTimecode(time ?? 0) })
                         setForm('frame')
                       }}
                     >
                       抽帧成图片 {scope('frame')}
+                    </Button>
+                  )}
+                  {first.kind === 'video' && list.length === 1 && (
+                    <>
+                      <Button
+                        variant="menu"
+                        disabled={!caps?.ffmpeg || !caps.regionRepair}
+                        title={
+                          !caps?.ffmpeg
+                            ? '本机缺少 ffmpeg'
+                            : !caps.regionRepair
+                              ? '本机缺少区域插值滤镜'
+                              : '用周围背景填补固定矩形'
+                        }
+                        onClick={() => {
+                          setOpen(false)
+                          setAdvanced('repair-region')
+                        }}
+                      >
+                        区域修补（本地插值）
+                      </Button>
+                      <Button
+                        variant="menu"
+                        disabled={!caps?.ffmpeg}
+                        title={
+                          !caps?.ffmpeg ? '本机缺少 ffmpeg' : '用另一个视频替换指定时间段的画面'
+                        }
+                        onClick={() => {
+                          setOpen(false)
+                          setAdvanced('replace-range')
+                        }}
+                      >
+                        片段替换
+                      </Button>
+                    </>
+                  )}
+                  {first.kind === 'video' && list.length === 1 && (
+                    <Button
+                      variant="menu"
+                      disabled={caps?.ffmpeg === false}
+                      title={
+                        caps?.ffmpeg === false ? '本机缺少 ffmpeg，无法检测切点与抽帧' : undefined
+                      }
+                      onClick={() => {
+                        if (!creation.check()) return
+                        const source = engine.doc.get(first.elId)
+                        if (
+                          engine.doc.readOnly ||
+                          !source ||
+                          elementMedia(source)?.assetId !== first.assetId
+                        ) {
+                          notify('原视频已变化，请重新选择')
+                          return
+                        }
+                        const id = deriveNode(
+                          engine,
+                          useCatalog.getState().catalog,
+                          first.elId,
+                          SHOT_ANALYSIS_TYPE,
+                          { inputPort: 'video', sourceAssetId: first.assetId },
+                        )
+                        if (id) {
+                          setOpen(false)
+                          useCanvas.getState().openShotAnalysis(id)
+                        } else notify('没有找到本地拉片节点，请刷新节点目录')
+                      }}
+                    >
+                      本地拉片
                     </Button>
                   )}
                 </fieldset>

@@ -77,7 +77,7 @@ export function validSpeed(speed: number) {
     : null
 }
 
-type CropRect = { left: number; top: number; width: number; height: number }
+export type CropRect = { left: number; top: number; width: number; height: number }
 
 /** 校验真实像素范围，不把无效输入悄悄改成其他裁剪区域。 */
 export function cropRect(

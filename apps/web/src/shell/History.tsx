@@ -14,6 +14,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { assetUrls } from '../api/client'
 import { useBatchDownload } from './useBatchDownload'
 import { useDocVersion } from '../canvas/hooks'
+import { outlineFullTitle } from '../canvas/outline'
+import { useCatalog } from '../stores/catalog'
 import { placeImports, revealImports } from '../canvas/import'
 import { historyMaterial } from '../canvas/historyMaterial'
 import { beginImport } from '../canvas/importProgress'
@@ -133,7 +135,11 @@ function HistoryPanel({ engine }: { engine: Engine }) {
     })
   }
 
-  const nameOf = (e: HistoryEntry) => doc.get(e.elementId)?.name ?? TYPE_LABEL[e.result.value.type]
+  const catalog = useCatalog((s) => s.catalog)
+  const nameOf = (e: HistoryEntry) => {
+    const el = doc.get(e.elementId)
+    return el ? outlineFullTitle(doc, el, catalog) : TYPE_LABEL[e.result.value.type]
+  }
 
   const locate = (e: HistoryEntry) => {
     if (!doc.has(e.elementId)) return

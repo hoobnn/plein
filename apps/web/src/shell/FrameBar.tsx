@@ -32,6 +32,9 @@ const COLORS: Array<{ label: string; value: string | undefined }> = [
   { label: '粉', value: '#f472b6' },
 ]
 
+/** Frame 标题在框外左上，占的屏幕高度 */
+const FRAME_TITLE_H = 22
+
 /** 选中单个 Frame 时浮在它右上角：颜色、解组；远端画布还有运行整组、存为模板 */
 export function FrameBar({ remote }: { remote: boolean }) {
   const engine = useCanvas((s) => s.engine)
@@ -54,7 +57,9 @@ function FrameBarHost({ engine, remote }: { engine: Engine; remote: boolean }) {
   const place = (): { right: number; top: number; maxWidth: number } | null => {
     const rect = el?.kind === 'frame' ? engine.scene.rect(el.id) : undefined
     if (!rect) return null
-    const tr = engine.worldToClient(rect.x + rect.w, rect.y)
+    const corner = engine.worldToClient(rect.x + rect.w, rect.y)
+    // 让开框外左上的标题
+    const tr = { x: corner.x, y: corner.y - FRAME_TITLE_H }
     // 保持在两侧面板之间，窄窗口换行后仍在 Frame 上方。
     return fitCanvasToolbar(
       tr,
@@ -100,7 +105,7 @@ function FrameBarHost({ engine, remote }: { engine: Engine; remote: boolean }) {
         onClick={(e) => setPalette(palette ? null : e.currentTarget)}
       >
         <span
-          className="size-3 rounded-full border border-line"
+          className="size-3 rounded-full border border-ink-subtle"
           style={{ background: el.color ?? 'transparent' }}
           aria-hidden="true"
         />
@@ -145,7 +150,7 @@ function FrameBarHost({ engine, remote }: { engine: Engine; remote: boolean }) {
             title="默认参数和输入都没变的节点沿用原结果；勾选后全部重新生成"
           >
             <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />
-            全部重跑
+            全部重新生成
           </label>
           {busy ? (
             <Button

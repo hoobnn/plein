@@ -94,7 +94,7 @@ export function CandidateInputEvidence({
     <details
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
-      className="shrink-0 border-b border-line px-4 py-2"
+      className="min-w-0 flex-1 basis-80 px-4 py-3 open:basis-full"
     >
       <summary className="cursor-pointer text-xs text-ink-muted">
         此候选生成时输入与当前输入对照

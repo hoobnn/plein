@@ -1,13 +1,24 @@
+import type { Engine } from '@plein/canvas-core'
 import { useState } from 'react'
+import { useEngineVersion } from '../canvas/hooks'
+import { useCanvas } from '../stores/canvas'
 import { Button } from '../ui/Button'
 import { MOD } from '../ui/keys'
 import { Icon } from '../ui/icons'
 import { dismissShortcutHint, shouldShowShortcutHint } from './hintStorage'
 
-/** 首次进入画布时一条轻量的快捷键提示，贴在顶部居中，关闭后不再出现 */
+/** 首次进入画布时一条轻量的快捷键提示，贴在顶部居中；选中元素时让位，关闭后不再出现 */
 export function ShortcutHint() {
   const [visible, setVisible] = useState(shouldShowShortcutHint)
-  if (!visible) return null
+  const engine = useCanvas((s) => s.engine)
+  if (!visible || !engine) return null
+  return <Hint engine={engine} onClose={() => setVisible(false)} />
+}
+
+function Hint({ engine, onClose }: { engine: Engine; onClose(): void }) {
+  useEngineVersion(engine)
+  // 选中元素时顶部要放它的工具条，先让开
+  if (engine.selection.values().length) return null
   return (
     <div
       role="note"
@@ -26,7 +37,7 @@ export function ShortcutHint() {
         aria-label="关闭快捷键提示"
         onClick={() => {
           dismissShortcutHint()
-          setVisible(false)
+          onClose()
         }}
       >
         <Icon name="x" size={14} />

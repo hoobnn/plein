@@ -173,7 +173,7 @@ function ResultBarHost({ engine }: { engine: Engine }) {
           />
         )
       )}
-      {!engine.doc.readOnly && asset && canvasId && !reference && (
+      {!engine.doc.readOnly && !media && asset && canvasId && !reference && (
         // key 跟着素材走：换选一个素材时把已读的元信息和打开的表单一起丢掉
         <MediaTools
           key={`${el.id}:${asset.assetId}`}
@@ -378,12 +378,13 @@ export function ResultActions({
           <Icon name="chevronDown" size={12} />
         </Button>
       )}
-      {!stage && remote && variant === 'inline' && (
+      {!stage && remote && !engine.doc.readOnly && (
         <MediaTools
           key={`${el.id}:${media.assetId}`}
           engine={engine}
           target={{ elId: el.id, ...media }}
-          variant="inline"
+          variant={variant}
+          label="媒体工具"
         />
       )}
       {!stage && remote && (
@@ -428,22 +429,24 @@ export function ResultActions({
       <AnimatePresence>
         {open?.kind === 'presets' && imageNode && (
           <Popover anchor={open.anchor} onClose={() => setOpen(null)} label="预设" width={280}>
-            <div className="ui-menu-label">以这张图为参考新建</div>
-            {presets.map((p) => (
-              <Button
-                key={p.id}
-                variant="menu"
-                onClick={() => {
-                  setOpen(null)
-                  deriveNode(engine, catalog, el.id, imageNode.type, { preset: p })
-                }}
-              >
-                <span className="ui-menu-text">
-                  <span>{p.title}</span>
-                  {p.description && <span className="ui-menu-desc">{p.description}</span>}
-                </span>
-              </Button>
-            ))}
+            <div className="flex flex-col">
+              <div className="ui-menu-label">以这张图为参考新建</div>
+              {presets.map((p) => (
+                <Button
+                  key={p.id}
+                  variant="menu"
+                  onClick={() => {
+                    setOpen(null)
+                    deriveNode(engine, catalog, el.id, imageNode.type, { preset: p })
+                  }}
+                >
+                  <span className="ui-menu-text">
+                    <span>{p.title}</span>
+                    {p.description && <span className="ui-menu-desc">{p.description}</span>}
+                  </span>
+                </Button>
+              ))}
+            </div>
           </Popover>
         )}
       </AnimatePresence>
@@ -498,19 +501,21 @@ export function ResultActions({
       <AnimatePresence>
         {open?.kind === 'grid' && (
           <Popover anchor={open.anchor} onClose={() => setOpen(null)} label="宫格切分" width={200}>
-            {GRIDS.map((g) => (
-              <Button
-                key={g.label}
-                variant="menu"
-                className="justify-between"
-                onClick={() => void split(g.rows, g.cols)}
-              >
-                {g.label}
-                <span className="ui-kbd">
-                  {g.rows}×{g.cols}
-                </span>
-              </Button>
-            ))}
+            <div className="flex flex-col">
+              {GRIDS.map((g) => (
+                <Button
+                  key={g.label}
+                  variant="menu"
+                  className="justify-between"
+                  onClick={() => void split(g.rows, g.cols)}
+                >
+                  {g.label}
+                  <span className="ui-kbd">
+                    {g.rows}×{g.cols}
+                  </span>
+                </Button>
+              ))}
+            </div>
           </Popover>
         )}
       </AnimatePresence>

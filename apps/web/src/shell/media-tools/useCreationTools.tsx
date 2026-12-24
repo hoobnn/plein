@@ -8,9 +8,7 @@ import {
   playheadOf,
   type ContinuePoint,
 } from '../../canvas/continueShot'
-import { splitGrid } from '../../canvas/grid'
 import { revealImports } from '../../canvas/import'
-import { beginImport } from '../../canvas/importProgress'
 import { importLocation, watchImportView } from '../../canvas/importView'
 import { type MediaTarget, parseTimecode } from '../../canvas/media'
 import { deriveNode, focusGenerator } from '../../canvas/presets'
@@ -86,37 +84,6 @@ export function useCreationTools(
     close()
     notify('已创建并连接草稿。请核对参考、选择模型并手动生成；尚未调用生成平台。')
   }
-  const grid = async (count: number) => {
-    if (!check()) return
-    close()
-    const batch = beginImport(engine, count * count)
-    const view = watchImportView(engine, batch.signal)
-    const notes: string[] = []
-    let action: ReturnType<typeof importLocation> | undefined
-    try {
-      const frame = await splitGrid(
-        engine,
-        first.elId,
-        first.assetId,
-        count,
-        count,
-        batch.progress,
-        batch.signal,
-      )
-      if (frame && !batch.signal.aborted) {
-        if (view.unchanged()) revealImports(engine, [frame])
-        else {
-          notes.push(`已完成 ${count * count} 个镜头切分`)
-          action = importLocation(engine, [frame])
-        }
-      }
-    } catch (error) {
-      if (!batch.signal.aborted) notes.push((error as Error).message)
-    } finally {
-      view.dispose()
-      batch.finish(notes, action)
-    }
-  }
   const runContinue = async (point: ContinuePoint) => {
     if (!check()) return
     const request = beginContinueRequest(engine, key)
@@ -160,13 +127,6 @@ export function useCreationTools(
       )}
       {first.kind === 'image' && (
         <>
-          <section role="group" aria-label="图片结构与切分">
-            <div className="ui-menu-label">图片结构 · 本地处理</div>
-            {note('按已有宫格切成独立图片，保留原图；不会调用模型。')}
-            {[2, 3, 4].map((n) => (
-              <div key={n}>{button(`宫格切分 · ${n * n} 宫格`, () => void grid(n))}</div>
-            ))}
-          </section>
           <section role="group" aria-label="AI 能力">
             <div className="ui-menu-label">AI 能力 · 创建草稿</div>
             {note('先创建并连接参考，再在节点选择模型、补充要求并手动生成。')}

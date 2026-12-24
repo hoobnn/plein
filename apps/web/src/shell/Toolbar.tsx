@@ -205,7 +205,7 @@ function ZoomMenu({ engine, zoom }: { engine: Engine; zoom: number }) {
       <AnimatePresence>
         {anchor && (
           <Popover anchor={anchor} onClose={close} label="缩放" width={200}>
-            <label className="ui-input mb-1 flex items-center gap-1">
+            <label className="ui-input flex items-center gap-1">
               <input
                 // oxlint-disable-next-line jsx-a11y/no-autofocus -- 打开就能输入倍数
                 autoFocus
@@ -227,30 +227,32 @@ function ZoomMenu({ engine, zoom }: { engine: Engine; zoom: number }) {
               />
               <span className="text-ink-subtle">%</span>
             </label>
-            <ZoomItem
-              label="放大"
-              hint={shortcut('mod+plus')}
-              onClick={act(() => engine.zoomTo(zoom * 1.25))}
-            />
-            <ZoomItem
-              label="缩小"
-              hint={shortcut('mod+minus')}
-              onClick={act(() => engine.zoomTo(zoom / 1.25))}
-            />
-            <ZoomItem
-              label="适应画布"
-              hint={shortcut('shift+1')}
-              onClick={act(() => engine.zoomToFit())}
-            />
-            <div className="ui-sep" />
-            {ZOOM_PRESETS.map((z) => (
+            <div className="flex flex-col">
               <ZoomItem
-                key={z}
-                label={`缩放至 ${z * 100}%`}
-                hint={z === 1 ? shortcut('mod+0') : undefined}
-                onClick={act(() => engine.zoomTo(z))}
+                label="放大"
+                hint={shortcut('mod+plus')}
+                onClick={act(() => engine.zoomTo(zoom * 1.25))}
               />
-            ))}
+              <ZoomItem
+                label="缩小"
+                hint={shortcut('mod+minus')}
+                onClick={act(() => engine.zoomTo(zoom / 1.25))}
+              />
+              <ZoomItem
+                label="适应画布"
+                hint={shortcut('shift+1')}
+                onClick={act(() => engine.zoomToFit())}
+              />
+              <div className="ui-sep" />
+              {ZOOM_PRESETS.map((z) => (
+                <ZoomItem
+                  key={z}
+                  label={`缩放至 ${z * 100}%`}
+                  hint={z === 1 ? shortcut('mod+0') : undefined}
+                  onClick={act(() => engine.zoomTo(z))}
+                />
+              ))}
+            </div>
           </Popover>
         )}
       </AnimatePresence>
@@ -314,78 +316,80 @@ export function ViewControls() {
       <AnimatePresence>
         {viewMenu && (
           <Popover anchor={viewMenu} onClose={() => setViewMenu(null)} label="视图" width={220}>
-            <Action
-              variant="menu"
-              disabled={readOnly}
-              onClick={() => {
-                setViewMenu(null)
-                if (!engine.arrange()) useCanvas.getState().notify('画布已经很整齐了')
-              }}
-            >
-              <Icon name="arrange" />
-              整理画布
-            </Action>
-            <Action
-              variant="menu"
-              aria-pressed={minimap}
-              onClick={() => {
-                setMinimap(!minimap)
-                setViewMenu(null)
-              }}
-            >
-              <Icon name="map" />
-              {minimap ? '收起小地图' : '小地图'}
-            </Action>
-            <Action
-              variant="menu"
-              onClick={() => {
-                setFrameIndex(viewMenu)
-                setViewMenu(null)
-              }}
-            >
-              <Icon name="frames" />
-              分组导航
-            </Action>
-            <Action
-              variant="menu"
-              onClick={() => {
-                engine.setEdgesHidden(!edgesHidden)
-                setViewMenu(null)
-              }}
-            >
-              <Icon name="edges" />
-              {edgesHidden ? '显示全部连线' : '只显示选中节点的连线'}
-            </Action>
-            <Action
-              variant="menu"
-              onClick={() => {
-                setLegend(viewMenu)
-                setViewMenu(null)
-              }}
-            >
-              <Icon name="info" />
-              连线颜色说明
-            </Action>
-            <Action
-              variant="menu"
-              onClick={() => {
-                setViewMenu(null)
-                useCanvas.getState().toggleImpact(true)
-              }}
-            >
-              <Icon name="layers" />
-              查看影响
-            </Action>
-            <Action
-              variant="menu"
-              onClick={() => {
-                setViewMenu(null)
-                useCanvas.getState().toggleShortcuts(true)
-              }}
-            >
-              <Icon name="keyboard" />
-              快捷键
-            </Action>
+            <div className="flex flex-col">
+              <Action
+                variant="menu"
+                disabled={readOnly}
+                onClick={() => {
+                  setViewMenu(null)
+                  if (!engine.arrange()) useCanvas.getState().notify('画布已经很整齐了')
+                }}
+              >
+                <Icon name="arrange" />
+                整理画布
+              </Action>
+              <Action
+                variant="menu"
+                aria-pressed={minimap}
+                onClick={() => {
+                  setMinimap(!minimap)
+                  setViewMenu(null)
+                }}
+              >
+                <Icon name="map" />
+                {minimap ? '收起小地图' : '小地图'}
+              </Action>
+              <Action
+                variant="menu"
+                onClick={() => {
+                  setFrameIndex(viewMenu)
+                  setViewMenu(null)
+                }}
+              >
+                <Icon name="frames" />
+                分组导航
+              </Action>
+              <Action
+                variant="menu"
+                onClick={() => {
+                  engine.setEdgesHidden(!edgesHidden)
+                  setViewMenu(null)
+                }}
+              >
+                <Icon name="edges" />
+                {edgesHidden ? '显示全部连线' : '只显示选中节点的连线'}
+              </Action>
+              <Action
+                variant="menu"
+                onClick={() => {
+                  setLegend(viewMenu)
+                  setViewMenu(null)
+                }}
+              >
+                <Icon name="info" />
+                连线颜色说明
+              </Action>
+              <Action
+                variant="menu"
+                onClick={() => {
+                  setViewMenu(null)
+                  useCanvas.getState().toggleImpact(true)
+                }}
+              >
+                <Icon name="layers" />
+                查看影响
+              </Action>
+              <Action
+                variant="menu"
+                onClick={() => {
+                  setViewMenu(null)
+                  useCanvas.getState().toggleShortcuts(true)
+                }}
+              >
+                <Icon name="keyboard" />
+                快捷键
+              </Action>
+            </div>
           </Popover>
         )}
       </AnimatePresence>
