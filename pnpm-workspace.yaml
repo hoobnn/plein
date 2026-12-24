@@ -36,8 +36,8 @@ catalog:
   y-websocket: ^3.1.0
 overrides:
   vite@*: "catalog:"
-  # @volcengine/tos-sdk 把 axios 锁在 ^0.21.1，0.21.4 带 10 项 high 漏洞；0.x 分支的修复版为 >=0.32.0
-  axios: 0.35.0
+  # @volcengine/tos-sdk 把 axios 锁在 ^0.21.1，0.21.4 带 10 项 high 漏洞；0.x 分支的修复版为 >=0.36.0
+  axios: 0.36.0
   # undici 7.30.2 修复 7.30.1 的安全问题，node-gyp 使用 6.x 的修复版本
   "@electron/get>undici": 7.30.2
   "@hyperframes/engine>undici": 7.30.2
@@ -69,6 +69,8 @@ overrides:
   "plist@<5.0.1": 5.2.2
   # @hyperframes/studio-server 锁 parse5 8.0.x，低位代理项处理导致的 DoS 在 8.1.1 修复
   "parse5@>=7.0.0 <8.1.1": 8.1.1
+  # @hyperframes 系列锁 hono 4.13.22，Host 头未校验的修复在 4.13.26
+  "hono@<4.13.26": 4.13.28
   # linkedom 经 htmlparser2、css-select 引入的 domutils 有两项 high 级 DoS，修复只在 4.1.0 以上
   "domutils@<4.1.0": 4.1.2
 patchedDependencies:
