@@ -372,12 +372,12 @@ function Editor({
     ? (el.run?.message ?? '渲染中…')
     : el.run?.status === 'failed'
       ? (el.run.error ?? '渲染失败')
-      : stale
-        ? '修改后需重新渲染，当前采用保留'
-        : !results.length
-          ? '尚未渲染'
-          : !adopted
-            ? '候选待采用'
+      : !results.length
+        ? '尚未渲染'
+        : !adopted
+          ? '候选待采用'
+          : stale
+            ? '修改后需重新渲染，当前采用保留'
             : '已采用，可接入序列'
 
   return (
