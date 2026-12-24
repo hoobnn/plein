@@ -284,6 +284,14 @@ it('每镜运镜仅进入视频计划，改变计划版本；空运镜兼容旧�
   expect(String(planParams(moved, 'image').prompt)).not.toContain('推近主体')
   expect(planVersion([base])).toBe(planVersion([{ ...base, cameraMotion: '' }]))
   expect(planVersion([base])).not.toBe(planVersion([moved]))
+  // 摄影机和配色画面、视频都用；空着时与旧版本一致
+  const graded = { ...base, camera: '85mm 中长焦', palette: '青橙对比色调' }
+  for (const role of ['image', 'video'] as const)
+    expect(String(planParams(graded, role).prompt)).toContain(
+      '摄影：85mm 中长焦；配色：青橙对比色调',
+    )
+  expect(planVersion([base])).toBe(planVersion([{ ...base, camera: '', palette: '' }]))
+  expect(planVersion([base])).not.toBe(planVersion([graded]))
   const prompt = String(planParams(base, 'image', { mentions: '@林夏' }).prompt)
   expect(planParams({ ...base, imagePrompt: prompt }, 'image', { mentions: '@林夏' }).prompt).toBe(
     prompt,

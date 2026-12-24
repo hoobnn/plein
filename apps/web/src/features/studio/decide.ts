@@ -3,7 +3,7 @@ import { adoptResultManually, currentResult } from '@plein/doc'
 import { generateShots } from './actions'
 import { type StudioShot, takesOf, updateShot } from './model'
 import { markSeen, newestOf, pendingStage, useReview } from './review'
-import { reviseShotImage } from './shots'
+import { localRevision, reviseShotImage } from './shots'
 import type { Stage } from './store'
 
 /** 审稿只有两个动作：就用这版，或者重做（可以带一句话说哪里要改）。 */
@@ -32,15 +32,24 @@ export async function redoShot(
   engine: Engine,
   shot: StudioShot,
   stage: Stage,
-  { wish = '', take }: { wish?: string; take?: string } = {},
+  {
+    wish = '',
+    take,
+    instruction,
+  }: {
+    wish?: string
+    take?: string
+    /** 换机位、换光这类改动：直接给完整的改图指令 */
+    instruction?: string
+  } = {},
 ) {
   const node = shot[stage]
-  const text = wish.trim()
+  const text = instruction ?? wish.trim()
   let ok: boolean
   if (text && stage === 'image' && node && take) {
     // 改的是眼前这张，不是别的版本
     if (currentResult(node)?.id !== take) adoptResultManually(engine.doc, node.id, take)
-    ok = await reviseShotImage(engine, shot, text)
+    ok = await reviseShotImage(engine, shot, instruction ?? localRevision(text))
   } else {
     if (text) {
       const key = stage === 'image' ? 'imagePrompt' : 'motionPrompt'

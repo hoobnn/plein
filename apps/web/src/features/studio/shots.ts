@@ -114,7 +114,17 @@ export function updateShots(
   engine: Engine,
   targets: readonly StudioShot[],
   patch: Partial<
-    Pick<Shot, 'shotSize' | 'duration' | 'cameraMotion' | 'cameraAngle' | 'lighting' | 'emotion'>
+    Pick<
+      Shot,
+      | 'shotSize'
+      | 'duration'
+      | 'cameraMotion'
+      | 'cameraAngle'
+      | 'camera'
+      | 'lighting'
+      | 'palette'
+      | 'emotion'
+    >
   >,
 ) {
   if (engine.doc.readOnly) return
@@ -265,8 +275,12 @@ export function addShotTake(
   engine.doc.flush()
 }
 
-/** 按一句话改眼前这张图，其余保持不变；结果作为新的一版收进这一镜。 */
-export async function reviseShotImage(engine: Engine, target: StudioShot, request: string) {
+/** 只改一处时的完整指令 */
+export const localRevision = (request: string) =>
+  `在参考图上修改：${request.trim()}。只改这一处，构图、人物长相、画风和其余内容都保持不变。`
+
+/** 按完整指令改眼前这张图；结果作为新的一版收进这一镜。 */
+export async function reviseShotImage(engine: Engine, target: StudioShot, prompt: string) {
   const { doc } = engine
   const image = target.image && doc.get(target.image.id)
   const info = findNode(useCatalog.getState().catalog, 'plein/image')
@@ -281,7 +295,7 @@ export async function reviseShotImage(engine: Engine, target: StudioShot, reques
       ),
     ),
     count: 1,
-    prompt: `在参考图上修改：${request.trim()}。只改这一处，构图、人物长相、画风和其余内容都保持不变。`,
+    prompt,
     [REVISION_KEY]: image.id,
   }
   let id = ''

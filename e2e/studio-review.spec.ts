@@ -71,16 +71,31 @@ test('只点按钮审稿：定一个是一个，重做在后台跑', { tag: '@co
   await cards.nth(4).locator('.studio-card-media').click()
   const batch = main.getByRole('complementary', { name: '批量编辑' })
   await expect(batch.getByRole('heading', { name: '已选 2 个镜头' })).toBeVisible()
-  await batch.getByRole('combobox', { name: '景别' }).click()
-  await page.getByRole('option', { name: '特写', exact: true }).click()
+  await batch.getByRole('button', { name: /^景别：/ }).click()
+  await page.getByRole('button', { name: '特写', exact: true }).click()
   await main.getByRole('button', { name: '完成', exact: true }).click()
 
-  // 细节收在「改内容」里，写的拍法会进生成要求
+  // 打开一镜就能看到拍法；选的内容会进生成要求
   await cards.nth(3).locator('.studio-card-media').click()
-  await main.getByRole('button', { name: '镜头详情' }).click()
-  await expect(main.getByRole('combobox', { name: '景别' })).toContainText('特写')
-  await main.getByRole('button', { name: /^镜头语言/ }).click()
-  await main.getByRole('button', { name: '选择光影' }).click()
-  await page.getByRole('button', { name: /^逆光/ }).click()
-  await expect(main.getByLabel('光影', { exact: true })).toHaveValue('逆光，轮廓光')
+  await expect(main.getByRole('button', { name: '景别：特写' })).toBeVisible()
+  await main.getByRole('button', { name: /^光影：/ }).click()
+  await page.getByRole('button', { name: '逆光', exact: true }).click()
+  await expect(main.getByRole('button', { name: '光影：逆光' })).toBeVisible()
+  await main.getByRole('button', { name: '摄影机：自动' }).click()
+  await page.getByRole('radio', { name: '85mm', exact: true }).click()
+  await page.getByRole('radio', { name: 'f/1.4', exact: true }).click()
+  await page.getByRole('button', { name: /^应用到全部/ }).click()
+  await main.getByText('完整提示词').click()
+  await expect(
+    main.getByText(/摄影：85mm 中长焦，突出人物，f\/1\.4 浅景深，背景虚化；光影：逆光，轮廓光/),
+  ).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await expect(main.getByRole('button', { name: '摄影机：85mm · f/1.4' })).toBeVisible()
+
+  // 对着已有画面换机位，结果是新的一版，原来的留着
+  await main.getByRole('button', { name: '换机位' }).click()
+  await expect(page.getByRole('button', { name: '生成新机位' })).toBeDisabled()
+  await page.getByRole('button', { name: '左侧', exact: true }).click()
+  await page.getByRole('button', { name: '生成新机位' }).click()
+  await expect(takes).toHaveCount(2, { timeout: 30_000 })
 })

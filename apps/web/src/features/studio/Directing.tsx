@@ -1,66 +1,142 @@
-import { shotPresets } from '@plein/nodes'
+import {
+  CAMERA_PARTS,
+  cameraLabel,
+  type CameraPart,
+  composeCamera,
+  PALETTES,
+  parseCamera,
+  type Shot,
+  SHOT_SIZES,
+  shotPresets,
+} from '@plein/nodes'
 import { type ReactNode, useState } from 'react'
 import { Button } from '../../ui/Button'
-import { Icon } from '../../ui/icons'
+import { Icon, type IconName } from '../../ui/icons'
 import { AnimatePresence } from '../../ui/motion'
 import { Popover } from '../../ui/Popover'
-import { type Stage, useStudio } from './store'
+import { CameraPreview, PalettePreview, presetOf, PresetPreview, SizePreview } from './Previews'
+import type { Stage } from './store'
+
+type Key =
+  | 'shotSize'
+  | 'cameraAngle'
+  | 'cameraMotion'
+  | 'camera'
+  | 'lighting'
+  | 'palette'
+  | 'emotion'
+export type Directions = Partial<Pick<Shot, Key>>
 
 interface Option {
   label: string
   value: string
+  preview?: ReactNode
 }
+
 const presets = (slot: string): Option[] =>
   shotPresets
     .filter((item) => item.slot === slot)
-    .map((item) => ({ label: item.title, value: item.template }))
-const words = (list: string[]): Option[] => list.map((label) => ({ label, value: label }))
+    .map((item) => ({
+      label: item.title,
+      value: item.template,
+      preview: <PresetPreview id={item.id} />,
+    }))
 
-const FIELDS = [
-  { key: 'cameraMotion', label: '运镜', options: presets('camera.move'), hint: '镜头运动方式' },
+const EMOTIONS = [
+  '平静',
+  '温暖',
+  '开心',
+  '紧张',
+  '悲伤',
+  '愤怒',
+  '害怕',
+  '神秘',
+  '惊讶',
+  '失落',
+  '坚定',
+  '浪漫',
+  '压抑',
+  '幽默',
+]
+
+const FIELDS: ReadonlyArray<{
+  key: Key
+  label: string
+  icon: IconName
+  hint: string
+  options: readonly Option[]
+}> = [
+  {
+    key: 'shotSize',
+    label: '景别',
+    icon: 'frame',
+    hint: '',
+    options: SHOT_SIZES.map((size) => ({
+      label: size,
+      value: size,
+      preview: <SizePreview size={size} />,
+    })),
+  },
   {
     key: 'cameraAngle',
     label: '角度',
-    options: presets('camera.angle'),
+    icon: 'video',
     hint: '机位高度与视角',
+    options: presets('camera.angle'),
   },
-  { key: 'lighting', label: '光影', options: presets('camera.light'), hint: '光线方向与氛围' },
+  {
+    key: 'cameraMotion',
+    label: '运镜',
+    icon: 'video',
+    hint: '例如：先固定两秒，再缓慢推近到手部',
+    options: presets('camera.move'),
+  },
+  { key: 'camera', label: '摄影机', icon: 'video', hint: '其他要求，例如：轻微暗角', options: [] },
+  {
+    key: 'lighting',
+    label: '光影',
+    icon: 'sun',
+    hint: '光线方向与氛围',
+    options: presets('camera.light'),
+  },
+  {
+    key: 'palette',
+    label: '配色',
+    icon: 'palette',
+    hint: '例如：灰绿与砖红，低饱和',
+    options: PALETTES.map((item) => ({
+      label: item.label,
+      value: item.value,
+      preview: <PalettePreview colors={item.colors} />,
+    })),
+  },
   {
     key: 'emotion',
     label: '情绪',
-    options: words([
-      '平静',
-      '温暖',
-      '开心',
-      '紧张',
-      '悲伤',
-      '愤怒',
-      '害怕',
-      '神秘',
-      '惊讶',
-      '失落',
-      '坚定',
-      '浪漫',
-      '压抑',
-      '幽默',
-    ]),
+    icon: 'expression',
     hint: '同时影响配音语气',
+    options: EMOTIONS.map((label) => ({ label, value: label })),
   },
-] as const
-type Key = (typeof FIELDS)[number]['key']
-export type Directions = Partial<Record<Key, string>>
+]
+
+/** 镜头列表里的一行拍法：景别和运镜 */
+export function shotLine(shot: Pick<Shot, 'shotSize' | 'cameraMotion'>) {
+  const move = shot.cameraMotion?.trim()
+  return [shot.shotSize, move && (presetOf(move)?.title ?? move)].filter(Boolean).join(' · ')
+}
 
 /**
- * 镜头语言：运镜、角度、光影、情绪。拆镜头时模型会先填好，它们会一起写进生成要求；
- * 收起时也把已有的值写出来，免得用户不知道画面为什么是这样。
+ * 镜头语言：每一项都直接列出来，带示意图，点开挑或自己写。
+ * 没选的写「自动」，由模型决定；拆镜头时模型填过的照样显示，用户知道画面为什么是这样。
  */
 export function Directing({
   stage,
   value,
   mixed = false,
   readOnly,
-  children,
+  total = 0,
   onChange,
+  onApplyAll,
 }: {
   /** 画面是静止的，不谈运镜 */
   stage: Stage
@@ -68,146 +144,218 @@ export function Directing({
   /** 几镜一起改：空着表示各不相同 */
   mixed?: boolean
   readOnly: boolean
-  children?: ReactNode
+  /** 全片镜头数，用在「应用到全部」上 */
+  total?: number
   onChange(patch: Directions): void
+  /** 把这一项用到全片 */
+  onApplyAll?(patch: Directions): void
 }) {
-  const open = useStudio((s) => s.directing)
+  const [open, setOpen] = useState<{ key: Key; anchor: HTMLElement } | null>(null)
   const fields = FIELDS.filter((field) => stage === 'video' || field.key !== 'cameraMotion')
-  const summary = fields
-    .map((field) => value[field.key]?.trim())
-    .filter(Boolean)
-    .join(' · ')
+  const field = open && FIELDS.find((item) => item.key === open.key)
+  const change = (key: Key, text: string) => onChange({ [key]: text } as Directions)
   return (
-    <section>
-      <button
-        type="button"
-        className="studio-directing"
-        aria-expanded={open}
-        onClick={() => useStudio.setState({ directing: !open })}
-      >
-        <span className="studio-label mb-0">镜头语言</span>
-        {!open && (
-          <span className="min-w-0 flex-1 truncate text-right text-xs text-ink-muted">
-            {summary || fields.map((field) => field.label).join('、')}
-          </span>
+    <section aria-label="镜头语言">
+      <h3 className="studio-label">镜头语言</h3>
+      <div className="studio-directions">
+        {fields.map((item) => {
+          const text = value[item.key]?.trim() ?? ''
+          const picked = item.options.find(
+            (option) => !!text && (option.value === text || option.label === text),
+          )
+          const shown = item.key === 'camera' ? cameraLabel(text) : (picked?.label ?? text)
+          return (
+            <button
+              key={item.key}
+              type="button"
+              className="studio-direction"
+              aria-label={`${item.label}：${shown || (mixed ? '多个值' : '自动')}`}
+              aria-expanded={open?.key === item.key}
+              data-set={!!text || undefined}
+              disabled={readOnly}
+              title={text || undefined}
+              onClick={(event) =>
+                setOpen(
+                  open?.key === item.key ? null : { key: item.key, anchor: event.currentTarget },
+                )
+              }
+            >
+              <span className="studio-direction-art">
+                {item.key === 'camera' && text ? (
+                  <CameraPreview value={text} />
+                ) : (
+                  (picked?.preview ?? <Icon name={item.icon} size={16} />)
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-ink-subtle">{item.label}</span>
+                <span className="block truncate">{shown || (mixed ? '多个值' : '自动')}</span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <AnimatePresence>
+        {open && field && (
+          <Popover
+            key={field.key}
+            anchor={open.anchor}
+            placement="below"
+            label={field.label}
+            width={field.key === 'camera' ? 440 : field.key === 'emotion' ? 320 : 380}
+            initialFocus={false}
+            onClose={() => setOpen(null)}
+          >
+            {field.key === 'camera' ? (
+              <CameraPicker
+                value={value.camera ?? ''}
+                hint={field.hint}
+                onChange={(text) => change('camera', text)}
+              />
+            ) : (
+              <>
+                {field.key !== 'shotSize' && (
+                  <OwnWords
+                    label={`自定义${field.label}`}
+                    hint={field.hint}
+                    value={value[field.key] ?? ''}
+                    onChange={(text) => change(field.key, text)}
+                  />
+                )}
+                <div className="studio-options" data-plain={field.key === 'emotion' || undefined}>
+                  {field.options.map((option) => (
+                    <button
+                      key={option.label}
+                      type="button"
+                      className="studio-option"
+                      aria-pressed={
+                        option.value === value[field.key] || option.label === value[field.key]
+                      }
+                      title={option.value}
+                      onClick={() => {
+                        change(field.key, option.value)
+                        setOpen(null)
+                      }}
+                    >
+                      {option.preview && (
+                        <span className="studio-option-art">{option.preview}</span>
+                      )}
+                      <span>{option.label}</span>
+                    </button>
+                  ))}
+                </div>{' '}
+              </>
+            )}
+            <footer className="studio-options-foot">
+              {field.key !== 'shotSize' && (
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  disabled={!value[field.key]}
+                  onClick={() => {
+                    change(field.key, '')
+                    setOpen(null)
+                  }}
+                >
+                  恢复自动
+                </Button>
+              )}
+              <span className="flex-1" />
+              {onApplyAll && total > 1 && (
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  onClick={() => {
+                    onApplyAll({ [field.key]: value[field.key] ?? '' } as Directions)
+                    setOpen(null)
+                  }}
+                >
+                  应用到全部 {total} 个镜头
+                </Button>
+              )}
+            </footer>
+          </Popover>
         )}
-        <Icon name={open ? 'chevronUp' : 'chevronDown'} size={14} />
-      </button>
-      {open && (
-        <div className="flex flex-col gap-3 pt-2">
-          {fields.map((field) => (
-            <Choice
-              key={field.key}
-              label={field.label}
-              options={field.options}
-              hint={mixed && value[field.key] === undefined ? '多个值' : field.hint}
-              value={value[field.key] ?? ''}
-              readOnly={readOnly}
-              onChange={(text) => onChange({ [field.key]: text })}
-            />
-          ))}
-          {children}
-        </div>
-      )}
+      </AnimatePresence>
     </section>
   )
 }
 
-/** 能自己写，也能从常用说法里挑 */
-function Choice({
+/** 机身、镜头、焦距、光圈各选一项，上面的示意图跟着变 */
+function CameraPicker({
+  value,
+  hint,
+  onChange,
+}: {
+  value: string
+  hint: string
+  onChange(value: string): void
+}) {
+  const { picks, rest } = parseCamera(value)
+  const pick = (part: CameraPart, id: string | undefined) =>
+    onChange(composeCamera({ ...picks, [part]: id }, rest))
+  return (
+    <>
+      <div className="studio-camera-stage">
+        <CameraPreview value={value} />
+      </div>
+      <div className="studio-camera-parts">
+        {CAMERA_PARTS.map((part) => (
+          <div key={part.key} role="radiogroup" aria-label={part.label}>
+            <span className="studio-label">{part.label}</span>
+            {[{ id: undefined, label: '自动', value: undefined }, ...part.options].map((option) => (
+              <button
+                key={option.label}
+                type="button"
+                role="radio"
+                aria-checked={picks[part.key] === option.id}
+                title={option.value}
+                onClick={() => pick(part.key, option.id)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+      <OwnWords
+        label="自定义摄影机"
+        hint={hint}
+        value={rest}
+        onChange={(text) => onChange(composeCamera(picks, text))}
+      />
+    </>
+  )
+}
+
+function OwnWords({
   label,
   hint,
   value,
-  options,
-  readOnly,
   onChange,
 }: {
   label: string
   hint: string
   value: string
-  options: readonly Option[]
-  readOnly: boolean
   onChange(value: string): void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   return (
-    <div className="flex items-center gap-2">
-      <span className="w-8 flex-none text-xs text-ink-muted">{label}</span>
-      <input
-        className="ui-input min-w-0 flex-1"
-        aria-label={label}
-        readOnly={readOnly}
-        placeholder={hint}
-        value={draft ?? value}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => {
-          if (draft !== null && draft.trim() !== value) onChange(draft.trim())
-          setDraft(null)
-        }}
-        onKeyDown={(event) => {
-          event.stopPropagation()
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur()
-        }}
-      />
-      {!readOnly && (
-        <Button
-          variant="quiet"
-          size="sm"
-          iconOnly
-          aria-label={`选择${label}`}
-          aria-expanded={!!anchor}
-          onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
-        >
-          <Icon name="chevronDown" />
-        </Button>
-      )}
-      <AnimatePresence>
-        {anchor && (
-          <Popover
-            anchor={anchor}
-            placement="below"
-            label={`常用${label}`}
-            width={options.some((option) => option.label !== option.value) ? 340 : 200}
-            onClose={() => setAnchor(null)}
-          >
-            <div className="ui-scrollbar max-h-80 overflow-y-auto">
-              {options.map((option) => (
-                <Button
-                  key={option.label}
-                  variant="menu"
-                  aria-pressed={option.value === value}
-                  onClick={() => {
-                    onChange(option.value)
-                    setAnchor(null)
-                  }}
-                >
-                  <span className="flex-none">{option.label}</span>
-                  {option.label !== option.value && (
-                    <span className="min-w-0 flex-1 truncate text-right text-xs text-ink-subtle">
-                      {option.value}
-                    </span>
-                  )}
-                </Button>
-              ))}
-              {value && (
-                <>
-                  <div className="ui-sep" />
-                  <Button
-                    variant="menu"
-                    onClick={() => {
-                      onChange('')
-                      setAnchor(null)
-                    }}
-                  >
-                    清除
-                  </Button>
-                </>
-              )}
-            </div>
-          </Popover>
-        )}
-      </AnimatePresence>
-    </div>
+    <input
+      className="ui-input w-full flex-none"
+      aria-label={label}
+      placeholder={hint}
+      value={draft ?? value}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        if (draft !== null && draft.trim() !== value) onChange(draft.trim())
+        setDraft(null)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') return
+        event.stopPropagation()
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur()
+      }}
+    />
   )
 }

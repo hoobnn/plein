@@ -45,6 +45,9 @@ const fields = z.object({
   imagePrompt: z.string().describe('分镜图提示词'),
   motionPrompt: z.string().describe('视频运动提示词'),
   cameraMotion: z.string().describe('运镜意图'),
+  cameraAngle: z.string().describe('机位角度，如平视、低角度仰拍、过肩'),
+  camera: z.string().describe('摄影机：机身、镜头、焦距、光圈，如 85mm 中长焦，f/1.4 浅景深'),
+  palette: z.string().describe('配色，如青橙对比色调'),
 })
 const patchFields = fields.partial().strict()
 

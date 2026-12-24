@@ -7,6 +7,7 @@ import { seconds, type StudioBoard, type StudioShot } from './model'
 import { ShotMenu } from './ShotMenu'
 import { addShot } from './shots'
 import { useStudio } from './store'
+import { shotLine } from './Directing'
 import { useShotDrag } from './useShotDrag'
 
 /** 看单镜时左边的窄列表：换一镜、拖动换顺序。 */
@@ -87,7 +88,7 @@ export function ShotList({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{shot.title}</span>
                     <span className="block truncate text-xs text-ink-subtle tabular-nums">
-                      {shot.index} · {seconds(shot.shot.duration)} 秒
+                      {shot.index} · {seconds(shot.shot.duration)} 秒 · {shotLine(shot.shot)}
                     </span>
                   </span>
                 </button>

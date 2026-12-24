@@ -19,6 +19,7 @@ import { aspectOf } from './film'
 import { overlayOpen, plainKey } from './keys'
 import { failureText, isBusy, studioBoards, type StudioShot, takesOf } from './model'
 import { markSeen, outdatedVideo } from './review'
+import { RetakeTools } from './RetakeTools'
 import { ShotMediaMenu } from './ShotMediaMenu'
 import { addShotTake, uploadShotMedia } from './shots'
 import { focusShot, type Stage, toggleDetails, useStudio } from './store'
@@ -90,13 +91,13 @@ export function ShotStage({
     queryFn: () => api.nodeInput(useCanvas.getState().canvasId!, node!.id),
   }).data?.price
 
-  const redo = async () => {
+  const redo = async (instruction?: string) => {
     if (running || starting || blocked || readOnly) return
     setStarting(true)
-    const ok = await redoShot(engine, shot, stage, { wish, take: shown?.id })
+    const ok = await redoShot(engine, shot, stage, { wish, take: shown?.id, instruction })
     setStarting(false)
     if (!ok) return
-    setWish('')
+    if (!instruction) setWish('')
     // 交给后台做，直接看下一个
     if (waiting) onNext()
   }
@@ -296,6 +297,13 @@ export function ShotStage({
               </Button>
             )}
           </div>
+        )}
+        {stage === 'image' && shown && !compare && !readOnly && (
+          <RetakeTools
+            assetId={shown.value.assetId}
+            disabled={running || starting}
+            onRetake={(instruction) => void redo(instruction)}
+          />
         )}
         {running && (
           <span className="studio-progress" role="status">

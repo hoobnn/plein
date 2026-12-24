@@ -14,10 +14,8 @@ interface StudioStore {
   stage: Stage
   /** 看全部镜头；点开某一镜就只看它 */
   wide: boolean
-  /** 单镜旁边的内容面板开着 */
+  /** 单镜旁边的内容面板开着；默认打开，提示词和参数一眼看得到 */
   details: boolean
-  /** 「拍法」展开着 */
-  directing: boolean
   tabs: Partial<Record<StudioTab, TabState>>
   /** 换了形象、正在更新镜头描述的主体 */
   recasting: string | null
@@ -28,9 +26,9 @@ interface StudioStore {
 const DETAILS_KEY = 'plein:shot-details:v1'
 const storedDetails = () => {
   try {
-    return localStorage.getItem(DETAILS_KEY) === '1'
+    return localStorage.getItem(DETAILS_KEY) !== '0'
   } catch {
-    return false
+    return true
   }
 }
 
@@ -40,7 +38,6 @@ export const useStudio = create<StudioStore>((set) => ({
   stage: 'image',
   wide: true,
   details: storedDetails(),
-  directing: false,
   tabs: {},
   recasting: null,
   selectShot: (shot) => set({ shot }),

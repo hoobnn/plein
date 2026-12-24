@@ -36,6 +36,10 @@ export const Shot = z.object({
   cameraMotion: z.string().optional(),
   /** 机位角度：平视、仰拍、俯拍、过肩等，画面和视频都用 */
   cameraAngle: z.string().optional(),
+  /** 摄影机：机身、镜头、焦距、光圈；只由用户选，拆镜头时不填 */
+  camera: z.string().optional(),
+  /** 配色；同上 */
+  palette: z.string().optional(),
   /** 用户手改过：重新生成时不覆盖 */
   edited: z.boolean().optional(),
 })
@@ -57,7 +61,13 @@ export const ShotSubject = z.object({
 export type ShotSubject = z.infer<typeof ShotSubject>
 
 /** 交给模型的结构：不含 id 和 edited，由宿主补上 */
-export const ShotDraft = Shot.omit({ id: true, edited: true, assetBindings: true }).extend({
+export const ShotDraft = Shot.omit({
+  id: true,
+  edited: true,
+  assetBindings: true,
+  camera: true,
+  palette: true,
+}).extend({
   dialogue: z.array(ShotDialogue.omit({ id: true, speaker: true })).default([]),
 })
 export const StoryboardDraft = z.object({
@@ -166,7 +176,9 @@ export function planParams(
   const direction = [
     shot.shotSize && `景别：${shot.shotSize}`,
     shot.cameraAngle?.trim() && `机位：${shot.cameraAngle.trim()}`,
+    shot.camera?.trim() && `摄影：${shot.camera.trim()}`,
     shot.lighting.trim() && `光影：${shot.lighting.trim()}`,
+    shot.palette?.trim() && `配色：${shot.palette.trim()}`,
     shot.emotion.trim() && `情绪：${shot.emotion.trim()}`,
   ]
     .filter(Boolean)
@@ -248,6 +260,8 @@ export function planVersion(shots: Shot[]): string {
       s.edited ?? false,
       ...(s.cameraMotion ? [s.cameraMotion] : []),
       ...(s.cameraAngle ? [`角度:${s.cameraAngle}`] : []),
+      ...(s.camera ? [`摄影:${s.camera}`] : []),
+      ...(s.palette ? [`配色:${s.palette}`] : []),
     ]),
   )
   let h = 0x811c9dc5

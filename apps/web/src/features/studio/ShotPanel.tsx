@@ -1,5 +1,4 @@
 import type { Engine } from '@plein/canvas-core'
-import { SHOT_SIZES } from '@plein/nodes'
 import { useState } from 'react'
 import { assetUrls } from '../../api/client'
 import { switchMode, useCanvas } from '../../stores/canvas'
@@ -57,7 +56,6 @@ export function BatchPanel({
     const values = new Set(shots.map(read))
     return values.size === 1 ? [...values][0] : undefined
   }
-  const size = same((shot) => shot.shot.shotSize) ?? ''
   // 全片最后一镜没有下一镜可衔接，不影响这里显示的方式
   const linkable = shots.filter((shot) => neighbor(engine, shot, 1))
   const modes = new Set((linkable.length ? linkable : shots).map(clipMode))
@@ -126,40 +124,25 @@ export function BatchPanel({
             />
           </div>
         )}
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <span className="studio-label">景别</span>
-            <Select
-              aria-label="景别"
-              className="w-full"
-              value={size}
-              disabled={readOnly}
-              options={[
-                ...(size ? [] : [{ value: '', label: '多个值', disabled: true }]),
-                ...SHOT_SIZES.map((value) => ({ value, label: value })),
-              ]}
-              onChange={(value) =>
-                updateShots(engine, shots, { shotSize: value as (typeof SHOT_SIZES)[number] })
-              }
-            />
-          </div>
-          <DurationField
-            value={same((shot) => shot.shot.duration)}
-            readOnly={readOnly}
-            onCommit={(duration) => updateShots(engine, shots, { duration })}
-          />
-        </div>
         <Directing
           stage={stage}
           mixed
           readOnly={readOnly}
           value={{
+            shotSize: same((shot) => shot.shot.shotSize),
             cameraMotion: same((shot) => shot.shot.cameraMotion ?? ''),
             cameraAngle: same((shot) => shot.shot.cameraAngle ?? ''),
+            camera: same((shot) => shot.shot.camera ?? ''),
             lighting: same((shot) => shot.shot.lighting),
+            palette: same((shot) => shot.shot.palette ?? ''),
             emotion: same((shot) => shot.shot.emotion),
           }}
           onChange={(patch) => updateShots(engine, shots, patch)}
+        />
+        <DurationField
+          value={same((shot) => shot.shot.duration)}
+          readOnly={readOnly}
+          onCommit={(duration) => updateShots(engine, shots, { duration })}
         />
         {!readOnly && (
           <Button variant="quiet" className="self-start" onClick={() => removeShots(engine, shots)}>
@@ -172,7 +155,7 @@ export function BatchPanel({
   )
 }
 
-/** 右侧：这一镜讲什么、谁出场、画面怎么写。 */
+/** 右侧：画面怎么写、怎么拍、用哪些参考；模型和参数固定在底部。 */
 export function ShotPanel({
   engine,
   shot,
@@ -218,6 +201,14 @@ export function ShotPanel({
             // 空白的一镜先写描述，画面和视频共用；之后各写各的
             save(data.description.trim() ? { [promptKey]: text } : { description: text })
           }
+        />
+        <Directing
+          stage={stage}
+          value={data}
+          readOnly={readOnly}
+          total={all.length}
+          onChange={save}
+          onApplyAll={(patch) => updateShots(engine, all, patch)}
         />
         {stage === 'video' && <ClipInputs engine={engine} shot={shot} />}
         <section>
@@ -353,28 +344,13 @@ export function ShotPanel({
             })
           }
         />
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <span className="studio-label">景别</span>
-            <Select
-              aria-label="景别"
-              className="w-full"
-              value={data.shotSize}
-              disabled={readOnly}
-              options={SHOT_SIZES.map((value) => ({ value, label: value }))}
-              onChange={(value) => save({ shotSize: value as (typeof SHOT_SIZES)[number] })}
-            />
-          </div>
-          <DurationField
-            value={data.duration}
-            range={stage === 'video' ? durationRange(shot) : undefined}
-            readOnly={readOnly}
-            onCommit={(duration) => save({ duration })}
-          />
-        </div>
-        <Directing stage={stage} value={data} readOnly={readOnly} onChange={save} />
+        <DurationField
+          value={data.duration}
+          range={stage === 'video' ? durationRange(shot) : undefined}
+          readOnly={readOnly}
+          onCommit={(duration) => save({ duration })}
+        />
         {stage === 'video' && <VoiceLines engine={engine} shot={shot} />}
-        <GenerateSettings engine={engine} shots={[shot]} all={all} stage={stage} />
         {!!data.description.trim() && !!data[promptKey].trim() && (
           <Field
             label="镜头概述（用于列表，不参与生成）"
@@ -386,6 +362,9 @@ export function ShotPanel({
         )}
         <FullPrompt text={String(shot[stage]?.params?.prompt ?? '')} />
       </div>
+      <footer className="studio-panel-foot">
+        <GenerateSettings engine={engine} shots={[shot]} all={all} stage={stage} />
+      </footer>
     </aside>
   )
 }
