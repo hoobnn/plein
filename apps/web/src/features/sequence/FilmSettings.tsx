@@ -1,8 +1,5 @@
-import { type SequenceParams, sequenceNode, TRANSITIONS } from '@plein/nodes'
-import { findNode } from '../../canvas/nodes'
-import { useCatalog } from '../../stores/catalog'
+import { type SequenceParams, TRANSITIONS } from '@plein/nodes'
 import { Select } from '../../ui/Select'
-import { ModelPicker } from '../generator/ModelPicker'
 import { NumberField } from './fields/NumberField'
 import { Field, Section, SegBlock, SwitchRow } from './fields/SettingsFields'
 import { Volume } from './fields/Volume'
@@ -17,8 +14,6 @@ export function FilmSettings({
   readParams(): SequenceParams
   set(key: keyof SequenceParams, value: unknown): void
 }) {
-  const catalog = useCatalog((s) => s.catalog)
-  const node = findNode(catalog, sequenceNode.type)
   return (
     <>
       <Section title="画面">
@@ -48,7 +43,7 @@ export function FilmSettings({
       <Section title="字幕">
         <SwitchRow
           label="开启字幕"
-          help="保留字幕文本与时间，供预览、烧录和SRT工程使用"
+          help="关闭后不显示字幕，文字和时间保留"
           checked={params.subtitles}
           onChange={(v) => set('subtitles', v)}
         />
@@ -56,12 +51,13 @@ export function FilmSettings({
           <Field label="字幕渲染">
             <Select
               aria-label="字幕渲染"
+              className="w-full"
               value={params.subtitleRender}
               onChange={(value) => set('subtitleRender', value)}
               options={[
                 { value: 'static', label: '静态字幕' },
-                { value: 'animated', label: '动画字幕（HyperFrames）' },
-                { value: 'none', label: '不烧录（保留SRT）' },
+                { value: 'animated', label: '动画字幕' },
+                { value: 'none', label: '不烧录，仅随工程导出' },
               ]}
             />
           </Field>
@@ -70,6 +66,7 @@ export function FilmSettings({
           <Field label="字幕动画">
             <Select
               aria-label="字幕动画"
+              className="w-full"
               value={params.subtitleAnimation}
               onChange={(value) => set('subtitleAnimation', value)}
               options={[
@@ -95,27 +92,17 @@ export function FilmSettings({
         )}
         <SwitchRow
           label="按语音识别对齐字幕"
-          help="先在字幕页显式识别全部对白，检查后再导出；导出不会自动调用识别"
+          help="需要先在「字幕」中识别对白；导出时不会自动识别"
           checked={params.asrTiming}
           disabled={!params.subtitles}
           onChange={(v) => set('asrTiming', v)}
         />
-        {params.subtitles && params.asrTiming && node && (
-          <Field label="语音识别模型">
-            <ModelPicker
-              value={params.model}
-              node={{ ...node, capability: 'audio.transcribe' }}
-              catalog={catalog}
-              onChange={(v) => set('model', v)}
-            />
-          </Field>
-        )}
       </Section>
       <Section title="转场">
         <Field label="默认">
           <Select
             aria-label="转场"
-            className="ui-input w-full"
+            className="w-full"
             value={params.transition}
             options={TRANSITIONS.map((value) => ({ value }))}
             onChange={(v) => set('transition', v)}
@@ -145,7 +132,7 @@ export function FilmSettings({
         <Volume label="音效" value={params.sfxVolume} onChange={(v) => set('sfxVolume', v)} />
         <SwitchRow
           label="对白时压低配乐"
-          help="有台词的地方配乐自动降低约 10 dB"
+          help="有配音的地方，配乐自动降低约 10 dB"
           checked={params.duck}
           onChange={(v) => set('duck', v)}
         />

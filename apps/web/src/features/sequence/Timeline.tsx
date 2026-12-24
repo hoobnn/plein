@@ -15,6 +15,7 @@ import {
 } from 'react'
 import { Button } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/icons'
+import { MOD } from '../../ui/keys'
 import { assetUrls } from '../../api/client'
 import { useOverlayClosing } from '../../ui/motion'
 import { Slider } from '../../ui/Slider'
@@ -153,6 +154,7 @@ const TRANSITION_LABELS: Record<ComposeTransition['type'], string> = {
 export function Timeline({
   readOnly = false,
   actions,
+  cutActions,
   interactionKey,
   readInteractionKey,
   items,
@@ -164,13 +166,16 @@ export function Timeline({
   playhead,
   selected,
   onSelect,
+  onSelectCue,
   onMove,
   onTrim,
   onBeforeInteract,
 }: {
   readOnly?: boolean
-  /** 工具条左侧的剪辑按钮 */
+  /** 工具条左侧：撤销重做 */
   actions?: ReactNode
+  /** 接在后面的剪辑按钮 */
+  cutActions?: ReactNode
   interactionKey: string
   readInteractionKey(): string
   items: TrackItem[]
@@ -183,6 +188,8 @@ export function Timeline({
   playhead: Playhead
   selected?: string
   onSelect(key: string | undefined): void
+  /** 点了某一句字幕；没有字幕轨时没有编号 */
+  onSelectCue?(key: string, cue: string | undefined): void
   onMove(from: number, to: number): void
   /** 拖动中 done = false（只预览），松手时 done = true（写入） */
   onTrim(key: string, patch: TrimPatch, done: boolean): void
@@ -209,6 +216,8 @@ export function Timeline({
     return () => ro.disconnect()
   }, [])
 
+  // 样片用分镜图排节奏：不能拖边修剪，也没有配乐
+  const stills = items.some((item) => item.kind === 'image')
   // 缩放 1 = 整条刚好铺满
   const fit = Math.max(1, viewport - LABEL - PAD * 2) / Math.max(total, 1)
   const zoomMax = Math.max(ZOOM_MAX, DETAIL_PPS / fit)
@@ -326,15 +335,19 @@ export function Timeline({
       )}
       {items.some((item) => !item.timingReady) && (
         <p role="status" aria-label="镜头定位暂不可用" className="ui-help shrink-0 px-3 py-2">
-          部分镜头或前序镜头的时长未就绪，相关镜头暂不能定位、重排或拖边修剪。可先查看设置，等待加载或修复素材信息。
+          部分镜头的时长尚未读取，暂时不能定位、换顺序或拖边修剪。
         </p>
       )}
       <div className="seq-toolbar">
         {actions}
+        {actions && cutActions && <span aria-hidden="true" className="ui-bar-sep" />}
+        {cutActions}
         <span className="seq-toolbar-hint">
           {readOnly
-            ? '只读时间线 · 点击镜头定位，⌘ / Ctrl + 滚轮缩放'
-            : '拖动镜头换顺序，拖两边修剪，⌘ / Ctrl + 滚轮缩放'}
+            ? `点击镜头定位，${MOD} + 滚轮缩放`
+            : stills
+              ? `拖动镜头换顺序，${MOD} + 滚轮缩放`
+              : `拖动镜头换顺序，拖两边修剪，${MOD} + 滚轮缩放`}
         </span>
         <span className="ml-auto flex items-center gap-1">
           <Button
@@ -471,37 +484,39 @@ export function Timeline({
             </Track>
           )}
 
-          <Track label="配乐" icon="music" kind="music" empty="没有配乐，可在成片页点「添加配乐」">
-            {music && total > 0 && (
-              <div
-                className="seq-block seq-block-music"
-                style={{
-                  left: x(0),
-                  width: total * pps,
-                  opacity: 0.4 + 0.6 * Math.min(1, music.volume),
-                }}
-              >
-                <Waveform assetId={music.assetId} from={0} to={total} width={total * pps} loop />
-                {music.duck.length > 0 && (
-                  // 音量线：对白处压低（和导出的包络同一份）
-                  <svg
-                    className="seq-envelope"
-                    viewBox={`0 0 ${total} 1`}
-                    preserveAspectRatio="none"
-                    aria-hidden="true"
-                  >
-                    <polyline
-                      points={[[0, 1] as const, ...music.duck, [total, 1] as const]
-                        .map(([t, v]) => `${t},${1 - v * 0.8}`)
-                        .join(' ')}
-                    />
-                  </svg>
-                )}
-                {/* 结尾 2 秒淡出 */}
-                <span className="seq-fade-out" style={{ width: Math.min(total, 2) * pps }} />
-              </div>
-            )}
-          </Track>
+          {!stills && (
+            <Track label="配乐" icon="music" kind="music" empty="没有配乐，可在成片页添加">
+              {music && total > 0 && (
+                <div
+                  className="seq-block seq-block-music"
+                  style={{
+                    left: x(0),
+                    width: total * pps,
+                    opacity: 0.4 + 0.6 * Math.min(1, music.volume),
+                  }}
+                >
+                  <Waveform assetId={music.assetId} from={0} to={total} width={total * pps} loop />
+                  {music.duck.length > 0 && (
+                    // 音量线：对白处压低（和导出的包络同一份）
+                    <svg
+                      className="seq-envelope"
+                      viewBox={`0 0 ${total} 1`}
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      <polyline
+                        points={[[0, 1] as const, ...music.duck, [total, 1] as const]
+                          .map(([t, v]) => `${t},${1 - v * 0.8}`)
+                          .join(' ')}
+                      />
+                    </svg>
+                  )}
+                  {/* 结尾 2 秒淡出 */}
+                  <span className="seq-fade-out" style={{ width: Math.min(total, 2) * pps }} />
+                </div>
+              )}
+            </Track>
+          )}
 
           {overlays.length > 0 &&
             overlays.map((overlay, index) => (
@@ -541,6 +556,7 @@ export function Timeline({
                   onClick={() => {
                     onSelect(it.key)
                     playhead.seek(q.start)
+                    onSelectCue?.(it.key, q.id)
                   }}
                 >
                   <span className="seq-block-label">{q.text}</span>
@@ -940,7 +956,7 @@ function ClipTrack({
               )}
               <span className="seq-clip-name">
                 {String(i + 1).padStart(2, '0')}{' '}
-                {it.pending ? (it.kind === 'image' ? '缺少分镜图' : '还没有生成') : it.name}
+                {it.pending ? (it.kind === 'image' ? '缺少分镜图' : '尚未生成') : it.name}
               </span>
               {!it.pending && (
                 <span className="seq-clip-len">

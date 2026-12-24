@@ -1,6 +1,7 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
 import {
   type ArrangedClip,
+  clipLines,
   type SequenceParams,
   type SequenceSubtitleTrack,
   sequenceNode,
@@ -14,6 +15,7 @@ import type { RecoverJobOptions, SubtitleRecognitionInfo } from '@plein/protocol
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
+import { Field } from './fields/SettingsFields'
 
 /** 字幕草稿：用户刚输入的文字，以及这次编辑有没有写进文档 */
 type SubtitleDraft = { text: string; saved: boolean }
@@ -23,6 +25,9 @@ export function SubtitleEditor({
   params,
   rows,
   busy,
+  recognizing,
+  focusCue,
+  names,
   error,
   onBuild,
   onRecognize,
@@ -35,6 +40,12 @@ export function SubtitleEditor({
   params: SequenceParams
   rows: ArrangedClip[]
   busy: boolean
+  /** 正在等识别结果；busy 还包括素材时长没读到的时候 */
+  recognizing: boolean
+  /** 在时间线上点了哪一句：换一次 at 就再定位一次 */
+  focusCue?: { id: string; at: number }
+  /** 每一段的镜头名 */
+  names: string[]
   error: string | null
   onBuild(): void
   onRecognize(): void
@@ -49,6 +60,16 @@ export function SubtitleEditor({
   const node = findNode(catalog, sequenceNode.type)
   const track = params.subtitleTrack
   const stale = subtitleTrackStale(params, rows)
+  const spoken = rows.some((row) => clipLines(row).length > 0)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!focusCue) return
+    const target = [...(root.current?.querySelectorAll<HTMLElement>('[data-cue]') ?? [])].find(
+      (el) => el.dataset.cue === focusCue.id,
+    )
+    target?.scrollIntoView({ block: 'center' })
+    target?.querySelector('textarea')?.focus({ preventScroll: true })
+  }, [focusCue])
   // 本地草稿：字幕轨过期时编辑写不进文档，用户刚输入的文字不能被回滚冲掉
   const [drafts, setDrafts] = useState<Record<string, SubtitleDraft>>({})
   useEffect(() => {
@@ -96,7 +117,8 @@ export function SubtitleEditor({
   }
   return (
     <div
-      className="flex flex-col gap-3"
+      ref={root}
+      className="flex flex-col gap-4"
       aria-label="逐句字幕编辑"
       onFocusCapture={onEditBoundary}
       onBlurCapture={onEditBoundary}
@@ -105,12 +127,9 @@ export function SubtitleEditor({
         if ((event.target as Element).closest('button, input[type="checkbox"]')) onEditBoundary()
       }}
     >
-      <p className="ui-help">
-        时间相对所属镜头开始。这里保存的文字与时间供预览、MP4 和工程 SRT 共用。
-      </p>
       {stale && (
         <p role="status" className="text-sm text-danger">
-          字幕已过期：素材、台词或剪辑已变化。请重建或重新识别后再导出。
+          字幕已过期：素材、台词或剪辑已变化。请重建字幕后再导出。
         </p>
       )}
       {error && (
@@ -161,35 +180,47 @@ export function SubtitleEditor({
           onRecover={onRecover}
         />
       )}
-      {node && (
-        <div className="seq-field">
-          <span className="seq-field-label">识别模型</span>
-          <ModelPicker
-            value={params.model}
-            node={{ ...node, capability: 'audio.transcribe' }}
-            catalog={catalog}
-            onChange={onModelChange}
-          />
-        </div>
-      )}
-      <Button variant="secondary" disabled={busy} onClick={onBuild}>
-        {track ? '按当前台词重建字幕（替换手改）' : '按当前台词创建字幕'}
-      </Button>
-      <Button variant="secondary" disabled={busy} onClick={onRecognize}>
-        {busy ? '识别中…' : '识别全部对白并重建字幕'}
-      </Button>
-      <p className="ui-help">
-        识别模型 {params.model || '尚未选择'}{' '}
-        的当前账户权限尚未验证；配置或连接检查不能证明语音识别已授权。识别可能计费，相同音频和模型复用已保存结果。重建会替换手改字幕；本地导出已有字幕不调用识别。
-      </p>
-      {!track && <p className="ui-help">尚未创建可编辑字幕轨；当前按台词自动生成。</p>}
+      <section className="seq-section">
+        <h3 className="ui-section-title">按台词</h3>
+        <p className="ui-help">
+          {track
+            ? '下方逐句编辑，预览、成片和工程使用同一份字幕。重建会替换已编辑的内容，可以撤销。'
+            : '当前按台词自动显示字幕。创建后可以逐句修改文字和时间。'}
+        </p>
+        <Button variant="secondary" disabled={busy} onClick={onBuild}>
+          {track ? '按当前台词重建字幕' : '按当前台词创建字幕'}
+        </Button>
+      </section>
+      <section className="seq-section">
+        <h3 className="ui-section-title">语音识别</h3>
+        {node && (
+          <Field label="识别模型">
+            <ModelPicker
+              value={params.model}
+              node={{ ...node, capability: 'audio.transcribe' }}
+              catalog={catalog}
+              onChange={onModelChange}
+            />
+          </Field>
+        )}
+        <Button variant="secondary" disabled={busy || !spoken} onClick={onRecognize}>
+          {recognizing ? '识别中…' : '识别全部对白并重建字幕'}
+        </Button>
+        <p className="ui-help">
+          {spoken
+            ? '按配音的实际发音对齐时间，会替换已编辑的内容。识别可能计费，相同配音和模型直接使用已有结果。'
+            : '没有配音，无法识别。可以按台词创建字幕。'}
+        </p>
+      </section>
       {track &&
         rows.map((row, index) => {
           const source = sequenceRowKey(row, index)
           const cues = track.cues.filter((q) => q.source === source)
           return (
             <section key={source} className="seq-section">
-              <h3 className="ui-section-title">镜头 {index + 1}</h3>
+              <h3 className="ui-section-title truncate" title={names[index]}>
+                {String(index + 1).padStart(2, '0')} {names[index]}
+              </h3>
               {cues.map((q, i) => {
                 const text = drafts[q.id]?.text ?? q.text
                 const empty = !q.hidden && !text.trim()
@@ -199,7 +230,8 @@ export function SubtitleEditor({
                 return (
                   <div
                     key={q.id}
-                    className="mb-3 flex flex-col gap-2 rounded-md border border-line p-2"
+                    data-cue={q.id}
+                    className="flex flex-col gap-2 rounded-md border border-line p-2"
                   >
                     <label className="flex items-center gap-2 text-sm">
                       <input
@@ -222,7 +254,8 @@ export function SubtitleEditor({
                     </label>
                     <textarea
                       aria-label={`镜头 ${index + 1} 字幕 ${i + 1} 文本`}
-                      className="ui-input w-full"
+                      rows={2}
+                      className="ui-input w-full resize-none"
                       value={drafts[q.id]?.text ?? q.text}
                       aria-invalid={empty || undefined}
                       aria-describedby={empty ? textError : undefined}
@@ -316,7 +349,7 @@ function SubtitleTimeInput({
         min={0}
         step={0.01}
         className="w-full"
-        value={draft ?? value}
+        value={draft ?? Number(value.toFixed(2))}
         aria-label={label}
         aria-invalid={invalidDraft || invalid || undefined}
         aria-describedby={

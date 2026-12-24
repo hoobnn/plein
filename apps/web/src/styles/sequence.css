@@ -37,9 +37,14 @@
   align-items: center;
   gap: var(--spacing-tight);
   height: var(--h-xl);
-  padding: 0 var(--spacing-related) 0 var(--spacing-group);
+  padding: 0 var(--spacing-related) 0 var(--spacing-block);
+}
+.seq-toolbar > :not(.seq-toolbar-hint) {
+  flex: none;
 }
 .seq-toolbar-hint {
+  min-width: 0;
+  padding-left: var(--spacing-related);
   overflow: hidden;
   font-size: var(--text-2xs);
   color: var(--ink-subtle);
@@ -473,7 +478,18 @@
   overscroll-behavior-y: contain;
 }
 .seq-editor .seq-edit-top {
+  position: relative;
   min-height: 240px;
+}
+.seq-editor .ui-toast-wrap {
+  /* 对着预览居中，不压到右侧检查器 */
+  top: var(--spacing-block);
+  right: 320px;
+}
+/* 只读时滑块跟其他字段一起停用 */
+fieldset:disabled .seq-volume {
+  opacity: 0.4;
+  pointer-events: none;
 }
 
 /* 监视器：凹进去的画布底，画面按画幅取最大的尺寸居中，底下是播放条 */
@@ -567,7 +583,7 @@
   cursor: help;
 }
 
-/* 检查器：顶上「镜头 | 成片」，下面按小节排；换镜头、换页时内容淡入 */
+/* 检查器：顶上「镜头 | 成片 | 字幕」，下面按小节排；换镜头、换页时内容淡入 */
 .seq-inspector {
   display: flex;
   width: 320px;
@@ -754,6 +770,9 @@
   }
   .seq-editor .seq-edit-top {
     flex-direction: column;
+  }
+  .seq-editor .ui-toast-wrap {
+    right: 0;
   }
   .seq-editor .seq-monitor {
     width: 100%;

@@ -500,11 +500,11 @@ test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
       const at = await centerOf(page, id)
       await page.mouse.dblclick(at.x, at.y)
       const editor = page.getByRole('dialog', {
-        name: '精剪',
+        name: '样片',
         exact: true,
       })
       if (kind === 'sequence')
-        await editor.getByRole('button', { name: '整片', exact: true }).click()
+        await editor.getByRole('button', { name: '成片', exact: true }).click()
       // 表格视图的景别下拉按镜头编号命名
       const label = kind === 'storyboard' ? '镜头 1 景别' : '转场'
       const trigger = editor.getByRole('combobox', { name: label, exact: true })
@@ -558,7 +558,7 @@ test.describe('画布操作浏览器断点', { tag: '@core' }, () => {
     await clickElement(page, id)
     const at = await centerOf(page, id)
     await page.mouse.dblclick(at.x, at.y)
-    const editor = page.getByRole('dialog', { name: '精剪', exact: true })
+    const editor = page.getByRole('dialog', { name: '样片', exact: true })
     const monitor = editor.locator('.seq-monitor')
     const start = monitor.getByRole('button', { name: '回到开头', exact: true })
     await start.focus()

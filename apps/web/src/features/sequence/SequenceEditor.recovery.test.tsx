@@ -189,8 +189,8 @@ it('失败成片可展开原始错误且说明已有交付被保留', async () =
   )
   renderApp(<SequenceEditor />)
   const error = await screen.findByRole('alert', { name: '成片导出失败' })
-  expect(error.textContent).toContain('已有成片与交付记录已保留')
-  expect(error.querySelector('pre')?.textContent).toBe('原始素材已损坏')
+  expect(error.textContent).toContain('已导出的成片不受影响')
+  expect(error.textContent).toContain('原始素材已损坏')
   expect(screen.getByRole('button', { name: '重新导出' }).hasAttribute('disabled')).toBe(false)
 })
 

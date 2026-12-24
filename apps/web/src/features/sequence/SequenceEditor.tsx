@@ -49,10 +49,11 @@ import { useSession } from '../../stores/session'
 import { useCatalog } from '../../stores/catalog'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
-import { shortcut } from '../../ui/keys'
+import { shortcut, withShortcut } from '../../ui/keys'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { Segmented } from '../../ui/Segmented'
 import { Select } from '../../ui/Select'
+import { Toast } from '../../ui/Toast'
 import { SequencePreview } from './SequencePreview'
 import { AnimatePresence, useOverlayClosing } from '../../ui/motion'
 import { EmptyState } from '../../ui/EmptyState'
@@ -69,6 +70,7 @@ import { sequenceSourceIdentity } from './instanceModel'
 import { AnimaticSettings } from './AnimaticSettings'
 import { ClipSettings } from './ClipSettings'
 import { FilmSettings } from './FilmSettings'
+import { useExportNotice } from './useExportNotice'
 import { CUT_CLIPS, cutClips, syncFilm } from '../studio/film'
 import { clipName, studioBoards } from '../studio/model'
 import type { Row } from './types'
@@ -170,6 +172,35 @@ function GuardedEditor({ engine, id, onClose }: { engine: Engine; id: string; on
   )
 }
 
+/** 页面顶上的提示条被对话框盖住，编辑时的提示改在预览上方显示 */
+function EditorNotice() {
+  const notice = useCanvas((s) => s.notice)
+  const action = useCanvas((s) => s.noticeAction)
+  return (
+    <AnimatePresence>
+      {notice && (
+        <Toast
+          action={
+            action && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  useCanvas.getState().notify(null)
+                  action.run()
+                }}
+              >
+                {action.label}
+              </Button>
+            )
+          }
+        >
+          {notice}
+        </Toast>
+      )}
+    </AnimatePresence>
+  )
+}
+
 /** 未生成或时长尚未读到的镜头先占这么长，信息就绪后换成真实时长。 */
 const PENDING_LENGTH = 2
 /** 方向键逐帧移动（按 30 帧） */
@@ -224,6 +255,8 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
   /** 检查器显示选中镜头的设置还是整部成片的设置 */
   const [tab, setTab] = useState<'clip' | 'film' | 'subtitles' | 'overlays'>('clip')
   const [selectedOverlay, setSelectedOverlay] = useState<string>()
+  /** 在时间线上点了哪一句字幕，字幕页据此定位 */
+  const [focusCue, setFocusCue] = useState<{ id: string; at: number }>()
   const [previewRevision, setPreviewRevision] = useState(0)
   const [animaticError, setAnimaticError] = useState<string | null>(null)
   const focusStart = useRef<HTMLDivElement>(null)
@@ -353,6 +386,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
     }
     state.openSequence(target)
   }
+  useExportNotice(el, animatic ? '样片' : '成片')
   const canceling = useCancelRequests((s) =>
     s.pending.has(cancelRequestKey(canvasId, id, el?.run?.id)),
   )
@@ -683,7 +717,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
   const recognizeSubtitles = async () => {
     if (!writable() || subtitleRequest.current || !subtitleKnown) return
     if (!params.model) {
-      setSubtitleError('请先在成片设置中选择语音识别模型')
+      setSubtitleError('请先选择识别模型')
       return
     }
     const assetIds = [...new Set(read.rows.flatMap((r) => clipLines(r).map((l) => l.assetId)))]
@@ -823,7 +857,8 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
     playhead.pause()
     const point = cutPoint()
     const left = point && (edge === 'in' ? point.place.length - point.local : point.local)
-    if (!point || left! < 0.1) return notify('请将播放头移到片段中间再修剪')
+    const gone = point && point.place.length - left!
+    if (!point || left! < 0.1 || gone! < 0.01) return notify('请将播放头移到片段中间再修剪')
     select(point.id)
     engine.doc.undo.stopCapturing()
     patch(point.id, { [edge]: Number(point.source.toFixed(3)) })
@@ -853,6 +888,8 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
     setParam(engine.doc, id, CUT_CLIPS, [])
     engine.doc.flush()
     syncFilm(engine, studioBoards(engine, useCatalog.getState().catalog))
+    // 按钮用完就消失，焦点交回编辑器
+    focusStart.current?.focus({ preventScroll: true })
   }
   const jumpCut = (delta: number) => {
     const edges = [...new Set([...timeline.clips.map((c) => c.start), timeline.total])]
@@ -1051,17 +1088,24 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
     }
   })
   const row = current >= 0 ? rows[current] : undefined
+  const names = rows.map((r, i) => clipName(engine, r.el, i))
+  const history = (step: 'undo' | 'redo') => {
+    if (!writable()) return
+    engine[step]()
+    // 撤销到头后按钮会禁用，焦点交回编辑器，快捷键才接着有效
+    if (!engine.doc.undo[`${step}Stack`].length) focusStart.current?.focus({ preventScroll: true })
+  }
 
   return (
     <Modal
-      label="精剪"
+      label={animatic ? '样片' : '精剪'}
       onClose={onClose}
       size="xl"
       initialFocus={focusStart}
       className="seq-editor h-full"
     >
       <ModalHeader
-        title="精剪"
+        title={animatic ? '样片' : '精剪'}
         onClose={onClose}
         meta={
           <span className="ui-chip tabular-nums">
@@ -1071,20 +1115,19 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
       >
         {animatic && (
           <>
-            <span className="ui-chip">样片 / 草稿</span>
             <Button
               variant="quiet"
-              title="更新当前采用的分镜图和配音；保留样片顺序与节奏，新增镜头追加，已删除镜头移除"
+              title="使用镜头当前采用的分镜图和配音；已调整的顺序和时长保留，新增镜头排在末尾，已删除的镜头移除"
               disabled={readonly}
               onClick={() => {
                 if (writable()) setAnimaticError(refreshAnimatic(engine, id))
               }}
             >
-              更新已有素材
+              更新素材
             </Button>
             {filmSequences.length === 1 && (
               <Button variant="quiet" onClick={() => openFilm(filmSequences[0]!.id)}>
-                切回成片
+                打开精剪
               </Button>
             )}
             {filmSequences.length > 1 && (
@@ -1093,7 +1136,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                 className="max-w-52"
                 value=""
                 options={[
-                  { value: '', label: `选择成片序列（${filmSequences.length}）`, disabled: true },
+                  { value: '', label: `打开精剪（${filmSequences.length}）`, disabled: true },
                   ...filmOptions,
                 ]}
                 onChange={(target) => openFilm(target, true)}
@@ -1115,15 +1158,15 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
             inputProblem ??
             (pending
               ? animatic
-                ? `缺少 ${pending} 张分镜图；样片 MP4 可用占位，工程导出需要补齐素材`
-                : `还有 ${pending} 段镜头没有生成`
+                ? `缺少 ${pending} 张分镜图，补齐后才能导出工程；导出样片不受影响`
+                : `还有 ${pending} 个镜头尚未生成`
               : (subtitleProblem ??
                 '导出 OTIO / FCPXML 剪辑工程（连同素材打包），在达芬奇、Final Cut 里接着剪'))
           }
           onClick={() => void exportProject()}
         >
           <Icon name="exportFile" />
-          {packing ? '正在读取工程…' : '导出工程'}
+          {packing ? '正在导出工程…' : '导出工程'}
         </Button>
         {packing && (
           <Button variant="quiet" onClick={() => cancelProject()}>
@@ -1163,9 +1206,9 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
               ? '停止当前导出任务'
               : (inputProblem ??
                 (animatic
-                  ? (subtitleProblem ?? '仅本地合成草稿；不生成视频、配音或自动识别字幕')
+                  ? (subtitleProblem ?? '在本机合成，不调用平台')
                   : pending
-                    ? `还有 ${pending} 段镜头没有生成`
+                    ? `还有 ${pending} 个镜头尚未生成`
                     : subtitleProblem))
           }
           onClick={exportVideo}
@@ -1187,7 +1230,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
       </ModalHeader>
       {readonly && (
         <p role="status" className="px-4 py-2 text-sm text-ink-muted">
-          当前画布为只读，仍可预览，暂不能修改或生成新成片。
+          当前画布为只读，可以预览和导出工程，不能修改或导出成片。
         </p>
       )}
       {metadata.loading && !packing && (
@@ -1196,7 +1239,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
           aria-label="素材信息加载"
           className="flex-none px-4 py-2 text-xs text-ink-muted"
         >
-          正在读取素材时长与尺寸，预览排布可能暂不完整。
+          正在读取素材时长，时间线可能暂不完整。
         </p>
       )}
       {metadata.errors.length > 0 && (
@@ -1241,19 +1284,13 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
           aria-label="成片导出失败"
           className="flex-none border-b border-line px-4 py-3 text-sm"
         >
-          <p className="font-medium text-danger">成片导出失败</p>
-          {filmAsset && <p className="mt-1 text-ink-muted">已有成片与交付记录已保留。</p>}
-          <p className="mt-1 text-ink-muted">
-            检查素材或导出设置，修正后可用右上角的导出按钮重试。
+          <p className="ui-scrollbar max-h-24 overflow-y-auto whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
+            <span className="font-medium text-danger">导出失败：</span>
+            {el.run.error || '未返回具体原因'}
           </p>
-          <details className="mt-2">
-            <summary className="cursor-pointer text-xs underline underline-offset-2">
-              查看错误详情
-            </summary>
-            <pre className="mt-2 max-h-32 overflow-auto rounded-md bg-surface-2 p-2 text-xs whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
-              {el.run.error || '未返回具体错误原因。'}
-            </pre>
-          </details>
+          <p className="mt-1 text-xs text-ink-muted">
+            修正后可重新导出{filmAsset && '，已导出的成片不受影响'}。
+          </p>
         </div>
       )}
       {animaticError && (
@@ -1262,10 +1299,9 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
         </p>
       )}
       {animatic && (
-        <p className="px-4 pt-3 text-xs text-ink-muted">
-          仅使用创建或更新时已有的分镜图、配音。调整时长与对白节奏只改变样片；原生成结果保留。
-          更新素材保留已有镜头顺序与节奏，新增镜头追加到末尾，已删除镜头移除。
-          {pending > 0 && ` ${pending} 镜缺图，将显示占位。`}
+        <p className="flex-none border-b border-line px-4 py-2 text-xs text-ink-muted">
+          用分镜图和配音预演节奏，修改不影响镜头和成片。
+          {pending > 0 && `${pending} 个镜头缺少分镜图，以占位画面显示。`}
         </p>
       )}
       {inputProblem && (
@@ -1296,6 +1332,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
       ) : (
         <div className="seq-edit-body flex min-h-0 flex-1 flex-col">
           <div className="seq-edit-top flex min-h-0 flex-1">
+            <EditorNotice />
             <SequencePreview
               key={previewRevision}
               rows={rows.map((row) => ({
@@ -1320,18 +1357,21 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                   value={tab}
                   options={[
                     { value: 'clip', label: '镜头' },
-                    { value: 'film', label: '整片' },
+                    { value: 'film', label: '成片' },
                     { value: 'subtitles', label: '字幕' },
                     // 画布上接了叠加素材才有得调
                     ...(!animatic && read.overlaySources.length
                       ? [{ value: 'overlays' as const, label: '叠加' }]
                       : []),
                   ]}
-                  onChange={setTab}
+                  onChange={(next) => {
+                    setFocusCue(undefined)
+                    setTab(next)
+                  }}
                 />
               </div>
               <div
-                key={tab === 'clip' ? `clip:${selected ?? ''}` : 'film'}
+                key={tab === 'clip' ? `clip:${selected ?? ''}` : tab}
                 className="seq-inspector-body ui-scrollbar"
               >
                 <fieldset disabled={readonly} className="m-0 min-w-0 border-0 p-0">
@@ -1366,6 +1406,9 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                       params={params}
                       rows={read.rows}
                       busy={recognizing || !subtitleKnown}
+                      recognizing={recognizing}
+                      focusCue={focusCue}
+                      names={names}
                       error={subtitleError}
                       onBuild={buildSubtitles}
                       onRecognize={() => void recognizeSubtitles()}
@@ -1386,6 +1429,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                   ) : row && animatic ? (
                     <AnimaticSettings
                       shot={animatic.shots[current]!}
+                      name={names[current]!}
                       index={current}
                       count={rows.length}
                       onMove={(to) => move(current, to)}
@@ -1443,7 +1487,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                       />
                     </>
                   ) : (
-                    <p className="ui-help">在时间线上点一段镜头，在这里调整它。</p>
+                    <p className="ui-help">在时间线上选择镜头后，可在此调整。</p>
                   )}
                 </fieldset>
               </div>
@@ -1453,12 +1497,56 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
             <Timeline
               readOnly={readonly}
               actions={
+                !readonly && (
+                  <>
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      iconOnly
+                      aria-label="撤销"
+                      title={withShortcut('撤销', 'mod+z')}
+                      disabled={!engine.doc.undo.undoStack.length}
+                      onClick={() => history('undo')}
+                    >
+                      <Icon name="undo" size={14} />
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      iconOnly
+                      aria-label="重做"
+                      title={withShortcut('重做', 'mod+shift+z')}
+                      disabled={!engine.doc.undo.redoStack.length}
+                      onClick={() => history('redo')}
+                    >
+                      <Icon name="redo" size={14} />
+                    </Button>
+                  </>
+                )
+              }
+              cutActions={
                 !readonly &&
                 !animatic && (
                   <>
                     <Button variant="quiet" size="sm" title="在播放头分割（S）" onClick={split}>
                       <Icon name="split" size={14} />
                       分割
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      title="去掉播放头之前的部分（I）"
+                      onClick={() => trimTo('in')}
+                    >
+                      设为入点
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      title="去掉播放头之后的部分（O）"
+                      onClick={() => trimTo('out')}
+                    >
+                      设为出点
                     </Button>
                     <Button
                       variant="quiet"
@@ -1515,6 +1603,11 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
               playhead={playhead}
               selected={selected}
               onSelect={select}
+              onSelectCue={(_, cue) => {
+                if (!cue || !params.subtitleTrack) return
+                setTab('subtitles')
+                setFocusCue({ id: cue, at: performance.now() })
+              }}
               onMove={move}
               onTrim={trim}
             />

@@ -79,7 +79,7 @@ async function setup(
     await zoomTo(page, [id])
     const at = await centerOf(page, id)
     await page.mouse.dblclick(at.x, at.y)
-    const editor = page.getByRole('dialog', { name: '精剪', exact: true })
+    const editor = page.getByRole('dialog', { name: '样片', exact: true })
     await expect(editor).toBeVisible()
     return editor
   }
@@ -561,14 +561,14 @@ test(
         ),
       )
       .toBe('manual')
-    await f.editor.getByRole('button', { name: '整片', exact: true }).click()
-    await choose(page, f.editor, '字幕渲染', '不烧录（保留SRT）')
+    await f.editor.getByRole('button', { name: '成片', exact: true }).click()
+    await choose(page, f.editor, '字幕渲染', '不烧录，仅随工程导出')
     await expect(captions).toHaveCount(0)
     await expect(f.editor.locator('.seq-stage canvas')).toHaveCount(1)
     await expect.poll(() => deleted.length).toBeGreaterThan(0)
     await choose(page, f.editor, '字幕渲染', '静态字幕')
     await expect(stage).toHaveAttribute('data-subtitles', 'libass')
-    await choose(page, f.editor, '字幕渲染', '动画字幕（HyperFrames）')
+    await choose(page, f.editor, '字幕渲染', '动画字幕')
     await expect(captions).toHaveAttribute('data-state', 'ready')
     const before = deleted.length
     await f.editor.getByRole('button', { name: '关闭', exact: true }).click()

@@ -1,12 +1,12 @@
 import { clipLines, type SequenceClip, type SequenceParams, TRANSITIONS } from '@plein/nodes'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Button } from '../../ui/Button'
-import { Icon } from '../../ui/icons'
 import { Select } from '../../ui/Select'
+import { ClipHead } from './ClipHead'
 import { NumberField } from './fields/NumberField'
 import { Field, Section } from './fields/SettingsFields'
 import { SubtitleField } from './fields/SubtitleField'
 import { Volume } from './fields/Volume'
+import type { Row } from './types'
 
 const SOUND_LABELS = {
   legacy: '自动',
@@ -14,7 +14,6 @@ const SOUND_LABELS = {
   voice: '仅配音',
   mix: '原声与配音',
 } as const
-import type { Row } from './types'
 
 const seconds = (s: number | undefined) => (s === undefined ? '—' : `${s.toFixed(1)} 秒`)
 
@@ -88,45 +87,21 @@ export function ClipSettings({
   }
   return (
     <>
-      <div className="seq-clip-head">
-        <span className="seq-clip-index">{String(index + 1).padStart(2, '0')}</span>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{name}</div>
-          <div className="text-xs text-ink-subtle tabular-nums">
-            {row.pending
-              ? '还没有生成'
-              : trimmed
-                ? `用 ${seconds(length)}，原 ${seconds(full)}`
-                : `时长 ${seconds(full)}`}
-          </div>
-        </div>
-        <span className="flex flex-none">
-          <Button
-            aria-label="前移"
-            title="前移一段"
-            variant="quiet"
-            size="sm"
-            iconOnly
-            disabled={index === 0}
-            onClick={() => onMove(index - 1)}
-          >
-            <Icon name="chevronLeft" size={14} />
-          </Button>
-          <Button
-            aria-label="后移"
-            title="后移一段"
-            variant="quiet"
-            size="sm"
-            iconOnly
-            disabled={index === count - 1}
-            onClick={() => onMove(index + 1)}
-          >
-            <Icon name="chevronRight" size={14} />
-          </Button>
-        </span>
-      </div>
+      <ClipHead
+        index={index}
+        count={count}
+        name={name}
+        info={
+          row.pending
+            ? '尚未生成'
+            : trimmed
+              ? `使用 ${seconds(length)}，素材 ${seconds(full)}`
+              : `时长 ${seconds(full)}`
+        }
+        onMove={onMove}
+      />
       {row.pending ? (
-        <p className="ui-help">这段镜头还没有生成，生成后可以修剪和配音。</p>
+        <p className="ui-help">镜头尚未生成，生成后可以修剪和配音。</p>
       ) : (
         <>
           <Section title="剪辑">
@@ -166,7 +141,7 @@ export function ClipSettings({
             <Field label="速度">
               <Select
                 aria-label="速度"
-                className="ui-input w-full"
+                className="w-full"
                 value={String(row.speed)}
                 options={SPEEDS.map((v) => ({ value: String(v), label: `${v}×` }))}
                 onChange={(v) => onPatch({ speed: Number(v) === 1 ? undefined : Number(v) })}
@@ -178,7 +153,7 @@ export function ClipSettings({
               <Field label="进入">
                 <Select
                   aria-label="进入这段的转场"
-                  className="ui-input w-full"
+                  className="w-full"
                   value={row.transition ?? AUTO}
                   options={[
                     { value: AUTO, label: `跟随成片（${params.transition}）` },
@@ -217,6 +192,7 @@ export function ClipSettings({
           <Field label="声音">
             <Select
               aria-label="片段声音"
+              className="w-full"
               value={row.sound ?? 'legacy'}
               options={[
                 ...(row.sound === 'legacy'
@@ -281,7 +257,7 @@ export function ClipSettings({
             <SubtitleField
               value={row.subtitle}
               readValue={() => readRow()?.subtitle}
-              placeholder={caption ? caption : '这段没有字幕，可以在这里写'}
+              placeholder={caption ? caption : '没有字幕，可直接输入'}
               onChange={(v) => onPatch({ subtitle: v })}
             />
           )}
@@ -319,7 +295,7 @@ function ChoiceField(props: {
     <Field label={props.label}>
       <Select
         aria-label={props.label}
-        className="ui-input w-full"
+        className="w-full"
         value={value}
         options={[
           ...(props.allowAuto === false

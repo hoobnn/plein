@@ -45,7 +45,7 @@ export function NumberField(props: {
     props.onChange(n === undefined ? undefined : Math.min(n, props.max ?? n))
   }
   return (
-    <span className="block space-y-1">
+    <span className="block w-full space-y-1">
       <span className="seq-number">
         <Input
           ref={inputRef}

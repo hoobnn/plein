@@ -1,25 +1,31 @@
 import type { AnimaticShot } from '@plein/nodes'
+import { ClipHead } from './ClipHead'
 import { RequiredSecondsField } from './fields/RequiredSecondsField'
-import { Button } from '../../ui/Button'
 
 export function AnimaticSettings({
   shot,
+  name,
   index,
   count,
   onMove,
   onChange,
 }: {
   shot: AnimaticShot
+  name: string
   index: number
   count: number
   onMove(to: number): void
   onChange(patch: Partial<AnimaticShot>): void
 }) {
   return (
-    <div className="space-y-4">
-      <p className="ui-help">
-        样片镜头 {index + 1} · {shot.dialogue.length} 句已有配音
-      </p>
+    <>
+      <ClipHead
+        index={index}
+        count={count}
+        name={name}
+        info={`${shot.imageAssetId ? '' : '缺少分镜图 · '}${shot.dialogue.length ? `${shot.dialogue.length} 句配音` : '没有配音'}`}
+        onMove={onMove}
+      />
       {(
         [
           ['duration', '样片镜头时长（秒）', 0.2, 300],
@@ -36,15 +42,7 @@ export function AnimaticSettings({
           onChange={(value) => onChange({ [key]: value })}
         />
       ))}
-      <p className="ui-help">超出镜头时长的对白会按镜头边界裁切，请在预览中检查节奏。</p>
-      <div className="flex gap-2">
-        <Button variant="quiet" disabled={index === 0} onClick={() => onMove(index - 1)}>
-          前移
-        </Button>
-        <Button variant="quiet" disabled={index === count - 1} onClick={() => onMove(index + 1)}>
-          后移
-        </Button>
-      </div>
-    </div>
+      <p className="ui-help">对白超出镜头时长的部分会被裁切。</p>
+    </>
   )
 }

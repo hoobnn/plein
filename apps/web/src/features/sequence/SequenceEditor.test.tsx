@@ -204,7 +204,7 @@ it.each(['pointercancel', 'blur', 'external'])(
   '混音滑杆 %s 取消草稿，迟到松手不提交且可重新操作',
   async (cancel) => {
     const f = setup()
-    await f.user.click(screen.getByRole('button', { name: '整片' }))
+    await f.user.click(screen.getByRole('button', { name: '成片' }))
     const input = screen.getByRole<HTMLInputElement>('slider', { name: '对白' })
     fireEvent.pointerDown(input, { pointerId: 1, button: 0 })
     fireEvent.change(input, { target: { value: '1.5' } })
@@ -269,7 +269,7 @@ it('打开唯一关联成片之前同步增加歧义时不使用旧按钮导航'
   }
   const target = addFilm()
   act(() => f.refresh())
-  const button = screen.getByRole('button', { name: '切回成片' })
+  const button = screen.getByRole('button', { name: '打开精剪' })
   act(() => {
     addFilm()
     button.click()
@@ -557,7 +557,7 @@ it('样片同字段同帧冲突拒绝覆盖，重新核对修改后清除旧错�
 
 it('样片转场不完整指数拒绝清空，Escape放弃草稿，清空才恢复默认', async () => {
   const f = setup({ animatic: true, params: { transition: '淡入淡出', transitionDuration: 0.8 } })
-  await f.user.click(screen.getByRole('button', { name: '整片' }))
+  await f.user.click(screen.getByRole('button', { name: '成片' }))
   const input = field('转场时长（秒）')
   await f.user.click(input)
   fireEvent.change(input, { target: { value: '0.9' } })
@@ -608,7 +608,7 @@ it('关联同名成片可用键盘选择，旧选项删除后拒绝导航并能�
   })
   expect(useCanvas.getState().sequence).toBe(f.id)
   expect(screen.getByRole('alert').textContent).toContain('已变化')
-  await f.user.click(screen.getByRole('button', { name: '切回成片' }))
+  await f.user.click(screen.getByRole('button', { name: '打开精剪' }))
   expect(useCanvas.getState().sequence).toBe(targets[0])
 })
 
@@ -755,7 +755,7 @@ it('连续新增字幕、修改与重建各自可撤销，空时间草稿失焦�
   })
   expect(texts()[2]!.value).toBe('独立新字幕')
   const before = f.params().subtitleTrack
-  await f.user.click(screen.getByRole('button', { name: '按当前台词重建字幕（替换手改）' }))
+  await f.user.click(screen.getByRole('button', { name: '按当前台词重建字幕' }))
   expect(texts()).toHaveLength(1)
   act(() => f.engine.undo())
   expect(f.params().subtitleTrack).toEqual(before)
@@ -815,4 +815,30 @@ it('文本框 Space 保留文本输入，缩放 range 的 Arrow Home End 不控�
     expect(screen.getByRole('button', { name: '暂停' })).toBeTruthy()
   }
   expect(document.activeElement).toBe(zoom)
+})
+
+it('工具条可设入点和撤销，提示显示在编辑器里，撤销到头后快捷键仍有效', async () => {
+  const f = await videoSetup()
+  const timeline = screen.getByRole('region', { name: '时间线' })
+  const editor = screen.getByRole('dialog', { name: '精剪' })
+  await f.user.click(screen.getByRole('button', { name: '设为入点' }))
+  expect(clip(f).in).toBe(0)
+  await waitFor(() => expect(editor.textContent).toContain('请将播放头移到片段中间再修剪'))
+  act(() => timeline.focus())
+  await f.user.keyboard('{Shift>}{ArrowRight}{/Shift}')
+  await f.user.click(screen.getByRole('button', { name: '设为入点' }))
+  expect(clip(f).in).toBe(1)
+  await f.user.click(screen.getByRole('button', { name: '撤销' }))
+  expect(clip(f).in).toBe(0)
+  expect(editor.contains(document.activeElement)).toBe(true)
+  await f.user.click(screen.getByRole('button', { name: '重做' }))
+  expect(clip(f).in).toBe(1)
+})
+
+it('有字幕轨时点时间线上的字幕，打开字幕页并定位到这一句', async () => {
+  const f = await subtitleSetup()
+  await f.user.click(screen.getByRole('button', { name: '按当前台词创建字幕' }))
+  await f.user.click(screen.getByRole('button', { name: '镜头' }))
+  await f.user.click(document.querySelector('.seq-block-text')!)
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '镜头 1 字幕 1 文本' }))
 })

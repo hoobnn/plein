@@ -118,11 +118,6 @@ export function SequencePreview({
           }
         >
           <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
-          {draft && (
-            <div className="absolute inset-x-0 top-0 z-30 bg-black/70 px-3 py-2 text-xs text-white">
-              样片 / 草稿 · 已有分镜图与配音节奏预演
-            </div>
-          )}
           {onSelectOverlay && onPatchOverlay && (
             <OverlayHandles
               overlays={overlays}
@@ -275,7 +270,7 @@ function PlaybackOverlay({
               ? '没有可播放的镜头'
               : draft
                 ? '缺少分镜图 · 保留镜头时长与已有配音'
-                : '这段镜头还没有生成'}
+                : '镜头尚未生成'}
           </span>
         </div>
       )}

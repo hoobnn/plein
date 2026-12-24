@@ -64,10 +64,6 @@ export function OverlayEditor({
         if ((event.target as Element).closest('button,input[type="checkbox"]')) onBoundary()
       }}
     >
-      <p className="ui-help">
-        把透明 WebM
-        或视频连入「叠加」端口；叠加轨静音，后面的图层盖在前面。时间可绑定镜头，镜头重排时随它移动。
-      </p>
       <Button
         variant="secondary"
         disabled={!sources.length || duration <= 0}
@@ -85,14 +81,16 @@ export function OverlayEditor({
       >
         新增叠加
       </Button>
+      <p className="ui-help">叠加画面不带声音，后面的图层盖在前面的图层上。</p>
       {!sources.length && (
         <p role="status" className="ui-help">
-          先把视频连到序列的「叠加」端口。
+          叠加素材已断开，请在画布上重新连接到剪辑的「叠加」。
         </p>
       )}
       {overlays.length > 0 && (
         <Select
           aria-label="选择叠加图层"
+          className="w-full"
           value={current?.id ?? ''}
           options={overlays.map((item, index) => ({
             value: item.id,
@@ -107,6 +105,7 @@ export function OverlayEditor({
             <span className="ui-label">来源</span>
             <Select
               aria-label="叠加来源"
+              className="w-full"
               value={current.source}
               options={
                 sources.some((source) => source.value === current.source)
@@ -117,15 +116,16 @@ export function OverlayEditor({
             />
           </div>
           <div className="ui-field">
-            <span className="ui-label">时间绑定</span>
+            <span className="ui-label">起点跟随</span>
             <Select
               aria-label="叠加时间绑定"
+              className="w-full"
               value={current.clip ?? ''}
               options={[
-                { value: '', label: '全片绝对时间' },
+                { value: '', label: '整部成片（固定时间）' },
                 ...clips,
                 ...(current.clip && !clips.some((clip) => clip.value === current.clip)
-                  ? [{ value: current.clip, label: '绑定镜头已断开' }]
+                  ? [{ value: current.clip, label: '跟随的镜头已移除' }]
                   : []),
               ]}
               onChange={(clip) => patch({ clip: clip || undefined })}
@@ -148,6 +148,7 @@ export function OverlayEditor({
               <NumberField
                 key={`${current.id}:${field.key}`}
                 label={`叠加${field.label}`}
+                text={field.label}
                 value={current[field.key]}
                 readOnly={readOnly}
                 min={field.min}
@@ -157,8 +158,8 @@ export function OverlayEditor({
             ))}
           </div>
           <p className="ui-help">
-            X、Y、宽高和不透明度使用 0–1
-            比例；右侧与底部超出画面时裁剪。锚定镜头时，时长截到该镜头末尾。
+            位置、宽高和不透明度取
+            0–1，也可以直接在预览画面上拖动和缩放。跟随镜头时，叠加到该镜头结束为止。
           </p>
           <label className="flex gap-2 text-sm">
             <input
@@ -201,13 +202,17 @@ export function OverlayEditor({
 }
 function NumberField({
   label,
+  text,
   value,
   min,
   max,
   onChange,
   readOnly,
 }: {
+  /** 无障碍名称 */
   label: string
+  /** 显示的名称 */
+  text: string
   value: number
   min: number
   max?: number
@@ -224,7 +229,7 @@ function NumberField({
     (!draft.trim() || !Number.isFinite(n) || n < min || (max !== undefined && n > max))
   return (
     <label className="ui-field">
-      <span className="ui-label">{label}</span>
+      <span className="ui-label">{text}</span>
       <Input
         type="number"
         aria-label={label}
