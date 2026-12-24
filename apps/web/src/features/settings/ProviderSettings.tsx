@@ -863,6 +863,20 @@ export function ProviderSettings({
       setUpdatingCatalog(false)
     }
   }
+  // 顺序在打开设置时定下：填好密钥后平台状态会变，但正在编辑的卡片不能跟着换位置
+  const order = useRef<string[]>([])
+  const inOrder = (providers: ProviderInfo[]) => {
+    const added = providers
+      .filter((p) => !order.current.includes(p.id))
+      .sort(
+        (a, b) =>
+          Number(b.enabled && b.configured) - Number(a.enabled && a.configured) ||
+          recommendedRank(a.id) - recommendedRank(b.id) ||
+          Number(b.configured) - Number(a.configured),
+      )
+    order.current.push(...added.map((p) => p.id))
+    return [...providers].sort((a, b) => order.current.indexOf(a.id) - order.current.indexOf(b.id))
+  }
   const connected = (catalog?.providers ?? []).filter((p) => p.enabled && p.configured).length
   return (
     <div className="flex flex-col gap-6">
@@ -904,24 +918,17 @@ export function ProviderSettings({
           ) : (
             <>
               <ul aria-label="平台" className="flex flex-col gap-2">
-                {[...catalog.providers]
-                  .sort(
-                    (a, b) =>
-                      Number(b.enabled && b.configured) - Number(a.enabled && a.configured) ||
-                      recommendedRank(a.id) - recommendedRank(b.id) ||
-                      Number(b.configured) - Number(a.configured),
-                  )
-                  .map((p) => (
-                    <ProviderRow
-                      key={p.id}
-                      provider={p}
-                      open={openProvider === p.id}
-                      onToggleOpen={() => onToggleOpen(p.id)}
-                      onSaved={load}
-                      disabled={providersBlocked}
-                      active={active}
-                    />
-                  ))}
+                {inOrder(catalog.providers).map((p) => (
+                  <ProviderRow
+                    key={p.id}
+                    provider={p}
+                    open={openProvider === p.id}
+                    onToggleOpen={() => onToggleOpen(p.id)}
+                    onSaved={load}
+                    disabled={providersBlocked}
+                    active={active}
+                  />
+                ))}
               </ul>
             </>
           )}
