@@ -34,6 +34,7 @@ import { stageObjectName, stageObjectPosition } from './placement'
 import { type StageMode, type StageTool, StageView } from './view'
 import { downloadBlenderStage } from './blender'
 import { BlockInspector, CameraInspector, FigureInspector } from './StageInspectors'
+import { BlenderMenu } from './BlenderMenu'
 import { AddBlock, OutlineGroup, OutlineItem } from './StageOutline'
 import { continuousGroup, FIGURE_COLORS, isSliderGestureTarget, uid } from './stage.utils'
 
@@ -445,28 +446,9 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
         onClose={close}
         meta={<span className="ui-chip">实验</span>}
       >
-        <span className="text-xs text-ink-subtle tabular-nums">第 {scene.rev} 版</span>
-        <a
-          className="ui-btn ui-btn-quiet"
-          href="/plein_blender_bridge.py"
-          download="plein_blender_bridge.py"
-          title="下载 Blender 插件，在 Blender 的插件设置中安装"
-        >
-          Blender 插件
-        </a>
-        <Button
-          variant="secondary"
-          title="导出当前构图和预演关键帧，使用 Plein Blender 插件导入"
-          onClick={() => {
-            if (!isCurrent()) return
-            view.current?.finishCamera()
-            downloadBlenderStage(el?.name ?? 'Plein 构图', readScene(), timeRef.current)
-            notify('已导出 Blender 场景文件；在 Blender 中用 Plein 插件导入')
-          }}
-        >
-          <Icon name="download" size={16} />
-          导出到 Blender
-        </Button>
+        {scene.rev > 0 && (
+          <span className="text-xs text-ink-subtle tabular-nums">第 {scene.rev} 版</span>
+        )}
         <input
           ref={blenderFile}
           type="file"
@@ -479,16 +461,6 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
             void importBlenderRender(file)
           }}
         />
-        <Button
-          variant="secondary"
-          title="将 Blender 导出的图片或视频添加到画布"
-          disabled={locked || busy}
-          onClick={() => {
-            if (canWrite()) blenderFile.current?.click()
-          }}
-        >
-          {blenderImport.current ? '导入中…' : '导入 Blender 渲染'}
-        </Button>
         {(['undo', 'redo'] as const).map((direction) => (
           <Button
             key={direction}
@@ -506,6 +478,19 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
             <Icon name={direction} size={16} />
           </Button>
         ))}
+        <BlenderMenu
+          importing={!!blenderImport.current}
+          canImport={!locked && !busy}
+          onExport={() => {
+            if (!isCurrent()) return
+            view.current?.finishCamera()
+            downloadBlenderStage(el?.name ?? 'Plein 构图', readScene(), timeRef.current)
+            notify('已导出 Blender 场景文件；在 Blender 中用 Plein 插件导入')
+          }}
+          onImport={() => {
+            if (canWrite()) blenderFile.current?.click()
+          }}
+        />
         <Button
           variant="primary"
           disabled={preview !== 'ready' || busy || locked}
