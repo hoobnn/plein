@@ -29,12 +29,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # 版本取自 package.json 的 packageManager
+      # 版本取自 package.json 的 packageManager。不缓存 pnpm store：全新安装 7～16 秒，
+      # 而每个标签各存一份 340～600 MB 的缓存，后面的标签读不到，还会挤掉 ffmpeg 缓存。
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: pnpm
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fontconfig fonts-noto-cjk
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
@@ -47,9 +47,8 @@ jobs:
       - run: pnpm build
 
   # 同一 runner 顺序测量独立检出的基线和候选；夹具/环境/样本不匹配或明显回退均失败。
-  # 只在发版和手动运行时跑，依赖升级 PR 不跑
+  # 只在发版和手动运行时跑，依赖升级 PR 不跑。与 check 并行；发版要两个都通过
   perf:
-    needs: check
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -61,7 +60,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: pnpm
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium

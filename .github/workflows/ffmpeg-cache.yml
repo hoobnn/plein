@@ -1,0 +1,29 @@
+name: ffmpeg cache
+
+# 标签之间读不到彼此的缓存，只能读默认分支的。这里在 main 上备好 ffmpeg，发版时直接取用，
+# 省掉约 5 分钟的源码构建。缓存 7 天没人读会被清掉，所以每 5 天读一次续期。
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/desktop/scripts/build-ffmpeg.sh
+      - .github/actions/desktop-ffmpeg/**
+      - .github/workflows/ffmpeg-cache.yml
+  schedule:
+    - cron: "17 19 */5 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ffmpeg-cache
+  cancel-in-progress: false
+
+jobs:
+  warm:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/desktop-ffmpeg

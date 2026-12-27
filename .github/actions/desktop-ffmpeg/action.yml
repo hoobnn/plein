@@ -1,0 +1,18 @@
+name: Desktop ffmpeg
+description: 取出缓存的 ffmpeg，没有就从源码构建；release.yml 与 ffmpeg-cache.yml 共用，保证缓存键一致
+
+runs:
+  using: composite
+  steps:
+    - name: Cache ffmpeg
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: apps/desktop/stage/ffmpeg
+        key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/scripts/build-ffmpeg.sh') }}
+    - name: Build ffmpeg
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        brew install meson ninja pkgconf
+        apps/desktop/scripts/build-ffmpeg.sh
