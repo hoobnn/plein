@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { FlowGraph, runDag, type StepOutcome, topoLayers } from './index'
 
 const e = (a: string, b: string) => ({ from: [a, 'out'] as const, to: [b, 'in'] as const })
@@ -66,6 +66,42 @@ describe('FlowGraph', () => {
 })
 
 describe('runDag', () => {
+  it.each([1, 16])('大量并发任务每次完成 %i 个，所有结局都能解除依赖', async (batch) => {
+    const ids = Array.from({ length: 128 }, (_, n) => String(n))
+    const finish = new Map<string, (outcome: StepOutcome) => void>()
+    const deps = new Map(ids.map((id) => [id, new Set<string>()]))
+    deps.set('end', new Set(ids))
+    // 逐项完成时也只能为每项注册常数次回调，留出测试运行器自己的异步开销。
+    const race = Promise.race.bind(Promise)
+    let subscriptions = 0
+    const listeners = vi.spyOn(Promise, 'race').mockImplementation(<T>(values: Iterable<T>) => {
+      const pending = [...values]
+      subscriptions += pending.length
+      return race(pending)
+    })
+    try {
+      const result = runDag(deps, (id) =>
+        id === 'end'
+          ? Promise.resolve('succeeded')
+          : new Promise((resolve) => finish.set(id, resolve)),
+      )
+      expect(finish.size).toBe(ids.length)
+      for (let i = 0; i < ids.length; i += batch) {
+        for (const id of ids.slice(i, i + batch)) finish.get(id)!('cached')
+        await new Promise<void>((resolve) => queueMicrotask(resolve))
+      }
+      expect(await result).toMatchObject({
+        cached: ids,
+        succeeded: ['end'],
+        skipped: [],
+        failed: [],
+      })
+      expect(subscriptions).toBeLessThan(ids.length * 5)
+    } finally {
+      listeners.mockRestore()
+    }
+  })
+
   it('按依赖顺序运行，互不依赖的并发；失败的下游跳过', async () => {
     const g = new FlowGraph([e('a', 'b'), e('a', 'c'), e('c', 'd'), e('x', 'y'), e('y', 'x')])
     const order: string[] = []

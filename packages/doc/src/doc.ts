@@ -196,22 +196,52 @@ export class PleinDoc {
 
   /** 所有后代（不含自身），深度优先 */
   descendants(id: string): CanvasElement[] {
-    const byParent = new Map<string, CanvasElement[]>()
-    for (const el of this.elements()) {
-      const p = this.effectiveParent(el)
-      if (p === null) continue
-      const list = byParent.get(p)
-      if (list) list.push(el)
-      else byParent.set(p, [el])
-    }
-    const out: CanvasElement[] = []
-    const visit = (pid: string) => {
-      for (const c of byParent.get(pid) ?? []) {
-        out.push(c)
-        visit(c.id)
+    return this.descendantLookup()(id)
+  }
+
+  /** 同一批只读操作共用索引，遇到第一个容器时才建。文档变更后需要重新获取。 */
+  descendantLookup() {
+    let byParent: Map<string, CanvasElement[]> | undefined
+    return (id: string, seen?: Set<string>): CanvasElement[] => {
+      const root = this.get(id)
+      if (!root || !CONTAINER_KINDS.has(root.kind)) return []
+      if (!byParent) {
+        byParent = new Map()
+        for (const el of this.elements()) {
+          const p = this.effectiveParent(el)
+          if (p === null) continue
+          const list = byParent.get(p)
+          if (list) list.push(el)
+          else byParent.set(p, [el])
+        }
       }
+      const out: CanvasElement[] = []
+      const stack = [...(byParent.get(id) ?? [])].reverse()
+      while (stack.length) {
+        const el = stack.pop()!
+        if (seen?.has(el.id)) continue
+        seen?.add(el.id)
+        out.push(el)
+        const children = byParent.get(el.id)
+        if (children) for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]!)
+      }
+      return out
     }
-    visit(id)
+  }
+
+  /** 按选中顺序展开分组，选中的子元素或子组只出现一次。 */
+  withDescendants(ids: Iterable<string>): CanvasElement[] {
+    const descendants = this.descendantLookup()
+    const seen = new Set<string>()
+    const out: CanvasElement[] = []
+    for (const id of ids) {
+      if (seen.has(id)) continue
+      const el = this.get(id)
+      if (!el) continue
+      seen.add(id)
+      out.push(el)
+      if (CONTAINER_KINDS.has(el.kind)) out.push(...descendants(id, seen))
+    }
     return out
   }
 

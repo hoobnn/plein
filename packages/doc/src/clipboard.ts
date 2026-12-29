@@ -30,11 +30,12 @@ export function exportElements(doc: PleinDoc, ids: Iterable<string>): ClipboardD
     .map((id) => doc.get(id)!)
     .sort(compareZ)
   const elements: CanvasElement[] = []
+  const descendants = doc.descendantLookup()
   for (const root of roots) {
     const world = doc.worldRect(root.id)!
     elements.push({ ...root, x: world.x, y: world.y, parentId: null })
     // descendants 是深度优先，父元素总在子元素之前
-    elements.push(...doc.descendants(root.id).sort((a, b) => depthOrder(doc, a, b)))
+    elements.push(...descendants(root.id).sort((a, b) => depthOrder(doc, a, b)))
   }
   const inSet = new Set(elements.map((e) => e.id))
   const edges = [...doc.edges()].filter((e) => inSet.has(e.from[0]) && inSet.has(e.to[0]))

@@ -38,8 +38,11 @@ export function currentResult(el: CanvasElement, port?: string): NodeResult | un
   // 没有显式采用时按最新候选兼容，但跳过人工判为不通过的候选。
   const chosen =
     all.find((r) => r.id === el.adopted) ?? all.find((r) => !isRejectedResult(el, r.id))
-  if (!chosen || port === undefined || chosen.port === port) return chosen
-  return relatedResult(all, chosen, port)
+  // 协作合并后显式采用与判废可能同时存在；副输出也要按自己的审片结论过滤。
+  if (!chosen || isRejectedResult(el, chosen.id)) return undefined
+  if (port === undefined || chosen.port === port) return chosen
+  const related = relatedResult(all, chosen, port)
+  return related && !isRejectedResult(el, related.id) ? related : undefined
 }
 
 /**

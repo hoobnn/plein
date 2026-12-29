@@ -5,10 +5,12 @@ import {
   createElement,
   currentResult,
   isSequenceInstance,
+  manualDialogueClips,
   materializeSequenceV1,
   type NewElement,
   parseAspect,
   setParams,
+  studioCutSources,
   updateElement,
   type PleinDoc,
 } from '@plein/doc'
@@ -16,6 +18,7 @@ import {
   diffPlan,
   matchLines,
   newDialogueId,
+  PaceSettings,
   type PlanContext,
   type PlanDiff,
   planParams,
@@ -83,14 +86,33 @@ function migrateShot(doc: PleinDoc, boardId: string, shot: Shot): Shot {
   })
 }
 
-export function shotsOf(el: CanvasElement | undefined): Shot[] {
+function readShotRows(el: CanvasElement | undefined) {
   const list = el?.params?.shots
-  return Array.isArray(list)
-    ? list.flatMap((value) => {
-        const parsed = ShotSchema.safeParse(value)
-        return parsed.success ? [parsed.data] : []
-      })
-    : []
+  const shots: Shot[] = []
+  const skipped = new Map<number, unknown>()
+  if (Array.isArray(list)) {
+    for (const [i, value] of list.entries()) {
+      const parsed = ShotSchema.safeParse(value)
+      if (parsed.success) shots.push(parsed.data)
+      else skipped.set(i, value)
+    }
+  }
+  // 逐镜操作只编辑能读取的行。旧版或未知格式原样留在原位置，避免同步时丢镜。
+  function withSkipped(next: Shot[]): unknown[] {
+    if (!skipped.size) return next
+    const rows: unknown[] = []
+    let at = 0
+    for (let i = 0; i < shots.length + skipped.size; i++) {
+      if (skipped.has(i)) rows.push(skipped.get(i))
+      else if (at < next.length) rows.push(next[at++])
+    }
+    return rows.concat(next.slice(at))
+  }
+  return { shots, withSkipped }
+}
+
+export function shotsOf(el: CanvasElement | undefined): Shot[] {
+  return readShotRows(el).shots
 }
 
 /** 某个分镜表已展开的节点，按镜头 id 分组 */
@@ -124,10 +146,10 @@ interface PlanEnv {
   voice(shot: Shot, line: number): VoiceRef
 }
 
-const planEnv = (doc: PleinDoc, boardId: string): PlanEnv => {
+const planEnv = (doc: PleinDoc, boardId: string, shots = shotsOf(doc.get(boardId))): PlanEnv => {
   const params = doc.get(boardId)?.params
   return {
-    version: planVersion(shotsOf(doc.get(boardId))),
+    version: planVersion(shots),
     style: params?.styleApart ? String(params.visualStyle ?? '') : '',
     styleImages: presetImagesOf(params?.styleImages),
     mentions: (shot) =>
@@ -262,8 +284,12 @@ export function planDiffs(doc: PleinDoc, boardId: string): Map<string, ShotNodeD
 
 /** 编辑前给已确认的旧快照补充当时的计划值，无法确定基线的旧差异维持原行为。 */
 export function rememberAcceptedPlan(doc: PleinDoc, boardId: string) {
-  const env = planEnv(doc, boardId)
-  const shots = new Map(shotsOf(doc.get(boardId)).map((shot) => [shot.id, shot]))
+  rememberPlan(doc, boardId, shotsOf(doc.get(boardId)))
+}
+
+function rememberPlan(doc: PleinDoc, boardId: string, current: Shot[]) {
+  const env = planEnv(doc, boardId, current)
+  const shots = new Map(current.map((shot) => [shot.id, shot]))
   for (const [shotId, nodes] of expandedNodes(doc, boardId)) {
     const shot = shots.get(shotId)
     if (!shot) continue
@@ -290,10 +316,16 @@ export function rememberAcceptedPlan(doc: PleinDoc, boardId: string) {
 }
 
 /** 保持旧计划基线与分镜编辑在同一个可撤销事务里。 */
-export function writeStoryboardShots(doc: PleinDoc, boardId: string, shots: Shot[]) {
+export function writeStoryboardShots(
+  doc: PleinDoc,
+  boardId: string,
+  shots: Shot[],
+  options?: { replace?: boolean },
+) {
   doc.ydoc.transact(() => {
-    rememberAcceptedPlan(doc, boardId)
-    setParams(doc, boardId, { shots })
+    const current = readShotRows(doc.get(boardId))
+    rememberPlan(doc, boardId, current.shots)
+    setParams(doc, boardId, { shots: options?.replace ? shots : current.withSkipped(shots) })
   }, doc.origin)
 }
 
@@ -316,11 +348,10 @@ export function syncExpanded(
   shotIds: string[],
   mode: SyncMode,
 ): SyncResult {
-  const all = shotsOf(doc.get(boardId)).map((s) =>
-    shotIds.includes(s.id) ? migrateShot(doc, boardId, s) : s,
-  )
-  if (JSON.stringify(all) !== JSON.stringify(shotsOf(doc.get(boardId))))
-    setParams(doc, boardId, { shots: all })
+  const current = readShotRows(doc.get(boardId))
+  const all = current.shots.map((s) => (shotIds.includes(s.id) ? migrateShot(doc, boardId, s) : s))
+  if (JSON.stringify(all) !== JSON.stringify(current.shots))
+    setParams(doc, boardId, { shots: current.withSkipped(all) })
   const shots = new Map(all.map((s) => [s.id, s]))
   const env = planEnv(doc, boardId)
   let nodes = 0
@@ -416,6 +447,9 @@ function linkSequence(
   if (seqs.length !== 1) return seqs.length ? 'ambiguous' : 'none'
   const seq = seqs[0]!
   if (shots.length === 0) return 'linked'
+  // 展开时已接入序列的片段，成片同步会当成旧片段。只在首次接入时应用全片节奏。
+  const pace = PaceSettings.safeParse(seq.params?.studioPacing).data
+  const timing = pace && { speed: pace.speed, lineGap: pace.lineGap }
   const into = [...doc.edges()].filter((e) => e.to[0] === seq.id)
   const has = (from: string, port: string) =>
     into.some((e) => e.from[0] === from && e.to[1] === port)
@@ -444,11 +478,14 @@ function linkSequence(
         source.shot === video.shot
       )
     }
+    const cut = new Set(studioCutSources(seq))
+    const manual = new Set(manualDialogueClips(seq))
     const active = shots.filter((shot) => {
       const source = sourceOf(doc.get(shot.video)!)
       return (
         source &&
         !source.detached &&
+        !cut.has(shot.video) &&
         !initial.some(
           (row) =>
             row.segment &&
@@ -472,7 +509,12 @@ function linkSequence(
     const rows = doc.get(seq.id)?.params?.clips
     if (!Array.isArray(rows) || !rows.every(isSequenceInstance)) return 'linked'
     const edges = [...doc.edges()]
-    const clips = rows.map((row) => {
+    const existing = new Set(initial.map((row) => row.clipInstanceId))
+    const clips = rows.map((original) => {
+      const row =
+        timing && !original.segment && !existing.has(original.clipInstanceId)
+          ? { ...original, ...timing }
+          : original
       if (row.segment || row.sound !== 'legacy') return row
       if (
         preserveAssigned &&
@@ -507,11 +549,12 @@ function linkSequence(
       const sfx = managed(shot.sfx, video, 'sfx') ? shot.sfx : undefined
       const next = {
         ...row,
-        dialogue,
         ...(sfx || managed(row.sfx, video, 'sfx')
           ? { sfx: row.sfx && !managed(row.sfx, video, 'sfx') ? row.sfx : (sfx ?? '') }
           : {}),
       }
+      if (manual.has(row.clipInstanceId)) return next
+      next.dialogue = dialogue
       if (more.length) next.more = more
       else delete next.more
       return next
@@ -531,6 +574,7 @@ function linkSequence(
       clips.push({
         source: s.video,
         in: 0,
+        ...timing,
         dialogue: first ?? '',
         ...(rest.length ? { more: rest } : {}),
         ...(s.sfx ? { sfx: s.sfx } : {}),
@@ -659,7 +703,8 @@ export function expandShots(
   }
   if (!board || !boardRect || !image || !video || !speech) return empty
   const done = expandedNodes(doc, boardId)
-  const all = shotsOf(board).map((shot) => migrateShot(doc, boardId, shot))
+  const current = readShotRows(board)
+  const all = current.shots.map((shot) => migrateShot(doc, boardId, shot))
   const picked = all.filter((s) => shotIds.includes(s.id))
   if (picked.length === 0) return empty
   const shots = options.mode === 'update' ? picked : picked.filter((s) => !done.has(s.id))
@@ -695,7 +740,7 @@ export function expandShots(
   const linked: Array<{ video: string; speeches: string[]; sfx?: string }> = []
   let sequence: SequenceLink = 'none'
   doc.ydoc.transact(() => {
-    setParams(doc, boardId, { shots: all })
+    setParams(doc, boardId, { shots: current.withSkipped(all) })
     const env = planEnv(doc, boardId)
     for (const shot of shots) {
       const existing = done.get(shot.id) ?? []

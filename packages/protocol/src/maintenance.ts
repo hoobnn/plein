@@ -35,9 +35,18 @@ export interface MaintenanceStatus {
   lastBackupAt: number | null
   lastError: string | null
   backups: LocalBackup[]
+  /** 清单不可用的目录另行保留，不参与正常备份轮换。 */
+  unreadableBackups?: string[]
   /** 已登记、下次启动时换进数据目录的恢复；没有则为 null */
   pendingRestore: PendingRestoreInfo | null
-  trash: Array<{ id: string; createdAt: number; assets: number; bytes: number; expiresAt: number }>
+  trash: Array<{
+    id: string
+    createdAt: number
+    assets: number
+    bytes: number
+    expiresAt: number
+    recoveryError?: string
+  }>
   /** 数据目录里被跳过的符号链接路径（相对数据目录）。 */
   skippedSymlinks: string[]
   /** 可用同一份本地文件修复的已登记原件。无需读取链接目标。 */

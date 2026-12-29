@@ -27,6 +27,36 @@ export function canvasReadVersion(doc: Y.Doc): string {
 }
 // MCP 和内置智能体都用 JSON.stringify(v, null, 1) 交付结果；按同一口径计算，缩进不会把一页撑过 32 KiB。
 const bytes = (v: unknown) => encoder.encode(JSON.stringify(v, null, 1)).byteLength
+
+/** 按实际交付内容分页，保留完整行。单行仍超限时由外部 MCP 的回执分页交付。 */
+export function rowPage<T, R>(
+  rows: readonly T[],
+  offset: number,
+  render: (
+    items: T[],
+    page: { total: number; offset: number; next_offset?: number; complete: boolean },
+  ) => R,
+) {
+  let end = Math.min(rows.length, offset + 100)
+  for (;;) {
+    const page = render(rows.slice(offset, end), {
+      total: rows.length,
+      offset,
+      ...(end < rows.length ? { next_offset: end } : {}),
+      complete: end >= rows.length,
+    })
+    if (end - offset <= 1 || bytes(page) <= MAX_BYTES - 512) return page
+    end = offset + Math.floor((end - offset) / 2)
+  }
+}
+
+/** 整表版本，续读和写回时都按完整内容校验，其他节点的运行进度不影响版本。 */
+export function tableVersion(rows: unknown): string {
+  const text = JSON.stringify(rows ?? [])
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
+  return `${(h >>> 0).toString(36)}.${text.length}`
+}
 const pointer = (path: string, key: string | number) =>
   `${path}/${String(key).replace(/~/g, '~0').replace(/\//g, '~1')}`
 function preview(value: unknown, path: string): unknown {

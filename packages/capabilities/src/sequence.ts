@@ -18,16 +18,20 @@ import { z } from 'zod'
 import * as Y from 'yjs'
 import { CapabilityError, defineCapability } from './define'
 import { need } from './place'
+import { rowPage, tableVersion } from './read-view'
 
 const id = z.string().min(1).max(200)
 const sound = z.enum(['native', 'voice', 'mix'])
-const patch = SequenceClip.omit({
-  source: true,
-  clipInstanceId: true,
-  port: true,
-  edgeId: true,
-  segment: true,
-}).partial()
+// 完整片段的默认入点是 0。局部编辑必须保留没有提交的字段。
+const patch = SequenceClip.extend({ in: SequenceClip.shape.in.removeDefault() })
+  .omit({
+    source: true,
+    clipInstanceId: true,
+    port: true,
+    edgeId: true,
+    segment: true,
+  })
+  .partial()
 
 export const getSequence = defineCapability({
   name: 'get_sequence',
@@ -36,8 +40,12 @@ export const getSequence = defineCapability({
   where: 'doc',
   effect: 'read',
   description:
-    '读取序列的剪辑实例、固定素材、音画模式、剪辑点、对白与字幕参数。返回 version，用 edit_sequence 的 expected_version 防止覆盖其他人的修改；不运行或导出。其他全局参数用 get_element_field /params 读取。',
-  input: z.object({ id }),
+    '分页读取剪辑实例、固定素材、音画模式、剪辑点、对白与字幕参数。沿 next_offset 传 offset 续读，续读和 edit_sequence 都要将 version 传入 expected_version。不运行或导出。其他全局参数用 get_element_field /params 读取。',
+  input: z.object({
+    id,
+    offset: z.number().int().min(0).default(0),
+    expected_version: z.string().optional(),
+  }),
   run: (ctx, a) =>
     ctx.withDoc((doc) => {
       const el = need(doc, a.id)
@@ -45,11 +53,19 @@ export const getSequence = defineCapability({
       const params = materializeSequenceV1(el.id, el.params ?? {}, [...doc.edges()], (id) =>
         doc.has(id),
       )
-      return {
+      const version = tableVersion(params.clips)
+      if (a.offset && !a.expected_version)
+        throw new CapabilityError(
+          'expected_version_required: 续读必须携带第一页的 expected_version',
+        )
+      if (a.expected_version !== undefined && a.expected_version !== version)
+        throw new CapabilityError('序列已变化，请重新 get_sequence')
+      return rowPage(sequenceInstancesOf({ ...el, params }), a.offset, (clips, page) => ({
         id: el.id,
-        version: JSON.stringify(params.clips ?? []),
-        clips: sequenceInstancesOf({ ...el, params }),
-      }
+        version,
+        clips,
+        ...page,
+      }))
     }),
 })
 
@@ -72,17 +88,23 @@ export const editSequence = defineCapability({
     result_id: id.optional().describe('fix 的视频候选；不填固定当前采用'),
     sound: sound
       .optional()
-      .describe('fix / duplicate / add 必填：native 原声，voice 配音，mix 混合'),
+      .describe(
+        'fix / duplicate / add 或 replace 旧版 legacy 片段必填。native 原声，voice 配音，mix 混合',
+      ),
   }),
-  run: (ctx, a) =>
-    ctx.withDoc((doc) => {
+  run: (ctx, a) => {
+    const apply = (doc: PleinDoc, loaded?: { id: string; videoDuration?: number }) => {
       const el = need(doc, a.id)
       if (el.nodeType !== 'plein/sequence' || el.locked)
         throw new CapabilityError('需要未锁定的序列节点')
       const params = materializeSequenceV1(el.id, el.params ?? {}, [...doc.edges()], (id) =>
         doc.has(id),
       )
-      if (a.expected_version !== JSON.stringify(params.clips ?? []))
+      // 兼容升级前已经读出的完整 JSON 版本。
+      if (
+        a.expected_version !== tableVersion(params.clips) &&
+        a.expected_version !== JSON.stringify(params.clips ?? [])
+      )
         throw new CapabilityError('序列已变化，请重新 get_sequence')
       const clips = sequenceInstancesOf({ ...el, params })
       const row = clips.find((c) => c.clipInstanceId === a.clip_id)
@@ -90,6 +112,8 @@ export const editSequence = defineCapability({
         throw new CapabilityError('需要有效的 clip_id')
       if (['fix', 'duplicate', 'add'].includes(a.action) && !a.sound)
         throw new CapabilityError('需要 sound')
+      if (a.action === 'replace' && row?.sound === 'legacy' && !a.sound)
+        throw new CapabilityError('替换 legacy 片段需要明确指定 sound（native、voice 或 mix）')
       if (['add', 'replace'].includes(a.action) && !a.video_id)
         throw new CapabilityError('需要 video_id')
       if (a.action === 'edit' && !a.patch) throw new CapabilityError('需要 patch')
@@ -115,9 +139,23 @@ export const editSequence = defineCapability({
               ? result.value.assetId
               : undefined
         const meta = assetId ? ctx.assetMeta(assetId) : undefined
-        if (!assetId || meta?.kind !== 'video' || !meta.duration)
+        if (loaded && loaded.id !== assetId)
+          throw new CapabilityError('读取视频期间候选已变化，请重新 get_sequence')
+        if (
+          assetId &&
+          meta?.kind === 'video' &&
+          !meta.videoDuration &&
+          ctx.loadAssetMeta &&
+          !loaded
+        )
+          return { load: ctx.loadAssetMeta, assetId }
+        const duration =
+          meta?.videoDuration ??
+          loaded?.videoDuration ??
+          (ctx.loadAssetMeta ? undefined : meta?.duration)
+        if (!assetId || meta?.kind !== 'video' || !duration)
           throw new CapabilityError('候选没有有效的视频资产或时长')
-        fixed = { assetId, duration: meta.duration }
+        fixed = { assetId, duration }
       }
       // 旧序列先使用界面相同的迁移规则固化实例身份。
       let changed: boolean | string | undefined
@@ -146,7 +184,15 @@ export const editSequence = defineCapability({
               changed = addFixedSequenceInstance(target, a.id, a.video_id!, { sound: a.sound! })
               break
             case 'replace':
-              changed = replaceSequenceSegment(target, a.id, a.clip_id!, a.video_id!)
+              changed = replaceSequenceSegment(
+                target,
+                a.id,
+                a.clip_id!,
+                a.video_id!,
+                undefined,
+                ctx.canvasId ?? undefined,
+                a.sound,
+              )
               break
             case 'remove':
               changed = removeSequenceInstance(target, a.id, a.clip_id!)
@@ -172,7 +218,19 @@ export const editSequence = defineCapability({
         ...(typeof changed === 'string' ? { clip_id: changed } : {}),
         clips: sequenceInstancesOf(need(doc, a.id)),
       }
-    }),
+    }
+    const result = ctx.withDoc(apply)
+    // 不在同步文档事务中等待 I/O。完成后重新核对序列版本和候选素材。
+    if (result.load)
+      return result
+        .load(result.assetId)
+        .then((meta) =>
+          ctx.withDoc((doc) =>
+            apply(doc, { id: result.assetId, videoDuration: meta?.videoDuration }),
+          ),
+        )
+    return result
+  },
 })
 
 export const sequenceCapabilities = [getSequence, editSequence]

@@ -1,5 +1,6 @@
 import {
   createDoc,
+  isClipboardData,
   createElement,
   connect,
   exportElements,
@@ -8,8 +9,34 @@ import {
 } from '@plein/doc'
 import type { NodeDescriptor, TemplateDefinition } from '@plein/plugin-sdk'
 import { nodeElementOf } from './story/nodes'
+import { referenceClipboard } from './clipboard'
 import { parseNodeDescriptorParams } from '@plein/plugin-sdk'
 import { findMentions, mentionName, type MentionTarget } from '@plein/nodes'
+
+/** Yjs 事务不会回滚。先在独立文档里完整粘贴一次，避免异常或旧格式留下半份模板。 */
+export function prepareSavedTemplate(value: unknown, canvasId?: string): ClipboardData {
+  if (!isClipboardData(value)) throw new Error('模板内容不完整')
+  const root = value.elements.find((e) => e.parentId === null)
+  if (!root) throw new Error('模板没有顶层元素')
+  const doc = createDoc(undefined, { schedule: () => {} })
+  try {
+    const roots = referenceClipboard.paste(doc, value, { canvasId })
+    if (
+      !roots.length ||
+      doc.size !== value.elements.length ||
+      doc.edgeMap.size !== value.edges.length
+    )
+      throw new Error()
+  } catch {
+    throw new Error('模板元素或连线不完整，请检查原模板')
+  } finally {
+    doc.destroy()
+  }
+  // 以第一个顶层元素对齐插入位置，兼容子元素排在前面的旧模板。
+  return root === value.elements[0]
+    ? value
+    : { ...value, elements: [root, ...value.elements.filter((e) => e !== root)] }
+}
 
 export type PluginTemplate = TemplateDefinition & { plugin: string }
 export interface TemplateCatalog {

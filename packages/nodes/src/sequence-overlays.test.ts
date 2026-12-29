@@ -227,3 +227,40 @@ describe('字幕渲染与来源合同', () => {
     expect(make({ subtitleRender: 'animated', subtitles: false }).subtitles).toBeUndefined()
   })
 })
+
+describe('叠加轨镜头实例锚点', () => {
+  const clips = ['left', 'right'].map((clipInstanceId, index) => ({
+    source: 'a',
+    clipInstanceId,
+    port: 'video',
+    sound: 'native',
+    in: index * 2,
+    out: index * 2 + 2,
+  }))
+  const inputs = { clips: [{ ...video('a'), sourcePort: 'video' }], overlays: [video('overlay')] }
+  const render = (order: typeof clips, anchor: Record<string, unknown>) => {
+    const p = params({
+      instanceVersion: 2,
+      clips: order,
+      overlays: [{ ...defaults, start: 0.5, ...anchor }],
+    })
+    const rows = arrangeSequence(p, inputs)
+    const timeline = sequenceTimeline(p, rows, { clips: [4, 4], dialogue: [] })
+    return sequenceOverlays(p, rows, inputs.overlays, timeline)
+  }
+  it('同一来源切成两段后跟随指定实例，重排跟随，删除后要求重选', () => {
+    const anchor = { clipInstanceId: 'right' }
+    expect(render(clips, anchor)[0]).toMatchObject({ start: 2.5, duration: 1.5 })
+    expect(render([...clips].reverse(), anchor)[0]).toMatchObject({ start: 0.5, duration: 1.5 })
+    expect(() => render(clips.slice(0, 1), { ...anchor, clip: 'a' })).toThrow('重新选择镜头')
+    expect(render(clips.slice(0, 1), { ...anchor, hidden: true })).toEqual([])
+  })
+  it('旧来源唯一才可沿用，重复来源或曾无法确定的旧绑定要求重选', () => {
+    expect(render(clips.slice(1), { clip: 'a' })[0]).toMatchObject({ start: 0.5, duration: 1.5 })
+    expect(() => render(clips, { clip: 'a' })).toThrow('无法唯一确定')
+    expect(() => render(clips.slice(1), { clip: 'a', clipInstanceId: null })).toThrow(
+      '重新选择镜头',
+    )
+    expect(render(clips, {})[0]).toMatchObject({ start: 0.5, duration: 3.5 })
+  })
+})

@@ -54,13 +54,19 @@ export interface ImpactNode {
   suggest: ImpactSuggestion
   /** 当前采用的结果，即保留时留下的产物 */
   current?: { resultId: string; type: string; assetId?: string }
-  /** 已有候选里有按现在的输入生成过的：重做时直接改用它，不调用平台 */
+  /** 同时重做这些上游时，缓存需要按新输入重新判断。 */
+  upstream?: string[]
+  /** 输入、当前结果、可沿用候选和报价的摘要，重跑时原样带回。 */
+  approval?: string
+  /** 无法沿用时的平台提交次数；本地处理为 0。 */
+  calls?: number
+  /** 现有输入可直接沿用的结果。 */
   cached?: { resultId: string }
   /** 现在的实际输入哈希；保留决定按它对应，输入再变（如上游重做之后）决定就不再适用 */
   inputHash?: string
   /** 用户确认过保留的过期结果 */
   kept?: ImpactDecision
-  /** 预估费用；模型没配价格时缺省，算作未知 */
+  /** 无法沿用时所有提交的合计费用。模型没配价格时缺省，算作未知。 */
   price?: { amount: number; currency: string }
 }
 
@@ -106,7 +112,7 @@ export interface ImpactReport {
     indirect: number
     /** 按建议重做时可以沿用已有候选的个数 */
     cached: number
-    /** 按建议重做时要调用平台的个数（不含沿用和已保留的） */
+    /** 按建议重做时最多调用平台的次数（不含沿用和已保留的） */
     pending: number
     kept: number
     /** 待执行里有价格的合计；缺价格的个数记在 unknown */
@@ -126,9 +132,38 @@ export const KeepResults = z.object({
 })
 export type KeepResults = z.infer<typeof KeepResults>
 
+/** 根据实际勾选的祖先判断缓存是否可靠。新输出与原输入一致时仍能沿用，按可能调用的上限报价。 */
+export function selectedRuns<
+  T extends {
+    nodeId: string
+    cached?: unknown
+    upstream?: readonly string[]
+    calls?: number
+  },
+>(nodes: readonly T[]) {
+  const ids = new Set(nodes.map((n) => n.nodeId))
+  return nodes.map((node) => {
+    const conditional = !!node.cached && !!node.upstream?.some((id) => ids.has(id))
+    const reuse = !!node.cached && !conditional
+    return { node, reuse, conditional, maxCalls: reuse ? 0 : (node.calls ?? 1) }
+  })
+}
+
 /** 只运行用户勾选的受影响节点 */
 export const ImpactRunOptions = z.object({
   nodes: z.array(z.string().min(1).max(200)).min(1).max(500),
+  /** 新客户端带回确认过的逐项摘要和调用上限。旧客户端仍按启动时输入建立快照。 */
+  expect: z
+    .array(
+      z.object({
+        nodeId: z.string().min(1).max(200),
+        approval: z.string().min(1).max(128),
+        maxCalls: z.number().int().nonnegative(),
+      }),
+    )
+    .min(1)
+    .max(500)
+    .optional(),
   /** 不沿用已有候选，勾选的全部重新生成 */
   force: z.boolean().default(false),
   /** 本机文档尚未同步时拒绝提交，见 SyncCredential */

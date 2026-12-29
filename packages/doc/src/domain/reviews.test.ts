@@ -38,7 +38,11 @@ describe('独立的创作验收元数据', () => {
     expect(recordCreativeReview(doc, id, { target, status: 'rejected' })).toBe(true)
     expect(adoptResultManually(doc, id, 'r-b')).toBe(true)
     expect(adoptResultManually(doc, id, 'r-a')).toBe(false)
+    adoptResult(doc, id, 'r-a')
     expect(doc.get(id)!.adopted).toBe('r-b')
+    const conflicted = { ...doc.get(id)!, adopted: 'r-a' }
+    expect(currentResult(conflicted)).toBeUndefined()
+    expect(currentResult(conflicted, 'image')).toBeUndefined()
   })
   it('可以判废未采用的候选；判废当前生效的候选会撤下采用，不回落到被判废的结果', () => {
     const doc = openDoc()
@@ -140,6 +144,10 @@ describe('独立的创作验收元数据', () => {
     const [copy] = duplicateElements(doc, [id])
     expect(getCreativeReview(doc.get(copy!))?.note).toBe('视频可用')
     expect(getCreativeReview(doc.get(copy!), tail)?.note).toBe('尾帧需修改')
+    expect(recordCreativeReview(doc, id, { target: tail, status: 'rejected' })).toBe(true)
+    adoptResult(doc, id, video.resultId!)
+    expect(currentResult(doc.get(id)!, 'video')?.id).toBe(video.resultId)
+    expect(currentResult(doc.get(id)!, 'lastFrame')).toBeUndefined()
   })
   it('绑定具体候选而非素材去重，不改变生成参数和采用项；迟到操作不能确认新版本', () => {
     const doc = openDoc()

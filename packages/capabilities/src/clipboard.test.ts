@@ -6,7 +6,7 @@ import {
   setParam,
   sequenceInstancesOf,
 } from '@plein/doc'
-import { openDoc, node } from '@plein/doc/testing'
+import { openDoc, box, node } from '@plein/doc/testing'
 import {
   findMentions,
   mentionName,
@@ -938,3 +938,51 @@ describe('画布复制中的引用映射', () => {
     destination.destroy()
   })
 })
+
+it.each(['同画布', '跨画布不带前镜', '跨画布带前镜'])(
+  '%s 粘贴续镜，保留接续帧并正确绑定来源',
+  (mode) => {
+    const doc = openDoc()
+    const target = mode === '同画布' ? doc : openDoc()
+    try {
+      const parent = createElement(doc, box({ id: 'parent', kind: 'video', assetId: 'parent-a' }))
+      const frame = createElement(doc, box({ kind: 'image', assetId: 'frame-a' }))
+      const from = { elementId: parent, assetId: 'parent-a', frameAssetId: 'frame-a', last: true }
+      const next = createElement(
+        doc,
+        node({
+          nodeType: 'plein/video',
+          params: { continuesFrom: from },
+          ports: {
+            inputs: [{ id: 'images', label: '图片', type: 'image', multiple: true }],
+            outputs: [],
+          },
+        }),
+      )
+      expect(connect(doc, [frame, 'image'], [next, 'images'])).toBeTruthy()
+      if (target !== doc)
+        createElement(target, box({ kind: 'video', id: parent, assetId: 'parent-b' }))
+      const selection = mode === '跨画布带前镜' ? [parent, frame, next] : [frame, next]
+      const data = JSON.parse(
+        JSON.stringify(referenceClipboard.copy(doc, selection, { canvasId: 'a' })),
+      )
+      const pasted = referenceClipboard.paste(target, data, {
+        canvasId: target === doc ? 'a' : 'b',
+      })
+      const newNext = pasted.at(-1)!
+      const saved = target.get(newNext)?.params?.continuesFrom as typeof from
+      expect(saved).toEqual({ ...from, elementId: expect.any(String) })
+      expect(inputEdges(target, newNext)[0]?.from[0]).toBe(pasted.at(-2))
+      if (mode === '跨画布不带前镜') {
+        expect(saved.elementId).toContain('plein-external/')
+        expect(target.has(saved.elementId)).toBe(false)
+      } else {
+        expect(saved.elementId).toBe(mode === '同画布' ? parent : pasted[0])
+        expect(target.get(saved.elementId)?.assetId).toBe('parent-a')
+      }
+    } finally {
+      if (target !== doc) target.destroy()
+      doc.destroy()
+    }
+  },
+)

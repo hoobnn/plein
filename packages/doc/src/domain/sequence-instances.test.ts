@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test'
 import * as Y from 'yjs'
 import { isSequenceInstance, isVideoSegment, type VideoSegment } from './video-segment'
-import { sequenceSegmentAssets } from './sequence-instances'
+import { copySequenceParams, sequenceSegmentAssets } from './sequence-instances'
 import {
   createDoc,
   createElement,
   editSequenceInstance,
+  splitSequenceInstance,
+  removeSequenceInstance,
   setParam,
   sequenceInstancesOf,
   replaceSequenceSegment,
@@ -807,6 +809,78 @@ describe('fixed segment and instance guards', () => {
     })
     expect(editSequenceInstance(doc, id, 'clip', { speed: NaN })).toBe(false)
     expect(doc.get(id)?.params?.clips).toEqual([row])
+    doc.destroy()
+  })
+})
+
+describe('叠加锚点迁移', () => {
+  const overlay = { id: 'layer', source: 'overlay', clip: 'view', start: 0.5, duration: 1 }
+  it('旧参数迁移、切分和粘贴都保留明确的锚点与图层来源', () => {
+    const params = materializeSequenceV1(
+      'id',
+      { overlays: [overlay] },
+      [{ id: 'edge', from: ['view', 'video'], to: ['id', 'clips'] }],
+      () => true,
+    )
+    expect(params.overlays).toMatchObject([{ clipInstanceId: 'clip:id:edge' }])
+
+    const doc = createDoc()
+    const id = createElement(doc, {
+      kind: 'node',
+      nodeType: 'plein/sequence',
+      nodeVersion: 2,
+      x: 0,
+      y: 0,
+      w: 10,
+      h: 10,
+      params: { instanceVersion: 2, clips: [row], overlays: [overlay] },
+    })
+    const right = splitSequenceInstance(doc, id, row.clipInstanceId, 2)!
+    expect(right).toBeTruthy()
+    const after = doc.get(id)!.params!
+    expect(after.overlays).toEqual([
+      {
+        id: 'layer',
+        source: 'overlay',
+        start: 0.5,
+        duration: 1,
+        clipInstanceId: row.clipInstanceId,
+      },
+    ])
+    let serial = 0
+    const copied = copySequenceParams(
+      after,
+      new Map([['overlay', 'copied-overlay']]),
+      () => `copied-${++serial}`,
+    )
+    const [first] = copied.clips as (typeof row)[]
+    expect(first!.clipInstanceId).not.toBe(row.clipInstanceId)
+    expect(copied.overlays).toMatchObject([
+      { source: 'copied-overlay', clipInstanceId: first!.clipInstanceId },
+    ])
+    removeSequenceInstance(doc, id, row.clipInstanceId)
+    expect(doc.get(id)!.params!.overlays).toMatchObject([{ clipInstanceId: row.clipInstanceId }])
+    doc.destroy()
+  })
+
+  it('多义旧绑定不会因移除其中一段而自动跟随剩余段', () => {
+    const doc = createDoc()
+    const id = createElement(doc, {
+      kind: 'node',
+      nodeType: 'plein/sequence',
+      nodeVersion: 2,
+      x: 0,
+      y: 0,
+      w: 10,
+      h: 10,
+      params: {
+        instanceVersion: 2,
+        clips: [row, { ...row, clipInstanceId: 'other' }],
+        overlays: [overlay],
+      },
+    })
+    expect(removeSequenceInstance(doc, id, row.clipInstanceId)).toBe(true)
+    expect(doc.get(id)!.params!.overlays).toEqual([{ ...overlay, clipInstanceId: null }])
     doc.destroy()
   })
 })

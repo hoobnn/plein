@@ -2,10 +2,13 @@ import { newId } from '../ids'
 import type { PleinDoc } from '../doc'
 import { createElement, setParams, updateElement } from '../commands'
 import { currentResult } from '../domain/result-selection'
+import { isRecord } from '../domain/record-value'
 import { write } from './write'
 import {
+  manualDialogueClips,
   materializeSequenceV1,
   sequenceInstancesOf,
+  studioCutSources,
   videoSegmentConflict,
 } from '../domain/sequence-instances'
 import {
@@ -17,6 +20,32 @@ import {
   isSequenceInstance,
   isVideoSegment,
 } from '../domain/video-segment'
+
+function videoShot(doc: PleinDoc, id: string) {
+  const source = doc.get(id)?.params?.source
+  if (
+    !isRecord(source) ||
+    source.role !== 'video' ||
+    source.detached ||
+    typeof source.storyboard !== 'string' ||
+    !source.storyboard ||
+    typeof source.shot !== 'string' ||
+    !source.shot
+  )
+    return
+  return { boardId: source.storyboard, shotId: source.shot }
+}
+
+/** 固定、替换改变的是文件，原镜头的叙事位置仍属于这个实例。 */
+function narrativeOf(
+  doc: PleinDoc,
+  row: SequenceInstance,
+  canvasId?: string,
+): NarrativeScope | undefined {
+  if (row.narrative || row.segment || !canvasId) return row.narrative
+  const shot = videoShot(doc, row.source)
+  return shot && { canvasId, ...shot }
+}
 
 /** Fix the exact selected file. The UI supplies observed duration, never a model request duration. */
 export function fixSequenceInstance(
@@ -120,7 +149,7 @@ export function fixSequenceInstance(
       edgeId: undefined,
       segment,
       sound: options.sound,
-      narrative: options.narrative ?? row.narrative,
+      narrative: options.narrative ?? narrativeOf(doc, row, options.canvasId),
     }
     if (!isSequenceInstance(fixed)) return false
     createElement(doc, {
@@ -175,7 +204,7 @@ export function duplicateSequenceInstance(
       ...row,
       clipInstanceId: id,
       sound: options.sound,
-      narrative: options.narrative,
+      narrative: options.narrative ?? row.narrative,
       dialogue: '',
       more: [],
       sfx: '',
@@ -214,8 +243,21 @@ export function editSequenceInstance(
       Object.entries(patch).filter(([key]) => !immutable.includes(key)),
     )
     const next = { ...row, ...safe }
+    const extra: Record<string, unknown> = {}
+    if ('dialogue' in safe || 'more' in safe) {
+      // 手选本段的后续台词作首句时不要再念两遍。「不配」和恢复自动都清掉整组。
+      if ('dialogue' in safe && !('more' in safe)) {
+        const rest = next.more?.filter((id) => id !== next.dialogue)
+        if (next.dialogue && rest?.length) next.more = rest
+        else delete next.more
+      }
+      const manual = new Set(manualDialogueClips(el))
+      if (next.dialogue === undefined && !next.more?.length) manual.delete(clipInstanceId)
+      else manual.add(clipInstanceId)
+      extra.studioManualDialogue = manual.size ? [...manual] : undefined
+    }
     if (!isSequenceInstance(next)) return false
-    setParams(doc, sequenceId, { clips: clips.map((c) => (c === row ? next : c)) })
+    setParams(doc, sequenceId, { ...extra, clips: clips.map((c) => (c === row ? next : c)) })
     return true
   })
 }
@@ -322,6 +364,9 @@ export function splitSequenceInstance(
       ...rest,
       clipInstanceId: newId('clip'),
       in: at,
+      // 配音由前半段连续播放。尾段显式接续原声，避免分镜再次展开时补回对白与音效。
+      sound: 'native' as const,
+      ...(row.sound === 'voice' && { volume: 0 }),
       dialogue: '',
       sfx: '',
       subtitle: subtitles?.[1] ?? '',
@@ -351,7 +396,29 @@ export function removeSequenceInstance(
       return false
     if (!row) return false
     const next = clips.filter((c) => c !== row)
-    setParams(doc, sequenceId, { clips: next })
+    const extra: Record<string, unknown> = {}
+    const manual = manualDialogueClips(sequence)
+    if (manual.includes(clipInstanceId))
+      extra.studioManualDialogue = manual.filter((id) => id !== clipInstanceId)
+    // 仅当该镜头最后一次使用也被移除时，才在恢复列表里记下原分镜视频节点。
+    const shotOf = (clip: SequenceInstance) =>
+      clip.segment
+        ? clip.narrative?.historical
+          ? undefined
+          : clip.narrative
+        : videoShot(doc, clip.source)
+    const shot = shotOf(row)
+    if (shot) {
+      const matches = (other: typeof shot | undefined) =>
+        other?.boardId === shot.boardId && other.shotId === shot.shotId
+      if (!next.some((clip) => matches(shotOf(clip)))) {
+        const source = row.segment
+          ? [...doc.elements()].find((el) => matches(videoShot(doc, el.id)))?.id
+          : row.source
+        if (source) extra.studioCut = [...new Set([...studioCutSources(sequence), source])]
+      }
+    }
+    setParams(doc, sequenceId, { ...extra, clips: next })
     if (row.edgeId && !next.some((c) => c.edgeId === row.edgeId)) doc.edgeMap.delete(row.edgeId)
     return true
   })
@@ -364,6 +431,8 @@ export function replaceSequenceSegment(
   clipInstanceId: string,
   fixedVideoId: string,
   expected?: string,
+  canvasId?: string,
+  sound?: Exclude<SequenceSound, 'legacy'>,
 ): boolean {
   return write(doc, () => {
     const sequence = doc.get(sequenceId),
@@ -387,7 +456,15 @@ export function replaceSequenceSegment(
     )
       return false
     if (!row || (expected !== undefined && expected !== JSON.stringify(row))) return false
-    const replacement = { ...row, source: fixedVideoId, port: 'video', edgeId: undefined, segment }
+    const replacement = {
+      ...row,
+      source: fixedVideoId,
+      port: 'video',
+      edgeId: undefined,
+      segment,
+      narrative: narrativeOf(doc, row, canvasId),
+      sound: sound ?? row.sound,
+    }
     if (!isSequenceInstance(replacement)) return false
     const next = clips.map((c) => (c === row ? replacement : c))
     setParams(doc, sequenceId, { clips: next })

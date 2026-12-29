@@ -147,6 +147,14 @@ export function constrainFields(
   const ak = aspectKey(node)
   return fields.flatMap(([k, f]): Array<[string, FieldSchema]> => {
     if (f.widget === 'modelOptions') return []
+    // 旧画布可能还留着不适用的值，保留清空入口。
+    if (
+      node.capability === 'audio.transcribe' &&
+      k === 'language' &&
+      model?.transcriptionLanguage === false &&
+      !String(params?.[k] ?? '').trim()
+    )
+      return []
     if (
       node.capability === 'image.generate' &&
       limits.image?.size &&
@@ -338,6 +346,16 @@ export function adaptToModel(
   const name = model?.title ?? '所选模型'
   for (const [k, f] of fieldsOf(node)) {
     const v = params[k] ?? f.default
+    if (
+      node.capability === 'audio.transcribe' &&
+      k === 'language' &&
+      model?.transcriptionLanguage === false &&
+      v
+    ) {
+      patch[k] = ''
+      notes.push(`${name} 不支持单独指定识别语言，已清空语言`)
+      continue
+    }
     if (
       node.capability === 'image.generate' &&
       limits.image?.size &&

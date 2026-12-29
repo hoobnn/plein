@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { ImpactCause, ImpactNode, ImpactReport } from './impact'
+import { type ImpactCause, type ImpactNode, type ImpactReport, selectedRuns } from './impact'
 import type { InputIssue, InputRef } from './runs'
 
 /**
@@ -56,9 +56,13 @@ export interface EditStep extends EditBinding {
   /** 因为哪些目标要重做（目标节点 id） */
   targets: string[]
   causes: ImpactCause[]
-  /** 已有候选是按改完后的输入生成的：直接改用它，不调用平台 */
+  /** 同时重做这些上游时，缓存需要按新输入重新判断。 */
+  upstream?: string[]
+  /** 无法沿用时的平台提交次数。 */
+  calls?: number
+  /** 改完后的当前输入有可用结果。 */
   cached?: boolean
-  /** 预估费用；模型没配价格时缺省，算作未知 */
+  /** 无法沿用时所有提交的合计费用。模型没配价格时缺省，算作未知。 */
   price?: { amount: number; currency: string }
 }
 
@@ -72,7 +76,7 @@ export interface EditKeep {
 
 /** 某个批准范围的调用估算 */
 export interface EditEstimate {
-  /** 要调用平台的次数（不含沿用已有候选的） */
+  /** 最多调用平台的次数（不含沿用已有候选的） */
   calls: number
   /** 沿用已有候选的个数 */
   cached: number
@@ -171,18 +175,19 @@ export function stepsFor(
 }
 
 /** 一组步骤的调用次数、沿用数和费用；缺价格的计入未知 */
-export function estimateSteps(steps: readonly EditStep[]): EditEstimate {
+export function estimateSteps(steps: readonly (EditStep | ImpactNode)[]): EditEstimate {
   const out: EditEstimate = { calls: 0, cached: 0, cost: { amount: 0, unknown: 0 } }
-  for (const s of steps) {
-    if (s.cached) {
+  for (const { node: s, reuse, maxCalls } of selectedRuns(steps)) {
+    if (reuse) {
       out.cached++
       continue
     }
-    out.calls++
+    if (!maxCalls) continue
+    out.calls += maxCalls
     if (s.price && (!out.cost.currency || out.cost.currency === s.price.currency)) {
       out.cost.amount += s.price.amount
       out.cost.currency = s.price.currency
-    } else out.cost.unknown++
+    } else out.cost.unknown += maxCalls
   }
   return out
 }

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Asset } from './assets'
 
 export const MEDIA_SEARCH_MAX_LENGTH = 200
+export const MEDIA_REMOVAL_LIMIT = 500
 
 export const MediaLibraryQuery = z.object({
   projectId: z.string().min(1).max(100).optional(),
@@ -20,9 +21,11 @@ export const RemoveMedia = z.object({
   ids: z
     .array(z.string().regex(/^[0-9a-f]{64}$/))
     .min(1)
-    .max(500),
+    .max(MEDIA_REMOVAL_LIMIT),
   /** false 时恢复显示 */
   removed: z.boolean(),
+  /** 请求返回实际变更的 ID 用于撤销，省略时仍返回 204。 */
+  returnChanged: z.boolean().optional(),
 })
 export type RemoveMedia = z.infer<typeof RemoveMedia>
 

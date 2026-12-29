@@ -105,6 +105,36 @@ export function fixedResultReferences(elements: Iterable<CanvasElement>): FixedR
   return out
 }
 
+/** 批量裁剪前按画布和节点归集一次，命中节点后仍逐项核实候选的完整身份。 */
+export function indexFixedResultIds(elements: Iterable<CanvasElement>, canvasId: string) {
+  const byNode = new Map<string, FixedResultReference[]>()
+  for (const ref of fixedResultReferences(elements)) {
+    if (ref.canvasId !== canvasId) continue
+    const list = byNode.get(ref.nodeId) ?? []
+    list.push(ref)
+    byNode.set(ref.nodeId, list)
+  }
+  return (nodeId: string, results: readonly NodeResult[]): Iterable<string> => {
+    const refs = byNode.get(nodeId)
+    if (!refs) return []
+    const byId = new Map(results.map((r) => [r.id, r]))
+    const ids = new Set<string>()
+    for (const ref of refs) {
+      if (matchesCandidate(byId.get(ref.resultId), ref)) ids.add(ref.resultId)
+    }
+    return ids
+  }
+}
+
+function matchesCandidate(result: NodeResult | undefined, ref: FixedResultReference) {
+  return (
+    result?.port === ref.port &&
+    result.runId === ref.runId &&
+    result.value.type === 'video' &&
+    result.value.assetId === ref.assetId
+  )
+}
+
 /**
  * 某个节点的候选里，被本画布的固定剪辑精确引用的那些。
  *
@@ -132,12 +162,7 @@ export function fixedResultHolders(
   for (const reference of fixedResultReferences(elements)) {
     if (reference.canvasId !== scope.canvasId) continue
     if (reference.nodeId !== scope.nodeId) continue
-    const result = byId.get(reference.resultId)
-    if (!result) continue
-    if (result.port !== reference.port) continue
-    if (result.runId !== reference.runId) continue
-    // 必须是同一条视频候选、同一个文件；同样 id/运行/端口的文本记录不能算
-    if (result.value.type !== 'video' || result.value.assetId !== reference.assetId) continue
+    if (!matchesCandidate(byId.get(reference.resultId), reference)) continue
     const list = out.get(reference.resultId) ?? []
     if (!list.some((r) => r.holderId === reference.holderId && r.segmentId === reference.segmentId))
       list.push(reference)

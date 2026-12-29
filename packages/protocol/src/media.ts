@@ -125,6 +125,33 @@ const composeTransition = z.object({
   duration: z.number().positive().max(10),
 })
 
+const mediaResultIdentity = z.object({
+  canvasId: z.string(),
+  nodeId: z.string(),
+  port: z.string(),
+  resultId: z.string(),
+  runId: z.string(),
+})
+
+/** 工程包与实际执行记录使用同一份镜头身份，不按素材哈希合并重复实例。 */
+export const ComposeClipProvenance = z.object({
+  source: z.string(),
+  clipInstanceId: z.string().optional(),
+  segmentId: z.string().optional(),
+  port: z.string().optional(),
+  edgeId: z.string().optional(),
+  origin: mediaResultIdentity.optional(),
+  selection: mediaResultIdentity.optional(),
+  narrative: z
+    .object({
+      canvasId: z.string(),
+      boardId: z.string(),
+      shotId: z.string(),
+      historical: z.boolean().optional(),
+    })
+    .optional(),
+})
+
 const composeOverlay = z.object({
   id: z.string().min(1),
   asset: composeRef.extend({ kind: z.literal('video') }),
@@ -168,6 +195,7 @@ export const SequenceExportRequest = z.object({
           volume: z.number().min(0).max(4),
           speed: z.number().min(0.1).max(10).optional(),
           transition: composeTransition.optional(),
+          provenance: ComposeClipProvenance.optional(),
         }),
       )
       .min(1)
@@ -321,6 +349,11 @@ export const MediaCollage = z.object({
 })
 export type MediaCollage = z.infer<typeof MediaCollage>
 
+/** 服务器的动画渲染依赖是否可执行。具体编码器在真正导出时另行探测。 */
+export type MotionRendererStatus =
+  | { ready: true }
+  | { ready: false; missing: 'chrome' | 'ffmpeg' | 'ffprobe'; message: string }
+
 /** 本机媒体能力，UI 据此隐藏做不到的操作 */
 export interface MediaCapsInfo {
   ffmpeg: boolean
@@ -330,4 +363,6 @@ export interface MediaCapsInfo {
   rubberband: boolean
   /** 有 removelogo 滤镜，可用周边像素修补矩形区域；旧服务端未探测时不显示入口。 */
   regionRepair?: boolean
+  /** 老服务端未提供时，保留既有的渲染入口。 */
+  motionRenderer?: MotionRendererStatus
 }

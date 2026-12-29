@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CreateCheckpoint } from './checkpoints'
 
 export const Canvas = z.object({
   id: z.string(),
@@ -17,6 +18,8 @@ export const CreateCanvas = z.object({
   title: z.string().trim().min(1).max(200).default('未命名画布'),
   /** 建在哪个项目下；不填时新建一个同名项目（旧客户端、脚本照常可用） */
   projectId: z.string().max(100).optional(),
+  /** 打开空项目时自动补首画布；项目已有画布则返回最近一张。 */
+  whenEmpty: z.boolean().optional(),
 })
 export type CreateCanvas = z.input<typeof CreateCanvas>
 
@@ -33,6 +36,8 @@ export type UpdateCanvas = z.infer<typeof UpdateCanvas>
 
 /** 复制画布：默认放在原项目、标题加「副本」 */
 export const DuplicateCanvas = z.object({
+  /** 复制当前打开的画布时携带点击时的快照（含删除集）。旧客户端和离线脚本可省略。 */
+  expectedSnapshot: CreateCheckpoint.shape.expectedSnapshot.optional(),
   title: z.string().trim().min(1).max(200).optional(),
   projectId: z.string().min(1).max(100).optional(),
 })

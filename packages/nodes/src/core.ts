@@ -312,6 +312,7 @@ export const musicNode = defineNode({
     model: model(),
     prompt: textarea('描述', '如：紧张的弦乐，渐强'),
     duration: z.number().int().min(5).max(300).default(30).meta({ title: '时长（秒）' }),
+    options: modelOptions(),
   }),
 })
 

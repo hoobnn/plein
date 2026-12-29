@@ -318,6 +318,10 @@ export type DecideAgentApproval = z.infer<typeof DecideAgentApproval>
 export type AgentEvent =
   | { type: 'session'; session: AgentSession }
   | { type: 'item'; item: AgentItem }
+  /** 仅请求 text=delta 的订阅接收。offset 是原文本的 UTF-16 长度，偏移不符时重新订阅。 */
+  | { type: 'text_delta'; id: string; offset: number; text: string; at: number }
+  /** 会话或画布已删除，订阅在本事件后永久结束。 */
+  | { type: 'deleted'; id: string }
   | { type: 'status'; status: AgentSession['status']; lastTurn?: AgentTurnSummary }
   | { type: 'configuration'; settings: AgentSettings; context: AgentContext }
   /** 智能体刚改动了这些元素（画布上短暂高亮） */

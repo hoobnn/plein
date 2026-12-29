@@ -12,6 +12,7 @@ import {
 import { z } from 'zod'
 import { CapabilityError, defineCapability } from './define'
 import { need } from './place'
+import { tableVersion } from './read-view'
 import { detachShot, expandedNodes, shotsOf, writeStoryboardShots } from './story/storyboard'
 
 /**
@@ -22,12 +23,7 @@ import { detachShot, expandedNodes, shotsOf, writeStoryboardShots } from './stor
 const id = z.string().min(1).max(200)
 
 /** 分镜版本：整张分镜表的指纹，写入时用来拒绝基于过期内容的修改 */
-export function shotsVersion(shots: unknown): string {
-  const text = JSON.stringify(shots ?? [])
-  let h = 0x811c9dc5
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
-  return `${(h >>> 0).toString(36)}.${text.length}`
-}
+export const shotsVersion = tableVersion
 
 /** 逐镜可改的字段；id、镜号、edited 和资产绑定由宿主维护 */
 const fields = z.object({

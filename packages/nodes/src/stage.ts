@@ -172,6 +172,12 @@ export const defaultStageScene = (): StageScene =>
     figures: [{ id: 'fig-1', name: '人物 1', color: '#7aa2ff' }],
   })
 
+/** 预演时长与关键帧统一精确到毫秒，超出允许范围的输入不写入。 */
+export function stageDuration(value: unknown) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 60) return
+  return Math.round(value * 1000) / 1000
+}
+
 /** 读节点参数里的场景：旧数据或坏数据回退成默认场景，不抛错 */
 export function stageSceneOf(params: Record<string, unknown> | undefined): StageScene {
   const parsed = StageScene.safeParse(params?.scene)
@@ -179,6 +185,15 @@ export function stageSceneOf(params: Record<string, unknown> | undefined): Stage
   // 损坏的新增轨迹不应抹掉仍可读取的旧静态场景。
   const raw = params?.scene
   if (raw && typeof raw === 'object' && 'motion' in raw) {
+    // 旧版允许手输超过三位小数的时长。优先恢复整条轨迹，再考虑静态回退。
+    const motion = raw.motion
+    if (motion && typeof motion === 'object' && 'duration' in motion) {
+      const duration = stageDuration(motion.duration)
+      if (duration !== undefined && duration !== motion.duration) {
+        const repaired = StageScene.safeParse({ ...raw, motion: { ...motion, duration } })
+        if (repaired.success) return repaired.data
+      }
+    }
     const fallback = StageScene.safeParse({ ...raw, motion: undefined })
     if (fallback.success) return fallback.data
   }

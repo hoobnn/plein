@@ -100,6 +100,7 @@ export interface AssetMeta {
   width?: number
   height?: number
   duration?: number
+  videoDuration?: number
 }
 
 /** 能力运行时拿到的上下文；两端各实现一次 */
@@ -110,6 +111,8 @@ export interface CapabilityContext {
   withDoc<T>(fn: (doc: PleinDoc) => T): T
   nodes: NodeCatalog
   assetMeta(id: string): AssetMeta | undefined
+  /** 旧视频可能尚未记录画面时长，在写入固定段前补齐。 */
+  loadAssetMeta?(id: string): Promise<AssetMeta | undefined>
   /** 用户此刻看着的画布区域（世界坐标）；不知道时为空。空画布上新建的东西放在视野中央 */
   viewport?(): { x: number; y: number; w: number; h: number } | null | undefined
   /** 资产库条目和当前项目；没有资产库（本地演示、测试）时不给 */

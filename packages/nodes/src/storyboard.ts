@@ -1,7 +1,14 @@
 import { defineNode } from '@plein/plugin-sdk'
 import { z } from 'zod'
 import { type VoiceRef, voiceOf } from './refs'
-import { DIRECTION_KEYS, DirectionImages, type PlanImages, PresetImages } from './presetImages'
+import {
+  DIRECTION_KEYS,
+  DirectionImages,
+  PLAN_IMAGE_KEYS,
+  type PlanImageKey,
+  type PlanImages,
+  PresetImages,
+} from './presetImages'
 import {
   BUNDLE_KEYS,
   CreativeDesign,
@@ -432,7 +439,13 @@ const designFields = new Map<string, DesignKey>(
   ([...BUNDLE_KEYS, 'bundle'] as const).map((key) => ['creative.' + key, key]),
 )
 
+const imageFields = new Map<string, PlanImageKey>(
+  PLAN_IMAGE_KEYS.map((key) => ['planImages.' + key, key]),
+)
+
 function planValue(params: Record<string, unknown> | undefined, field: string) {
+  const image = imageFields.get(field)
+  if (image) return (params?.planImages as PlanImages | undefined)?.[image]
   const key = designFields.get(field)
   return key ? (params?.creative as CreativeDesign | undefined)?.[key] : params?.[field]
 }
@@ -458,9 +471,12 @@ export function diffPlan(role: ShotRole, ctx: PlanContext): PlanDiff[] {
         plan?.accepted?.[key],
     )
     .flatMap((key) => {
-      if (key !== 'creative') return [key]
+      if (key !== 'creative' && key !== 'planImages') return [key]
+      // 旧快照只记录了用户接管整组图片，无法推断具体改了哪项，继续保护整组。
+      if (key === 'planImages' && keep.includes(key)) return [key]
+      const fields = key === 'creative' ? designFields : imageFields
       const sources = [plan?.params, plan?.accepted, wanted, actual]
-      return [...designFields.keys()].filter((field) =>
+      return [...fields.keys()].filter((field) =>
         sources.some((params) => planValue(params, field) !== undefined),
       )
     })
@@ -507,10 +523,21 @@ export function syncPlan(role: ShotRole, mode: SyncMode, ctx: PlanContext): Plan
   const keep = new Set(ctx.plan?.keep ?? [])
   const design = { ...(ctx.actual.creative as CreativeDesign | undefined) }
   let designChanged = false
+  const images = { ...(ctx.actual.planImages as PlanImages | undefined) }
+  let imagesChanged = false
   for (const d of diffPlan(role, ctx)) {
     const modified = !!ctx.plan && (keep.has(d.key) || !same(d.expanded, d.actual))
     const write = mode === 'unmodified' && d.stale && !modified && !same(d.wanted, d.actual)
     if (modified) keep.add(d.key)
+    const image = imageFields.get(d.key)
+    if (image) {
+      if (write) {
+        imagesChanged = true
+        if (d.wanted === undefined) delete images[image]
+        else images[image] = d.wanted as string[]
+      }
+      continue
+    }
     const key = designFields.get(d.key)
     if (key) {
       if (write) {
@@ -524,6 +551,8 @@ export function syncPlan(role: ShotRole, mode: SyncMode, ctx: PlanContext): Plan
     // 节点上没设过的字段按计划记，快照里不留 undefined（Yjs 里也会被当成删除）
     snapshot[d.key] = write ? d.wanted : (d.actual ?? d.expanded ?? d.wanted)
   }
+  if (Object.keys(images).length) snapshot.planImages = images
+  if (imagesChanged) params.planImages = snapshot.planImages
   if (Object.keys(design).length) snapshot.creative = design
   if (designChanged) params.creative = snapshot.creative
   const accepted = Object.fromEntries(

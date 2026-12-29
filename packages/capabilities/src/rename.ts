@@ -1,7 +1,8 @@
 import { type PleinDoc, ReadOnlyDocError, setParams, updateElement } from '@plein/doc'
 import {
   findMentions,
-  sortMentionTargets,
+  createMentionIndex,
+  type MentionIndex,
   type MentionTarget,
   isAiAnalysisType,
   AiSceneRequest,
@@ -15,33 +16,55 @@ import { resolveShotAsset } from './story/bindings'
 
 /** 名称与当前可编辑引用作为一次操作写入；历史结果与文件本体不参与改名。 */
 export function renameElement(doc: PleinDoc, id: string, value: string) {
+  return prepareRename(doc, id, value)()
+}
+
+/** 组合编辑先按即将写入的正文和参数计算整套改名，验证无冲突后在同一次同步调用中落盘。 */
+export function prepareRename(
+  doc: PleinDoc,
+  id: string,
+  value: string,
+  pending?: { params?: Record<string, unknown>; text?: string },
+) {
   if (doc.readOnly) throw new ReadOnlyDocError()
   const element = doc.get(id)
   if (!element) throw new Error('节点已删除，无法重命名')
   const name = value.trim()
   if (!name || name.length > 200 || /[\r\n@]/.test(name))
     throw new Error('名称需为 1–200 个字符，不能包含换行或 @')
-  if (element.name === name) return { references: 0, elements: 0, ids: [] as string[] }
-  const before = mentionTargetsIn(doc)
-  const after = before.map((t) => (t.id === id ? { ...t, name } : t))
+  if (element.name === name) return () => ({ references: 0, elements: 0, ids: [] as string[] })
+  const before = createMentionIndex(mentionTargetsIn(doc))
+  // 无名素材第一次命名也会加入候选集，影响原有同名引用和最长前缀匹配。
+  const after = createMentionIndex(mentionTargetsIn(doc, { id, name }))
   const all = [...doc.elements()]
-  const named = all.map((el) => ({
-    id: el.id,
-    name: el.id === id ? name : el.name?.trim() || '参考素材',
-  }))
+  let named: MentionIndex | undefined
   const referenceName = (source: string) => {
-    const target = named.find((t) => t.id === source)
+    named ??= createMentionIndex(
+      all.map((el) => ({
+        id: el.id,
+        name: el.id === id ? name : el.name?.trim() || '参考素材',
+      })),
+    )
+    const target = named.byId.get(source)
     return target ? tokenFor(target, named).slice(1) : undefined
   }
   let references = 0
   const patches: Array<{ id: string; params: Record<string, unknown> }> = []
   const texts: Array<{ id: string; edits: Edit[] }> = []
-  for (const el of all) {
+  for (const original of all) {
+    const el =
+      original.id === id && pending
+        ? {
+            ...original,
+            params: { ...original.params, ...pending.params },
+            text: pending.text ?? original.text,
+          }
+        : original
     // 已固化的执行输入、剪辑字幕与来源记录属于历史证据。
     if (
       el.nodeType === 'plein/delivery-check' ||
       el.nodeType === 'plein/sequence' ||
-      AiDraftOrigin.safeParse(el.params?.aiDraftOrigin).success ||
+      (el.params?.aiDraftOrigin && AiDraftOrigin.safeParse(el.params.aiDraftOrigin).success) ||
       (isAiAnalysisType(el.nodeType) &&
         (AiSceneRequest.safeParse(el.params?.request).success ||
           AiSummaryRequest.safeParse(el.params?.request).success))
@@ -58,14 +81,9 @@ export function renameElement(doc: PleinDoc, id: string, value: string) {
       const port = base ? referencePortLabel(doc, binding.source, binding.sourcePort) : undefined
       const next =
         base && (port ? (referenceAlias(doc, binding, { id, name }) ?? `${base}·${port}`) : base)
-      const source = all.find((item) => item.id === binding.source)
+      const source = doc.get(binding.source)
       const peersChanged =
-        source &&
-        all.some(
-          (item) =>
-            item.id === id &&
-            (item.name?.trim() === source.name?.trim() || name === source.name?.trim()),
-        )
+        source && (element.name?.trim() === source.name?.trim() || name === source.name?.trim())
       // 旧编号有独立的身份协议，保留原样；名称绑定跟随来源与同名消歧序号。
       if (
         next &&
@@ -78,13 +96,7 @@ export function renameElement(doc: PleinDoc, id: string, value: string) {
         aliases.set(alias, next)
     }
     const rewrite = (text: string) => {
-      const edits = editsFor(
-        text,
-        before.filter((t) => t.id !== el.id),
-        after.filter((t) => t.id !== el.id),
-        params,
-        aliases,
-      )
+      const edits = editsFor(text, before, after, params, aliases, el.id)
       references += edits.length
       return applyEdits(text, edits)
     }
@@ -193,21 +205,23 @@ export function renameElement(doc: PleinDoc, id: string, value: string) {
       }
     }
   }
-  doc.undo.stopCapturing()
-  doc.ydoc.transact(() => {
-    updateElement(doc, id, { name })
-    for (const patch of patches) setParams(doc, patch.id, patch.params)
-    for (const item of texts) {
-      const text = doc.getText(item.id)
-      for (const edit of item.edits.toReversed()) {
-        text?.delete(edit.start, edit.end - edit.start)
-        text?.insert(edit.start, edit.value)
+  return () => {
+    doc.undo.stopCapturing()
+    doc.ydoc.transact(() => {
+      updateElement(doc, id, { name })
+      for (const patch of patches) setParams(doc, patch.id, patch.params)
+      for (const item of texts) {
+        const text = doc.getText(item.id)
+        for (const edit of item.edits.toReversed()) {
+          text?.delete(edit.start, edit.end - edit.start)
+          text?.insert(edit.start, edit.value)
+        }
       }
-    }
-  }, doc.origin)
-  doc.undo.stopCapturing()
-  const ids = [...new Set([...patches, ...texts].map((p) => p.id))]
-  return { references, elements: ids.length, ids }
+    }, doc.origin)
+    doc.undo.stopCapturing()
+    const ids = [...new Set([...patches, ...texts].map((p) => p.id))]
+    return { references, elements: ids.length, ids }
+  }
 }
 
 interface Edit {
@@ -215,56 +229,106 @@ interface Edit {
   end: number
   value: string
 }
-function tokenFor(target: MentionTarget, targets: MentionTarget[]) {
-  const peers = sortMentionTargets(targets.filter((t) => t.name === target.name))
-  return `@${target.name}${peers.length > 1 ? `#${peers.findIndex((t) => t.id === target.id) + 1}` : ''}`
+function peersOf(index: MentionIndex, name: string, excludeId?: string) {
+  const list = index.byName.get(name) ?? []
+  return excludeId === undefined ? list : list.filter((t) => t.id !== excludeId)
 }
+function tokenFor(target: MentionTarget, index: MentionIndex, excludeId?: string, force = false) {
+  const peers = peersOf(index, target.name, excludeId)
+  const number =
+    force || peers.length > 1 ? '#' + (peers.findIndex((t) => t.id === target.id) + 1) : ''
+  return '@' + target.name + number
+}
+function tokenEnd(text: string, start: number, name: string) {
+  const end = start + 1 + name.length
+  return end + (text.slice(end).match(/^#\d{1,3}/)?.[0].length ?? 0)
+}
+type ReferenceEdit = Edit & { target?: MentionTarget; alias?: string }
+
 function editsFor(
   text: string,
-  before: MentionTarget[],
-  after: MentionTarget[],
+  before: MentionIndex,
+  after: MentionIndex,
   params: Record<string, unknown>,
   aliases: Map<string, string>,
+  excludeId?: string,
 ): Edit[] {
+  if (!text.includes('@')) return []
   const bound = boundReferenceTokens(text, params)
-  const edits: Edit[] = []
-  for (const token of bound) {
-    const name = aliases.get(token.name)
-    if (name && name !== token.name)
-      edits.push({ start: token.start, end: token.end, value: `@${name}` })
-  }
-  for (const mention of findMentions(text, before)) {
-    if (bound.some((t) => t.start === mention.start)) continue
-    const target = after.find((t) => t.id === mention.id)
-    const end =
-      mention.start +
-      1 +
-      mention.name.length +
-      (text.slice(mention.start + 1 + mention.name.length).match(/^#\d{1,3}/)?.[0].length ?? 0)
+  const edits: ReferenceEdit[] = bound.map(({ start, end, name }) => {
+    const alias = aliases.get(name) ?? name
+    return { start, end, value: '@' + alias, alias }
+  })
+  for (const mention of findMentions(text, before, excludeId)) {
+    if (bound.some((t) => t.start <= mention.start && t.end > mention.start)) continue
+    const target = mention.id ? after.byId.get(mention.id) : undefined
+    const { start, name } = mention
+    const end = tokenEnd(text, start, name)
     // 原先未消歧或越界的引用不能在改名后意外指向另一张卡。
-    const changedPeers =
-      mention.ids.join() !==
-      sortMentionTargets(after.filter((t) => t.name === mention.name))
-        .map((t) => t.id)
-        .join()
     const value = target
-      ? tokenFor(target, after)
-      : changedPeers
-        ? `@${mention.name}#0`
-        : text.slice(mention.start, end)
-    if (text.slice(mention.start, end) !== value) edits.push({ start: mention.start, end, value })
+      ? tokenFor(target, after, excludeId)
+      : mention.ids.join() !==
+          peersOf(after, name, excludeId)
+            .map((t) => t.id)
+            .join()
+        ? '@' + name + '#0'
+        : text.slice(start, end)
+    edits.push({ start, end, value, target })
   }
-  return edits
-    .sort((a, b) => a.start - b.start)
-    .filter(
-      (edit, index, sorted) =>
-        !sorted.slice(0, index).some((previous) => previous.end > edit.start),
-    )
+  if (!edits.length) return []
+  edits.sort((a, b) => a.start - b.start)
+  const nextBindings = aliases.size
+    ? {
+        referenceBindings: Object.fromEntries(
+          Object.entries(referenceBindings(params)).map(([key, binding]) => [
+            aliases.get(key) ?? key,
+            binding,
+          ]),
+        ),
+      }
+    : params
+  // 即使原 token 没变，新的更长名字也可能吞掉相邻文字。对最终文本重新解析，
+  // 有冲突时为唯一目标补 #1；序号与后文仍无法分开时，在写任何字段前拒绝。
+  for (let pass = 0; pass < 2; pass++) {
+    const changed = edits.filter((e) => text.slice(e.start, e.end) !== e.value)
+    const next = applyEdits(text, changed)
+    const found = new Map(findMentions(next, after, excludeId).map((m) => [m.start, m]))
+    const bindings = new Map(boundReferenceTokens(next, nextBindings).map((t) => [t.start, t.name]))
+    let delta = 0
+    let retry = false
+    for (const edit of edits) {
+      const start = edit.start + delta
+      delta += edit.value.length - (edit.end - edit.start)
+      const actual = found.get(start)
+      if (edit.alias !== undefined) {
+        if (bindings.get(start) === edit.alias) continue
+      } else if (
+        !bindings.has(start) &&
+        actual?.id === edit.target?.id &&
+        (!actual?.id || tokenEnd(next, start, actual.name) === start + edit.value.length)
+      ) {
+        continue
+      }
+      if (!pass && edit.target) {
+        edit.value = tokenFor(edit.target, after, excludeId, true)
+        retry = true
+      } else {
+        throw new Error('改名会改变现有 @ 引用的目标，请换一个名称或在引用后加空格')
+      }
+    }
+    if (!retry) return changed
+  }
+  throw new Error('无法同步 @ 引用')
 }
 function applyEdits(text: string, edits: Edit[]) {
-  for (const edit of edits.toReversed())
-    text = text.slice(0, edit.start) + edit.value + text.slice(edit.end)
-  return text
+  if (!edits.length) return text
+  const parts: string[] = []
+  let from = 0
+  for (const edit of edits) {
+    parts.push(text.slice(from, edit.start), edit.value)
+    from = edit.end
+  }
+  return parts.join('') + text.slice(from)
 }
 const TEXT_KEYS =
   /^(?:.*[Pp]rompt|text|description|content|instruction|cameraMotion|emotion|lighting|sfx|line)$/

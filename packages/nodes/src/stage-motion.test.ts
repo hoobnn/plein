@@ -58,6 +58,13 @@ describe('动态3D关键帧', () => {
     const removed = { ...changed, figures: [] }
     expect(sampleStageScene(removed, 2.5).figures).toEqual([])
   })
+  it('旧版保存的高精度时长按毫秒恢复，保留关键帧且不改动原始数据', () => {
+    const scene = movement()
+    scene.motion!.duration = 5.1236
+    const recovered = stageSceneOf({ scene })
+    expect(recovered.motion).toEqual({ ...scene.motion, duration: 5.124 })
+    expect(scene.motion!.duration).toBe(5.1236)
+  })
   it('轨迹损坏时保留静态构图，不接受无限值、重复时间或超出时长', () => {
     const scene = movement()
     const frame = scene.motion!.keyframes[0]!

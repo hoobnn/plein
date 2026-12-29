@@ -5,6 +5,7 @@ import {
   type NewElement,
   type PleinDoc,
   type Port,
+  type Ports,
   portsCompatible,
   spotAfterContent,
   spotRightOf,
@@ -61,8 +62,19 @@ export function link(
   toId: string,
   toPort: string | undefined,
 ): string {
+  return prepareLink(doc, fromId, fromPort, toId, elementPorts(need(doc, toId)), toPort)(toId)
+}
+
+/** 先为尚未写入的目标选定端口，所有输入都通过后再建节点、连线。 */
+export function prepareLink(
+  doc: PleinDoc,
+  fromId: string,
+  fromPort: string | undefined,
+  toId: string,
+  to: Ports | undefined,
+  toPort: string | undefined,
+): (targetId: string) => string {
   const from = elementPorts(need(doc, fromId))
-  const to = elementPorts(need(doc, toId))
   if (!from?.outputs.length)
     throw new CapabilityError(`${fromId} 没有输出端口（素材元素需要有内容）`)
   if (!to?.inputs.length) throw new CapabilityError(`${toId} 没有输入端口`)
@@ -81,8 +93,10 @@ export function link(
     const list = to.inputs.map((p) => `${p.id}(${p.type})`).join('、')
     throw new CapabilityError(`端口类型对不上：${toId} 的输入端口有 ${list}`)
   }
-  const edge = connect(doc, [fromId, pair[0].id], [toId, pair[1].id])
-  return edge
-    ? `${edge.id}: ${fromId}.${pair[0].id} → ${toId}.${pair[1].id}`
-    : `已连接：${fromId}.${pair[0].id} → ${toId}.${pair[1].id}`
+  const [out, input] = pair
+  return (targetId) => {
+    const edge = connect(doc, [fromId, out.id], [targetId, input.id])
+    const description = `${fromId}.${out.id} → ${targetId}.${input.id}`
+    return edge ? `${edge.id}: ${description}` : `已连接：${description}`
+  }
 }

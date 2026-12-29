@@ -6,6 +6,7 @@ import {
   createDoc,
   createElement,
   currentResult,
+  removeResults,
   setResults,
   updateElement,
 } from './index'
@@ -34,6 +35,22 @@ function fixture() {
 }
 
 describe('人工采用的版本记号', () => {
+  it('过期按钮采用已删除的结果时不写入采用项或新记号', () => {
+    const { doc, id } = fixture()
+    try {
+      expect(adoptResultManually(doc, id, 'A')).toBe(true)
+      const before = doc.get(id)!.adoptionRevision
+      expect(removeResults(doc, [{ elementId: id, resultId: 'C' }])).toBe(1)
+      expect(adoptResultManually(doc, id, 'C')).toBe(false)
+      expect(adoptResultManually(doc, 'missing', null)).toBe(false)
+      expect(doc.get(id)!.adoptionRevision).toBe(before)
+      expect(doc.get(id)!.adopted).toBe('A')
+      expect(currentResult(doc.get(id)!)!.id).toBe('A')
+    } finally {
+      doc.destroy()
+    }
+  })
+
   it('A→B→A 最终采用项相同但记号不同', () => {
     const { doc, id } = fixture()
     adoptResultManually(doc, id, 'A')

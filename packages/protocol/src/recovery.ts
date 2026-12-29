@@ -48,12 +48,14 @@ export interface CredentialLost {
 
 export interface JobRecovery {
   state: RecoveryState
+  /** 一次多条生成时，按原始调用逐项核查，序号从 1 开始。 */
+  calls?: Array<Omit<JobRecovery, 'calls'> & { callKey: string; position: number }>
   /** 平台上的任务 ID（有的话），人工核查时对照 */
   remoteId?: string
   /** 平台名 */
   provider?: string
   /**
-   * submit_unknown：平台有按幂等键查询或幂等提交的合同，系统能自动核查；
+   * submit_unknown：平台接受按幂等键查询，系统可再次核查而无需提交。
    * 为 false 时只能人工核查，重新提交可能重复计费
    */
   verifiable?: boolean
@@ -86,15 +88,17 @@ export interface JobRecovery {
  * - resubmit：核查后确认平台没有受理，或原密钥失效后放弃原结果，重新提交（可能重复计费）
  * - dismiss：标记已处理，不再提示
  */
+const callKey = z.string().min(1).max(200).optional()
 export const RecoverJobOptions = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('refetch') }),
-  z.object({ action: z.literal('attach'), remoteId: z.string().trim().min(1).max(200) }),
+  z.object({ action: z.literal('refetch'), callKey }),
+  z.object({ action: z.literal('attach'), remoteId: z.string().trim().min(1).max(200), callKey }),
   z.object({
     action: z.literal('resubmit'),
+    callKey,
     /** 原 Key 失效后，用户已在二次确认中明确接受改用当前组并再次计费 */
     credentialChange: z.literal(true).optional(),
   }),
-  z.object({ action: z.literal('dismiss') }),
+  z.object({ action: z.literal('dismiss'), callKey }),
 ])
 export type RecoverJobOptions = z.infer<typeof RecoverJobOptions>
 

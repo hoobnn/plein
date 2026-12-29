@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { addResults, createDoc, createElement, MAX_RESULTS, type CanvasElement } from './index'
-import { fixedReferencedResultIds } from './domain/fixed-references'
+import { fixedReferencedResultIds, indexFixedResultIds } from './domain/fixed-references'
 
 /**
  * 固定剪辑引用的候选不能被 48 条窗口裁掉：
@@ -88,6 +88,33 @@ describe('固定引用保护', () => {
     )
     // 别的文件
     expect(fixedReferencedResultIds([holder(base, assetId('3'))], scope)).toEqual(new Set())
+  })
+
+  it('按节点批量核对只遍历画布一次，与单次核对包含的候选一致', () => {
+    const base = { canvasId: 'a', nodeId: 'n', port: 'video', resultId: 'v', runId: 'r' }
+    const items = [
+      holder(base),
+      holder({ ...base, canvasId: 'b', resultId: 'foreign' }),
+      holder({ ...base, resultId: 'wrong-file' }, assetId('9')),
+      holder({ ...base, nodeId: 'm' }, assetId('2'), { ...base, nodeId: 'p' }),
+    ]
+    let scans = 0
+    const indexed = indexFixedResultIds(
+      {
+        *[Symbol.iterator]() {
+          scans++
+          yield* items
+        },
+      },
+      'a',
+    )
+    const results = [video('v', 'r'), video('foreign', 'r'), video('wrong-file', 'r')]
+    for (const nodeId of ['n', 'm', 'p', 'other']) {
+      const single = fixedReferencedResultIds(items, { canvasId: 'a', nodeId, results })
+      expect(new Set(indexed(nodeId, results))).toEqual(single)
+      expect([...indexed(nodeId, [video('v', 'wrong-run')])]).toEqual([])
+    }
+    expect(scans).toBe(1)
   })
 
   it('窗口裁剪时保留固定引用指向的候选', () => {

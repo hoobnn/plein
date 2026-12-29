@@ -9,6 +9,7 @@ import {
   sequenceSpec,
   sequenceTimeline,
   createSubtitleTrack,
+  retainInstanceSubtitleTrack,
   subtitleExportProblem,
   subtitleTrackStale,
 } from './sequence'
@@ -30,6 +31,68 @@ const audio = (source: string, caption?: string): PortValue => ({
 const params = (p: Record<string, unknown> = {}) => sequenceNode.params.parse(p)
 
 describe('序列', () => {
+  it('切分同一条视频连线不会挤掉下一镜自动匹配的对白和音效', () => {
+    const first = { source: 'a', edgeId: 'e1', port: 'video', sound: 'legacy' }
+    const p = params({
+      instanceVersion: 2,
+      clips: [
+        { ...first, clipInstanceId: 'head', out: 1 },
+        { ...first, clipInstanceId: 'tail', in: 1, sound: 'native', dialogue: '', sfx: '' },
+        { source: 'b', edgeId: 'e2', clipInstanceId: 'next', port: 'video', sound: 'legacy' },
+      ],
+    })
+    const rows = arrangeSequence(p, {
+      clips: ['a', 'b'].map((source, i) => ({
+        ...video(source),
+        sourcePort: 'video',
+        edgeId: 'e' + (i + 1),
+      })),
+      dialogue: [audio('d1'), audio('d2')],
+      sfx: [audio('s1'), audio('s2')],
+    })
+    expect(rows.map((row) => [row.dialogue?.source, row.sfx?.source])).toEqual([
+      ['d1', 's1'],
+      [undefined, undefined],
+      ['d2', 's2'],
+    ])
+  })
+
+  it.each(['legacy', 'voice', 'mix'])(
+    '实例手选别镜的后续台词作为首句，%s 保留选择且不影响自动匹配',
+    (sound) => {
+      const p = params({
+        instanceVersion: 2,
+        clips: [
+          { source: 'x', clipInstanceId: 'x', port: 'video', sound: 'legacy' },
+          {
+            source: 'a',
+            clipInstanceId: 'a',
+            port: 'video',
+            sound: 'mix',
+            dialogue: 'one',
+            more: ['two'],
+          },
+          { source: 'b', clipInstanceId: 'b', port: 'video', sound, dialogue: 'two' },
+        ],
+      })
+      const rows = arrangeSequence(p, {
+        clips: ['x', 'a', 'b'].map((source) => ({ ...video(source), sourcePort: 'video' })),
+        dialogue: [audio('two'), audio('auto'), audio('one')],
+      })
+      expect(rows.map((row) => row.dialogue?.source)).toEqual(['auto', 'one', 'two'])
+      expect(rows[1]!.more.map((line) => line.source)).toEqual(['two'])
+      const spec = sequenceSpec(
+        p,
+        rows,
+        { clips: [2, 2, 2], dialogue: [1, 1, 1], more: [[], [0.5], []] },
+        undefined,
+      )
+      expect(
+        spec.audio.filter((line) => line.asset.assetId === 'a-two').map((line) => line.start),
+      ).toEqual([3.2, 4])
+    },
+  )
+
   it('全部对白形成持久字幕轨；逐句编辑和隐藏同时供预览、MP4 与 SRT 使用', () => {
     const p = params({
       asrTiming: true,
@@ -299,5 +362,156 @@ describe('序列', () => {
     ])
     expect(dialogueCues('', segs, 3).map((c) => c.text)).toEqual(['你终于来了', '我等你很久了'])
     expect(dialogueCues('台词', undefined, 3)).toEqual([{ start: 0, end: 3, text: '台词' }])
+  })
+})
+
+describe('自动字幕与实际对白区间', () => {
+  const segments = [
+    { start: 0.1, end: 0.9, text: '识别一' },
+    { start: 1.8, end: 2.4, text: '识别二' },
+    { start: 2.5, end: 3.5, text: '识别三' },
+  ]
+  it('重排后不能沿用可播放区间变化的自动字幕，旧轨预览裁去已截断台词，手工字幕仍随实例移动', () => {
+    const p = params({
+      instanceVersion: 2,
+      asrTiming: true,
+      model: 'mock:asr',
+      clips: ['a', 'b', 'c'].map((source) => ({
+        source,
+        clipInstanceId: source,
+        port: 'video',
+        sound: source === 'b' ? 'native' : 'voice',
+        dialogue: source === 'b' ? '' : source,
+      })),
+    })
+    const rows = arrangeSequence(p, {
+      clips: ['a', 'b', 'c'].map((source) => ({ ...video(source), sourcePort: 'video' })),
+      dialogue: [audio('a', '甲。乙。丙。'), audio('c', '丁。')],
+    })
+    const seconds = (id: string) => (id === 'a-a' ? 4 : 2)
+    const track = createSubtitleTrack(
+      p,
+      rows,
+      { clips: [2, 2, 2], dialogue: [4, undefined, 2] },
+      {
+        'a-a': segments,
+      },
+    )
+    const saved = { ...p, subtitleTrack: track }
+    const moved = [rows[0]!, rows[2]!, rows[1]!]
+    const next = { ...saved, clips: [p.clips[0]!, p.clips[2]!, p.clips[1]!] }
+    expect(() => retainInstanceSubtitleTrack(saved, rows, next, moved, seconds)).toThrow(
+      '对白播放区间',
+    )
+    expect(subtitleExportProblem(next, moved)).toContain('字幕已过期')
+    const times = { clips: [2, 2, 2], dialogue: [4, 2, undefined] }
+    const preview = sequenceTimeline(next, moved, times)
+    expect(preview.clips[0]!.cues.map((q) => [q.text, q.end])).toEqual([
+      ['甲。', 1.1],
+      ['乙。', 2],
+    ])
+    expect(track.cues.find((q) => q.text === '丙。')?.end).toBe(3.5)
+    const manual = {
+      ...track,
+      cues: track.cues.map((cue) => ({ ...cue, origin: 'manual' as const })),
+    }
+    const kept = retainInstanceSubtitleTrack(
+      { ...saved, subtitleTrack: manual },
+      rows,
+      next,
+      moved,
+      seconds,
+    )
+    expect(kept?.cues).toEqual(manual.cues)
+    expect(subtitleExportProblem({ ...next, subtitleTrack: kept }, moved)).toBeUndefined()
+
+    const shifted = [rows[2]!, rows[0]!, rows[1]!]
+    const unchanged = retainInstanceSubtitleTrack(saved, rows, p, shifted, seconds)
+    expect(unchanged?.cues).toEqual(track.cues)
+    expect(subtitleTrackStale({ ...p, subtitleTrack: unchanged }, shifted)).toBe(false)
+
+    const short = createSubtitleTrack(next, moved, times, { 'a-a': segments })
+    expect(() =>
+      retainInstanceSubtitleTrack({ ...next, subtitleTrack: short }, moved, saved, rows, seconds),
+    ).toThrow('对白播放区间')
+  })
+  it.each([true, false])('下一镜头有对白 %s，按完整识别段配对后只保留听得到的区间', (spoken) => {
+    const p = params({ asrTiming: true, model: 'mock:asr' })
+    const rows = arrangeSequence(p, {
+      clips: [video('a'), video('b')],
+      dialogue: [audio('first', '甲。乙。丙。'), ...(spoken ? [audio('second', '丁。')] : [])],
+    })
+    const durations = { clips: [2, 2], dialogue: [4, 2] }
+    const track = createSubtitleTrack(p, rows, durations, { 'a-first': segments })
+    expect(track.cues.map((q) => [q.text, q.start, q.end])).toEqual([
+      ['甲。', 0.1, 1.1],
+      ...(spoken
+        ? [
+            ['乙。', 1.8, 2],
+            ['丁。', 0, 2],
+          ]
+        : [
+            ['乙。', 1.8, 2.5],
+            ['丙。', 2.5, 3.5],
+          ]),
+    ])
+    const saved = { ...p, subtitleTrack: track }
+    const spec = sequenceSpec(saved, rows, durations, undefined)
+    expect(spec.subtitles!.cues).toEqual(
+      sequenceTimeline(saved, rows, durations).clips.flatMap((c) => c.cues),
+    )
+    const voice = spec.audio[0]!
+    expect(voice.duration).toBe(spoken ? 2 : 4)
+    expect(
+      spec
+        .subtitles!.cues.filter((q) => q.source === 'a')
+        .every((q) => q.end <= voice.start + voice.duration!),
+    ).toBe(true)
+  })
+
+  it('非整毫秒切点保存后不越界，也不产生空区间', () => {
+    const p = params()
+    const rows = arrangeSequence(p, {
+      clips: [video('a'), video('b')],
+      dialogue: [audio('d1'), audio('d2', '后句')],
+    })
+    const durations = { clips: [1.9996, 2], dialogue: [4, 2] }
+    const track = createSubtitleTrack(p, rows, durations, {
+      'a-d1': [
+        { start: 0.5, end: 2.1, text: '首句' },
+        { start: 1.9993, end: 2.3, text: '过短' },
+      ],
+    })
+    expect(track.cues.map((q) => [q.text, q.end])).toEqual([
+      ['首句', 1.999],
+      ['后句', 2],
+    ])
+    expect(subtitleExportProblem({ ...p, subtitleTrack: track }, rows)).toBeUndefined()
+  })
+
+  it('接续台词保留延时与间隔，极短识别句的停留不得越过后一句或对白末尾', () => {
+    const p = params({ clips: [{ source: 'a', dialogue: 'd1', lineDelay: 0.2, more: ['d2'] }] })
+    const rows = arrangeSequence(p, {
+      clips: [video('a')],
+      dialogue: [audio('d1', '首句'), audio('d2')],
+    })
+    const track = createSubtitleTrack(
+      p,
+      rows,
+      { clips: [3], dialogue: [0.3], more: [[0.5]] },
+      {
+        'a-d1': [{ start: 0, end: 0.8, text: '首句' }],
+        'a-d2': [
+          { start: 0, end: 0.01, text: '短' },
+          { start: 0.02, end: 0.15, text: '后' },
+          { start: 0.5, end: 0.8, text: '越界' },
+        ],
+      },
+    )
+    expect(track.cues.map((q) => [q.text, q.start, q.end])).toEqual([
+      ['首句', 0.2, 0.5],
+      ['短', 0.7, 0.72],
+      ['后', 0.72, 1.2],
+    ])
   })
 })

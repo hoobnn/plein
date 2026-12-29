@@ -2,6 +2,8 @@ import {
   adoptResultManually,
   isRejectedResult,
   deleteElements,
+  deletionTargets,
+  type PleinDoc,
   mediaSize,
   removalChangesCurrent,
   removeEdges,
@@ -16,8 +18,8 @@ import { STORYBOARD_TYPE } from '@plein/nodes'
 import { z } from 'zod'
 import { modelParamOf } from '@plein/plugin-sdk'
 import { CapabilityError, defineCapability } from './define'
-import { renameElement } from './rename'
-import { link, need, placeNew } from './place'
+import { prepareRename, renameElement } from './rename'
+import { link, need, placeNew, prepareLink } from './place'
 import { nodeElementOf } from './story/nodes'
 import { writeStoryboardShots } from './story/storyboard'
 import { bounded, fitsPage } from './read-view'
@@ -204,13 +206,12 @@ export const createNode = defineCapability({
     const check = def.params.safeParse(params)
     if (!check.success) throw new CapabilityError(`参数不对：${z.prettifyError(check.error)}`)
     return ctx.withDoc((doc) => {
-      const elId = placeNew(
-        doc,
-        a,
-        { ...nodeElementOf(desc, params), name: a.name ?? def.title },
-        ctx.viewport?.(),
+      const node = { ...nodeElementOf(desc, params), name: a.name ?? def.title }
+      const inputs = (a.inputs ?? []).map((i) =>
+        prepareLink(doc, i.from, i.from_port, a.type, node.ports, i.to_port),
       )
-      const edges = (a.inputs ?? []).map((i) => link(doc, i.from, i.from_port, elId, i.to_port))
+      const elId = placeNew(doc, a, node, ctx.viewport?.())
+      const edges = inputs.map((connectInput) => connectInput(elId))
       return { id: elId, element: summarize(doc, need(doc, elId), false), edges }
     })
   },
@@ -315,6 +316,14 @@ export const updateElementCap = defineCapability({
         throw new CapabilityError('只有 markdown 元素有正文')
       if (a.parent_id && need(doc, a.parent_id).kind !== 'frame')
         throw new CapabilityError('parent_id 必须是分组框')
+      let commitRename: ReturnType<typeof prepareRename> | undefined
+      if (a.name?.trim()) {
+        try {
+          commitRename = prepareRename(doc, a.id, a.name, a)
+        } catch (err) {
+          throw new CapabilityError(err instanceof Error ? err.message : String(err))
+        }
+      }
       if (a.params) {
         if (el.kind !== 'node') throw new CapabilityError('只有节点有参数')
         const def = el.nodeType ? ctx.nodes.latest(el.nodeType)?.def : undefined
@@ -335,25 +344,14 @@ export const updateElementCap = defineCapability({
         const { shots, ...rest } = a.params
         if (el.nodeType === STORYBOARD_TYPE && Array.isArray(shots)) {
           doc.ydoc.transact(() => {
-            writeStoryboardShots(doc, a.id, shots as never)
+            writeStoryboardShots(doc, a.id, shots as never, { replace: true })
             if (Object.keys(rest).length) setParams(doc, a.id, rest)
           }, doc.origin)
         } else setParams(doc, a.id, a.params)
       }
-      if (a.text !== undefined) {
-        if (el.kind !== 'markdown') throw new CapabilityError('只有 markdown 元素有正文')
-        setText(doc, a.id, a.text)
-      }
+      if (a.text !== undefined) setText(doc, a.id, a.text)
       if (a.parent_id !== undefined) setParent(doc, [a.id], a.parent_id)
-      // 改名走与界面相同的 renameElement：同步 @ 引用与绑定；清空名称不属于改名
-      let renamed: ReturnType<typeof renameElement> | undefined
-      if (a.name?.trim()) {
-        try {
-          renamed = renameElement(doc, a.id, a.name)
-        } catch (err) {
-          throw new CapabilityError(err instanceof Error ? err.message : String(err))
-        }
-      }
+      const renamed = commitRename?.()
       const cur = need(doc, a.id)
       const world = doc.worldRect(a.id)!
       updateElement(doc, a.id, {
@@ -429,6 +427,16 @@ export const disconnect = defineCapability({
     }),
 })
 
+function deleteSelection(doc: PleinDoc, ids: string[], approved?: ReadonlySet<string>) {
+  for (const i of ids) need(doc, i)
+  if (approved) {
+    const current = deletionTargets(doc, ids)
+    if (current.size !== approved.size || [...current].some((id) => !approved.has(id)))
+      throw new CapabilityError('删除范围已变化，请重新查看并确认')
+  }
+  return `已删除 ${deleteElements(doc, ids)} 个元素`
+}
+
 export const deleteElementsCap = defineCapability({
   name: 'delete_elements',
   title: '删除',
@@ -437,19 +445,25 @@ export const deleteElementsCap = defineCapability({
   where: 'doc',
   effect: 'destructive',
   // 删本轮自己建的不问；删用户已有的要问，范围写进确认（always 模式下同样不问自建的）
-  approval: (a, _ctx, { changes }) => {
-    const ids = a.ids.filter((i) => !changes.createdThisTurn(i))
+  approval: (a, ctx, { changes }) => {
+    const ids = ctx.withDoc((doc) => {
+      const targets = deletionTargets(doc, a.ids)
+      for (const id of a.ids) targets.add(id)
+      return [...targets].filter((i) => !changes.createdThisTurn(i))
+    })
     // 删本轮自建的东西任何模式都不问（显式豁免，仅此能力使用）
     if (!ids.length) return { exempt: '本轮新建' }
     return { reason: `删除你已有的 ${ids.length} 个元素`, ids }
   },
   input: z.object({ ids: z.array(id).min(1) }),
-  run: (ctx, { ids }) =>
-    ctx.withDoc((doc) => {
-      for (const i of ids) need(doc, i)
-      deleteElements(doc, ids)
-      return `已删除 ${ids.length} 个元素`
-    }),
+  prepare: ({ ids }, ctx) => {
+    const approved = ctx.withDoc((doc) => deletionTargets(doc, ids))
+    return {
+      serialize: true,
+      run: async () => ctx.withDoc((doc) => deleteSelection(doc, ids, approved)),
+    }
+  },
+  run: (ctx, { ids }) => ctx.withDoc((doc) => deleteSelection(doc, ids)),
 })
 
 export const adopt = defineCapability({

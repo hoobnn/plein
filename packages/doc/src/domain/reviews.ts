@@ -38,7 +38,7 @@ export function getCreativeReview(
 /** 验收标签数量上限；与审阅表单可勾选的问题标签数（含衔接细分）对齐。 */
 export const CREATIVE_REVIEW_TAG_LIMIT = 16
 
-/** 判废可以针对节点里任一现存候选（例如一次出四张、判废其中三张）；其他结论只记在当前采用项上。 */
+/** 判废可以针对节点里任一现存候选（例如一次出四张、判废其中三张）。 */
 function existingCandidateTarget(el: CanvasElement | undefined, target: CreativeReviewTarget) {
   if (el?.kind !== 'node' || !target.resultId) return false
   const value = el.results?.find((r) => r.id === target.resultId)?.value
@@ -50,6 +50,16 @@ function existingCandidateTarget(el: CanvasElement | undefined, target: Creative
   )
 }
 
+/** 仅允许更正仍绑定到这份候选素材的判废记录。 */
+export function rejectedCandidateReview(el: CanvasElement | undefined, resultId: string) {
+  return el?.reviews?.find(
+    (r) =>
+      r.status === 'rejected' &&
+      r.target.resultId === resultId &&
+      existingCandidateTarget(el, r.target),
+  )
+}
+
 /**
  * 调用方传入审看片刻捕获的目标，迟到的操作不能给新候选写上旧结论。
  * 判为不通过（rejected）的若是当前生效的候选，同一步里撤下采用，下游不再读取它。
@@ -57,7 +67,11 @@ function existingCandidateTarget(el: CanvasElement | undefined, target: Creative
 export function recordCreativeReview(
   doc: PleinDoc,
   id: string,
-  input: Pick<CreativeReview, 'target' | 'status'> & Partial<Pick<CreativeReview, 'tags' | 'note'>>,
+  input: Pick<CreativeReview, 'target' | 'status'> &
+    Partial<Pick<CreativeReview, 'tags' | 'note'>> & {
+      /** 明确更正某个已判废候选，需要携带审阅时的原记录版本。 */
+      expectedRejectedAt?: number
+    },
 ): boolean {
   assertWritable(doc)
   const el = doc.get(id)
@@ -65,7 +79,17 @@ export function recordCreativeReview(
     el?.kind === 'node'
       ? el.results?.find((result) => result.id === input.target.resultId)?.port
       : undefined
-  if (
+  const existing = getCreativeReview(el, input.target)
+  const correcting = input.expectedRejectedAt !== undefined
+  if (correcting) {
+    if (
+      input.status === 'rejected' ||
+      existing?.status !== 'rejected' ||
+      existing.at !== input.expectedRejectedAt ||
+      !existingCandidateTarget(el, input.target)
+    )
+      return false
+  } else if (
     !sameCreativeReviewTarget(creativeReviewTarget(el, port), input.target) &&
     !(input.status === 'rejected' && existingCandidateTarget(el, input.target))
   )
@@ -78,10 +102,9 @@ export function recordCreativeReview(
       .slice(0, CREATIVE_REVIEW_TAG_LIMIT)
       .map((tag) => tag.slice(0, 80)),
     note: (input.note ?? '').trim().slice(0, 2000),
-    at: Date.now(),
+    at: Math.max(Date.now(), (existing?.at ?? 0) + 1),
   }
   if (!isCreativeReview(review)) return false
-  const existing = getCreativeReview(el, input.target)
   if (
     existing &&
     existing.status === review.status &&
@@ -100,6 +123,16 @@ export function recordCreativeReview(
       m.set('reviews', reviews)
     }
     ;(reviews as Y.Map<CreativeReview>).set(creativeReviewKey(review.target), review)
+    // 恢复默认采用后，最新候选可能恰好是被更正的那一项。保留更正前的输出，
+    // 待用户另行采用，不能让更正操作隐式改变下游。
+    if (correcting && el && el.adopted !== null) {
+      const previous = currentResult(el)?.id
+      const after = {
+        ...el,
+        reviews: el.reviews?.filter((r) => !sameCreativeReviewTarget(r.target, review.target)),
+      }
+      if (currentResult(after)?.id !== previous) m.set('adopted', previous ?? null)
+    }
     if (
       review.status === 'rejected' &&
       el?.kind === 'node' &&

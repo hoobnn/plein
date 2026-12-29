@@ -92,6 +92,72 @@ describe('创作预设目录', () => {
     expect(shot.creative?.composition?.images).toEqual([ref])
   })
 
+  it('移除画风图后只保护画风，其他类别仍可替换和撤掉，保留图片顺序', () => {
+    const a = 'a'.repeat(64),
+      b = 'b'.repeat(64),
+      c = 'c'.repeat(64),
+      d = 'd'.repeat(64)
+    const shot = Shot.parse({
+      id: 's',
+      no: 1,
+      lighting: '侧光',
+      directionImages: { lighting: [b], lens: [d, c] },
+    })
+    const before = planParams(shot, 'image', { styleImages: [a] })
+    const actual = { ...before, ...removePresetImage(before, a) }
+    const updated = designShot(shot, {
+      'camera.light': { ...presetChoice(builtinPreset('plein/light-golden')!), images: [c] },
+    })
+    const wanted = planParams(updated, 'image', { styleImages: [a] })
+    const ctx = {
+      plan: { version: 'old', params: before, accepted: before, keep: [] },
+      version: 'new',
+      actual,
+      wanted,
+    }
+    const first = syncPlan('image', 'unmodified', ctx)
+    expect(first.plan.keep).toEqual(['planImages.style'])
+    expect(first.params.planImages).toEqual({ lighting: [c], lens: [d, c] })
+    const merged = { ...actual, ...first.params }
+    expect(appliedPresetImages(merged, 'image.generate').map((image) => image.assetId)).toEqual([
+      c,
+      d,
+    ])
+    const next = {
+      plan: first.plan,
+      actual: merged,
+      version: 'clear',
+      wanted: { ...wanted, planImages: { style: [b] } },
+    }
+    expect(
+      diffPlan('image', next)
+        .filter((d) => d.overridden)
+        .map((d) => d.key),
+    ).toEqual(['planImages.style'])
+    const cleared = syncPlan('image', 'unmodified', next)
+    expect(cleared.params).toHaveProperty('planImages', undefined)
+    expect(cleared.plan.params).not.toHaveProperty('planImages')
+    expect(syncPlan('image', 'keep-overrides', next).params).toEqual({})
+    expect(before.planImages).toEqual({ style: [a], lighting: [b], lens: [d, c] })
+  })
+
+  it('旧计划中已接管整组图片的标记继续保护原有选择', () => {
+    const before = { planImages: { lighting: ['a'.repeat(64)] } }
+    const ctx = {
+      plan: { version: 'old', params: before, accepted: before, keep: ['planImages'] },
+      actual: before,
+      version: 'new',
+      wanted: { planImages: { style: ['b'.repeat(64)] } },
+    }
+    const update = syncPlan('image', 'unmodified', ctx)
+    expect(update.params).toEqual({})
+    expect(update.plan.keep).toEqual(['planImages'])
+    expect(update.plan.params.planImages).toEqual(before.planImages)
+    expect(diffPlan('image', ctx).filter((d) => d.overridden)).toMatchObject([
+      { key: 'planImages' },
+    ])
+  })
+
   it('单独移除节点的构图参考图后仍可同步分镜的天气与服装，保护范围只限该构图', () => {
     const pick = (id: string) => presetChoice(builtinPreset('plein/' + id)!)
     const composition = pick('composition-thirds')

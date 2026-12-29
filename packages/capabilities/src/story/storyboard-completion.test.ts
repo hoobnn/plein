@@ -52,6 +52,18 @@ const fixture = (extra: Partial<Shot> = {}) => {
 }
 
 describe('分镜创作闭环', () => {
+  it('展开与逐镜写入保留异常行，明确整表替换时可以修复它们', () => {
+    const f = fixture()
+    const damaged = { id: 'old', no: 2, cuts: [{ seconds: 0.2, text: '待修复' }] }
+    setParams(f.doc, f.board, { shots: [f.shot, damaged] })
+    expandShots(f.doc, f.board, [f.shot.id], make)
+    expect(f.doc.get(f.board)?.params?.shots).toMatchObject([{ id: f.shot.id }, damaged])
+    writeStoryboardShots(f.doc, f.board, [{ ...f.shot, description: '更新' }])
+    expect(f.doc.get(f.board)?.params?.shots).toMatchObject([{ description: '更新' }, damaged])
+    writeStoryboardShots(f.doc, f.board, [f.shot], { replace: true })
+    expect(f.doc.get(f.board)?.params?.shots).toEqual([f.shot])
+    f.doc.destroy()
+  })
   it('旧快照确认后仅修改音效，不重报其他已确认的手改字段', () => {
     const f = fixture({ sfx: '夜间环境声', dialogue: [{ id: 'd1', character: '', line: '你好' }] })
     try {

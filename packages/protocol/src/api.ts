@@ -159,7 +159,8 @@ export const API = {
   agentUndo: (id: string, turn: string) =>
     `/api/agent/sessions/${encodeURIComponent(id)}/turns/${encodeURIComponent(turn)}/undo`,
   /** 会话事件流（SSE），见 AgentEvent */
-  agentEvents: (id: string) => `/api/agent/sessions/${encodeURIComponent(id)}/events`,
+  agentEvents: (id: string, deltas = false) =>
+    `/api/agent/sessions/${encodeURIComponent(id)}/events${deltas ? '?text=delta' : ''}`,
 } as const
 
 export const ApiError = z.object({ error: z.string(), message: z.string() })

@@ -49,6 +49,8 @@ export type PackageCanvas = z.infer<typeof PackageCanvas>
 export const PackageCheckpoint = z.object({
   id: recordId,
   sourceCanvasId: recordId.nullable(),
+  /** 检查点文档里的画布作用域。删源后仍能恢复，旧包可能只有导航外键。 */
+  scopeCanvasId: recordId.optional(),
   sourceCanvasTitle: z.string().max(200),
   name: z.string().trim().min(1).max(100),
   createdAt: z.number(),
@@ -67,6 +69,8 @@ export const PackageAsset = z.object({
   width: z.number().optional(),
   height: z.number().optional(),
   duration: z.number().optional(),
+  /** 视频轨可能比容器更短。旧包未记录此值。 */
+  videoDuration: z.number().positive().optional(),
   createdAt: z.number(),
   file: PackageFile,
 })

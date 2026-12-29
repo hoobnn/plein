@@ -92,32 +92,61 @@ export function sortMentionTargets<T extends MentionTarget>(targets: readonly T[
   return [...targets].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
-/** 按名字归拢目标，同名的按 `sortMentionTargets` 排 */
-function groupByName(targets: readonly MentionTarget[]) {
+/** 一次画布快照可供多个提示词共用；重名顺序与解析时排除自身的规则保持一致。 */
+export interface MentionIndex {
+  readonly byName: ReadonlyMap<string, readonly MentionTarget[]>
+  readonly byId: ReadonlyMap<string, MentionTarget>
+  readonly lengths: readonly number[]
+}
+
+export function createMentionIndex(targets: readonly MentionTarget[]): MentionIndex {
   const byName = new Map<string, MentionTarget[]>()
+  const byId = new Map<string, MentionTarget>()
+  const lengths = new Set<number>()
   for (const t of sortMentionTargets(targets)) {
     const name = t.name.trim()
     if (!name) continue
+    byId.set(t.id, t)
+    lengths.add(name.length)
     const list = byName.get(name)
     if (list) list.push(t)
     else byName.set(name, [t])
   }
-  return byName
+  return { byName, byId, lengths: [...lengths].sort((a, b) => b - a) }
 }
 
+type MentionSource = readonly MentionTarget[] | MentionIndex
+const indexOf = (source: MentionSource) =>
+  'byName' in source ? source : createMentionIndex(source)
+
 /** 找出文本里引用了哪些目标；完全对不上名字的交给 findBrokenMentions */
-export function findMentions(text: string, targets: readonly MentionTarget[]): Array<Mention> {
-  const byName = groupByName(targets)
-  // 长的名字优先：`@林夏夏` 是人名，不是 `@林夏` 后面多一个字
-  const names = [...byName.keys()].sort((a, b) => b.length - a.length)
+export function findMentions(
+  text: string,
+  targets: MentionSource,
+  excludeId?: string,
+): Array<Mention> {
+  if (!text.includes('@')) return []
+  const { byName, lengths } = indexOf(targets)
   const out: Array<Mention> = []
   const reserved = new Set(videoReferenceTokens(text).map((t) => t.start))
   for (let i = text.indexOf('@'); i >= 0; i = text.indexOf('@', i + 1)) {
     if (!isMentionStart(text, i) || reserved.has(i)) continue
     const rest = text.slice(i + 1)
-    const name = names.find((n) => rest.startsWith(n))
+    // 长的名字优先。最长命中仅包含自己时，继续找更短的其他目标。
+    let name = ''
+    let list: readonly MentionTarget[] = []
+    for (const length of lengths) {
+      if (length > rest.length) continue
+      const prefix = rest.slice(0, length)
+      const candidates = byName.get(prefix)
+      if (!candidates) continue
+      list = excludeId === undefined ? candidates : candidates.filter((t) => t.id !== excludeId)
+      if (list.length) {
+        name = prefix
+        break
+      }
+    }
     if (!name) continue
-    const list = byName.get(name)!
     const asked = rest.slice(name.length).match(INDEX)
     const index = asked ? Number(asked[1]) : undefined
     const picked = index && index >= 1 && index <= list.length ? list[index - 1] : undefined
@@ -170,10 +199,13 @@ export function mentionProblem(m: Mention): string | undefined {
  */
 export function findBrokenMentions(
   text: string,
-  targets: readonly MentionTarget[],
+  targets: MentionSource,
+  excludeId?: string,
 ): Array<BrokenMention> {
-  const hit = new Set(findMentions(text, targets).map((m) => m.start))
-  const names = [...groupByName(targets).keys()]
+  if (!text.includes('@')) return []
+  const index = indexOf(targets)
+  const hit = new Set(findMentions(text, index, excludeId).map((m) => m.start))
+  let names: string[] | undefined
   const out: Array<BrokenMention> = []
   const reserved = new Set(videoReferenceTokens(text).map((t) => t.start))
   for (let i = text.indexOf('@'); i >= 0; i = text.indexOf('@', i + 1)) {
@@ -181,6 +213,9 @@ export function findBrokenMentions(
     // 名字取全（文件名式的资产名有二十几个字），提示里才看得出说的是哪个资产
     const word = text.slice(i + 1).match(NAME)?.[0]
     if (!word) continue
+    names ??= [...index.byName.keys()].filter((name) =>
+      index.byName.get(name)!.some((t) => t.id !== excludeId),
+    )
     const candidates = similarNames(word, names)
     if (candidates.length === 0) continue
     out.push({ start: i, end: i + 1 + word.length, name: word, candidates })
@@ -303,7 +338,7 @@ export function mentionQuery(
     )
   )
     return null
-  const byName = groupByName(targets)
+  const { byName } = createMentionIndex(targets)
   const candidates: MentionCandidate[] = []
   // 重名时一个目标给一条候选：用户要指明是哪一个，光给名字没用
   for (const [name, list] of byName) {

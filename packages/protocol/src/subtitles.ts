@@ -30,6 +30,13 @@ export interface SubtitleRecognitionInfo {
 export const SubtitleRecoverRequest = SubtitleRecognitionLookup.extend({
   expected: z.string().min(1),
   operation: RecoverJobOptions,
+  /** 传入时续查目标并一并读取这些音频的已完成结果。省略时仅登记恢复操作。 */
+  cachedAssetIds: z.array(SubtitleRecognitionLookup.shape.assetId).max(200).optional(),
   confirmedNotAccepted: z.boolean().default(false),
 })
 export type SubtitleRecoverRequest = z.input<typeof SubtitleRecoverRequest>
+
+export interface SubtitleRecoverResult {
+  ok: true
+  transcripts?: SubtitleRecognizeResult['transcripts']
+}

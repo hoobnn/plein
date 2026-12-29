@@ -218,6 +218,7 @@ export function setResults(doc: PleinDoc, id: string, results: readonly NodeResu
  * 系统写入（addResults、缓存沿用）不写记号。
  */
 export function adoptResult(doc: PleinDoc, id: string, resultId: string | null) {
+  if (resultId !== null && isRejectedResult(doc.get(id), resultId)) return
   write(doc, () => {
     const m = doc.mutable(id)
     if (!m) return
@@ -236,9 +237,15 @@ export function adoptResult(doc: PleinDoc, id: string, resultId: string | null) 
  * - 撤销这次采用只还原采用项，记号留在文档里 —— 历史要能证明用户动过手；
  * - A → B → A 最终采用项与最初一样，记号却不同。
  */
-/** 人工采用。已判为不通过（判废）的候选不采用，返回 false。 */
+/** 候选已删除或已判废时拒绝采用，保留当前选择及其版本记号。 */
 export function adoptResultManually(doc: PleinDoc, id: string, resultId: string | null): boolean {
-  if (resultId !== null && isRejectedResult(doc.get(id), resultId)) return false
+  const el = doc.get(id)
+  if (doc.readOnly || !el) return false
+  if (
+    resultId !== null &&
+    (!el.results?.some((r) => r.id === resultId) || isRejectedResult(el, resultId))
+  )
+    return false
   doc.undo.stopCapturing()
   try {
     write(doc, () => {
@@ -260,6 +267,7 @@ export function adoptResultManually(doc: PleinDoc, id: string, resultId: string 
  * run 为 null 时清除。
  */
 export function writeRun(doc: PleinDoc, id: string, run: NodeRun | null) {
+  if (doc.readOnly) return
   doc.ydoc.transact(() => {
     const m = doc.mutable(id)
     if (!m) return
@@ -281,7 +289,7 @@ export function addResults(
   results: NodeResult[],
   opts: { adopt?: boolean; canvasId?: string | null } = {},
 ) {
-  if (results.length === 0) return
+  if (doc.readOnly || results.length === 0) return
   doc.ydoc.transact(() => {
     const m = doc.mutable(id)
     if (!m) return

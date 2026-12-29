@@ -384,3 +384,31 @@ it('改名后端口别名与已有同名素材撞车时沿用全局去重，不�
   expect(params.prompt).toBe('@新片段·尾帧#2 收尾')
   expect(Object.keys(referenceBindings(params))).toEqual(['新片段·尾帧#2'])
 })
+
+it.each([
+  ['林夏', '小夏雨', '小夏', '@林夏雨中散步', '@小夏#1雨中散步', 'a'],
+  ['丙', '林夏', '林夏雨', '@林夏雨中散步', '@林夏#1雨中散步', 'b'],
+  [undefined, '林夏', '林夏', '@林夏雨中散步', '@林夏#2雨中散步', 'b'],
+] as const)('将 %s 改名时保留相邻文字前引用的素材身份', (old, other, name, text, expected, id) => {
+  const doc = fixture()
+  const media = { kind: 'image' as const, x: 0, y: 0, w: 10, h: 10, assetId: 'img' }
+  createElement(doc, { ...media, id: 'a', name: old })
+  createElement(doc, { ...media, id: 'b', name: other })
+  const consumer = createElement(doc, node({ params: { prompt: text } }))
+  const note = createElement(doc, { kind: 'markdown', x: 0, y: 0, w: 50, h: 80, text })
+  expect(renameElement(doc, 'a', name).references).toBe(2)
+  const prompt = doc.get(consumer)?.params?.prompt as string
+  expect(prompt).toBe(expected)
+  expect(doc.getText(note)?.toString()).toBe(expected)
+  expect(findMentions(prompt, mentionTargetsIn(doc))[0]?.id).toBe(id)
+})
+
+it('相邻数字无法无损消歧时整次改名不落盘', () => {
+  const doc = fixture()
+  const a = createElement(doc, node({ name: '原名', nodeType: 'plein/character' }))
+  createElement(doc, node({ name: '新名2', nodeType: 'plein/character' }))
+  const consumer = createElement(doc, node({ params: { prompt: '@原名2次' } }))
+  expect(() => renameElement(doc, a, '新名')).toThrow('引用')
+  expect(doc.get(a)?.name).toBe('原名')
+  expect(doc.get(consumer)?.params?.prompt).toBe('@原名2次')
+})

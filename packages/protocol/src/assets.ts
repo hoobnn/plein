@@ -6,7 +6,7 @@ export { AssetKind }
 
 /**
  * 衍生物：图片缩略图、视频封面、音频波形；
- * filmstrip（视频等距取帧拼成的横条）和 peaks（音频峰值 JSON）给剪辑时间线用，第一次请求时才生成
+ * filmstrip（胶片条）、peaks（音频峰值）和 audio-preview（视频音轨）供精剪按需生成。
  */
 export const AssetVariant = z.enum([
   'thumb-256',
@@ -15,6 +15,7 @@ export const AssetVariant = z.enum([
   'waveform',
   'filmstrip',
   'peaks',
+  'audio-preview',
 ])
 export type AssetVariant = z.infer<typeof AssetVariant>
 
@@ -42,8 +43,10 @@ export const Asset = z.object({
   size: z.number(),
   width: z.number().optional(),
   height: z.number().optional(),
-  /** 秒 */
+  /** 容器时长（秒），视频中可能包含长于画面的音轨。 */
   duration: z.number().optional(),
+  /** 视频流时长（秒），用于精剪和固定素材快照。 */
+  videoDuration: z.number().positive().optional(),
   variants: z.array(AssetVariant),
   createdAt: z.number(),
 })

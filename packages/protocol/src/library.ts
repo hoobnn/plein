@@ -156,8 +156,7 @@ export const CreateLibraryItem = z
   })
 export type CreateLibraryItem = z.input<typeof CreateLibraryItem>
 
-/** 部分更新；kind 不能改 */
-export const UpdateLibraryItem = z
+const libraryChanges = z
   .object({
     name: libraryFields.name,
     projectId: z.string().max(100).nullable(),
@@ -178,6 +177,8 @@ export const UpdateLibraryItem = z
     favorite: z.boolean(),
   })
   .partial()
+/** 部分更新；kind 不能改。expected 仅包含本次编辑依赖的原始字段值。 */
+export const UpdateLibraryItem = libraryChanges.extend({ expected: libraryChanges.optional() })
 export type UpdateLibraryItem = z.infer<typeof UpdateLibraryItem>
 
 export interface LibraryItem {

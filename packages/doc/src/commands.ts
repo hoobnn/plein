@@ -225,32 +225,43 @@ export function moveElements(doc: PleinDoc, ids: Iterable<string>, dx: number, d
   updateElements(doc, patches)
 }
 
+function deletionScope(doc: PleinDoc, ids: Iterable<string>) {
+  const doomed = new Set<string>()
+  for (const id of ids) {
+    if (doc.elementMaps.has(id)) doomed.add(id)
+  }
+  if (doomed.size === 0) return { doomed, elements: [] }
+  const elements = [...doc.elements()]
+  const children = new Map<string, string[]>()
+  for (const el of elements) {
+    const parent = doc.effectiveParent(el)
+    if (parent === null) continue
+    const siblings = children.get(parent)
+    if (siblings) siblings.push(el.id)
+    else children.set(parent, [el.id])
+  }
+  for (const id of doomed) {
+    for (const child of children.get(id) ?? []) doomed.add(child)
+  }
+  return { doomed, elements }
+}
+
+/** 审批和执行共用的删除范围，按有效父子关系展开并去重。 */
+export function deletionTargets(doc: PleinDoc, ids: Iterable<string>) {
+  return deletionScope(doc, ids).doomed
+}
+
 /** 删除元素及其所有后代，并在同一事务里删掉相关的边 */
 export function deleteElements(doc: PleinDoc, ids: Iterable<string>) {
-  write(doc, () => {
-    const doomed = new Set<string>()
-    for (const id of ids) {
-      if (doc.elementMaps.has(id)) doomed.add(id)
-    }
-    if (doomed.size === 0) return
-    // 一次构建有效父子关系，避免多选删除时为每个元素重新扫描整份文档。
-    const children = new Map<string, string[]>()
-    const elements = [...doc.elements()]
-    for (const el of elements) {
-      const parent = doc.effectiveParent(el)
-      if (parent === null) continue
-      const siblings = children.get(parent)
-      if (siblings) siblings.push(el.id)
-      else children.set(parent, [el.id])
-    }
-    for (const id of doomed) {
-      for (const child of children.get(id) ?? []) doomed.add(child)
-    }
+  return write(doc, () => {
+    const { doomed, elements } = deletionScope(doc, ids)
+    if (!doomed.size) return 0
     for (const [edgeId, e] of doc.edgeMap) {
       if (doomed.has(e.from[0]) || doomed.has(e.to[0])) doc.edgeMap.delete(edgeId)
     }
     clearReferenceBindings(doc, doomed, undefined, elements)
     for (const id of doomed) doc.elementMaps.delete(id)
+    return doomed.size
   })
 }
 

@@ -6,6 +6,7 @@ import {
   deleteElements,
   inputEdges,
   sequenceInstancesOf,
+  splitSequenceInstance,
   setParams,
   updateElement,
   type SequenceInstance,
@@ -56,6 +57,28 @@ function fixture(version = 2) {
 }
 
 describe('P11分镜展开到实际序列生产者', () => {
+  it('切分自动对白的镜头后重新展开，只有前半段保留配音与音效', () => {
+    const f = fixture()
+    try {
+      setParams(f.doc, f.board, { shots: [{ ...f.shots[0]!, sfx: '开门声' }, f.shots[1]!] })
+      f.expand()
+      const rows = () => sequenceInstancesOf(f.doc.get(f.sequence)!)
+      const head = rows()[0]!
+      expect(head).toMatchObject({
+        sound: 'legacy',
+        dialogue: f.role(0, 'speech'),
+        sfx: f.role(0, 'sfx'),
+      })
+      const tail = splitSequenceInstance(f.doc, f.sequence, head.clipInstanceId, 1)
+      expect(tail).toBeTruthy()
+      f.update()
+      expect(rows()[0]).toMatchObject({ ...head, out: 1 })
+      expect(rows()[1]).toMatchObject({ clipInstanceId: tail, in: 1, dialogue: '', sfx: '' })
+    } finally {
+      f.doc.destroy()
+    }
+  })
+
   it('有重复来源的视频或多个序列时不猜测目标', () => {
     const f = fixture()
     try {

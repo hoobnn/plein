@@ -92,11 +92,14 @@ export const SequenceClip = z.object({
 })
 export type SequenceClip = z.infer<typeof SequenceClip>
 
-/** source 为 overlays 输入的上游元素；clip 为背景镜头 source，start 是镜头内或成片绝对秒。 */
+/** source 为叠加素材来源，start 是镜头内或成片绝对秒。 */
 export const SequenceOverlay = z.object({
   id: z.string().min(1),
   source: z.string().min(1),
+  /** 旧版按背景镜头来源绑定，仅在唯一匹配时沿用。 */
   clip: z.string().min(1).optional(),
+  /** 实例被删不回退到来源。null 表示旧绑定无法唯一定位，须重选。 */
+  clipInstanceId: z.string().min(1).nullable().optional(),
   start: z.number().finite().min(0).default(0),
   in: z.number().finite().min(0).default(0),
   duration: z.number().finite().positive(),
@@ -307,7 +310,7 @@ export function arrangeSequence(
   inputs: Record<string, PortValue[]>,
 ): ArrangedClip[] {
   const clips = media(inputs.clips)
-  // 写进某段 more 的台词只在那一段播，不参与按顺序自动对应
+  // 写进某段 more 的台词不参与按顺序自动对应。
   const extra = new Set(params.clips.flatMap((c) => c.more ?? []))
   const allDialogue = media(inputs.dialogue)
   const dialogue = allDialogue.filter((v) => v.source === undefined || !extra.has(v.source))
@@ -325,7 +328,12 @@ export function arrangeSequence(
       const auto = legacy ? list[index] : undefined
       return auto?.source && claimed.has(auto.source) ? undefined : auto
     }
-    return params.clips.map((c, i) => {
+    // 切分后同一条上游连线仍只占一个自动匹配位置，后续镜头沿用原来的对白与音效。
+    const slots = new Map<string | SequenceClip, number>()
+    return params.clips.map((c) => {
+      const key = c.edgeId ?? c
+      const slot = slots.get(key) ?? slots.size
+      slots.set(key, slot)
       const legacy = c.sound === 'legacy'
       const value = c.segment
         ? { type: 'video' as const, ...c.segment.asset, source: c.source }
@@ -348,11 +356,14 @@ export function arrangeSequence(
         speed: c.speed ?? 1,
         volume: c.sound === 'voice' ? 0 : (c.volume ?? 1),
         lineDelay: c.lineDelay ?? 0,
-        dialogue: noVoice ? undefined : pick(dialogue, c.dialogue, i, legacy),
+        // more 中的音频只排除自动匹配，其他实例仍可明确选它作首句。
+        dialogue: noVoice
+          ? undefined
+          : pick(c.dialogue === undefined ? dialogue : allDialogue, c.dialogue, slot, legacy),
         more: noVoice
           ? []
           : (c.more ?? []).flatMap((id) => allDialogue.filter((v) => v.source === id)),
-        sfx: pick(sfx, c.sfx, i, legacy),
+        sfx: pick(sfx, c.sfx, slot, legacy),
       }
     })
   }
@@ -544,36 +555,50 @@ export function sequenceTimeline(
     })
     let cues: Cue[] = []
     if (params.subtitles) {
-      const span = lines.length ? lines.at(-1)!.start + lines.at(-1)!.duration - start : length
-      if (c.subtitle?.trim())
-        cues = captionLines(c.subtitle, span).map((cue) => ({ ...cue, origin: 'manual' as const }))
-      else
+      const place = (items: Cue[], from: number, limit: number, origin: Cue['origin']): Cue[] =>
+        items.flatMap((q) => {
+          // 先按完整识别结果匹配台词，再裁到实际播放区间。最短停留不能复活被截掉的句子。
+          const left = Math.max(0, q.start)
+          const right = Math.min(limit - from, q.end)
+          if (right <= left || !q.text) return []
+          return [
+            {
+              source: subtitleSource(c, i),
+              start: from + left,
+              end: Math.min(from + Math.max(right, left + Math.min(1, length)), limit, total),
+              text: q.text,
+              origin,
+            },
+          ]
+        })
+      if (c.subtitle?.trim()) {
+        const span = lines.length ? lines.at(-1)!.start + lines.at(-1)!.duration - start : length
+        cues = place(captionLines(c.subtitle, span), start, start + span, 'manual')
+      } else
         cues = lines.flatMap((l, k) => {
-          const offset = l.start - start
           const segs =
             k === 0 && c.dialogue ? transcripts[i] : moreTranscripts[i]?.[c.dialogue ? k - 1 : k]
-          return dialogueCues((own[k]!.caption ?? '').trim(), segs, l.duration).map((q) => ({
-            start: offset + q.start,
-            end: offset + q.end,
-            text: q.text,
-            origin: segs?.some((segment) => segment.end > segment.start) ? 'asr' : 'estimated',
-          }))
+          const recognized = segs?.some((segment) => segment.end > segment.start)
+          // 未识别的短台词保留旧版一秒停留，但不越过下一句。识别字幕严格限于发音区间。
+          const limit = recognized
+            ? Math.min(l.start + l.duration, until)
+            : (lines[k + 1]?.start ?? until)
+          return place(
+            dialogueCues((own[k]!.caption ?? '').trim(), segs, l.duration),
+            l.start,
+            limit,
+            recognized ? 'asr' : 'estimated',
+          )
         })
-      cues = cues
-        .map((q) => ({
-          ...q,
-          source: subtitleSource(c, i),
-          start: start + q.start,
-          // 太短看不清，至少停留 1 秒（不超过镜头）
-          end: Math.min(start + Math.max(q.end, q.start + Math.min(1, length)), total),
-          text: q.text,
-        }))
-        .filter((q) => q.end > q.start && q.text)
-      // 至少停留 1 秒会让前一句盖到后一句上：截到后一句开始
+      // 最短停留也不得盖过下一句。
       for (let k = 0; k + 1 < cues.length; k++)
-        cues[k]!.end = Math.min(cues[k]!.end, Math.max(cues[k]!.start + 0.04, cues[k + 1]!.start))
+        cues[k]!.end = Math.min(cues[k]!.end, cues[k + 1]!.start)
+      cues = cues.filter((q) => q.end > q.start)
     }
     if (params.subtitleTrack && params.subtitles) {
+      // 旧轨或尚未重建的轨也不能在下一镜有声后继续显示已经截断的识别结果。
+      const last = lines.at(-1)
+      const spokenEnd = last ? last.start + last.duration : start
       cues = params.subtitleTrack.cues
         .filter((q) => q.source === subtitleSource(c, i) && !q.hidden && q.text.trim())
         .map((q) => ({
@@ -581,7 +606,7 @@ export function sequenceTimeline(
           source: q.source,
           origin: q.origin ?? 'legacy',
           start: start + q.start,
-          end: Math.min(start + q.end, total),
+          end: Math.min(start + q.end, q.origin === 'asr' ? spokenEnd : total),
           text: q.text,
         }))
         .filter((q) => q.end > q.start)
@@ -671,15 +696,21 @@ export function createSubtitleTrack(
     ...unmappedSubtitleEvidence(params.subtitleTrack),
     inputKey: subtitleInputKey(params, arranged),
     cues: timeline.clips.flatMap((clip, i) =>
-      clip.cues.map((q, k) => ({
-        id: `${subtitleSource(arranged[i]!, i)}:${k}`,
-        source: subtitleSource(arranged[i]!, i),
-        start: Number(Math.max(0, q.start - clip.start).toFixed(3)),
-        end: Number(Math.max(0, q.end - clip.start).toFixed(3)),
-        text: q.text,
-        origin: q.origin ?? 'estimated',
-        hidden: false,
-      })),
+      clip.cues
+        .map((q, k) => ({
+          id: `${subtitleSource(arranged[i]!, i)}:${k}`,
+          source: subtitleSource(arranged[i]!, i),
+          start: Number(Math.max(0, q.start - clip.start).toFixed(3)),
+          // 识别字幕的结束时间向内取整，避免毫秒舍入越过实际切点。
+          end:
+            q.origin === 'asr'
+              ? Math.floor((q.end - clip.start) * 1000 + 1e-6) / 1000
+              : Number(Math.max(0, q.end - clip.start).toFixed(3)),
+          text: q.text,
+          origin: q.origin ?? 'estimated',
+          hidden: false,
+        }))
+        .filter((q) => q.end > q.start),
     ),
   }
 }
@@ -704,28 +735,93 @@ export function commitSubtitleTrackEdit(
   }
 }
 
+type AssetDuration = (assetId: string) => number | undefined
+
+/** 同一片段的台词可以延续到下一镜。只比较各句实际播出的长度，忽略全片位置的平移。 */
+function speechDurations(params: SequenceParams, rows: ArrangedClip[], duration?: AssetDuration) {
+  const seconds = (media: MediaValue) => {
+    const value = duration?.(media.assetId)
+    if (value === undefined || value <= 0 || !Number.isFinite(value))
+      throw new Error('素材时长尚未就绪，请重新核对字幕')
+    return value
+  }
+  const timeline = sequenceTimeline({ ...params, subtitles: false }, rows, {
+    clips: rows.map((row) => seconds(row.clip)),
+    dialogue: rows.map((row) => row.dialogue && seconds(row.dialogue)),
+    more: rows.map((row) => row.more.map(seconds)),
+  })
+  return new Map(
+    rows.map((row, i) => [
+      subtitleSource(row, i),
+      timeline.clips[i]!.lines.map((line) => line.duration.toFixed(6)).join(','),
+    ]),
+  )
+}
+
 /** Preserve relative manual cues only for the same actual row contents after explicit layout edits. */
 export function retainInstanceSubtitleTrack(
   before: SequenceParams,
   oldRows: ArrangedClip[],
   after: SequenceParams,
   newRows: ArrangedClip[],
+  duration?: AssetDuration,
+): SequenceSubtitleTrack | undefined {
+  return carrySubtitleTrack(before, oldRows, after, newRows, duration)
+}
+
+function carrySubtitleTrack(
+  before: SequenceParams,
+  oldRows: ArrangedClip[],
+  after: SequenceParams,
+  newRows: ArrangedClip[],
+  duration?: AssetDuration,
+  copy?: { fromId: string; toId: string },
 ): SequenceSubtitleTrack | undefined {
   if (!before.subtitleTrack) return undefined
   if (subtitleTrackStale(before, oldRows)) throw new Error('字幕已过期，不能直接沿用旧时间')
   const byId = new Map(oldRows.map((r, i) => [subtitleSource(r, i), r]))
+  const originalId = (id: string) => (id === copy?.toId ? copy.fromId : id)
   if (
     newRows.some((row, i) => {
-      const old = byId.get(subtitleSource(row, i))
+      const old = byId.get(originalId(subtitleSource(row, i)))
       return !old || legacySubtitleInputKey(before, [old]) !== legacySubtitleInputKey(after, [row])
     })
   )
     throw new Error('剪辑实际素材或时间已变化，请重新核对字幕')
   const active = new Set(newRows.map(subtitleSource))
+  const automatic = new Set(
+    before.subtitleTrack.cues
+      .filter((cue) => cue.origin === 'asr' || cue.origin === 'estimated')
+      .map((cue) => cue.source),
+  )
+  if (before.asrTiming) {
+    // 截断可能使一整段识别结果都没有生成字幕。延长后也要重新核对，不能静默漏句。
+    const represented = new Set(before.subtitleTrack.cues.map((cue) => cue.source))
+    oldRows.forEach((row, i) => {
+      const id = subtitleSource(row, i)
+      if (clipLines(row).length && !represented.has(id)) automatic.add(id)
+    })
+  }
+  if ([...active].some((id) => automatic.has(originalId(id)))) {
+    const previous = speechDurations(before, oldRows, duration)
+    const current = speechDurations(after, newRows, duration)
+    for (const [id, times] of current) {
+      const source = originalId(id)
+      if (automatic.has(source) && previous.get(source) !== times)
+        throw new Error('剪辑调整改变了对白播放区间，请重新核对字幕')
+    }
+  }
+  const cues = before.subtitleTrack.cues.filter((c) => active.has(c.source)).map((c) => ({ ...c }))
+  if (copy)
+    cues.push(
+      ...before.subtitleTrack.cues
+        .filter((c) => c.source === copy.fromId)
+        .map((c, i) => ({ ...c, id: `${copy.toId}:${c.id}:${i}`, source: copy.toId })),
+    )
   return {
     ...unmappedSubtitleEvidence(before.subtitleTrack),
     inputKey: subtitleInputKey(after, newRows),
-    cues: before.subtitleTrack.cues.filter((c) => active.has(c.source)).map((c) => ({ ...c })),
+    cues,
   }
 }
 
@@ -736,6 +832,7 @@ export function duplicateInstanceSubtitleTrack(
   newRows: ArrangedClip[],
   fromId: string,
   toId: string,
+  duration?: AssetDuration,
 ): SequenceSubtitleTrack | undefined {
   if (!before.subtitleTrack) return undefined
   const original = oldRows.find((r, i) => subtitleSource(r, i) === fromId)
@@ -750,18 +847,7 @@ export function duplicateInstanceSubtitleTrack(
       JSON.stringify([added.clip.assetId, added.in, added.out, added.speed])
   )
     throw new Error('新增实例不是原素材的明确副本')
-  const withoutAdded = newRows.filter((r, i) => subtitleSource(r, i) !== toId)
-  const retained = retainInstanceSubtitleTrack(before, oldRows, after, withoutAdded)!
-  return {
-    ...unmappedSubtitleEvidence(before.subtitleTrack),
-    inputKey: subtitleInputKey(after, newRows),
-    cues: [
-      ...retained.cues,
-      ...before.subtitleTrack.cues
-        .filter((c) => c.source === fromId)
-        .map((c, i) => ({ ...c, id: `${toId}:${c.id}:${i}`, source: toId })),
-    ],
-  }
+  return carrySubtitleTrack(before, oldRows, after, newRows, duration, { fromId, toId })
 }
 
 function unmappedSubtitleEvidence(track: SequenceSubtitleTrack | undefined) {
@@ -810,6 +896,28 @@ export function duckEnvelope(timeline: Timeline): Array<[number, number]> {
   ])
 }
 
+export function sequenceOverlayAnchor(
+  overlay: Pick<SequenceOverlay, 'clip' | 'clipInstanceId'>,
+  clips: readonly Pick<ArrangedClip, 'source' | 'clipInstanceId'>[],
+): { index?: number; problem?: string } {
+  const { clipInstanceId, clip } = overlay
+  if (clipInstanceId === undefined && clip === undefined) return {}
+  const ambiguous = '叠加轨锚定的镜头无法唯一确定，请重新选择镜头或隐藏后再导出'
+  if (clipInstanceId === null) return { problem: ambiguous }
+  let index: number | undefined
+  for (const [i, item] of clips.entries()) {
+    if (
+      clipInstanceId !== undefined ? item.clipInstanceId !== clipInstanceId : item.source !== clip
+    )
+      continue
+    if (index !== undefined) return { problem: ambiguous }
+    index = i
+  }
+  if (index === undefined)
+    return { problem: '叠加轨锚定的镜头已移除，请重新选择镜头或隐藏后再导出' }
+  return { index }
+}
+
 /** 可见叠加轨必须能解析；隐藏轨保留参数，允许断开后先隐藏再导出。 */
 export function sequenceOverlayProblem(
   params: Pick<SequenceParams, 'overlays'>,
@@ -829,12 +937,10 @@ export function sequenceOverlayProblem(
     if (overlay.hidden) continue
     if (!inputs.some((input) => input.source === overlay.source))
       return '叠加轨的来源已断开或没有视频结果，请重新连接、替换或隐藏后再导出'
-    const index =
-      overlay.clip === undefined ? -1 : arranged.findIndex((clip) => clip.source === overlay.clip)
-    if (overlay.clip !== undefined && index < 0)
-      return '叠加轨锚定的镜头已断开，请重新选择镜头或隐藏后再导出'
+    const { index, problem } = sequenceOverlayAnchor(overlay, arranged)
+    if (problem) return problem
     if (timeline) {
-      const clip = index < 0 ? undefined : timeline.clips[index]
+      const clip = index === undefined ? undefined : timeline.clips[index]
       const room = clip ? clip.length : timeline.total
       if (overlay.start >= room || room <= 0)
         return '叠加轨起点已超出所属镜头或成片，请调整时间或隐藏后再导出'
@@ -855,9 +961,8 @@ export function sequenceOverlays(
   const inputs = media(overlayInputs)
   return (params.overlays ?? []).flatMap((overlay) => {
     if (overlay.hidden) return []
-    const index =
-      overlay.clip === undefined ? -1 : arranged.findIndex((clip) => clip.source === overlay.clip)
-    const clip = index < 0 ? undefined : timeline.clips[index]
+    const { index } = sequenceOverlayAnchor(overlay, arranged)
+    const clip = index === undefined ? undefined : timeline.clips[index]
     const start = (clip?.start ?? 0) + overlay.start
     const end = Math.min(start + overlay.duration, clip ? clip.start + clip.length : timeline.total)
     return [

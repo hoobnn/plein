@@ -37,9 +37,12 @@ export function nodeElementOf(
 }
 
 /** 可被 @ 引用的目标；角色档案和场景视角随卡片参数一并提供。 */
-export function mentionTargetsIn(doc: PleinDoc): MentionTarget[] {
+export function mentionTargetsIn(
+  doc: PleinDoc,
+  rename?: { id: string; name: string },
+): MentionTarget[] {
   return [...doc.elements()].flatMap((el) => {
-    const name = mentionName(el)
+    const name = mentionName(el.id === rename?.id ? { ...el, name: rename.name } : el)
     if (!name) return []
     const profile = el.nodeType === 'plein/character' ? profileOf(el.params?.profile) : undefined
     return [

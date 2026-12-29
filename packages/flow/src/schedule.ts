@@ -24,7 +24,8 @@ export async function runDag(
   const ok = new Set<string>()
   const bad = new Set<string>()
   const pending = new Set(deps.keys())
-  const running = new Map<string, Promise<void>>()
+  let running = 0
+  let wake: (() => void) | undefined
 
   const upstream = new Map([...deps].map(([id, ds]) => [id, [...ds].filter((d) => deps.has(d))]))
   const soft = new Map(
@@ -38,7 +39,7 @@ export async function runDag(
     }
   }
 
-  while (pending.size || running.size) {
+  while (pending.size || running) {
     const skipped = summary.skipped.length
     for (const id of [...pending]) {
       const up = upstream.get(id)!
@@ -51,18 +52,18 @@ export async function runDag(
         soft.get(id)!.every((u) => ok.has(u) || bad.has(u))
       ) {
         pending.delete(id)
-        running.set(
-          id,
-          execute(id).then((outcome) => {
-            running.delete(id)
-            summary[outcome].push(id)
-            if (outcome === 'succeeded' || outcome === 'cached') ok.add(id)
-            else bad.add(id)
-          }),
-        )
+        running++
+        void execute(id).then((outcome) => {
+          running--
+          summary[outcome].push(id)
+          if (outcome === 'succeeded' || outcome === 'cached') ok.add(id)
+          else bad.add(id)
+          wake?.()
+          wake = undefined
+        })
       }
     }
-    if (!running.size) {
+    if (!running) {
       if (!pending.size) break
       // 本轮跳过的节点可能刚解除前面节点的软依赖，先重新检查。
       if (summary.skipped.length !== skipped) continue
@@ -77,7 +78,10 @@ export async function runDag(
         summary.skipped.push(blocked)
       }
     } else {
-      await Promise.race(running.values())
+      // 完成回调只挂一次。同一轮多个节点结束时，更新完它们各自的结局，只唤醒调度循环一次。
+      await new Promise<void>((resolve) => {
+        wake = resolve
+      })
     }
   }
   return summary

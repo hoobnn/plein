@@ -1,12 +1,16 @@
 /**
  * 测试工具：只给测试用，不从主入口导出（`@plein/doc/testing`）。
  */
-import type * as Y from 'yjs'
+import * as Y from 'yjs'
 import { createDoc } from './doc'
 import type { NewElement, Rect } from './types'
 
 /** 打开文档，变更通知不自动派发（测试里按需 doc.flush()） */
 export const openDoc = (ydoc?: Y.Doc) => createDoc(ydoc, { schedule: () => {} })
+
+/** 只把一个客户端的更新应用到另一个客户端，允许两端继续独立编辑。 */
+export const syncPeer = (source: Y.Doc, target: Y.Doc) =>
+  Y.applyUpdate(target, Y.encodeStateAsUpdate(source))
 
 /** 100×80 的图片元素 */
 export const box = (extra: Partial<NewElement> = {}): NewElement => ({

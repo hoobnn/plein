@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  createMentionIndex,
   findBrokenMentions,
   findMentions,
   type MentionTarget,
@@ -9,6 +10,21 @@ import {
 } from './mentions'
 
 describe('@ 引用', () => {
+  it('复用索引并排除当前节点时，最长前缀和同名编号与独立解析一致', () => {
+    const targets = [
+      { id: 'z', name: '林夏' },
+      { id: 'a', name: '林夏' },
+      { id: 'b', name: '林夏雨' },
+    ]
+    const index = createMentionIndex(targets)
+    const prompt = '@林夏雨中散步 @林夏#2 @林小'
+    for (const id of ['a', 'b', 'z', undefined]) {
+      const filtered = targets.filter((item) => item.id !== id)
+      expect(findMentions(prompt, index, id)).toEqual(findMentions(prompt, filtered))
+      expect(findBrokenMentions(prompt, index, id)).toEqual(findBrokenMentions(prompt, filtered))
+    }
+    expect(findMentions('@林夏雨', index, 'b')[0]?.ids).toEqual(['a', 'z'])
+  })
   it('邮箱和转义的 @ 不触发素材引用、断链提示或补全，中文相邻引用仍生效', () => {
     const targets = [
       { id: 'domain', name: 'example.com' },

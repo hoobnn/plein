@@ -50,8 +50,12 @@ export function readingOrder(els: CanvasElement[]): CanvasElement[] {
  * 移出组或删掉的不再出现，但顺序里的记录留着无妨
  */
 export function groupShots(doc: PleinDoc, frameId: string): CanvasElement[] {
-  const group = shotGroupOf(doc.get(frameId))
-  const kids = doc.children(frameId).filter(isShot)
+  return orderedGroupShots(shotGroupOf(doc.get(frameId)), doc.children(frameId))
+}
+
+/** 已有父子索引的视图直接传入子元素，复用同一套镜头筛选和排序规则。 */
+export function orderedGroupShots(group: ShotGroup | null, children: readonly CanvasElement[]) {
+  const kids = children.filter(isShot)
   if (!group) return readingOrder(kids)
   const byId = new Map(kids.map((el) => [el.id, el]))
   const known = group.order.flatMap((id) => {

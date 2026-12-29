@@ -3,10 +3,21 @@ import { compareInputOrder } from '../inputs'
 import { isSequenceInstance, isVideoSegment, type SequenceInstance } from './video-segment'
 import type { VideoSegment } from './video-segment'
 import { sequenceSnapshot } from '../sequence-snapshot'
+import { isRecord } from './record-value'
 
 /** IDs derive from persisted edge identity, never names, positions or the adopted file. */
 export const legacyClipInstanceId = (sequenceId: string, edgeId: string) =>
   `clip:${sequenceId}:${edgeId}`
+
+const idsOf = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((id) => typeof id === 'string' && id) : []
+
+/** 移除最后一段的分镜视频节点。工作台与分镜展开都不能自动补回这些镜头。 */
+export const studioCutSources = (sequence?: CanvasElement) => idsOf(sequence?.params?.studioCut)
+
+/** 明确选过对白的剪辑实例，包含手动选择「不配」的片段。 */
+export const manualDialogueClips = (sequence?: CanvasElement) =>
+  idsOf(sequence?.params?.studioManualDialogue)
 
 export function sequenceInstancesOf(
   element: Pick<CanvasElement, 'nodeType' | 'params'>,
@@ -16,6 +27,31 @@ export function sequenceInstancesOf(
     Array.isArray(element.params.clips)
     ? element.params.clips.filter(isSequenceInstance).map(sequenceSnapshot)
     : []
+}
+
+/**
+ * 先按修改前的镜头表固定旧叠加锚点，再切分、删除或更换来源。
+ * null 保留未能唯一定位的旧绑定，防止删除同源实例后误绑到剩下的一个。
+ */
+export function bindOverlayInstances(overlays: unknown, clips: unknown) {
+  if (!Array.isArray(overlays) || !Array.isArray(clips) || !overlays.length) return overlays
+  let changed = false
+  const next = overlays.map((item: unknown) => {
+    if (
+      !isRecord(item) ||
+      item.clipInstanceId !== undefined ||
+      typeof item.clip !== 'string' ||
+      !item.clip
+    )
+      return item
+    const matches = clips.filter((clip) => isRecord(clip) && clip.source === item.clip)
+    const id = matches.length === 1 && matches[0].clipInstanceId
+    changed = true
+    if (typeof id !== 'string' || !id) return { ...item, clipInstanceId: null }
+    const { clip: _clip, ...rest } = item
+    return { ...rest, clipInstanceId: id }
+  })
+  return changed ? next : overlays
 }
 
 /** Pure old-source-key materialization, also used when importing an old clipboard into a new doc. */
@@ -105,6 +141,7 @@ export function materializeSequenceV1(
     instanceVersion: 2,
     clips,
     legacySourceSettings: old,
+    ...(params.overlays ? { overlays: bindOverlayInstances(params.overlays, clips) } : {}),
     ...(subtitleTrack ? { subtitleTrack } : {}),
   }
 }
@@ -222,6 +259,16 @@ export function copySequenceParams(
     params.clips.filter(isSequenceInstance).map((c) => [c.clipInstanceId, newClipId()]),
   )
   const ref = (id: string) => ids.get(id) ?? id
+  const controls = {
+    ...(params.studioCut ? { studioCut: idsOf(params.studioCut).map(ref) } : {}),
+    ...(params.studioManualDialogue
+      ? {
+          studioManualDialogue: idsOf(params.studioManualDialogue).flatMap(
+            (id) => clipIds.get(id) ?? [],
+          ),
+        }
+      : {}),
+  }
   const clips = params.clips.map((value) => {
     if (!isSequenceInstance(value)) return value
     const c = value
@@ -249,6 +296,27 @@ export function copySequenceParams(
         : {}),
     }
   })
+  const overlays = bindOverlayInstances(params.overlays, params.clips)
+  const copied = {
+    ...params,
+    ...controls,
+    clips,
+    ...(Array.isArray(overlays)
+      ? {
+          overlays: overlays.map((item: unknown) => {
+            if (!isRecord(item)) return item
+            return {
+              ...item,
+              ...(typeof item.source === 'string' ? { source: ref(item.source) } : {}),
+              ...(typeof item.clip === 'string' ? { clip: ref(item.clip) } : {}),
+              ...(typeof item.clipInstanceId === 'string'
+                ? { clipInstanceId: clipIds.get(item.clipInstanceId) ?? item.clipInstanceId }
+                : {}),
+            }
+          }),
+        }
+      : {}),
+  }
   const track = params.subtitleTrack as
     | {
         inputKey: string
@@ -256,7 +324,7 @@ export function copySequenceParams(
         legacySources?: Record<string, string>
       }
     | undefined
-  if (!track || !Array.isArray(track.cues)) return { ...params, clips }
+  if (!track || !Array.isArray(track.cues)) return copied
   let inputKey = track.inputKey
   try {
     const key = JSON.parse(inputKey)
@@ -282,8 +350,7 @@ export function copySequenceParams(
     /* Unparseable old key remains stale rather than being silently approved. */
   }
   return {
-    ...params,
-    clips,
+    ...copied,
     subtitleTrack: {
       ...track,
       inputKey,

@@ -12,6 +12,7 @@ export * from './read-view'
 
 export * from './clipboard'
 export * from './reference-alias'
+export * from './result-assets'
 export * from './rename'
 
 export * from './sequence'

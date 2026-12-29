@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import { type PleinDoc } from '../doc'
+import { bindOverlayInstances } from '../domain/sequence-instances'
 import { sequenceSnapshot } from '../sequence-snapshot'
 import { write } from './write'
 
@@ -15,6 +16,16 @@ export function setParams(doc: PleinDoc, id: string, params: Record<string, unkn
       m.set('params', p)
     }
     const pm = p as Y.Map<unknown>
+    if (
+      m.get('nodeType') === 'plein/sequence' &&
+      (params.instanceVersion ?? pm.get('instanceVersion')) === 2 &&
+      ('clips' in params || 'overlays' in params)
+    ) {
+      const overlays = 'overlays' in params ? params.overlays : pm.get('overlays')
+      const clips = 'overlays' in params && 'clips' in params ? params.clips : pm.get('clips')
+      const bound = bindOverlayInstances(overlays, clips)
+      if (bound !== overlays) params = { ...params, overlays: bound }
+    }
     for (const [k, v] of Object.entries(params)) {
       if (v === undefined) pm.delete(k)
       else if (m.get('nodeType') === 'plein/sequence') pm.set(k, sequenceSnapshot(v))
