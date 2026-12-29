@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream'
+import { builtinPreset } from '@plein/nodes'
 import { referenceAssets } from '@plein/capabilities'
 import { createElement, type PleinDoc, updateElement } from '@plein/doc'
 import sharp from 'sharp'
@@ -216,12 +217,52 @@ describe('智能体 MCP', () => {
         style: 'plein/style-film',
       })
     ).json()
-    expect(made.prompt).toBe('她回头\n镜头：缓慢环绕主体。\n风格：胶片质感，细腻颗粒，暖色调。')
+    const style = builtinPreset('plein/style-film')!.template
+    const move = builtinPreset('plein/cam-orbit')!.template
+    expect(made.prompt).toBe(
+      ['她回头', '镜头：缓慢' + move + '。', '风格：' + style + '。'].join('\n'),
+    )
     const cleared = (await call('apply_shot_presets', { id: v.id, move: null })).json()
-    expect(cleared.prompt).toBe('她回头\n风格：胶片质感，细腻颗粒，暖色调。')
+    expect(cleared.prompt).toBe('她回头\n风格：' + style + '。')
     expect(
       (await call('apply_shot_presets', { id: v.id, move: 'plein/style-film' })).text,
     ).toContain('不是这个节点')
+  })
+
+  it('智能体在当前会话即可列出和选用带图的个人画风', async () => {
+    const data = await sharp({
+      create: { width: 48, height: 48, channels: 3, background: '#167db6' },
+    })
+      .png()
+      .toBuffer()
+    const uploaded = await fetch(running.url + '/api/presets/images', {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: new Uint8Array(data),
+    })
+    expect(uploaded.status).toBe(201)
+    const { id: assetId } = (await uploaded.json()) as { id: string }
+    const response = await fetch(running.url + '/api/presets', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'create',
+        content: {
+          kind: 'style',
+          title: '雾中蓝晒',
+          template: '蓝晒纸纹，轮廓留白',
+          images: [assetId],
+        },
+      }),
+    })
+    const { id } = (await response.json()) as { id: string }
+    const node = (await call('create_node', { type: 'plein/image' })).json()
+    const options = (await call('apply_shot_presets', { id: node.id })).json().options
+    expect(options.style).toContainEqual(expect.stringContaining(id))
+    const selected = (await call('apply_shot_presets', { id: node.id, style: id })).json()
+    expect(selected.prompt).toContain('风格：蓝晒纸纹，轮廓留白。')
+    const current = (await call('get_element', { id: node.id })).json()
+    expect(current.params.shotPresets.applied.style.images).toEqual([assetId])
   })
 
   it('分镜组：编号、调顺序、排版、拼成大图并如实给出像素', async () => {

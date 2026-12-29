@@ -1,4 +1,6 @@
+import { rm } from 'node:fs/promises'
 import { Readable } from 'node:stream'
+import { builtinPreset, presetChoice, removePresetImage } from '@plein/nodes'
 import {
   addResults,
   adoptResult,
@@ -345,6 +347,11 @@ it('不支持自由语气的配音模型在预览时阻断，官方情绪标签�
     code: 'prepare_failed',
     message: expect.stringContaining('不支持这段语气指令'),
   })
+  const sad = builtinPreset('plein/emotion-sad')!.template
+  setParams(doc, n, { instruction: sad })
+  expect((await preview(server, id, n)).status).toBe('ready')
+  setParams(doc, n, { instruction: sad + '，后半段逐渐平静' })
+  expect((await preview(server, id, n)).status).toBe('blocked')
   setParams(doc, n, { instruction: '悲伤' })
   expect((await preview(server, id, n)).status).toBe('ready')
   setParams(doc, n, { options: { [model]: { emotion: '自定义' } } })
@@ -471,6 +478,180 @@ function captureSubmits() {
   })
   return seen
 }
+
+async function presetImage(server: Server, red: number) {
+  const res = await request(server, '/api/presets/images', {
+    method: 'POST',
+    body: new Uint8Array(solidPng(64, 48, [red, 100, 180])),
+  })
+  expect(res.status).toBe(201)
+  return ((await res.json()) as { id: string }).id
+}
+
+it('负面清单按模型切换独立字段和正向替代，排除示例不占用参考位，实际提交与预览一致', async () => {
+  const { server } = await bootServer()
+  mockSettings(server, {})
+  const { id, doc } = await createCanvas(server)
+  const model = 'aliyun/bailian:qwen-image-3.0-pro'
+  const art = await presetImage(server, 18)
+  const exclude = await presetImage(server, 28)
+  const negative = { ...presetChoice(builtinPreset('plein/negative-hands')!), images: [exclude] }
+  const weather = { ...presetChoice(builtinPreset('plein/weather-drizzle')!), images: [art] }
+  const action = presetChoice(builtinPreset('plein/action-wave')!)
+  const creative = { negative, weather, action }
+  const manual = { [model]: { negative_prompt: '杂色斑块', watermark: false } }
+  const image = addNode(doc, 'plein/image', {
+    params: { model, creative, prompt: '一个路人', options: manual },
+  })
+  const native = await preview(server, id, image)
+  expect(native.params.options).toMatchObject({
+    negative_prompt: '杂色斑块，' + negative.template,
+    watermark: false,
+  })
+  expect(native.prompt).not.toContain(negative.positive)
+  expect(native.prompt).not.toContain(negative.template)
+  expect(native.prompt).toContain(action.still)
+  expect(doc.get(image)?.params?.options).toEqual(manual)
+  setParams(doc, image, { model: 'plein/mock:image' })
+  const actual = await preview(server, id, image)
+  expect(actual.status).toBe('ready')
+  expect(actual.prompt).toContain(negative.positive)
+  expect(actual.prompt).not.toContain(negative.template)
+  expect(actual.sent?.map((item) => item.assetId)).toEqual([art])
+  expect(actual.notices.some((n) => n.code === 'preset_adjusted')).toBe(true)
+  const seen = captureSubmits()
+  const result = await run(server, id, image, actual.inputHash)
+  const { runId } = (await result.json()) as { runId: string }
+  expect(await server.runs.wait(runId)).toBe('succeeded')
+  expect(seen[0]?.prompt).toBe(actual.prompt)
+  expect(seen[0]?.references.map((a) => a.assetId)).toEqual([art])
+  const video = addNode(doc, 'plein/video', {
+    params: { model: 'plein/mock:video', mode: 'text', creative, prompt: '一个路人' },
+  })
+  const motion = await preview(server, id, video)
+  expect(motion.prompt).toContain(action.template)
+  expect(motion.prompt).not.toContain(action.still)
+  expect(motion.unsent?.map((item) => item.assetId)).toEqual([art])
+})
+
+it('配音预设按支持范围处理，手改指令不会被旧情绪标签替换', async () => {
+  const { server } = await bootServer()
+  const { id, doc } = await createCanvas(server)
+  const speech = presetChoice(builtinPreset('plein/speech-warm')!)
+  const model = 'minimax/api:speech-2.8-hd'
+  const node = addNode(doc, 'plein/speech', {
+    params: {
+      model,
+      text: '出发吧。',
+      instruction: speech.template,
+      speed: speech.speech?.speed,
+      creative: { speech },
+    },
+  })
+  const input = await preview(server, id, node)
+  expect(input.status).toBe('ready')
+  expect(input.prompt).toBe('出发吧。')
+  expect(input.params).toMatchObject({ instruction: 'calm', speed: 0.92 })
+  setParams(doc, node, { instruction: '强烈的语气' })
+  expect((await preview(server, id, node)).status).toBe('blocked')
+})
+
+it('按手动、角色、预设的顺序送图，跨来源去重，超限项不挤占主体，预览与实际请求一致', async () => {
+  const reset = limitReferences(3)
+  try {
+    const { server } = await bootServer()
+    mockSettings(server, {})
+    const { id, doc } = await createCanvas(server)
+    const manual = await presetImage(server, 17)
+    const who = await presetImage(server, 32)
+    const art = await presetImage(server, 96)
+    const extra = await presetImage(server, 127)
+    card(doc, 'plein/character', '林夏', who, 200)
+    const image = addNode(doc, 'plein/image', {
+      params: {
+        model: 'plein/mock:image',
+        prompt: '@林夏 看海',
+        shotPresets: {
+          picks: { style: 'plein/style-film' },
+          applied: {
+            style: { title: '电影胶片', template: '细颗粒', images: [manual, who, art, extra] },
+          },
+        },
+        planImages: { lighting: [art] },
+      },
+    })
+    connect(doc, [imgEl(doc, '背景', manual, 0), 'image'], [image, 'references'])
+    const before = await preview(server, id, image)
+    expect(before.status).toBe('ready')
+    expect(before.sent?.map((r) => r.assetId)).toEqual([manual, who, art])
+    expect(before.sent?.[0]?.origins).toContain('edge')
+    expect(before.sent?.[1]?.origins).toContain('role')
+    expect(before.sent?.[2]).toMatchObject({ name: '画风 · 电影胶片', origins: ['preset'] })
+    expect(before.unsent).toContainEqual(
+      expect.objectContaining({ assetId: extra, reason: 'over_limit', origins: ['preset'] }),
+    )
+    const seen = captureSubmits()
+    const res = await run(server, id, image, before.inputHash)
+    expect(res.status).toBe(202)
+    const { runId } = (await res.json()) as { runId: string }
+    expect(await server.runs.wait(runId)).toBe('succeeded')
+    expect(seen[0]?.references.map((r) => r.assetId)).toEqual([manual, who, art])
+    const params = doc.get(image)!.params!
+    setParams(doc, image, removePresetImage(params, art))
+    const after = await preview(server, id, image)
+    expect(after.inputHash).not.toBe(before.inputHash)
+    expect(after.sent?.map((r) => r.assetId)).toEqual([manual, who, extra])
+    expect(after.unsent).toEqual([])
+    expect(doc.get(image)?.params?.prompt).toBe('@林夏 看海')
+  } finally {
+    reset()
+  }
+})
+
+it('预设图只在多模态参考模式和支持看图的对话里生效，不替换首尾帧或改变未使用时的缓存', async () => {
+  const { server } = await bootServer()
+  mockSettings(server, {})
+  const { id, doc } = await createCanvas(server)
+  const art = await presetImage(server, 93)
+  const video = addNode(doc, 'plein/video', {
+    params: { model: 'plein/mock:video', mode: 'frames', prompt: '开门' },
+  })
+  const a = asset('a'),
+    b = asset('b')
+  for (const key of [a, b]) connect(doc, [imgEl(doc, key, key, 0), 'image'], [video, 'images'])
+  const before = await preview(server, id, video)
+  setParams(doc, video, { planImages: { style: [art] } })
+  const frames = await preview(server, id, video)
+  expect(frames.inputHash).toBe(before.inputHash)
+  expect(frames.sent?.map((r) => r.assetId)).toEqual([a, b])
+  expect(frames.unsent).toMatchObject([
+    { assetId: art, reason: 'unsupported', origins: ['preset'] },
+  ])
+  setParams(doc, video, { mode: 'reference' })
+  const multi = await preview(server, id, video)
+  expect(multi.status).toBe('ready')
+  expect(multi.sent?.map((r) => r.assetId)).toEqual([a, b, art])
+  const llm = addNode(doc, 'plein/llm', {
+    params: { model: 'plein/mock:chat', prompt: '描述海报', recipeImages: [art] },
+  })
+  const text = await preview(server, id, llm)
+  expect(text.status).toBe('ready')
+  expect(text.inputs.images ?? []).toHaveLength(0)
+  expect(text.unsent).toMatchObject([{ assetId: art, reason: 'unsupported' }])
+  setParams(doc, llm, { model: 'plein/mock:agent-vision' })
+  const vision = await preview(server, id, llm)
+  expect(vision.status).toBe('ready')
+  expect(vision.sent).toMatchObject([{ assetId: art, origins: ['preset'] }])
+  // 原件缺失但数据库记录仍在，不能带着错误的参考继续提交。
+  await rm(server.assets.originalPath(art))
+  const unavailable = await preview(server, id, llm)
+  expect(unavailable.status).toBe('blocked')
+  expect(unavailable.unsent).toMatchObject([{ assetId: art, reason: 'no_image' }])
+  setParams(doc, llm, { recipeImages: [asset('d')] })
+  const missing = await preview(server, id, llm)
+  expect(missing.status).toBe('blocked')
+  expect(missing.unsent).toMatchObject([{ assetId: asset('d'), reason: 'no_image' }])
+})
 
 describe('实际输入预览', () => {
   it('预览的参考图及顺序与 mock 平台实际收到的一致，且预览不调用平台', async () => {

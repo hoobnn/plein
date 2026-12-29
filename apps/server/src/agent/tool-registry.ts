@@ -188,7 +188,7 @@ export function serverContext(env: ToolEnv): ServerContext {
       models: (capability) =>
         host.models(capability).map((m) => ({ ref: m.ref, title: m.title, voices: m.voices })),
       defaultModel: (capability) => host.defaultModel(capability),
-      prompts: () => [...host.registry.prompts.values()].map((p) => p.def),
+      prompts: () => host.promptCatalog(env.ownerId).prompts,
     },
     assetMeta: (assetId) => env.assets.get(env.ownerId, assetId) ?? undefined,
     viewport: () => viewOf(env.rooms, env.canvasId)?.viewport,

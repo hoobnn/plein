@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { Engine } from '@plein/canvas-core'
 import { createDoc, createElement, setParam } from '@plein/doc'
-import { shotPresets, styleNode, videoNode } from '@plein/nodes'
+import { builtinPreset, shotPresets, styleNode, videoNode } from '@plein/nodes'
 import { describeNode } from '@plein/plugin-sdk'
 import type { Catalog } from '@plein/protocol'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
@@ -67,8 +67,12 @@ it('选择预设保留正文，手改提示冲突与已改动，风格卡显式�
   await choose('景别', '中景')
   await choose('光影', '霓虹夜景')
   await choose('风格', '赛博朋克')
+  const camera = ['cam-push', 'shot-medium', 'light-neon']
+    .map((key) => builtinPreset('plein/' + key)!.template)
+    .join('，')
+  const style = shotPresets.find((p) => p.title === '赛博朋克')!.template
   expect(doc.get(id)?.params?.prompt).toBe(
-    '女孩在街口回头\n镜头：缓慢推近主体，中景，膝盖以上，夜景霓虹灯光。\n风格：赛博朋克，冷暖撞色霓虹，雨夜反光。',
+    '女孩在街口回头\n镜头：缓慢' + camera + '。\n风格：' + style + '。',
   )
   act(() => {
     setParam(doc, id, 'prompt', '女孩在街口回头，镜头推近她的脸')
@@ -95,7 +99,7 @@ it('选择预设保留正文，手改提示冲突与已改动，风格卡显式�
   const card = [...doc.elements()].find((el) => el.nodeType === 'plein/style')
   expect(card).toMatchObject({
     name: '赛博朋克',
-    params: { description: '赛博朋克，冷暖撞色霓虹，雨夜反光' },
+    params: { description: style },
   })
   expect(engine.selection.set).toHaveBeenLastCalledWith([card!.id])
 })

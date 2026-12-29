@@ -50,6 +50,19 @@ export function stringReferences(
   }
 }
 
+// 预设快照中的图片是作品的确定依赖，和参数里偶然出现的哈希分开处理。
+export function isPresetImagePath(path: string) {
+  if (
+    /^\/(?:shots\/\d+\/|studioIdea\/|studioSplit\/)?(?:creative|creativeDefaults)\/[^/]+\/images\/\d+$/.test(
+      path,
+    )
+  )
+    return true
+  return /^\/(?:recipeImages|(?:studioIdea\/|studioSplit\/)?styleImages|shotPresets\/applied\/[^/]+\/images|planImages\/[^/]+|shots\/\d+\/(?:directionImages\/[^/]+|cuts\/\d+\/motionImages))\/\d+$/.test(
+    path,
+  )
+}
+
 const ROLE_LABELS: Record<string, string> = {
   image: '画面',
   video: '视频',
@@ -148,7 +161,7 @@ export function documentReferences(doc: PleinDoc): AssetReference[] {
       const sceneViewImage =
         el.nodeType === 'plein/scene' &&
         /^\/sceneViews\/\d+\/(?:images\/\d+|panorama\/assetId)$/.test(path)
-      add(id, `params${path}`, null, false, sceneViewImage)
+      add(id, `params${path}`, null, false, sceneViewImage || isPresetImagePath(path))
     })
     if (el.kind === 'markdown')
       for (const assetId of aiAnalysisAssets(el.params?.aiDraftOrigin))

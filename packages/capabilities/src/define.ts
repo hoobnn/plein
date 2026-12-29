@@ -91,7 +91,7 @@ export interface NodeCatalog {
   /** 该能力的默认模型（设置里指定，新建节点时写进节点）；没有时为空串 */
   defaultModel(capability: Capability): string
   /** 提示词预设（内置 + 插件） */
-  prompts(): PromptPresetDefinition[]
+  prompts(): Array<PromptPresetDefinition & { images?: string[] }>
 }
 
 export interface AssetMeta {

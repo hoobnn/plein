@@ -8,6 +8,7 @@ import {
   removeEdges,
   reorderInputs,
   setParam,
+  setParams,
   replaceInput,
 } from '@plein/doc'
 import type {
@@ -36,7 +37,7 @@ import { filterReferenceCandidates, referenceCandidates } from './referenceCandi
 import { referenceMedia, submittedMedia } from './submittedMedia'
 import { bindReferenceName, referenceName, replaceReferenceName } from './referenceNames'
 import { RoleReferencePicker, RoleReferencePopover, useRoleViews } from './RoleReferencePicker'
-import { VIDEO_MODE_LABELS } from '@plein/nodes'
+import { removePresetImage, VIDEO_MODE_LABELS } from '@plein/nodes'
 import { useRef, useState } from 'react'
 import { importFiles } from '../../canvas/import'
 import { beginImport } from '../../canvas/importProgress'
@@ -132,6 +133,13 @@ export function Inputs({
     engine.zoomToFit([u.source.id])
   }
   const disconnect = (u: Upstream) => removeEdges(engine.doc, [u.edgeId])
+  const removePreset = (assetId: string) => {
+    const latest = engine.doc.get(el.id)
+    if (engine.doc.readOnly || !latest) return
+    engine.doc.undo.stopCapturing()
+    setParams(engine.doc, el.id, removePresetImage(latest.params ?? {}, assetId))
+    engine.doc.undo.stopCapturing()
+  }
 
   /** 上传文件到节点左侧，连到指定输入端口，然后选回节点 */
   const upload = async (files: File[]) => {
@@ -417,6 +425,9 @@ export function Inputs({
     ? [...prepared!.sent!, ...extraMedia(prepared!.sent!)]
     : fallbackSent()
   const unsentItems: InputUnsentReference[] = prepared?.unsent ?? []
+  const idlePresetImages = unsentItems.filter(
+    (item) => item.origins.includes('preset') && item.reason === 'unsupported',
+  ).length
   const limit = prepared?.referenceLimit
   // 图片 / 视频 / 音频分开计数，各自对比模型上限；没声明上限的类型只写数量
   const counts = countByKind(sentItems)
@@ -444,7 +455,8 @@ export function Inputs({
             {
               mode: 'reference',
               label: '切换为参考模式',
-              usable: connected.images + connected.videos + connected.audios >= 1,
+              usable:
+                connected.images + connected.videos + connected.audios + idlePresetImages >= 1,
             },
           ] as const
         ).filter(
@@ -453,7 +465,7 @@ export function Inputs({
             (modelLimits?.videoModes === undefined || modelLimits.videoModes.includes(option.mode)),
         )
       : []
-  const idleConnected = connected.images + connected.videos + connected.audios
+  const idleConnected = connected.images + connected.videos + connected.audios + idlePresetImages
   const countsText = (['image', 'video', 'audio'] as const)
     .filter((kind) => counts[kind] > 0 || kindLimits[kind] !== undefined)
     .map((kind) =>
@@ -541,7 +553,13 @@ export function Inputs({
         onPreview={() =>
           up ? previewUpstream(up) : previewAsset(item.assetId, item.name, item.kind)
         }
-        onRemove={up ? () => disconnect(up) : undefined}
+        onRemove={
+          up
+            ? () => disconnect(up)
+            : item.origins.includes('preset')
+              ? () => removePreset(item.assetId)
+              : undefined
+        }
         onReplace={up && port ? () => setReplacing({ port, edgeId: up.edgeId }) : undefined}
         onUpload={up && port ? () => pick(port, up.edgeId) : undefined}
         onMove={
@@ -850,7 +868,8 @@ export function Inputs({
             <summary className="cursor-pointer py-1">未送入 · {unsentItems.length}</summary>
             <ul className="flex flex-col gap-1 pb-1">
               {unsentItems.map((item) => {
-                const found = findUnsentUpstream(item)
+                const preset = item.origins.includes('preset')
+                const found = preset ? undefined : findUnsentUpstream(item)
                 const up = found?.u
                 const port = found?.port
                 const order = port ? (ups.get(port.id) ?? []).map((x) => x.edgeId) : []
@@ -862,6 +881,25 @@ export function Inputs({
                     <span className="text-ink-muted">{item.name}</span>
                     <span className="mx-1">·</span>
                     <span>{item.message}</span>
+                    {preset && item.assetId && (
+                      <>
+                        <Button
+                          variant="quiet"
+                          size="xs"
+                          onClick={() => previewAsset(item.assetId!, item.name, 'image')}
+                        >
+                          预览
+                        </Button>
+                        <Button
+                          variant="quiet"
+                          size="xs"
+                          aria-label={'移除未送入预设参考图「' + item.name + '」'}
+                          onClick={() => removePreset(item.assetId!)}
+                        >
+                          从当前节点移除
+                        </Button>
+                      </>
+                    )}
                     {item.elementId && engine.doc.has(item.elementId) && (
                       <Button
                         variant="quiet"

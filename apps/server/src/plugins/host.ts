@@ -1,3 +1,4 @@
+import { personalizedPrompts, type CreativePreset } from '@plein/nodes'
 import { PluginMedia } from './plugin-media'
 import { sha256, canonicalHash } from '../hash'
 import { scopedSocket } from './socket'
@@ -92,6 +93,10 @@ export class PluginHost {
     return this.assets.get(ownerId, assetId) ?? undefined
   }
 
+  hasPresetImage(ownerId: string, assetId: string) {
+    return this.assets.hasPresetImage(ownerId, assetId)
+  }
+
   /** Local integrity check without materializing an entire media file in memory. */
   verifyAsset(ownerId: string, assetId: string) {
     return this.assets.verifyOriginal(ownerId, assetId)
@@ -102,6 +107,7 @@ export class PluginHost {
     readonly configs: ProviderConfigStore,
     private assets: AssetStore,
     private opts: {
+      presetEdits?: (ownerId: string) => CreativePreset[]
       timeoutMs?: number
       log?: (plugin: string, message: string, data?: unknown) => void
       /** 平台请求用的 fetch；测试里可换掉 */
@@ -125,6 +131,16 @@ export class PluginHost {
   ) {
     this.media = new PluginMedia(assets)
     this.remoteCache = new RemoteModelCache(opts.dataDir ?? '')
+  }
+
+  /** 界面、内置助手与外部工具依照同一账号获取提示词，不修改插件的原始声明。 */
+  promptCatalog(ownerId?: string) {
+    const edits = ownerId ? (this.opts.presetEdits?.(ownerId) ?? []) : []
+    const registered = [...this.registry.prompts.values()].map((p) => ({
+      ...p.def,
+      plugin: p.plugin,
+    }))
+    return { prompts: personalizedPrompts(registered, edits), presetEdits: edits }
   }
 
   load(plugins: ServerPluginDefinition[], builtin: boolean) {

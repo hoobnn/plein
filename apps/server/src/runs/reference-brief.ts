@@ -1,5 +1,5 @@
 import type { PleinDoc } from '@plein/doc'
-import { mentionName, REFERENCE_USES } from '@plein/nodes'
+import { type AppliedImage, mentionName, REFERENCE_USES } from '@plein/nodes'
 import {
   type PortValue,
   type ReferenceLabelStyle,
@@ -270,6 +270,8 @@ function imageClause(line: Line): string {
       return `${labels}是道具${name}`
     case 'style':
       return `${labels}是风格参考${name}`
+    case 'composition':
+      return `${labels}是构图参考`
     default:
       return `${labels}是参考图`
   }
@@ -409,6 +411,7 @@ export function briefMaterials({
   details,
   style,
   uses,
+  presetImages,
 }: {
   doc: PleinDoc
   /** 最终送入的素材，顺序即编号顺序 */
@@ -417,6 +420,7 @@ export function briefMaterials({
   style: ReferenceLabelStyle
   /** 用户为连入的素材选定的用途，按来源元素记 */
   uses?: unknown
+  presetImages?: ReadonlyMap<string, AppliedImage>
 }): BriefMaterial[] {
   const numbering = referenceMediaNumbering(style, media)
   const seen = new Set<string>()
@@ -448,7 +452,10 @@ export function briefMaterials({
       ? { type: use, ...cardOf(doc, element!.id, use) }
       : element && type
         ? { type, ...(name ? { name } : {}), elementId: element.id }
-        : { type: 'generic' }
+        : {
+            type:
+              kind === 'image' ? (presetImages?.get(value.assetId)?.use ?? 'generic') : 'generic',
+          }
     out.push({ kind, index, label, role })
   }
   return out

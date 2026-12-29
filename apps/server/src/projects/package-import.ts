@@ -474,13 +474,23 @@ async function commitImportActive(
     }
     const id = (old: string) => map.get(old) ?? old
 
-    const placed: Asset[] = []
+    const placed: Array<Asset & { scope: 'media' | 'preset' | 'both' }> = []
     for (const a of m.assets) {
       const file = p.staged.get(a.file.path)!
-      if (store.get(owner, a.id)) continue
+      const scope = (a.kind === 'image' && a.imageScope) || 'media'
+      const existing = store.scope(owner, a.id)
+      if (existing) {
+        // 目标已单独保存过同一张图时，只补齐另一种归属。保留素材原名和移除状态。
+        if (existing !== 'both' && scope !== existing) {
+          const asset = store.get(owner, a.id)
+          if (asset?.kind === 'image') placed.push({ ...asset, name: a.name, scope: 'both' })
+        }
+        continue
+      }
       const asset = await store.place(file, a.id, a.size, { mime: a.mime, name: a.name })
       placed.push({
         ...asset,
+        scope: asset.kind === 'image' ? scope : 'media',
         width: asset.width ?? a.width,
         height: asset.height ?? a.height,
         duration: asset.duration ?? a.duration,
@@ -492,7 +502,7 @@ async function commitImportActive(
     const title = hit.project ? `${m.project.title}（副本）` : m.project.title
     const now = Date.now()
     deps.db.transaction((tx) => {
-      for (const a of placed) store.insert(tx, owner, a)
+      for (const a of placed) store.insert(tx, owner, a, a.scope)
       db.insertProject(tx, {
         id: projectId,
         owner_id: owner,

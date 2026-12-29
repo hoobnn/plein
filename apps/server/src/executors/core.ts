@@ -27,6 +27,7 @@ import {
   textNode,
   videoModeProblem,
   videoNode,
+  visualText,
   voiceOf,
 } from '@plein/nodes'
 import {
@@ -316,8 +317,14 @@ const storyboard = defineExecutor(storyboardNode, async (ctx) => {
   const script = requireText(inputText(inputs, 'script') ?? '', '剧本（请连入剧本文本）')
   const style = typeof params.visualStyle === 'string' ? params.visualStyle.trim() : ''
   const known = params.knownSubjects ?? []
+  const design = params.creativeDefaults ?? {}
+  const mood = visualText(design, true, true)
+  const seconds = params.defaultDuration ?? design.pacing?.pacing?.shotSeconds
   const user = [
     `请拆成大约 ${params.shotCount} 个镜头。`,
+    seconds && `每镜按 ${seconds} 秒设计动作和对白，长句分到相邻镜头。`,
+    design.pacing && `剪辑节奏：${design.pacing.template}`,
+    mood && `以下画面设定会按镜头附加，请据此安排场景与动作，避免重复抄写：${mood}`,
     params.prompt.trim() && `补充要求：${params.prompt.trim()}`,
     // 风格由生成时附加；这里告诉模型，免得内容和风格相左
     style &&
@@ -339,7 +346,12 @@ const storyboard = defineExecutor(storyboardNode, async (ctx) => {
   if (structuredProblem) throw new ProviderError('invalid_input', structuredProblem)
   const res = await ctx.providers.call('text.chat', model, {
     messages: [
-      { role: 'system', content: STORYBOARD_SYSTEM },
+      {
+        role: 'system',
+        content: seconds
+          ? STORYBOARD_SYSTEM.replace('4–12 秒', seconds + ' 秒')
+          : STORYBOARD_SYSTEM,
+      },
       { role: 'user', content: user },
     ],
     jsonSchema: z.toJSONSchema(StoryboardDraft, { io: 'input' }) as Record<string, unknown>,

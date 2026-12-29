@@ -68,6 +68,7 @@ export function addSubjectImage(
   make: NodeFactory,
   cardId: string,
   style = '',
+  styleImages?: string[],
 ): string | undefined {
   const card = doc.get(cardId)
   const image = make('plein/image')
@@ -86,6 +87,7 @@ export function addSubjectImage(
       params: {
         ...image.params,
         prompt: subjectImagePrompt(card, style),
+        ...(styleImages?.length ? { planImages: { style: styleImages } } : {}),
         count: 1,
         aspectRatio: spec.aspect,
       },

@@ -2,7 +2,7 @@ import { defineNode, definePlugin, PLUGIN_API_VERSION } from '@plein/plugin-sdk'
 import { z } from 'zod'
 import { CharacterProfile, emptyProfile } from './profile'
 import { SceneViews } from './sceneViews'
-import { corePrompts } from './prompts'
+import { ASPECTS, corePrompts, GENERATION_COUNTS } from './prompts'
 import { shotPresets } from './shotPresets'
 import { noVoice, VoiceRef } from './refs'
 import { sequenceNode } from './sequence'
@@ -72,8 +72,6 @@ export const ContinuesFrom = z.object({
   frameAssetId: z.string().optional(),
 })
 export type ContinuesFrom = z.infer<typeof ContinuesFrom>
-/** 画幅从宽到高排；auto 为「智能」，交给模型按提示词或素材决定。各模型只显示自己支持的那些 */
-const ASPECTS = ['auto', '21:9', '16:9', '3:2', '4:3', '1:1', '3:4', '2:3', '9:16'] as const
 
 /** 文本：提示词、台词等，下游节点的文本输入 */
 export const textNode = defineNode({
@@ -129,7 +127,7 @@ export const imageNode = defineNode({
     aspectRatio: z.enum(ASPECTS).default('16:9').meta({ title: '画幅' }),
     resolution: resolution(),
     options: modelOptions(),
-    count: z.number().int().min(1).max(15).default(1).meta({ title: '张数' }),
+    count: z.number().int().min(1).max(GENERATION_COUNTS.image).default(1).meta({ title: '张数' }),
     // 只有模型声明了种子范围才会显示和传给平台；留空表示随机
     seed: z.number().int().min(0).optional().meta({ title: '种子', placeholder: '随机' }),
     usedRefs: usedRefs(),
@@ -257,7 +255,7 @@ export const videoNode = defineNode({
     duration: z.number().int().min(1).max(30).default(5).meta({ title: '时长（秒）' }),
     aspectRatio: z.enum(ASPECTS).default('16:9').meta({ title: '画幅' }),
     resolution: resolution(),
-    count: z.number().int().min(1).max(4).default(1).meta({ title: '数量' }),
+    count: z.number().int().min(1).max(GENERATION_COUNTS.video).default(1).meta({ title: '数量' }),
     audio: z.boolean().default(true).meta({ title: '生成音频', widget: 'audio' }),
     options: modelOptions(),
     usedRefs: usedRefs(),

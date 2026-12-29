@@ -26,7 +26,8 @@ const presetsOf = (ctx: CapabilityContext, info: { def: { type: string; capabili
 export const listPresets = defineCapability({
   name: 'list_presets',
   title: '查看提示词预设',
-  description: '列出某个节点可用的提示词预设（id、标题、说明、模板）。模板里【】是要替换的占位。',
+  description:
+    '列出某个节点可用的提示词预设（id、标题、说明、模板和附图数）。模板里【】是要替换的占位。',
   group: 'edit',
   where: 'doc',
   effect: 'read',
@@ -38,6 +39,7 @@ export const listPresets = defineCapability({
         title: p.title,
         description: p.description,
         template: p.template,
+        ...(p.images?.length ? { referenceImageCount: p.images.length } : {}),
       })),
     ),
 })
@@ -46,7 +48,7 @@ export const applyPreset = defineCapability({
   name: 'apply_preset',
   title: '套用提示词预设',
   description:
-    '把预设的提示词模板和参数（如画幅）写进节点。写完通常还要用 update_element 把模板里的【占位】换成具体内容。',
+    '把预设的提示词模板和参数（如画幅）写进节点。支持图片的生成节点会同时替换配方参考图，保留手动连线。写完通常还要用 update_element 把模板里的【占位】换成具体内容。',
   group: 'edit',
   where: 'doc',
   effect: 'edit',
@@ -62,6 +64,11 @@ export const applyPreset = defineCapability({
         Object.entries(preset.params ?? {}).filter(([k]) => keys.has(k)),
       )
       const pk = promptField(info.descriptor.defaults)
+      if (
+        info.def.inputs.some((port) => port.type === 'image') &&
+        (preset.images?.length || el.params?.recipeImages)
+      )
+        params.recipeImages = preset.images?.length ? [...preset.images] : undefined
       doc.ydoc.transact(() => {
         setParams(doc, a.id, { ...params, ...(pk ? { [pk]: preset.template } : {}) })
         // 画幅变了卡片跟着变形：保持长边
@@ -78,7 +85,7 @@ export const applyShotPresets = defineCapability({
   name: 'apply_shot_presets',
   title: '镜头与风格预设',
   description:
-    '给图片 / 视频节点选运镜、景别、角度、光影、风格（和生成器里提示词上方的镜头条是同一套）：每栏单选，拼成提示词末尾的「镜头：…」「风格：…」两行，只改这两行。给 null 清掉一栏。这些只是提示词，效果因模型而异。不带参数调用会列出各栏可选的 id。',
+    '给图片或视频节点选运镜、景别、角度、光影和风格。每栏单选，描述写进提示词末尾，随附图片用于图片生成或视频多模态参考。给 null 清掉一栏及其参考图。不带参数调用会列出各栏可选的 id。',
   group: 'edit',
   where: 'doc',
   effect: 'edit',
@@ -120,7 +127,15 @@ export const applyShotPresets = defineCapability({
           throw new CapabilityError(`${v} 不是这个节点「${slot}」栏的选项`)
       }
       const options = Object.fromEntries(
-        slots.map((s) => [s, all.filter((p) => p.slot === s).map((p) => `${p.id}（${p.title}）`)]),
+        slots.map((s) => [
+          s,
+          all
+            .filter((p) => p.slot === s)
+            .map(
+              (p) =>
+                `${p.id}（${p.title}${p.images?.length ? ' · ' + p.images.length + ' 张参考图' : ''}）`,
+            ),
+        ]),
       )
       if (!Object.keys(picks).length && !a.speed) return { options }
       const pk = promptField(info.descriptor.defaults)

@@ -51,6 +51,8 @@ import {
   compositionReferences,
   documentReferences,
   libraryCompositionReferences,
+  isPresetImagePath,
+  stringReferences,
   readDocument,
 } from '../media-index/references'
 import {
@@ -218,9 +220,7 @@ export async function planExport(
             if (run !== el.run) m.set('run', run)
           }
           if (el.params) {
-            eachString(el.params, (s) => {
-              if (ASSET_ID.test(s)) refAsset(s, where, false)
-            })
+            stringReferences(el.params, (id, path) => refAsset(id, where, isPresetImagePath(path)))
             if (el.nodeType === 'plein/scene')
               for (const assetId of sceneViewAssets(el.params.sceneViews))
                 refAsset(assetId, `${where} / 场景视角`, true)
@@ -394,11 +394,13 @@ export async function planExport(
       if (ref.explicit) missing.push({ kind: 'asset', id, where: ref.where })
       continue
     }
+    const imageScope = asset.kind === 'image' ? store.scope(owner, id) : undefined
     const path = `assets/${id}`
     files.set(path, file)
     bytes += info.size
     packageAssets.push({
       id,
+      ...(imageScope && imageScope !== 'media' ? { imageScope } : {}),
       kind: asset.kind,
       mime: asset.mime,
       name: asset.name,

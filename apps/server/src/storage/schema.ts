@@ -86,8 +86,23 @@ export const assets = sqliteTable(
     duration: real(),
     variants: text().notNull(),
     created_at: integer().notNull(),
+    /** 文件去重不合并业务归属。预设专用图片不进入素材列表，普通上传后才有双重归属。 */
+    scope: text().$type<'media' | 'preset' | 'both'>().notNull().default('media'),
     /** 从素材列表删除的时间；文件在没有任何引用后由存储清理回收 */
     removed_at: integer(),
+  },
+  (t) => [primaryKey({ columns: [t.owner_id, t.id] })],
+)
+
+/** 个人创作预设。仅保存新建项和对内置项的修改，恢复默认时删除对应行。 */
+export const presetEdits = sqliteTable(
+  'preset_edits',
+  {
+    owner_id: text().notNull(),
+    id: text().notNull(),
+    updated_at: integer().notNull(),
+    revision: text().notNull(),
+    content: text().notNull(),
   },
   (t) => [primaryKey({ columns: [t.owner_id, t.id] })],
 )

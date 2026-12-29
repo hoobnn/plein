@@ -19,6 +19,7 @@ import {
   libraryItems,
   localWorkspaceAdoptions,
   mediaSources,
+  presetEdits,
   projects,
   session,
   templates,
@@ -79,8 +80,8 @@ function adoptLocalWorkspace(db: DB, owner: string) {
     ]) {
       tx.run(sql`UPDATE ${table} SET owner_id = ${owner} WHERE owner_id = 'local'`)
     }
-    // 历史账号可能已经有相同的素材、来源或平台音色，保留两边原有的元数据。
-    for (const table of [assets, checkpointAssets, mediaSources, voices]) {
+    // 历史账号可能已有相同的素材、来源、平台音色或内置预设修改，保留两边原有的数据。
+    for (const table of [assets, checkpointAssets, mediaSources, voices, presetEdits]) {
       tx.run(sql`UPDATE OR IGNORE ${table} SET owner_id = ${owner} WHERE owner_id = 'local'`)
     }
     tx.insert(localWorkspaceAdoptions).values({ ownerId: owner }).run()

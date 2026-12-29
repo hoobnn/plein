@@ -55,6 +55,9 @@ import { type DB, openDb } from './storage/db'
 import { loadSecrets, type Secrets } from './storage/secrets'
 import { Rooms, sqliteDocStore } from './sync/rooms'
 import { syncRoutes } from './sync/routes'
+import { presetRoutes } from './prompt/preset-routes'
+import { presetImageRoutes } from './prompt/preset-image-routes'
+import { listPresetEdits } from './prompt/preset-store'
 import { promptRoutes } from './prompt/routes'
 import { templateRoutes } from './templates/routes'
 import { createMediaIndex, type MediaIndex } from './media-index/service'
@@ -109,6 +112,7 @@ export async function createServer(config: Config): Promise<Server> {
     assets,
     {
       dataDir: config.dataDir,
+      presetEdits: (ownerId) => listPresetEdits(db, ownerId),
       voiceCredential: (ownerId, provider, voiceId) => {
         const voice = voices.find(ownerId, provider, voiceId)
         if (!voice?.credentialId) return undefined
@@ -299,6 +303,8 @@ export async function createServer(config: Config): Promise<Server> {
   app.route('/', localPluginRoutes(local))
   app.route('/', pluginInstallRoutes(pluginInstaller))
   app.route('/', promptRoutes(plugins))
+  app.route('/', presetRoutes(db, plugins))
+  app.route('/', presetImageRoutes(db, assets))
   app.route('/', runApi)
   app.route(
     '/',

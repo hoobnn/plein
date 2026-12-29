@@ -757,6 +757,9 @@ importers:
 
   packages/protocol:
     dependencies:
+      '@plein/nodes':
+        specifier: workspace:*
+        version: link:../nodes
       '@plein/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk

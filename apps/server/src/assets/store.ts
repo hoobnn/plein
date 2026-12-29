@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Asset, AssetKind, AssetVariant } from '@plein/protocol'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { Conn, DB } from '../storage/db'
 import { assets } from '../storage/schema'
 import { FILMSTRIP_FRAMES } from '@plein/protocol'
@@ -45,6 +45,22 @@ const PASSTHROUGH_IMAGES = new Set(['image/svg+xml', 'image/x-icon', 'image/vnd.
 export class UploadTooLargeError extends Error {}
 
 type AssetRow = typeof assets.$inferSelect
+
+/** 预设图片必须属于当前账号且由预设入口登记。直接引用普通素材编号无效。 */
+export function presetImage(db: Conn, ownerId: string, id: string) {
+  return db
+    .select({ mime: assets.mime })
+    .from(assets)
+    .where(
+      and(
+        eq(assets.owner_id, ownerId),
+        eq(assets.id, id),
+        eq(assets.kind, 'image'),
+        inArray(assets.scope, ['preset', 'both']),
+      ),
+    )
+    .get()
+}
 
 /** 素材时长（秒）；没有这条素材时是 undefined */
 export function assetDuration(db: DB, ownerId: string, id: string): number | undefined {
@@ -140,6 +156,19 @@ export class AssetStore {
     return row ? toAsset(row) : null
   }
 
+  /** 文件内容可以共用，来源归属按账号分别维护。 */
+  scope(ownerId: string, id: string) {
+    return this.db
+      .select({ scope: assets.scope })
+      .from(assets)
+      .where(and(eq(assets.owner_id, ownerId), eq(assets.id, id)))
+      .get()?.scope
+  }
+
+  hasPresetImage(ownerId: string, id: string) {
+    return !!presetImage(this.db, ownerId, id)
+  }
+
   /** 流式校验已入库原件，不把 URL-only 大视频整份读入内存。 */
   async verifyOriginal(ownerId: string, id: string): Promise<Asset> {
     const asset = this.get(ownerId, id)
@@ -233,8 +262,8 @@ export class AssetStore {
     const existing = this.get(ownerId, id)
     if (existing) {
       await rm(tmpFile, { force: true })
-      this.insert(this.db, ownerId, existing)
-      return existing
+      this.insert(this.db, ownerId, { ...existing, name: meta.name })
+      return this.get(ownerId, id) ?? existing
     }
     const asset = await this.place(tmpFile, id, size, meta)
     this.insert(this.db, ownerId, asset)
@@ -287,10 +316,12 @@ export class AssetStore {
   }
 
   /** 登记一条资产记录；同一所有者已有同一内容时保留原记录 */
-  insert(db: Conn, ownerId: string, asset: Asset) {
+  insert(db: Conn, ownerId: string, asset: Asset, scope: AssetRow['scope'] = 'media') {
+    const merged = sql`case when ${assets.scope} = ${scope} then ${assets.scope} else 'both' end`
     db.insert(assets)
       .values({
         id: asset.id,
+        scope,
         owner_id: ownerId,
         kind: asset.kind,
         mime: asset.mime,
@@ -302,10 +333,17 @@ export class AssetStore {
         variants: JSON.stringify(asset.variants),
         created_at: asset.createdAt,
       })
-      // 重新导入删除过的内容时恢复显示
+      // 预设上传不恢复已移除的素材。主动从普通入口导入同一文件时，才进入素材列表。
       .onConflictDoUpdate({
         target: [assets.owner_id, assets.id],
-        set: { removed_at: null },
+        set:
+          scope === 'preset'
+            ? { scope: merged }
+            : {
+                scope: merged,
+                ...(scope === 'media' ? { removed_at: null } : {}),
+                name: sql`case when ${assets.scope} = 'preset' then ${asset.name} else ${assets.name} end`,
+              },
       })
       .run()
   }

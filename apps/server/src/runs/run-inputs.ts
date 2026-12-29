@@ -18,7 +18,14 @@ import {
   type PortValue,
   resolveParams,
 } from '@plein/plugin-sdk'
-import { imageProcessParams, SEQUENCE_TYPE, findMentions, hasVoice, voiceOf } from '@plein/nodes'
+import {
+  appliedPresetImages,
+  imageProcessParams,
+  SEQUENCE_TYPE,
+  findMentions,
+  hasVoice,
+  voiceOf,
+} from '@plein/nodes'
 import {
   type CanvasElement,
   currentResult,
@@ -53,6 +60,8 @@ import {
 import { sequenceEdgeAllowed, toPortValue } from './graph'
 
 import { continuationInputs } from './continuation-inputs'
+import { includePresetImages } from './preset-images'
+import { applyCreativeInputs } from './creative-inputs'
 import { referencePreview, type ReferencePreview } from './reference-preview'
 import { mediaRequirementIssues } from './media-requirements'
 import { SequenceMediaChecks } from './sequence-media'
@@ -426,7 +435,13 @@ export class RunInputs {
       item.text = maskBound(item.text, params)
     }
     const referenceElement = { ...el, params: referenceParams }
-    const { params, inputs, details, notices, blocked } = await applyMentions(
+    const {
+      params,
+      inputs: mentioned,
+      details,
+      notices,
+      blocked,
+    } = await applyMentions(
       doc,
       referenceElement,
       def,
@@ -452,6 +467,23 @@ export class RunInputs {
       },
     )
     if (continuation.issue) blocked.push(continuation.issue)
+    // 未命中 @ 时，返回的对象可能仍是连线输入。预设图片不能混进连线来源。
+    const candidates = appliedPresetImages(el.params, def.capability)
+    const inputs = candidates.length ? { ...mentioned } : mentioned
+    const presetImages = candidates.length
+      ? await includePresetImages({
+          host: this.host,
+          ownerId,
+          def,
+          images: candidates,
+          referenceMode,
+          inputs,
+          limit: limits?.references?.max,
+          vision: spec?.features?.includes('vision') === true,
+          notices,
+          blocked,
+        })
+      : undefined
     if (!referenceMode && markers.size) {
       // 非编号能力保持可读文本：持久身份只决定送哪张素材，不写入平台编号。
       const restoreBound = (text: string) =>
@@ -597,6 +629,7 @@ export class RunInputs {
         if (item.type === 'text') item.text = resolveMarkers(item.text)
     }
 
+    applyCreativeInputs(params, el.params?.creative, def.capability, spec, notices)
     const effective = this.latestParams(el, { def, params, inputs }) ?? {}
     checkModelInputs({
       host: this.host,
@@ -648,6 +681,7 @@ export class RunInputs {
             details,
             style: referenceLabelStyle(def.capability, model?.provider, model?.model),
             uses: params.referenceUses,
+            presetImages: presetImages?.sent,
           }),
           userText: String(params.prompt ?? ''),
           ...(def.capability === 'video.generate' && briefTask(effective)
@@ -678,6 +712,16 @@ export class RunInputs {
       referenceMediaLimits: limits?.referenceMedia ?? { video: 0, audio: 0 },
       staleUnsent: staleUnsents,
     })
+    if (presetImages) {
+      for (const item of references.sent ?? []) {
+        const image = presetImages.sent.get(item.assetId)
+        if (image) {
+          item.origins = ['preset']
+          item.name = image.name
+        }
+      }
+      references.unsent?.push(...presetImages.unsent)
+    }
     return {
       def,
       params,

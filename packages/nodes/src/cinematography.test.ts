@@ -16,3 +16,23 @@ it('每个选项都能从拼好的文字里认回来，自己写的内容不丢'
   expect(cameraLabel(text)).toBe('35mm 胶片 · 85mm · f/1.4 · 轻微暗角')
   expect(composeCamera({})).toBe('')
 })
+
+it('短焦距自定义值不会截断机身说明、其他焦距或自写的长句', () => {
+  const parts = CAMERA_PARTS.map((part) =>
+    part.key === 'focal'
+      ? {
+          ...part,
+          options: [{ id: 'personal/35', label: '自定 35', value: '35mm' }, ...part.options],
+        }
+      : part,
+  )
+  const picks = { body: 'film35', focal: 'personal/35' }
+  expect(parseCamera(composeCamera(picks, '模拟 135mm 长焦风格', parts), parts)).toEqual({
+    picks,
+    rest: '模拟 135mm 长焦风格',
+  })
+  expect(parseCamera('135mm，35mm 胶片效果', parts)).toEqual({
+    picks: {},
+    rest: '135mm，35mm 胶片效果',
+  })
+})

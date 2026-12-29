@@ -1,6 +1,16 @@
 import { defineNode } from '@plein/plugin-sdk'
 import { z } from 'zod'
 import { type VoiceRef, voiceOf } from './refs'
+import { DIRECTION_KEYS, DirectionImages, type PlanImages, PresetImages } from './presetImages'
+import {
+  BUNDLE_KEYS,
+  CreativeDesign,
+  type DesignKey,
+  designSubset,
+  mergeDesign,
+  SCENE_KEYS,
+} from './creativeControls'
+import { CAMERA_PARTS, type CameraParts, composeCamera, parseCamera } from './cinematography'
 import {
   normalizeDialogue,
   reconcileDialogue,
@@ -16,6 +26,7 @@ export const ShotCut = z.object({
   seconds: z.number().min(0.5).max(30),
   shotSize: z.enum(SHOT_SIZES).optional(),
   cameraMotion: z.string().optional(),
+  motionImages: PresetImages.optional(),
   /** 这一段的画面与动作 */
   text: z.string().default(''),
 })
@@ -51,6 +62,9 @@ export const Shot = z.object({
   camera: z.string().optional(),
   /** 配色；同上 */
   palette: z.string().optional(),
+  /** 选用时的镜头设定参考图，按字段独立维护。 */
+  directionImages: DirectionImages.optional(),
+  creative: CreativeDesign.optional(),
   /** 一段视频内依次切换的几个分段；不填就是一个连续镜头。只合入视频提示词 */
   cuts: z.array(ShotCut).max(12).optional(),
   /** 用户手改过：重新生成时不覆盖 */
@@ -78,6 +92,8 @@ export const ShotDraft = Shot.omit({
   id: true,
   edited: true,
   assetBindings: true,
+  directionImages: true,
+  creative: true,
   camera: true,
   palette: true,
   cuts: true,
@@ -112,6 +128,15 @@ export const storyboardNode = defineNode({
     }),
     shotCount: z.number().int().min(1).max(30).default(8).meta({ title: '镜头数' }),
     visualStyle: z.string().optional().meta({ title: '全局视觉风格', widget: 'hidden' }),
+    styleImages: PresetImages.optional().meta({ title: '画风参考图', widget: 'hidden' }),
+    creativeDefaults: CreativeDesign.optional().meta({ title: '新镜头预设', widget: 'hidden' }),
+    defaultDuration: z
+      .number()
+      .int()
+      .min(1)
+      .max(30)
+      .optional()
+      .meta({ title: '新镜头时长', widget: 'hidden' }),
     /** 画风单独存放，生成时再附加到每一镜；早先拆的分镜把画风写进了提示词，没有这个标记 */
     styleApart: z.boolean().optional().meta({ title: '画风独立存放', widget: 'hidden' }),
     subjects: z.array(ShotSubject).optional().meta({ title: '出场清单', widget: 'hidden' }),
@@ -126,7 +151,9 @@ export const storyboardNode = defineNode({
     const drafts = StoryboardDraft.safeParse(value)
     if (!drafts.success) return undefined
     return {
-      shots: mergeShots(params.shots, drafts.data.shots),
+      shots: mergeShots(params.shots, drafts.data.shots).map((shot) =>
+        shot.edited ? shot : designShot(shot, params.creativeDefaults, params.defaultDuration),
+      ),
       subjects: drafts.data.subjects,
       styleApart: true,
     }
@@ -151,9 +178,9 @@ export type ShotRole = (typeof SHOT_ROLES)[number]
 
 /** 每种角色从分镜取哪些节点参数：同步与差异只看这几个键，节点自己的模型、种子等不动 */
 export const PLAN_PARAMS: Record<ShotRole, readonly string[]> = {
-  image: ['prompt'],
-  video: ['prompt', 'duration'],
-  speech: ['text', 'voice', 'instruction'],
+  image: ['prompt', 'planImages', 'creative'],
+  video: ['prompt', 'duration', 'planImages', 'creative'],
+  speech: ['text', 'voice', 'instruction', 'speed', 'creative'],
   sfx: ['prompt', 'duration'],
 }
 
@@ -203,7 +230,13 @@ function cutsPrompt(shot: Shot, duration: number) {
 export function planParams(
   shot: Shot,
   role: ShotRole,
-  ctx: { mentions?: string; line?: number; voice?: VoiceRef | string; style?: string } = {},
+  ctx: {
+    mentions?: string
+    line?: number
+    voice?: VoiceRef | string
+    style?: string
+    styleImages?: string[]
+  } = {},
 ): Record<string, unknown> {
   if (role === 'speech') {
     const line = shot.dialogue[ctx.line ?? 0]
@@ -215,7 +248,13 @@ export function planParams(
         : typeof ctx.voice === 'string'
           ? voiceOf({ voice: ctx.voice })
           : ctx.voice
-    return { text: line?.line ?? '', voice, instruction: shot.emotion.trim() }
+    const speech = shot.creative?.speech
+    return {
+      text: line?.line ?? '',
+      voice,
+      instruction: speech?.template ?? shot.emotion.trim(),
+      ...(speech?.speech && { speed: speech.speech.speed, creative: { speech } }),
+    }
   }
   if (role === 'sfx') return { prompt: shot.sfx, duration: shot.duration }
   const seconds = Math.max(1, Math.min(30, Math.round(shot.duration)))
@@ -232,9 +271,26 @@ export function planParams(
     .filter(Boolean)
     .join('；')
   const style = ctx.style?.trim()
+  const images: PlanImages = {}
+  if (ctx.styleImages?.length) images.style = ctx.styleImages
+  for (const key of DIRECTION_KEYS) {
+    if (key === 'cameraMotion' && (role !== 'video' || cuts)) continue
+    const ids = shot.directionImages?.[key]
+    if (ids?.length) images[key] = ids
+  }
+  if (cuts) {
+    const frames = shot.cuts?.flatMap((cut) => cut.motionImages ?? [])
+    if (frames?.length) images.cameraMotion = [...new Set(frames)]
+  }
+  const visual = designSubset(shot.creative ?? {}, [...SCENE_KEYS, 'bundle'])
+  const refs = {
+    ...(Object.keys(images).length && { planImages: images }),
+    ...(Object.keys(visual).length && { creative: visual }),
+  }
   const look = (text: string) => (style && !text.includes(style) ? `画风：${style}` : '')
   if (role === 'image') {
     return {
+      ...refs,
       prompt: [
         ctx.mentions && !(shot.imagePrompt || shot.description).includes(ctx.mentions)
           ? ctx.mentions
@@ -248,6 +304,7 @@ export function planParams(
     }
   }
   return {
+    ...refs,
     prompt: [
       shot.motionPrompt || shot.description,
       direction,
@@ -311,8 +368,18 @@ export function planVersion(shots: Shot[]): string {
       ...(s.cameraAngle ? [`角度:${s.cameraAngle}`] : []),
       ...(s.camera ? [`摄影:${s.camera}`] : []),
       ...(s.palette ? [`配色:${s.palette}`] : []),
+      ...(s.directionImages ? [DIRECTION_KEYS.map((key) => s.directionImages?.[key] ?? [])] : []),
+      ...(s.creative ? [s.creative] : []),
       ...(s.cuts?.length
-        ? [s.cuts.map((c) => [c.seconds, c.shotSize ?? '', c.cameraMotion ?? '', c.text])]
+        ? [
+            s.cuts.map((c) => [
+              c.seconds,
+              c.shotSize ?? '',
+              c.cameraMotion ?? '',
+              c.text,
+              ...(c.motionImages ?? []),
+            ]),
+          ]
         : []),
     ]),
   )
@@ -360,6 +427,16 @@ export interface PlanContext {
   actual: Record<string, unknown>
 }
 
+// 逐项比对，用户在节点里移除构图参考图后，分镜的天气等其他设定仍能同步。
+const designFields = new Map<string, DesignKey>(
+  ([...BUNDLE_KEYS, 'bundle'] as const).map((key) => ['creative.' + key, key]),
+)
+
+function planValue(params: Record<string, unknown> | undefined, field: string) {
+  const key = designFields.get(field)
+  return key ? (params?.creative as CreativeDesign | undefined)?.[key] : params?.[field]
+}
+
 /**
  * 某个角色的节点与当前分镜逐个参数比对；只有该角色关心的参数参与。
  * - 快照版本与当前版本一致：这一版的差异已经确认过，不再重复提示；
@@ -371,20 +448,40 @@ export function diffPlan(role: ShotRole, ctx: PlanContext): PlanDiff[] {
   const settled = plan?.version === version
   const keep = plan?.keep ?? []
   const legacy = !plan
-  return PLAN_PARAMS[role].map((key) => {
-    const expanded = plan?.params[key]
-    const changed = plan?.accepted ? !same(plan.accepted[key], wanted[key]) : !settled
-    return {
-      key,
-      expanded,
-      wanted: wanted[key],
-      actual: actual[key],
-      stale: changed && (plan?.accepted ? true : !same(expanded, wanted[key])),
-      // 没有快照的老节点分不清是不是手改过，按未手改处理（同步前会先展示差异）
-      overridden: changed && (keep.includes(key) || (!legacy && !same(expanded, actual[key]))),
-      legacy,
-    }
-  })
+  return PLAN_PARAMS[role]
+    .filter(
+      (key) =>
+        !['planImages', 'creative', 'speed'].includes(key) ||
+        wanted[key] !== undefined ||
+        (actual[key] !== undefined && (key !== 'speed' || actual[key] !== 1)) ||
+        plan?.params[key] ||
+        plan?.accepted?.[key],
+    )
+    .flatMap((key) => {
+      if (key !== 'creative') return [key]
+      const sources = [plan?.params, plan?.accepted, wanted, actual]
+      return [...designFields.keys()].filter((field) =>
+        sources.some((params) => planValue(params, field) !== undefined),
+      )
+    })
+    .map((key) => {
+      const expanded = key === 'speed' ? (plan?.params.speed ?? 1) : planValue(plan?.params, key)
+      const target = key === 'speed' ? (wanted.speed ?? 1) : planValue(wanted, key)
+      const current = key === 'speed' ? (actual.speed ?? 1) : planValue(actual, key)
+      const changed = plan?.accepted
+        ? !same(planValue(plan.accepted, key), planValue(wanted, key))
+        : !settled
+      return {
+        key,
+        expanded,
+        wanted: target,
+        actual: current,
+        stale: changed && (plan?.accepted ? true : !same(expanded, target)),
+        // 没有快照的老节点分不清是不是手改过，按未手改处理（同步前会先展示差异）
+        overridden: changed && (keep.includes(key) || (!legacy && !same(expanded, current))),
+        legacy,
+      }
+    })
 }
 
 /** 同步的两种选择 */
@@ -408,14 +505,27 @@ export function syncPlan(role: ShotRole, mode: SyncMode, ctx: PlanContext): Plan
   const params: Record<string, unknown> = {}
   const snapshot: Record<string, unknown> = {}
   const keep = new Set(ctx.plan?.keep ?? [])
+  const design = { ...(ctx.actual.creative as CreativeDesign | undefined) }
+  let designChanged = false
   for (const d of diffPlan(role, ctx)) {
     const modified = !!ctx.plan && (keep.has(d.key) || !same(d.expanded, d.actual))
     const write = mode === 'unmodified' && d.stale && !modified && !same(d.wanted, d.actual)
+    if (modified) keep.add(d.key)
+    const key = designFields.get(d.key)
+    if (key) {
+      if (write) {
+        designChanged = true
+        if (d.wanted === undefined) delete design[key]
+        else design[key] = d.wanted as CreativeDesign[DesignKey]
+      }
+      continue
+    }
     if (write) params[d.key] = d.wanted
-    else if (modified) keep.add(d.key)
     // 节点上没设过的字段按计划记，快照里不留 undefined（Yjs 里也会被当成删除）
     snapshot[d.key] = write ? d.wanted : (d.actual ?? d.expanded ?? d.wanted)
   }
+  if (Object.keys(design).length) snapshot.creative = design
+  if (designChanged) params.creative = snapshot.creative
   const accepted = Object.fromEntries(
     PLAN_PARAMS[role]
       .filter((key) => ctx.wanted[key] !== undefined)
@@ -511,4 +621,51 @@ export function mergeShots(current: Shot[], drafts: Array<z.input<typeof ShotDra
   const seen = new Set(out.map((s) => s.no))
   for (const s of current) if (s.edited && !seen.has(s.no)) out.push(s)
   return out.sort((a, b) => a.no - b.no)
+}
+
+/** 组合只替换勾选的镜头字段。摄影机按零件合并，已有台词、正文和分段保持原样。 */
+export function designShot(
+  shot: Shot,
+  design: CreativeDesign = {},
+  duration?: number,
+  parts: CameraParts = CAMERA_PARTS,
+): Shot {
+  const next = { ...shot }
+  const images = { ...shot.directionImages }
+  const seconds = duration ?? design.pacing?.pacing?.shotSeconds
+  if (seconds !== undefined) next.duration = seconds
+  const fields = {
+    'camera.angle': 'cameraAngle',
+    'camera.light': 'lighting',
+    'camera.move': 'cameraMotion',
+    palette: 'palette',
+    emotion: 'emotion',
+  } as const
+  for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
+    const value = design[key]
+    if (!value) continue
+    const field = fields[key]
+    next[field] = value.template
+    if (value.images?.length) images[field] = value.images
+    else delete images[field]
+  }
+  if (parts.some((part) => design[part.key])) {
+    const { picks, rest } = parseCamera(shot.camera ?? '', parts)
+    const merged = parts.map((part) => {
+      const p = design[part.key]
+      if (!p) return part
+      picks[part.key] = p.id
+      if (p.images?.length) images[part.key] = p.images
+      else delete images[part.key]
+      return { ...part, options: [{ id: p.id, label: p.title, value: p.template }] }
+    })
+    next.camera = composeCamera(picks, rest, merged)
+  }
+  if (Object.keys(images).length) next.directionImages = images
+  else delete next.directionImages
+  const selected = designSubset(design, [...SCENE_KEYS, 'speech', 'bundle'])
+  const creative = mergeDesign(shot.creative ?? {}, selected)
+  if (creative) next.creative = creative
+  else delete next.creative
+  return next
 }

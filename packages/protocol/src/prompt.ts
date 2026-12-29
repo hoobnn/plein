@@ -1,4 +1,6 @@
+import { PresetContent } from '@plein/nodes'
 import { z } from 'zod'
+import type { Catalog } from './plugins'
 
 /**
  * 用已启用的对话模型改写提示词：
@@ -44,3 +46,21 @@ export interface RewritePromptResult {
   /** 实际使用的模型引用 */
   model: string
 }
+
+/** 编辑与还原都核对打开编辑器时的版本。null 表示内置项尚未被修改。 */
+export const PresetChange = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('create'), content: PresetContent }),
+  z.strictObject({
+    action: z.literal('update'),
+    id: z.string().min(1).max(200),
+    revision: z.string().nullable(),
+    content: PresetContent,
+  }),
+  z.strictObject({
+    action: z.literal('remove'),
+    id: z.string().min(1).max(200),
+    revision: z.string().min(1),
+  }),
+])
+export type PresetChange = z.infer<typeof PresetChange>
+export type PresetChangeResult = { id: string } & Required<Pick<Catalog, 'prompts' | 'presetEdits'>>

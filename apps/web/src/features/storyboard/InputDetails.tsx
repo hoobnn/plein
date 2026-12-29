@@ -6,6 +6,7 @@ const ORIGIN_LABEL = {
   role: '角色',
   continuation: '续写',
   binding: '绑定',
+  preset: '创作预设',
 } as const
 
 const ROLE_LABEL = { firstFrame: '首帧', lastFrame: '尾帧' } as const

@@ -31,7 +31,7 @@ import type { PluginHost } from './host'
 const notFound = { error: 'not_found', message: '平台不存在' }
 const forbidden = { error: 'forbidden', message: '只有所有者可以修改平台设置' }
 
-export function catalogOf(host: PluginHost): Catalog {
+export function catalogOf(host: PluginHost, ownerId?: string): Catalog {
   const { registry, configs } = host
   const catalog: Catalog = {
     plugins: registry.plugins.map((p) => ({
@@ -72,7 +72,7 @@ export function catalogOf(host: PluginHost): Catalog {
     }),
     defaultModels: host.defaultModels(),
     templates: [...registry.templates.values()].map((t) => ({ ...t.def, plugin: t.plugin })),
-    prompts: [...registry.prompts.values()].map((p) => ({ ...p.def, plugin: p.plugin })),
+    ...host.promptCatalog(ownerId),
   }
   return catalog
 }
@@ -138,7 +138,7 @@ export function pluginRoutes(
 
   return new Hono<AuthEnv>()
     .get('/api/catalog', (c) => {
-      return c.json(catalogOf(host))
+      return c.json(catalogOf(host, c.var.principal.id))
     })
     .get('/api/providers/:vendor/:name/config', (c) => {
       // 视图里有密钥掩码：现在只有 owner 一种角色，将来加角色时这里也要拦住

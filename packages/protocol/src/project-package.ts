@@ -58,6 +58,8 @@ export type PackageCheckpoint = z.infer<typeof PackageCheckpoint>
 
 export const PackageAsset = z.object({
   id: sha256,
+  /** 作品中的预设参考图保持独立归属，导入时不混入素材库。 */
+  imageScope: z.enum(['preset', 'both']).optional(),
   kind: AssetKind,
   mime: z.string().max(200),
   name: z.string().max(255),

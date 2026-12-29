@@ -1,15 +1,16 @@
-import type { PluginManifest } from '@plein/plugin-sdk'
+import type { AccountPrompt, CreativePreset } from '@plein/nodes'
+import type { Catalog as PluginCatalog, PluginManifest } from '@plein/plugin-sdk'
 import { z } from 'zod'
 
 // 插件目录本身是插件公开 API 的一部分，放在 plugin-sdk；
 // 这里转出去，前后端仍从 @plein/protocol 引入即可。
-export type {
-  Catalog,
-  CatalogModel,
-  PluginInfo,
-  ProviderInfo,
-  RemoteModelsStatus,
-} from '@plein/plugin-sdk'
+export type { CatalogModel, PluginInfo, ProviderInfo, RemoteModelsStatus } from '@plein/plugin-sdk'
+
+/** 目录中的 prompts 已合并当前账号的预设，创作页用个人变更叠加其他镜头选项。 */
+export interface Catalog extends PluginCatalog {
+  prompts: AccountPrompt[]
+  presetEdits?: CreativePreset[]
+}
 
 /**
  * 本机第三方插件（数据目录 plugins/ 下的文件夹）：默认不启用，设置里看过权限后再打开。

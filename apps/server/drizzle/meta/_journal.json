@@ -113,6 +113,20 @@
       "when": 1797995486992,
       "tag": "0015_breezy_gargoyle",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1798514942658,
+      "tag": "0016_wooden_phalanx",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798517884304,
+      "tag": "0017_preset_image_scope",
+      "breakpoints": true
     }
   ]
 }

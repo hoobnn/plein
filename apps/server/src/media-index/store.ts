@@ -79,7 +79,7 @@ export class MediaIndexStore {
     this.db.$client.transaction(() => {
       this.run('DELETE FROM media_sources WHERE source_type=? AND source_id=?', type, id)
       const put = this.db.$client.prepare(
-        'INSERT OR IGNORE INTO media_sources(owner_id,asset_id,source_type,source_id,locator,project_id,canvas_id,node_id,result_id,label,created_at,adopted) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM assets WHERE owner_id=? AND id=?)',
+        "INSERT OR IGNORE INTO media_sources(owner_id,asset_id,source_type,source_id,locator,project_id,canvas_id,node_id,result_id,label,created_at,adopted) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM assets WHERE owner_id=? AND id=? AND scope!='preset')",
       )
       for (const r of rows)
         put.run(
@@ -199,7 +199,11 @@ export class MediaIndexStore {
 
   /** 素材是否存在 */
   assetExists(owner: string, id: string): boolean {
-    return !!this.one('SELECT id FROM assets WHERE owner_id=? AND id=?', owner, id)
+    return !!this.one(
+      "SELECT id FROM assets WHERE owner_id=? AND id=? AND scope!='preset'",
+      owner,
+      id,
+    )
   }
 
   /** 按条件分页列出素材 */
@@ -216,7 +220,12 @@ export class MediaIndexStore {
     },
     limit: number,
   ) {
-    const conditions = ['a.owner_id=?', "a.kind IN ('image','video','audio')", 'a.created_at<=?']
+    const conditions = [
+      'a.owner_id=?',
+      "a.scope!='preset'",
+      "a.kind IN ('image','video','audio')",
+      'a.created_at<=?',
+    ]
     conditions.push(`a.removed_at IS ${query.removed ? 'NOT NULL' : 'NULL'}`)
     const args: unknown[] = [query.owner, query.asOf]
     if (query.kind) {
@@ -254,7 +263,7 @@ export class MediaIndexStore {
   /** 从列表删除或恢复显示；文件和引用都不动 */
   setRemoved(owner: string, ids: string[], at: number | null): void {
     this.run(
-      `UPDATE assets SET removed_at=? WHERE owner_id=? AND id IN (${ids.map(() => '?').join(',')})`,
+      `UPDATE assets SET removed_at=? WHERE owner_id=? AND scope!='preset' AND id IN (${ids.map(() => '?').join(',')})`,
       at,
       owner,
       ...ids,

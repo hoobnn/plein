@@ -9,7 +9,13 @@ import {
   type ModelLimits,
   type Capability,
 } from '@plein/plugin-sdk'
-import { VIDEO_MODE_LABELS, type VideoMode, videoModeProblem } from '@plein/nodes'
+import {
+  appliedPresetImages,
+  designOf,
+  VIDEO_MODE_LABELS,
+  type VideoMode,
+  videoModeProblem,
+} from '@plein/nodes'
 
 /** 节点声明里模型参数处理用到的最小形状（目录里的 NodeInfo 与服务端的 NodeDescriptor 都满足） */
 export interface ModelNode {
@@ -431,7 +437,9 @@ export function modelProblem(
       params.prompt ?? '',
       ...(ups.get('prompt') ?? []).map((u) => (u.value?.type === 'text' ? u.value.text : '')),
     ].join('\n')
-    const softReferences = mode === 'reference' && prompt.includes('@')
+    const softReferences =
+      mode === 'reference' &&
+      (prompt.includes('@') || appliedPresetImages(params, node.capability).length > 0)
     if (mode !== 'reference' && (videos || audios)) return '视频或音频参考需要选择多模态参考模式'
     // 视频 / 音频分开说：模型不支持某类参考时直接点名，超过上限时说明上限与实际连了多少。
     if (model) {
@@ -496,6 +504,13 @@ export function modelProblem(
   for (const [k, f] of fieldsOf(node)) {
     if (!(k in patch)) continue
     const v = params[k] ?? f.default
+    // 预设语速按运行时模型取可用值并在「实际输入」说明，手改的语速仍检查范围。
+    if (
+      k === 'speed' &&
+      node.capability === 'audio.speech' &&
+      designOf(params.creative).speech?.speech?.speed === v
+    )
+      continue
     if (f.widget === 'resolution') {
       const options = limits.resolutions ?? []
       return `${name} 不支持分辨率 ${String(v)}；${

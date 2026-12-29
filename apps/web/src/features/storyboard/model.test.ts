@@ -124,6 +124,47 @@ const srcOf = (el: { params?: Record<string, unknown> }) =>
 const roleOf = (el: { params?: Record<string, unknown> }) => srcOf(el)!.role
 
 describe('展开时记下计划版本', () => {
+  it('分镜换图与撤掉图片能同步，运镜只给视频，手动改过的图片保留', () => {
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((x) => x.repeat(64)) as [
+      string,
+      string,
+      string,
+      string,
+    ]
+    const s = shot(1, {
+      lighting: '暖色逆光',
+      cameraMotion: '镜头慢慢拉远',
+      directionImages: { lighting: [b], cameraMotion: [c] },
+      dialogue: [{ character: '林夏', line: '海风' }],
+    })
+    const { engine, doc, board, table } = setup([s])
+    setParams(doc, board, { visualStyle: '胶片', styleApart: true, styleImages: [a] })
+    expandShots(engine, board, [s.id], catalog)
+    const nodes = nodesOf(engine, board, s.id)
+    const image = nodes.find((el) => roleOf(el) === 'image')!
+    const video = nodes.find((el) => roleOf(el) === 'video')!
+    const speech = nodes.find((el) => roleOf(el) === 'speech')!
+    expect(image.params?.planImages).toEqual({ style: [a], lighting: [b] })
+    expect(video.params?.planImages).toEqual({ style: [a], lighting: [b], cameraMotion: [c] })
+    expect(speech.params?.planImages).toBeUndefined()
+    expect(planDiffs(engine, board).size).toBe(0)
+    setParam(doc, board, 'styleImages', [d])
+    expect(
+      planDiffs(engine, board)
+        .get(s.id)
+        ?.map((x) => x.diffs.map((f) => f.key)),
+    ).toEqual([['planImages'], ['planImages']])
+    syncExpanded(engine, board, [s.id], 'unmodified')
+    expect(doc.get(image.id)?.params?.planImages).toEqual({ style: [d], lighting: [b] })
+    setParam(doc, image.id, 'planImages', { style: [a] })
+    setParam(doc, board, 'styleImages', undefined)
+    table([{ ...s, directionImages: undefined }])
+    syncExpanded(engine, board, [s.id], 'unmodified')
+    expect(doc.get(image.id)?.params?.planImages).toEqual({ style: [a] })
+    expect(doc.get(video.id)?.params?.planImages).toBeUndefined()
+    expect(planDiffs(engine, board).size).toBe(0)
+  })
+
   it('每个新节点都带上展开快照，快照里的值就是节点参数', () => {
     const s = shot(1, {
       characters: ['林夏'],

@@ -1,4 +1,4 @@
-import { sfxNode, transcribeNode, type VoiceRef } from '@plein/nodes'
+import { EMOTIONS, sfxNode, transcribeNode, type VoiceRef } from '@plein/nodes'
 import {
   defineExecutor,
   inputAssets,
@@ -96,6 +96,12 @@ const SPEECH_EMOTIONS: Record<string, string> = {
   惊讶: 'surprised',
   calm: 'calm',
   平静: 'calm',
+}
+
+// 分镜写入完整的内置情绪描述。只精确匹配这些原文，自写或修改过的语气不能被截断成标签。
+for (const { title, template } of EMOTIONS) {
+  const label = title === '开心' ? 'happy' : SPEECH_EMOTIONS[title]
+  if (label) SPEECH_EMOTIONS[template] = label
 }
 
 /** 不支持自由语气的模型不能静默丢弃指令；MiniMax 只接受官方标签的精确映射。 */

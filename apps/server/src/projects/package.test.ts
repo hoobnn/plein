@@ -687,6 +687,84 @@ describe('项目包导出', () => {
 })
 
 describe('项目包导入', () => {
+  it('导入预设图保留独立归属，不恢复目标已移除的素材，也不覆盖个人预设目录', async () => {
+    const { server } = await bootServer()
+    const { id, doc } = await createCanvas(server)
+    const { body: canvas } = await call<Canvas>(server, '/api/canvases/' + id)
+    const colors = ['#3fc', '#308', '#def', '#192', '#fab', '#930']
+    const [one, two, three, scene, wardrobe, cover] = await Promise.all(
+      colors.map(async (color) => {
+        const { body } = await call<{ id: string }>(server, '/api/presets/images', {
+          method: 'POST',
+          body: new Uint8Array(await png(color)),
+        })
+        return body.id
+      }),
+    )
+    const media = async (s: Server, color: string) =>
+      s.assets.ingest('local', Readable.from([await png(color)]), {
+        name: '独立导入.png',
+        mime: 'image/png',
+      })
+    await media(server, colors[2]!)
+    const missing = 'f'.repeat(64)
+    const gen = addNode(doc, 'plein/image', {
+      params: {
+        model: 'plein/mock:image',
+        prompt: '帆船',
+        planImages: { lighting: [one, two, three, missing] },
+        creative: { bundle: { id: 'b', title: '海岸', template: '', images: [cover] } },
+      },
+    })
+    const board = addNode(doc, 'plein/storyboard', {
+      params: {
+        creativeDefaults: {
+          weather: { id: 'w', title: '晴天', template: '晴天', images: [scene] },
+        },
+        shots: [
+          {
+            id: 's',
+            no: 1,
+            creative: {
+              wardrobe: { id: 'c', title: '雨衣', template: '雨衣', images: [wardrobe] },
+            },
+          },
+        ],
+      },
+    })
+    const data = await download(server, canvas.projectId)
+    const manifest = manifestOf(data)
+    expect(manifest.missing).toMatchObject([{ id: missing, kind: 'asset' }])
+    for (const asset of [one, scene, wardrobe, cover])
+      expect(manifest.assets.find((a) => a.id === asset)?.imageScope).toBe('preset')
+    expect(manifest.assets.find((a) => a.id === three)?.imageScope).toBe('both')
+    const { server: other } = await bootServer()
+    await media(other, colors[1]!)
+    await call(other, '/api/assets/removal', {
+      method: 'POST',
+      body: JSON.stringify({ ids: [two], removed: true }),
+    })
+    const { result } = await importInto(other, data)
+    const imported = openDoc(other, result.canvasId!)
+    expect(imported.get(gen)?.params?.planImages).toEqual({ lighting: [one, two, three, missing] })
+    expect(imported.get(gen)?.params?.creative).toEqual(doc.get(gen)?.params?.creative)
+    expect(imported.get(board)?.params?.creativeDefaults).toEqual(
+      doc.get(board)?.params?.creativeDefaults,
+    )
+    expect(imported.get(board)?.params?.shots).toEqual(doc.get(board)?.params?.shots)
+    for (const key of [one, two, three, scene, wardrobe, cover]) {
+      expect((await request(other, '/api/presets/images/' + key, { method: 'HEAD' })).status).toBe(
+        200,
+      )
+    }
+    await other.mediaIndex.rebuild()
+    expect((await call(other, '/api/assets')).body).toMatchObject({ items: [{ id: three }] })
+    expect((await call(other, '/api/assets?removed=1')).body).toMatchObject({
+      items: [{ id: two, name: '独立导入.png' }],
+    })
+    expect((await call(other, '/api/catalog')).body).toMatchObject({ presetEdits: [] })
+  })
+
   it('旧角色图片槽位在导出与导入时兼容规范化，重复用途和未知槽位仍完整往返', async () => {
     const s = await seed()
     const legacyImages = [

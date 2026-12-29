@@ -126,6 +126,7 @@ export type InputIssueCode =
   | 'voice_ambiguous'
   | 'unsupported_refs'
   | 'prompt_length_hint'
+  | 'preset_adjusted'
 
 export interface InputIssue {
   code: InputIssueCode
@@ -134,7 +135,13 @@ export interface InputIssue {
 }
 
 /** 一张送入图片的来源；同一图片经连线、@、角色选择或绑定去重后会保留全部来源。 */
-export type InputReferenceOrigin = 'edge' | 'mention' | 'role' | 'continuation' | 'binding'
+export type InputReferenceOrigin =
+  | 'edge'
+  | 'mention'
+  | 'role'
+  | 'continuation'
+  | 'binding'
+  | 'preset'
 
 /** 顶部参考素材的唯一数据源：index 与最终提示词里的平台编号一致。 */
 export interface InputSentReference {

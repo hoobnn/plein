@@ -15,6 +15,7 @@
     "typescript": "catalog:"
   },
   "dependencies": {
+    "@plein/nodes": "workspace:*",
     "@plein/plugin-sdk": "workspace:*",
     "zod": "catalog:"
   }

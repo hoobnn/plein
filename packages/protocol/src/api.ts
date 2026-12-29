@@ -62,6 +62,11 @@ export const API = {
   /** 本机第三方插件：列表（GET）、重新扫描（POST …/rescan） */
   localPlugins: '/api/plugins/local',
   localPlugin: (id: string) => `/api/plugins/local/${id}`,
+  /** 写入单条个人创作预设，读取随 catalog 返回。 */
+  presets: '/api/presets',
+  presetImages: '/api/presets/images',
+  presetImage: (id: string, thumb = false) =>
+    `/api/presets/images/${encodeURIComponent(id)}${thumb ? '/thumb' : ''}`,
   /** 优化 / 翻译提示词，见 RewritePrompt */
   promptRewrite: '/api/prompt/rewrite',
   /** Provider id 形如 vendor/name，直接作为两段路径 */

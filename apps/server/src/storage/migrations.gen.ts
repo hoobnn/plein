@@ -163,4 +163,18 @@ export const MIGRATIONS: Migration[] = [
     hash: '990a6d0aac0c9cb37d195ef919e3f181a3e9efdd51f59697ac0d21f93a5f3415',
     statements: ['ALTER TABLE `assets` ADD `removed_at` integer;'],
   },
+  {
+    tag: '0016_wooden_phalanx',
+    when: 1798514942658,
+    hash: '71629019da0c1c24506daf72c8b4f9bc6deb040ea792fba38d14ae1036b2a8e0',
+    statements: [
+      'CREATE TABLE `preset_edits` (\n\t`owner_id` text NOT NULL,\n\t`id` text NOT NULL,\n\t`updated_at` integer NOT NULL,\n\t`revision` text NOT NULL,\n\t`content` text NOT NULL,\n\tPRIMARY KEY(`owner_id`, `id`)\n);',
+    ],
+  },
+  {
+    tag: '0017_preset_image_scope',
+    when: 1798517884304,
+    hash: '948ed9a2ac4c6649f2609ea2f0f91787322f158742511d1d4384b03e772ad7ad',
+    statements: ["ALTER TABLE `assets` ADD `scope` text DEFAULT 'media' NOT NULL;"],
+  },
 ]

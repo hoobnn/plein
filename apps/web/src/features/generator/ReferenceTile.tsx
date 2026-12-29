@@ -1,5 +1,5 @@
 import { type ResultValue } from '@plein/doc'
-import type { InputReferenceOrigin, InputSentReference } from '@plein/protocol'
+import { API, type InputReferenceOrigin, type InputSentReference } from '@plein/protocol'
 import { useSortable } from '@dnd-kit/sortable'
 import { useState } from 'react'
 import { assetUrls } from '../../api/client'
@@ -15,6 +15,7 @@ const ORIGIN_LABEL: Record<InputReferenceOrigin, string> = {
   role: '角色图',
   continuation: '续镜',
   binding: '绑定',
+  preset: '创作预设',
 }
 
 /** 视频非参考模式下图片的用途；这时提示词里没有平台编号。 */
@@ -103,7 +104,9 @@ export function ReferenceTile({
       ? assetUrls.variant(item.assetId, 'poster')
       : kind === 'audio'
         ? null
-        : assetUrls.variant(item.assetId, 'thumb-256')
+        : item.origins.includes('preset')
+          ? API.presetImage(item.assetId, true)
+          : assetUrls.variant(item.assetId, 'thumb-256')
   const name = item.name
   // 首尾帧按用途显示，不显示平台参考编号（这时提示词不编号）。
   const badge = item.role ? FRAME_ROLE_LABEL[item.role] : item.token
@@ -315,11 +318,15 @@ export function ReferenceTile({
                 <Button
                   variant="menu"
                   className="text-danger"
-                  aria-label={`断开「${name}」`}
+                  aria-label={
+                    item.origins.includes('preset')
+                      ? `移除预设参考图「${name}」`
+                      : `断开「${name}」`
+                  }
                   onClick={() => act(onRemove)}
                 >
                   <Icon name="x" size={14} />
-                  断开参考
+                  {item.origins.includes('preset') ? '从当前节点移除' : '断开参考'}
                 </Button>
               )}
             </div>

@@ -49,6 +49,7 @@ const AssetRow = z.object({
   duration: z.number().nullable(),
   variants: z.string(),
   created_at: z.number(),
+  scope: z.enum(['media', 'preset', 'both']).default('media'),
 })
 type AssetRow = z.infer<typeof AssetRow>
 const DiskFile = z.object({
@@ -875,7 +876,7 @@ export class MaintenanceService {
       }
     this.deps.db.$client.transaction(() => {
       const insert = this.deps.db.$client.prepare(
-        'INSERT OR IGNORE INTO assets(id,owner_id,kind,mime,name,size,width,height,duration,variants,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT OR IGNORE INTO assets(id,owner_id,kind,mime,name,size,width,height,duration,variants,created_at,scope) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
       )
       for (const item of trash.items)
         for (const row of item.rows)
@@ -891,6 +892,7 @@ export class MaintenanceService {
             row.duration,
             row.variants,
             row.created_at,
+            row.scope,
           )
     })()
     await rm(root, { recursive: true, force: true })

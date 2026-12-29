@@ -19,6 +19,7 @@ import {
   type PlanContext,
   type PlanDiff,
   planParams,
+  presetImagesOf,
   planVersion,
   SEQUENCE_TYPE,
   type SequenceClip,
@@ -118,6 +119,7 @@ interface PlanEnv {
   mentions(shot: Shot): string
   /** 画风与镜头内容分开存放时，由这里附加到提示词 */
   style: string
+  styleImages?: string[]
   /** 连平台一起取，换了配音模型才判断得出音色能不能用 */
   voice(shot: Shot, line: number): VoiceRef
 }
@@ -127,6 +129,7 @@ const planEnv = (doc: PleinDoc, boardId: string): PlanEnv => {
   return {
     version: planVersion(shotsOf(doc.get(boardId))),
     style: params?.styleApart ? String(params.visualStyle ?? '') : '',
+    styleImages: presetImagesOf(params?.styleImages),
     mentions: (shot) =>
       shot.characters
         .map((c) => resolveShotAsset(doc, c, shot.assetBindings?.[c]))
@@ -161,6 +164,9 @@ function ambiguousCharacters(doc: PleinDoc, boardId: string, shotIds: string[]):
 
 /** 节点在计划管的那几个参数上的现值 */
 const actualOf = (el: CanvasElement): Record<string, unknown> => ({
+  creative: el.params?.creative,
+  speed: el.params?.speed,
+  planImages: el.params?.planImages,
   prompt: el.params?.prompt,
   duration: el.params?.duration,
   text: el.params?.text,
@@ -200,6 +206,7 @@ const contextOf = (el: CanvasElement, env: PlanEnv, shot: Shot, line: number): P
     wanted: planParams(shot, src.role, {
       mentions: env.mentions(shot),
       style: env.style,
+      styleImages: env.styleImages,
       line,
       voice: env.voice(shot, line),
     }),
@@ -692,7 +699,11 @@ export function expandShots(
     const env = planEnv(doc, boardId)
     for (const shot of shots) {
       const existing = done.get(shot.id) ?? []
-      const ctxBase = { mentions: env.mentions(shot), style: env.style }
+      const ctxBase = {
+        mentions: env.mentions(shot),
+        style: env.style,
+        styleImages: env.styleImages,
+      }
       const lineAt = (i: number) => ({
         ...ctxBase,
         line: i,

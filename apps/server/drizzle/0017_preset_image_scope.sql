@@ -1,0 +1,1 @@
+ALTER TABLE `assets` ADD `scope` text DEFAULT 'media' NOT NULL;
