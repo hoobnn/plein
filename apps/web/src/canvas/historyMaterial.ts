@@ -45,7 +45,8 @@ export function historyMaterial(
     return { problem: '素材信息与候选不一致' }
   // 旧候选没有记录生成任务或读不到时长时仍可作为普通视频素材使用，但要说明返工来源缺失。
   if (!result.runId) return { input, notice: '没有记录生成任务，只能作为普通视频素材使用' }
-  if (asset.duration === undefined || !(asset.duration > 0))
+  const duration = asset.videoDuration ?? asset.duration
+  if (duration === undefined || !(duration > 0))
     return { input, notice: '读不到视频时长，只能作为普通视频素材使用' }
   const segment: VideoSegment = {
     version: 1,
@@ -55,7 +56,7 @@ export function historyMaterial(
       kind: 'video',
       ...(result.value.mime ? { mime: result.value.mime } : {}),
     },
-    duration: asset.duration,
+    duration,
     selection: {
       canvasId,
       nodeId: node.id,

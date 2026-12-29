@@ -2,6 +2,7 @@ import { vi } from 'vite-plus/test'
 
 /** 只替换 2D 绘制边界；命令顺序可观察，不把替身当作真实像素验收。 */
 export function mockMaskCanvas() {
+  const readPixels = vi.fn(() => ({ data: new Uint8ClampedArray([255, 255, 255, 255]) }))
   const contexts = new Map<HTMLCanvasElement, ReturnType<typeof makeContext>>()
   function makeContext(canvas: HTMLCanvasElement) {
     const draws: unknown[][] = []
@@ -29,7 +30,7 @@ export function mockMaskCanvas() {
         draws.push(['stroke'])
       },
       fill: vi.fn(),
-      getImageData: () => ({ data: new Uint8ClampedArray([255, 255, 255, 255]) }),
+      getImageData: readPixels,
       putImageData: vi.fn(),
     }
   }
@@ -53,6 +54,7 @@ export function mockMaskCanvas() {
     captures.delete(this)
   })
   return {
+    readPixels,
     draws: (canvas: HTMLCanvasElement) => contexts.get(canvas)!.draws.map((draw) => [...draw]),
   }
 }

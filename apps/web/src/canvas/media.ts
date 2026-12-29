@@ -36,12 +36,14 @@ export function parseTimecode(text: string): number | null {
 }
 
 /** 秒 → `01:02.5`，超过一小时给 `1:02:03`；用于输入框的回显 */
-export function formatTimecode(seconds: number) {
-  const t = Math.max(0, seconds)
-  const m = Math.floor(t / 60)
-  const s = t - m * 60
+export function formatTimecode(seconds: number, precision: 1 | 3 = 1) {
+  // 先对总时长进位，再拆分时分秒，避免出现 0:010 或 0:60。
+  const scale = 10 ** precision
+  const ticks = Math.round(Math.max(0, seconds) * scale)
+  const m = Math.floor(ticks / (60 * scale))
+  const s = (ticks % (60 * scale)) / scale
   const head = m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : String(m)
-  return `${head}:${s < 10 ? '0' : ''}${Number(s.toFixed(1))}`
+  return `${head}:${s < 10 ? '0' : ''}${s}`
 }
 
 /** 夹到素材范围；无效数字、倒挂或夹紧后没有长度时返回 null，保留输入精度。 */

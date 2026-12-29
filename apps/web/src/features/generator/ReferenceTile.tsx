@@ -50,7 +50,6 @@ export function ReferenceTile({
   onMove,
   canPrevious,
   canNext,
-  canRequire,
   required,
   onToggleRequired,
   onReference,
@@ -74,7 +73,6 @@ export function ReferenceTile({
   onMove?(delta: number): void
   canPrevious: boolean
   canNext: boolean
-  canRequire: boolean
   required: boolean
   onToggleRequired?(): void
   onReference?(): void
@@ -85,7 +83,7 @@ export function ReferenceTile({
   // 不透传 attributes：键盘排序走 Alt+方向键与管理菜单，不走 dnd-kit 的 Enter/Space（避免劫持预览）
   const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({
-      id: up?.edgeId ?? `sent:${item.assetId}`,
+      id: up?.edgeId ?? `sent:${item.assetId}:${index}`,
       disabled: !draggable || !up,
     })
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
@@ -175,7 +173,7 @@ export function ReferenceTile({
           {badge.startsWith('@') && <span className="sr-only">@</span>}
           {badge.replace(/^@/, '')}
         </span>
-        {(onRemove || onReplace || onLocate || onPickRole || (canRequire && onToggleRequired)) && (
+        {(onRemove || onReplace || onLocate || onPickRole || onToggleRequired) && (
           <button
             type="button"
             onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}

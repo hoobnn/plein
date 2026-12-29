@@ -3,7 +3,7 @@ import { AUDIO_SIZE, createElements, findFreeSpot, type NewElement } from '@plei
 import type { Asset } from '@plein/protocol'
 import { CompositionSourceRef } from '@plein/plugin-sdk'
 import { ApiError, api } from '../api/client'
-import { containingFrame, placeElement } from './nodes'
+import { frameLookup, placeElement } from './nodes'
 
 const DOCX_EXT = /\.docx$/i
 const TEXT_EXT = /\.(md|markdown|mdown|txt)$/i
@@ -168,11 +168,13 @@ export function placeImports(
     w: Math.max(...list.map((el) => el.x + el.w)) - x0,
     h: Math.max(...list.map((el) => el.y + el.h)) - y0,
   })
+  const frameAt = frameLookup(engine)
   const placed = list.map((input) => {
     const x = input.x + spot.x - x0
     const y = input.y + spot.y - y0
-    const parentId = containingFrame(engine, { x, y, w: input.w, h: input.h })
-    const origin = (parentId && engine.doc.worldRect(parentId)) || { x: 0, y: 0 }
+    const frame = frameAt({ x, y, w: input.w, h: input.h })
+    const parentId = frame?.id ?? null
+    const origin = frame?.rect ?? { x: 0, y: 0 }
     return {
       ...input,
       parentId,

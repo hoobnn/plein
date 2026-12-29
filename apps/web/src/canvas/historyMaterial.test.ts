@@ -86,6 +86,13 @@ describe('历史视频放到画布保留来源', () => {
     expect(material.input).toMatchObject({ kind: 'video', assetId: ASSET_ID, w: 480, h: 270 })
   })
 
+  it('固定视频按画面时长，不把额外音频尾巴写入固定段', () => {
+    const f = fixture()
+    const material = historyMaterial(f.doc, '当前画布', f.entry, asset({ videoDuration: 5 }))
+    if ('problem' in material) throw new Error(material.problem)
+    expect(material.input.videoSegment?.duration).toBe(5)
+  })
+
   it('候选没有原执行出处时不发明 origin', () => {
     const f = fixture({ generationOrigin: undefined })
     const material = historyMaterial(f.doc, '当前画布', f.entry, asset())

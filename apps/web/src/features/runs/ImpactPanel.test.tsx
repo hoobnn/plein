@@ -293,3 +293,49 @@ it.each([false, true])(
     ).toBe(1)
   },
 )
+
+it.each([true, false])('按勾选范围报价并提交同一份逐项确认，包含上游=%s', async (includeParent) => {
+  const f = await setup()
+  const preview = report()
+  const image = preview.nodes[0]!
+  image.approval = 'image-input-and-candidate'
+  image.cached = { resultId: 'image-b' }
+  image.calls = 1
+  preview.nodes.push({
+    ...image,
+    nodeId: 'video',
+    name: '镜头视频',
+    nodeType: 'plein/video',
+    upstream: ['image'],
+    calls: 4,
+    price: { amount: 2, currency: 'CNY' },
+    cached: { resultId: 'video-b' },
+    approval: 'video-input-and-candidate',
+  })
+  await f.reply(0, preview)
+  expect(screen.getByRole('status').textContent).toContain('最多调用平台 4 次')
+  expect(screen.getByRole('status').textContent).toContain('2.00 CNY')
+  expect(screen.getByText('上游变化后可能需要重新生成')).toBeDefined()
+  if (!includeParent) {
+    await f.user.click(screen.getByRole('checkbox', { name: '重新生成镜头图' }))
+    expect(screen.getByRole('status').textContent).toContain('1 个沿用已有候选')
+    expect(screen.getByRole('status').textContent).not.toContain('调用平台')
+    expect(screen.getByRole('status').textContent).not.toContain('CNY')
+  }
+  const button = screen.getByRole('button', { name: /重新生成选中的/ })
+  await act(async () => {
+    fireEvent.click(button)
+    fireEvent.click(button)
+  })
+  expect(f.pending).toHaveLength(2)
+  const expected = [
+    ...(includeParent ? [{ nodeId: 'image', approval: image.approval, maxCalls: 0 }] : []),
+    { nodeId: 'video', approval: 'video-input-and-candidate', maxCalls: includeParent ? 4 : 0 },
+  ]
+  expect(await f.pending[1]!.request.clone().json()).toMatchObject({
+    nodes: expected.map((e) => e.nodeId),
+    expect: expected,
+    force: false,
+  })
+  await f.reply(1, { message: '输入已变化' }, 409)
+})

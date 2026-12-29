@@ -335,10 +335,20 @@ describe('多模态参考名称', () => {
     expect(screen.getByText('当前节点不送参考图，仅保留引用名称')).toBeTruthy()
   })
 
-  it('已删除元素的残留 id 不在参考面板上显示为必需', async () => {
+  it('已删除元素的残留 id 不能再被设为必需', async () => {
     const f = setup({
       requirable: true,
       params: { requiredRefs: ['deleted-card'] },
+      refs: () => [
+        {
+          elementId: 'deleted-card',
+          name: '已删除角色',
+          kind: 'character',
+          required: true,
+          available: ['asset0'],
+          sent: ['asset0'],
+        },
+      ],
       sent: (_sources, assets) => [
         {
           index: 1,
@@ -351,8 +361,85 @@ describe('多模态参考名称', () => {
       ],
     })
     await f.user.click(screen.getByRole('button', { name: '管理参考 1' }))
-    expect(screen.getByRole('button', { name: '设为必需参考' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '设为必需参考' })).toBeNull()
     expect(screen.queryByRole('button', { name: '取消必需参考' })).toBeNull()
+  })
+
+  it('纯连线在送入和未送入列表都不提供必需开关', async () => {
+    const f = setup({
+      requirable: true,
+      sent: ([first]) => [
+        {
+          index: 1,
+          token: '图片1',
+          assetId: 'asset0',
+          elementId: first,
+          name: '素材0',
+          origins: ['edge'],
+        },
+      ],
+      unsent: ([, second]) => [
+        {
+          elementId: second,
+          assetId: 'asset1',
+          name: '素材1',
+          origins: ['edge'],
+          reason: 'unsupported',
+          message: '当前模式不送参考图',
+        },
+      ],
+    })
+    await f.user.click(screen.getByText('未送入 · 1'))
+    expect(screen.getByRole('button', { name: '断开未送入参考「素材1」' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /必需|可选/ })).toBeNull()
+    await f.user.click(screen.getByRole('button', { name: '管理参考 1' }))
+    expect(screen.queryByRole('button', { name: /必需/ })).toBeNull()
+  })
+
+  it.each([false, true])('实际命中的 @ 引用可以设置必需（另有连线 %s）', async (connected) => {
+    const f = setup({
+      connected,
+      requirable: true,
+      params: { prompt: '@素材0 @素材1' },
+      refs: (sources, assets) =>
+        sources.slice(0, 2).map((source, i) => ({
+          elementId: source,
+          name: `素材${i}`,
+          kind: 'image',
+          required: false,
+          available: [assets[i]!],
+          sent: i ? [] : [assets[i]!],
+        })),
+      sent: ([first]) => [
+        {
+          index: 1,
+          token: '图片1',
+          assetId: 'asset0',
+          elementId: first,
+          name: '素材0',
+          origins: connected ? ['edge', 'mention'] : ['mention'],
+        },
+      ],
+      unsent: ([, second]) => [
+        {
+          elementId: second,
+          assetId: 'asset1',
+          name: '素材1',
+          reason: 'over_limit',
+          message: '超过参考上限',
+          origins: connected ? ['edge', 'mention'] : ['mention'],
+        },
+      ],
+    })
+    await f.user.click(screen.getByRole('button', { name: '管理参考 1' }))
+    await f.user.click(screen.getByRole('button', { name: '设为必需参考' }))
+    act(() => doc.flush())
+    expect(doc.get(f.id)?.params?.requiredRefs).toEqual([f.sources[0]])
+    await f.user.click(screen.getByText('未送入 · 1'))
+    await f.user.click(screen.getByRole('button', { name: '可选' }))
+    act(() => doc.flush())
+    expect(doc.get(f.id)?.params?.requiredRefs).toEqual(f.sources.slice(0, 2))
+    expect(screen.getByRole('button', { name: '必需' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('图片与方舟长编号移出缩略图裁切区域并完整显示', () => {

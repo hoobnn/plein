@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { createElement } from '@plein/doc'
-import { openDoc } from '@plein/doc/testing'
+import { createElement, createElements, setParam } from '@plein/doc'
+import { box, openDoc } from '@plein/doc/testing'
 import { imageNode, textNode, characterNode } from '@plein/nodes'
 import { describeNode } from '@plein/plugin-sdk'
 import { expect, it, vi } from 'vite-plus/test'
@@ -12,6 +12,93 @@ import { NodeCards } from './nodeCards'
 import { CanvasOverlays } from './overlays'
 
 resetStoreAfterEach(useCatalog)
+
+it('离屏素材改名不重绘普通文字，多个引用共用一次目标扫描并排除自身', () => {
+  useCatalog.setState({
+    catalog: {
+      plugins: [],
+      providers: [],
+      defaultModels: {},
+      templates: [],
+      prompts: [],
+      nodes: [textNode, characterNode].map((n) => ({
+        ...describeNode(n, 'plein/core'),
+        executable: true,
+      })),
+    },
+  })
+  const doc = openDoc()
+  const [first, second] = createElements(
+    doc,
+    [0, 1].map((i) =>
+      box({
+        kind: 'node',
+        nodeType: textNode.type,
+        x: i * 350,
+        w: 320,
+        h: 180,
+        params: { text: '纯文本' },
+      }),
+    ),
+  )
+  const assets = createElements(
+    doc,
+    Array.from({ length: 300 }, (_, i) =>
+      box({ assetId: 'asset' + i, name: '素材' + i, x: 5000 + i * 120 }),
+    ),
+  )
+  doc.flush()
+  const engine = mediaTestEngine(doc)
+  const visible = [first!, second!]
+  Object.assign(engine, { visibleIds: visible, highDetail: true })
+  const { container } = renderApp(<div />)
+  const scan = vi.spyOn(doc, 'elements')
+  const cards = new NodeCards(engine, container, {
+    canvasId: null,
+    play: vi.fn(),
+    run: vi.fn(),
+    cancel: vi.fn(),
+    applyPreset: vi.fn(),
+    thumbUrl: () => '',
+  })
+  try {
+    const original = container.querySelector('.plein-node-body')!.firstChild
+    doc.mutable(assets[0]!)!.set('name', '镜头')
+    doc.flush()
+    cards.sync()
+    expect(scan).not.toHaveBeenCalled()
+    expect(container.querySelector('.plein-node-body')!.firstChild).toBe(original)
+    for (const id of visible) setParam(doc, id, 'text', '@镜头')
+    doc.flush()
+    cards.sync()
+    expect(scan).toHaveBeenCalledOnce()
+    const ids = () => [...container.querySelectorAll('mark')].map((m) => m.dataset.mentionId)
+    expect(ids()).toEqual([assets[0], assets[0]])
+    const self = createElement(
+      doc,
+      box({
+        kind: 'node',
+        nodeType: characterNode.type,
+        x: 700,
+        w: 260,
+        h: 180,
+        name: '镜头',
+        params: { description: '@镜头' },
+      }),
+    )
+    doc.flush()
+    engine.scene.rebuild()
+    visible.push(self)
+    scan.mockClear()
+    cards.sync()
+    expect(scan).toHaveBeenCalledOnce()
+    expect(ids()).toEqual([undefined, undefined, assets[0]])
+  } finally {
+    cards.destroy()
+    doc.destroy()
+  }
+})
+
 it('连续小数尺寸几何预览复用卡片与便签正文，不扫描全图；语义更新仍刷新', () => {
   mockResizeObserver()
   useCatalog.setState({

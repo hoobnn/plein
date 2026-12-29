@@ -2,7 +2,13 @@ import type { Engine } from '@plein/canvas-core'
 import { useCanvas } from '../stores/canvas'
 import { type ClipboardData } from '@plein/doc'
 import { referenceClipboard } from '@plein/capabilities'
-import type { Catalog, FlowRunOptions, GroupRunStarted, GroupRunState } from '@plein/protocol'
+import type {
+  Catalog,
+  FlowRunOptions,
+  GroupRunStarted,
+  GroupRunState,
+  ImpactRunOptions,
+} from '@plein/protocol'
 import { ApiError, api } from '../api/client'
 import { findNode, isPure } from './nodes'
 
@@ -28,6 +34,7 @@ export interface GroupRun {
   /** 参数和输入都没变，沿用已有结果 */
   cached: number
   failed: number
+  review?: number
   canceled: number
   /** 上游失败、取消而没有运行的 */
   skipped: number
@@ -80,9 +87,17 @@ export function runFlow(
 export function runImpact(
   canvasId: string,
   nodes: string[],
-  opts: { force?: boolean } & GroupRunHooks = {},
+  opts: { force?: boolean; expect?: ImpactRunOptions['expect'] } & GroupRunHooks = {},
 ): Promise<GroupRun> {
-  return start(() => api.runImpact(canvasId, { nodes, force: opts.force ?? false }), opts)
+  return start(
+    () =>
+      api.runImpact(canvasId, {
+        nodes,
+        force: opts.force ?? false,
+        ...(opts.expect ? { expect: opts.expect } : {}),
+      }),
+    opts,
+  )
 }
 
 /** 发起运行并轮询到结束 */
@@ -117,6 +132,7 @@ async function start(
       succeeded: s?.succeeded ?? 0,
       cached: s?.cached ?? 0,
       failed: s?.failed ?? 0,
+      ...(s?.review ? { review: s.review } : {}),
       canceled: s?.canceled ?? 0,
       skipped: s?.skipped ?? 0,
       stopped: state.status === 'canceled',
@@ -155,10 +171,11 @@ export function describeFlowRun(scope: FlowRunOptions['scope'], name: string, r:
 }
 
 function describeRun(title: string, r: GroupRun) {
-  if (!r.stopped && r.succeeded === 0 && !r.failed && !r.canceled && !r.skipped)
+  if (!r.stopped && r.succeeded === 0 && !r.failed && !r.review && !r.canceled && !r.skipped)
     return `${title}：都没有改动，沿用原结果`
   const parts = [`${title}${r.stopped ? '已停止' : '运行完成'}：${r.succeeded} 个生成`]
   if (r.cached) parts.push(`${r.cached} 个没有改动沿用原结果`)
+  if (r.review) parts.push(`${r.review} 个待重新审查，请查看任务面板`)
   if (r.failed) parts.push(`${r.failed} 个失败`)
   if (r.canceled) parts.push(`${r.canceled} 个已取消`)
   if (r.skipped) parts.push(`${r.skipped} 个${r.stopped ? '没有开始' : '因上游失败跳过'}`)

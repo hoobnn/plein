@@ -101,7 +101,7 @@ export function seedDemo(doc: PleinDoc, total = 1000) {
         inputs.push({ kind: 'image', assetId: `demo:${i % PALETTES.length}`, x, y, w: W, h: H })
       else if (k === 2)
         inputs.push({ kind: 'markdown', text: `# 镜头 ${i}\n画面描述`, x, y, w: W, h: H })
-      else inputs.push({ kind: ['video', 'audio'][i % 2] as 'video' | 'audio', x, y, w: W, h: H })
+      else inputs.push({ kind: Math.floor(i / 4) % 2 === 0 ? 'video' : 'audio', x, y, w: W, h: H })
     }
     const ids = createElements(doc, inputs)
     // 同一行相邻的节点：上一个的输出连到下一个的参考图

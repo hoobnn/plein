@@ -144,16 +144,20 @@ export function useInputPreview(
   }, [canvasId, nodeId])
   const replaceData = useCallback(
     (next: PreparedInput) => {
+      // 回执只对应提交时的输入。已继续编辑时保留新一轮预览，不能用旧回执中止它。
+      if (next.nodeId !== nodeId || key !== previewInputKey(engine, nodeId, { referenceMode }))
+        return
       // 提交的 409 回执比此前发出的预览请求新，尚在路上的响应不能覆盖它。
       requestId.current++
       activeRequest.current?.abort()
-      dataKey.current = previewInputKey(engine, nodeId, { referenceMode })
+      clearTimeout(syncRetryTimer.current)
+      dataKey.current = key
       setData(next)
       setError(null)
       setSyncPending(false)
       setLoading(false)
     },
-    [engine, nodeId, referenceMode],
+    [engine, nodeId, referenceMode, key],
   )
   const shown = data?.nodeId === nodeId ? data : null
   // 输入摘要变过、或服务端还没收到本机改动时，这份预览都不再是当前输入：

@@ -1,12 +1,18 @@
 import type { Engine } from '@plein/canvas-core'
-import { type CanvasElement, elementMedia, elementPorts, inputEdges } from '@plein/doc'
+import {
+  type CanvasElement,
+  currentResult,
+  elementMedia,
+  elementPorts,
+  type Port,
+} from '@plein/doc'
 import type { Catalog } from '@plein/protocol'
 import { outlineFullTitle } from '../../canvas/outline'
 
 /**
  * 画布参考的候选：别的节点上能接进本节点媒体口的输出。
  *
- * 排除三���：本节点自己、能接的端口已经占满（单入口）、
+ * 排除三类：本节点自己、能接的端口已经占满（单入口）、
  * 同一个输出已经接过一次（避免重复引用）。
  */
 export interface ReferenceCandidate {
@@ -23,9 +29,17 @@ export interface ReferenceCandidate {
   media?: { assetId: string; kind: 'image' | 'video' }
 }
 
-function mediaFor(source: CanvasElement, type: string): Pick<ReferenceCandidate, 'media'> {
+function mediaFor(source: CanvasElement, output: Port): Pick<ReferenceCandidate, 'media'> {
+  if (source.kind === 'node') {
+    const value = currentResult(source, output.id)?.value
+    return value &&
+      (value.type === 'image' || value.type === 'video') &&
+      (output.type === 'any' || output.type === value.type)
+      ? { media: { assetId: value.assetId, kind: value.type } }
+      : {}
+  }
   const media = elementMedia(source)
-  return media && media.kind === type && (media.kind === 'image' || media.kind === 'video')
+  return media && media.kind === output.type && (media.kind === 'image' || media.kind === 'video')
     ? { media: { assetId: media.assetId, kind: media.kind } }
     : {}
 }
@@ -47,9 +61,18 @@ export function referenceCandidates(
   media: Array<{ id: string; type: string; label: string; multiple?: boolean }>,
   catalog: Catalog | null = null,
 ): ReferenceCandidate[] {
-  const availablePorts = media.filter(
-    (port) => port.multiple || !inputEdges(engine.doc, el.id, port.id).length,
-  )
+  if (!media.length) return []
+  // 只扫一遍连线，按目标端口、来源元素、输出口查重。候选顺序仍由元素与端口顺序决定。
+  const connected = new Map<string, Map<string, Set<string>>>()
+  for (const { from, to } of engine.doc.edges()) {
+    if (to[0] !== el.id) continue
+    const sources = connected.get(to[1]) ?? new Map<string, Set<string>>()
+    const outputs = sources.get(from[0]) ?? new Set<string>()
+    sources.set(from[0], outputs.add(from[1]))
+    connected.set(to[1], sources)
+  }
+  const availablePorts = media.filter((port) => port.multiple || !connected.has(port.id))
+  if (!availablePorts.length) return []
   const found: ReferenceCandidate[] = [...engine.doc.elements()].flatMap((source) =>
     source.id === el.id
       ? []
@@ -58,11 +81,9 @@ export function referenceCandidates(
             .filter(
               (port) =>
                 (port.type === output.type || port.type === 'any' || output.type === 'any') &&
-                !inputEdges(engine.doc, el.id, port.id).some(
-                  (edge) => edge.from[0] === source.id && edge.from[1] === output.id,
-                ),
+                !connected.get(port.id)?.get(source.id)?.has(output.id),
             )
-            .map((port: { id: string; type: string; label: string; multiple?: boolean }) => ({
+            .map((port) => ({
               sourceId: source.id,
               sourceName: outlineFullTitle(engine.doc, source, catalog),
               outputId: output.id,
@@ -70,7 +91,7 @@ export function referenceCandidates(
               portLabel: port.label,
               portId: port.id,
               portType: port.type,
-              ...mediaFor(source, output.type),
+              ...mediaFor(source, output),
             })),
         ),
   )

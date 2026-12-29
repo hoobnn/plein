@@ -28,6 +28,59 @@ const imagePorts = {
   outputs: [{ id: 'image', label: '图片', type: 'image' as const }],
 }
 
+it.each(['直连', '未保存接续帧', '固定抽帧'])(
+  '前镜视频资产不变、只换尾帧时按续镜来源更新摘要（%s）',
+  (mode) => {
+    const doc = openDoc()
+    docs.push(doc)
+    const parent = createElement(
+      doc,
+      node({
+        nodeType: 'plein/video',
+        ports: {
+          inputs: [],
+          outputs: [
+            { id: 'video', label: '视频', type: 'video' },
+            { id: 'lastFrame', label: '尾帧', type: 'image' },
+          ],
+        },
+      }),
+    )
+    for (const runId of ['a', 'b'])
+      addResults(doc, parent, [
+        { id: runId, runId, at: 1, port: 'video', value: { type: 'video', assetId: 'same' } },
+        {
+          id: `tail-${runId}`,
+          runId,
+          at: 1,
+          port: 'lastFrame',
+          value: { type: 'image', assetId: runId },
+        },
+      ])
+    const next = createElement(
+      doc,
+      node({
+        nodeType: 'plein/video',
+        ports: { inputs: [{ id: 'images', label: '图片', type: 'image' }], outputs: [] },
+        params: {
+          mode: 'image',
+          continuesFrom: {
+            elementId: parent,
+            assetId: 'same',
+            last: true,
+            ...(mode === '未保存接续帧' ? {} : { frameAssetId: 'b' }),
+          },
+        },
+      }),
+    )
+    if (mode === '直连') connect(doc, [parent, 'lastFrame'], [next, 'images'])
+    const key = () => previewInputKey({ doc } as Engine, next)
+    const before = key()
+    adoptResult(doc, parent, 'a')
+    expect(key() === before).toBe(mode === '固定抽帧')
+  },
+)
+
 /** 一张镜头：提示词 @ 了角色卡，还连了一段上游文本 */
 function fixture() {
   const doc = openDoc()

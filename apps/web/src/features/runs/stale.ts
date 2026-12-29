@@ -2,6 +2,9 @@ import type { Engine } from '@plein/canvas-core'
 import type { StaleNodes } from '@plein/protocol'
 import { create } from 'zustand'
 import { api } from '../../api/client'
+import { ApiError } from '../../api/http'
+import { isSyncPending, syncPendingRetryDelay } from '../../api/syncPending'
+import { useCanvas } from '../../stores/canvas'
 
 /** kept：过期但用户确认过保留（缓存判断不变，整组运行仍会重跑） */
 export type StaleKind = 'self' | 'upstream' | 'kept'
@@ -50,36 +53,65 @@ export const useStale = create<StaleStore>((set) => ({
  */
 export function watchStale(engine: Engine, canvasId: string) {
   let timer: ReturnType<typeof setTimeout> | undefined
+  let request: AbortController | undefined
   let seq = 0
+  let retries = 0
+  const online = () => {
+    const sync = useCanvas.getState().sync
+    return sync === 'connected' || sync === 'local'
+  }
+  const cancel = () => {
+    seq++
+    retries = 0
+    clearTimeout(timer)
+    request?.abort()
+    request = undefined
+  }
   const load = async () => {
+    if (activeWatch !== watcher || !online()) return
     const mine = ++seq
+    request = new AbortController()
     try {
-      const stale = await api.canvasStale(canvasId)
+      const stale = await api.canvasStale(canvasId, request.signal)
       if (mine === seq && activeWatch === watcher) useStale.getState().set(stale)
-    } catch {}
+    } catch (error) {
+      if (mine !== seq || activeWatch !== watcher || !online()) return
+      // 同步刚恢复时服务端仍可能没追平；临时 HTTP 故障同样保留旧标记并退避重查。
+      const pending = isSyncPending(error)
+      if (!pending && error instanceof ApiError && error.status < 500 && error.status !== 429)
+        return
+      const delay = pending ? syncPendingRetryDelay(retries) : Math.min(1000 * 2 ** retries, 30000)
+      retries++
+      timer = setTimeout(load, delay)
+    } finally {
+      if (mine === seq) request = undefined
+    }
   }
   const schedule = () => {
     // 改动发生时旧查询就已失效，不等防抖结束才拒绝它。
-    seq++
-    clearTimeout(timer)
-    timer = setTimeout(load, 1200)
+    cancel()
+    if (online()) timer = setTimeout(load, 1200)
   }
   const watcher: Watch = {
     engine,
     canvasId,
     refresh() {
-      clearTimeout(timer)
+      cancel()
       void load()
     },
   }
   activeWatch = watcher
   useStale.getState().set(null)
   const off = engine.doc.subscribe(schedule)
+  // 断线期间的本机修改同步到服务端后，浏览器可能没有任何新的文档增量。
+  const offSync = useCanvas.subscribe((state, previous) => {
+    if (state.sync !== previous.sync && activeWatch === watcher) watcher.refresh()
+  })
   void load()
   return () => {
     off()
-    clearTimeout(timer)
-    seq++
+    offSync()
+    cancel()
     if (activeWatch === watcher) {
       activeWatch = undefined
       useStale.getState().set(null)

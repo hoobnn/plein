@@ -53,6 +53,27 @@ const catalog = {
 } as unknown as Catalog
 
 describe('按模型处理参数', () => {
+  it('理解类模型不提供语言参数，切换时提示清空，旧画布仍可编辑残留值', () => {
+    const asr = {
+      capability: 'audio.transcribe' as const,
+      paramsSchema: { properties: { language: { type: 'string' } } },
+    }
+    const info: SelectedModel['info'] = {
+      id: 'understanding',
+      ref: 'p/a:understanding',
+      title: '音频理解',
+      capabilities: ['audio.transcribe'],
+      transcriptionLanguage: false,
+    }
+    const fields = (language: string) =>
+      constrainFields(asr, [['language', {}]], {}, { language }, 0, info)
+    expect(fields('')).toHaveLength(0)
+    expect(fields('zh')).toHaveLength(1)
+    expect(adaptToModel(asr, { language: 'zh' }, info)).toEqual({
+      patch: { language: '' },
+      notes: [expect.stringContaining('已清空语言')],
+    })
+  })
   it('没选模型时不替用户挑；按所选模型的约束收窄字段，不支持的去掉', () => {
     expect(selectedModel(catalog, node, { model: '' })).toBeUndefined()
     const m = selectedModel(catalog, node, { model: 'p/a:fast' })!

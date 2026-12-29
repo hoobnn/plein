@@ -4,16 +4,19 @@ import {
   connect,
   createElement,
   currentResult,
+  inputEdges,
+  type PleinDoc,
   ReadOnlyDocError,
+  reorderInputs,
   setParam,
   updateElement,
   videoAssetOf,
 } from '@plein/doc'
-import { ContinuesFrom, continueShotParams, nearestAspect } from '@plein/nodes'
+import { type ContinuesFrom, continueShotParams, nearestAspect } from '@plein/nodes'
 import type { Catalog } from '@plein/protocol'
 import { api } from '../api/client'
 import { elementSize, formatTimecode } from './media'
-import { aspectKey, fieldsOf, findNode, type NodeInfo, nodeElement } from './nodes'
+import { aspectKey, continuesFromOf, fieldsOf, findNode, type NodeInfo, nodeElement } from './nodes'
 import { focusGenerator, freeSpotRight } from './presets'
 
 /** 从哪一帧续：尾帧，或视频里的某一秒 */
@@ -174,11 +177,7 @@ export async function continueShot(
   return id
 }
 
-/** 节点上记的续镜来路；没有或格式不对时为 null */
-export function continuesFromOf(el: CanvasElement | undefined): ContinuesFrom | null {
-  const parsed = ContinuesFrom.safeParse(el?.params?.continuesFrom)
-  return parsed.success ? parsed.data : null
-}
+export { continuesFromOf }
 
 /**
  * 父镜头重新生成过（当前视频不是取帧时那个）且首帧是抽出来的图片时，
@@ -200,7 +199,34 @@ export function continueStale(engine: Engine, nodeId: string): boolean {
   return !live && !!from.frameAssetId
 }
 
-/** 用父镜头当前的视频重新取帧，替换旧的首帧图片（同一个元素换资产，连线不动） */
+/** 连线优先；断线后只能认回唯一的原图，不能把同素材副本或手动换入的图片当成首帧。 */
+function continueFrame(doc: PleinDoc, nodeId: string, assetId?: string) {
+  const target = doc.get(nodeId)
+  const port = target?.ports?.inputs.find((p) => p.type === 'image')
+  if (!assetId || !port || !target) return
+  if (target.locked) throw new Error('续镜已锁定，请先解锁')
+  const edges = inputEdges(doc, nodeId, port.id)
+  const matches = edges.filter(({ from }) => {
+    const source = doc.get(from[0])
+    return from[1] === 'image' && source?.kind === 'image' && source.assetId === assetId
+  })
+  const edge = matches[0]
+  // 首尾帧和多模态参考允许首帧之后仍有图片。单入口或只用一张图时，不能覆盖手动换入的图。
+  const multiple =
+    port.multiple &&
+    (target.params?.mode === 'reference' ||
+      (target.params?.mode === 'frames' && edges.length === 1))
+  if (!edge && edges.length && !multiple) throw new Error('首帧已连入其他图片，请先确认连线')
+  const images = edge
+    ? matches.map((item) => doc.get(item.from[0])!)
+    : [...doc.elements()].filter((el) => el.kind === 'image' && el.assetId === assetId)
+  if (images.length > 1) throw new Error('有多张同素材图片，请只连入要更新的首帧')
+  const image = images[0]
+  if (image?.locked) throw new Error('首帧图片已锁定，请先解锁')
+  return image ? { image, edge, port: port.id, edges } : undefined
+}
+
+/** 用父镜头当前的视频重新取帧，替换旧的首帧图片；仅断线时一并接回原图。 */
 export async function refreshContinue(engine: Engine, nodeId: string, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const { doc } = engine
@@ -209,20 +235,18 @@ export async function refreshContinue(engine: Engine, nodeId: string, signal?: A
   const parent = from ? doc.get(from.elementId) : undefined
   const assetId = videoAssetOf(parent)
   if (!from || !parent || !assetId) throw new Error('上一个镜头已经不在画布上了')
-  const edge = doc.edgesOf(nodeId).find((e) => {
-    const el = doc.get(e.from[0])
-    return e.to[0] === nodeId && el?.kind === 'image' && el.assetId === from.frameAssetId
-  })
-  const frameEl = edge && doc.get(edge.from[0])
-  // 首帧图片还在才有得换：没有它就只改来路会指向画布上不存在的画面。
-  if (!edge || !frameEl) throw new Error('首帧图片已经断开了')
+  const frame = continueFrame(doc, nodeId, from.frameAssetId)
+  if (!frame) throw new Error('首帧图片已经断开了')
+  const frameMap = doc.elementMaps.get(frame.image.id)
+  const targetMap = doc.elementMaps.get(nodeId)
+  const parentMap = doc.elementMaps.get(from.elementId)
   const made = await api.mediaDerive(
     {
       op: 'frame',
       assetId,
       at: from.last ? 0 : (from.at ?? 0),
       ...(from.last ? { last: true } : {}),
-      name: frameEl.name,
+      name: frame.image.name,
     },
     signal,
   )
@@ -232,25 +256,28 @@ export async function refreshContinue(engine: Engine, nodeId: string, signal?: A
   // 比较与本次取帧相关的状态，避免覆盖等待期间的新视频、手动换图或断线。
   // 校验必须放在事务前：失败时连首帧、来路和撤销记录都不改。
   if (doc.readOnly) throw new ReadOnlyDocError()
+  const current = continueFrame(doc, nodeId, from.frameAssetId)
   if (
+    doc.elementMaps.get(from.elementId) !== parentMap ||
+    doc.elementMaps.get(nodeId) !== targetMap ||
     videoAssetOf(doc.get(from.elementId)) !== assetId ||
     JSON.stringify(continuesFromOf(doc.get(nodeId))) !== JSON.stringify(from) ||
-    doc.get(frameEl.id)?.assetId !== from.frameAssetId ||
-    !doc
-      .edgesOf(nodeId)
-      .some(
-        (e) =>
-          e.id === edge.id &&
-          e.from[0] === frameEl.id &&
-          e.from[1] === edge.from[1] &&
-          e.to[0] === nodeId &&
-          e.to[1] === edge.to[1],
-      )
+    doc.elementMaps.get(frame.image.id) !== frameMap ||
+    current?.image.id !== frame.image.id ||
+    current.port !== frame.port ||
+    current.edge?.id !== frame.edge?.id ||
+    (!frame.edge && JSON.stringify(current.edges) !== JSON.stringify(frame.edges))
   )
     throw new Error('续镜内容已经改变，请重新获取首帧')
   doc.undo.stopCapturing()
   doc.ydoc.transact(() => {
-    updateElement(doc, frameEl.id, { assetId: asset.id })
+    if (!frame.edge) {
+      const edge = connect(doc, [frame.image.id, 'image'], [nodeId, frame.port])
+      if (!edge) throw new Error('首帧无法重新连接，请检查连线')
+      if (frame.edges.length)
+        reorderInputs(doc, edge.to, [edge.id, ...frame.edges.map((e) => e.id)])
+    }
+    updateElement(doc, frame.image.id, { assetId: asset.id })
     setParam(doc, nodeId, 'continuesFrom', {
       ...from,
       assetId,

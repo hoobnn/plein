@@ -49,6 +49,12 @@ describe('时间码', () => {
     expect(formatTimecode(3)).toBe('0:03')
     expect(formatTimecode(3723)).toBe('1:02:03')
     expect(formatTimecode(-1)).toBe('0:00')
+    expect(formatTimecode(9.97)).toBe('0:10')
+    expect(formatTimecode(59.97)).toBe('1:00')
+    expect(formatTimecode(3599.97)).toBe('1:00:00')
+    expect(formatTimecode(9.97, 3)).toBe('0:09.97')
+    expect(formatTimecode(59.97, 3)).toBe('0:59.97')
+    expect(formatTimecode(3599.97, 3)).toBe('59:59.97')
   })
 })
 

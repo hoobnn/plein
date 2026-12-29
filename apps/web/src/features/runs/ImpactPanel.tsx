@@ -1,5 +1,11 @@
 import type { Engine } from '@plein/canvas-core'
-import type { ImpactNode, ImpactReport, ImpactSuggestion, SequenceIssue } from '@plein/protocol'
+import {
+  type ImpactNode,
+  type ImpactReport,
+  type ImpactSuggestion,
+  type SequenceIssue,
+  selectedRuns,
+} from '@plein/protocol'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ApiError, api } from '../../api/client'
 import { useDocVersion } from '../../canvas/hooks'
@@ -194,8 +200,10 @@ function Panel({
   const nodes = useMemo(() => report?.nodes ?? [], [report])
   const groups = useMemo(() => groupByShot(nodes), [nodes])
   const chosen = nodes.filter((n) => picked?.has(n.nodeId))
-  const reuse = chosen.filter((n) => n.cached).length
-  const calls = chosen.filter((n) => !n.cached)
+  const selection = selectedRuns(chosen)
+  const reuse = selection.filter((r) => r.reuse).length
+  const calls = selection.reduce((total, r) => total + r.maxCalls, 0)
+  const conditional = new Set(selection.filter((r) => r.conditional).map((r) => r.node.nodeId))
   const { prices, unknown } = impactPrices(chosen)
 
   const toggle = (id: string, on: boolean) => {
@@ -260,17 +268,30 @@ function Panel({
 
   const rerun = async () => {
     const ids = chosen.map((n) => n.nodeId)
-    if (unavailable || !ids.length) return
+    if (unavailable || !ids.length || !isCurrent() || actionPending.current) return
+    if (chosen.some((n) => !n.approval)) {
+      notify('这份报告缺少输入确认信息，请重新分析后再生成')
+      void load()
+      return
+    }
+    actionPending.current = true
     const signal = groupRunSignal()
     onClose()
     try {
       const r = await runImpact(canvasId, ids, {
         signal,
+        expect: selection.map(({ node, maxCalls }) => ({
+          nodeId: node.nodeId,
+          approval: node.approval!,
+          maxCalls,
+        })),
         onStart: () => notify(`已开始重新生成 ${ids.length} 个结果，其余镜头不动`),
       })
       notify(describeImpactRun(r))
     } catch (err) {
       if (!signal.aborted) notify((err as Error).message)
+    } finally {
+      actionPending.current = false
     }
   }
 
@@ -403,6 +424,7 @@ function Panel({
                       key={n.nodeId}
                       node={n}
                       checked={!!picked?.has(n.nodeId)}
+                      conditional={conditional.has(n.nodeId)}
                       busy={unavailable}
                       onToggle={(on) => toggle(n.nodeId, on)}
                       onKeep={() => void keep([n])}
@@ -450,10 +472,10 @@ function Panel({
             ) : (
               <>
                 已选 {chosen.length} 个{reuse > 0 && ` · ${reuse} 个沿用已有候选`}
-                {calls.length > 0 && ` · ${calls.length} 个调用平台`}
-                {calls.length > 0 &&
+                {calls > 0 && ` · ${conditional.size ? '最多' : ''}调用平台 ${calls} 次`}
+                {calls > 0 &&
                   (prices.length
-                    ? ` · 预估 ${prices.map(({ currency, amount }) => `${amount.toFixed(2)} ${currency}`).join(' + ')}${unknown ? `，${unknown} 个价格未知` : ''}`
+                    ? ` · 预估 ${prices.map(({ currency, amount }) => `${amount.toFixed(2)} ${currency}`).join(' + ')}${unknown ? `，${unknown} 次价格未知` : ''}`
                     : ' · 价格未知')}
               </>
             )}
@@ -508,6 +530,7 @@ function shotTitle(nodes: ImpactNode[], issue: SequenceIssue, engine: Engine) {
 function Row({
   node: n,
   checked,
+  conditional,
   busy,
   onToggle,
   onKeep,
@@ -516,6 +539,7 @@ function Row({
 }: {
   node: ImpactNode
   checked: boolean
+  conditional: boolean
   busy: boolean
   onToggle(on: boolean): void
   onKeep(): void
@@ -549,7 +573,11 @@ function Row({
             {impact.label}
           </span>
           <span className="text-xs text-ink-muted">{SUGGEST[n.suggest]}</span>
-          {n.cached && <span className="ui-tag ui-tag-success">可沿用已有候选</span>}
+          {conditional ? (
+            <span className="ui-tag ui-tag-warning">上游变化后可能需要重新生成</span>
+          ) : (
+            n.cached && <span className="ui-tag ui-tag-success">可沿用已有候选</span>
+          )}
           {n.kept && (
             <span className="ui-tag ui-tag-accent" title={n.kept.note}>
               已保留 · {relativeTime(n.kept.createdAt)}

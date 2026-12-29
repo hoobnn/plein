@@ -1,5 +1,5 @@
 import type { Engine } from '@plein/canvas-core'
-import { currentResult, elementMedia, isScriptDocument, type Rect } from '@plein/doc'
+import { elementMedia, isScriptDocument, type Rect } from '@plein/doc'
 import { ANIMATIC_TYPE, SEQUENCE_TYPE } from '@plein/nodes'
 import { useCanvas } from '../stores/canvas'
 import { renderMarkdown } from './markdown'
@@ -129,6 +129,7 @@ export class CanvasOverlays {
       }),
       useCanvas.subscribe((state, previous) => {
         if (
+          (previous.mode === 'flow' && state.mode !== 'flow') ||
           (state.sequence && state.sequence !== previous.sequence) ||
           (state.script && state.script !== previous.script)
         )
@@ -284,8 +285,8 @@ export class CanvasOverlays {
     const a = this.active
     const el = a?.assetId ? this.engine.scene.get(a.id) : undefined
     if (!a || el?.kind !== 'node') return
-    const v = currentResult(el)?.value
-    if (v?.type !== 'video' && v?.type !== 'audio') return this.deactivate()
+    const v = elementMedia(el)
+    if (!v || v.kind === 'image') return this.deactivate()
     if (v.assetId === a.assetId) return
     a.dispose()
     a.node.remove()
@@ -294,7 +295,8 @@ export class CanvasOverlays {
   }
 
   activate(id: string) {
-    if (useCanvas.getState().sequence) return
+    const { sequence, mode } = useCanvas.getState()
+    if (sequence || mode !== 'flow') return
     if (this.active?.id === id) return
     this.deactivate()
     const el = this.engine.scene.get(id)
@@ -310,7 +312,7 @@ export class CanvasOverlays {
       attachEditorEscape(this.active.node, () => this.deactivate())
       this.root.appendChild(this.active.node)
       this.sync()
-      this.active.focus?.()
+      this.active?.focus?.()
     }
   }
 

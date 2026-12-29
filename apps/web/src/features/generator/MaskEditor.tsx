@@ -5,6 +5,7 @@ import { api, assetUrls } from '../../api/client'
 import { drawMask, exportMask, type MaskOp, type MaskTool, normRect } from '../../canvas/mask'
 import { loadAssetMeta } from '../../stores/assetMeta'
 import { useCanvas } from '../../stores/canvas'
+import { useTheme } from '../../stores/theme'
 import { Button } from '../../ui/Button'
 import { confirmDialog } from '../../ui/Dialog'
 import { Icon } from '../../ui/icons'
@@ -218,20 +219,24 @@ export function MaskEditor({
 
   const viewW = view?.w
   const viewH = view?.h
-  // 叠加层：每次操作变化时整体回放
+  const theme = useTheme((s) => s.name)
+  // 历史按不可变步骤保存，草稿独立绘制；重复设置宽高会清空画布并重置绘制状态。
   useEffect(() => {
     const canvas = overlayRef.current
     if (!canvas || !viewW || !viewH) return
     const dpr = window.devicePixelRatio || 1
-    canvas.width = Math.round(viewW * dpr)
-    canvas.height = Math.round(viewH * dpr)
+    const width = Math.round(viewW * dpr)
+    const height = Math.round(viewH * dpr)
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
     const color = getComputedStyle(canvas).getPropertyValue('--accent').trim() || '#4d8dff'
-    drawMask(canvas.getContext('2d')!, draft ? [...ops, draft] : ops, {
+    drawMask(canvas.getContext('2d')!, ops, {
+      draft,
       scale: scale * dpr,
       mode: 'overlay',
       color,
     })
-  }, [ops, draft, viewW, viewH, scale, ready])
+  }, [ops, draft, viewW, viewH, scale, ready, theme])
 
   const toImage = (e: React.PointerEvent): [number, number] => {
     const r = overlayRef.current!.getBoundingClientRect()

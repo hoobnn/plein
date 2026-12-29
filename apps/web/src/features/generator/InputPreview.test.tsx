@@ -1,8 +1,19 @@
 // @vitest-environment happy-dom
 import { StrictMode } from 'react'
 import type { Engine } from '@plein/canvas-core'
-import { createElement, type PleinDoc, moveElements, setParam, writeRun } from '@plein/doc'
-import { openDoc, node as makeNode } from '@plein/doc/testing'
+import {
+  addResults,
+  adoptResult,
+  connect,
+  createElement,
+  deleteElements,
+  type PleinDoc,
+  moveElements,
+  setParam,
+  videoAssetOf,
+  writeRun,
+} from '@plein/doc'
+import { box, openDoc, node as makeNode } from '@plein/doc/testing'
 import type { PreparedInput } from '@plein/protocol'
 import { PREPARED_INPUT_VERSION } from '@plein/protocol'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
@@ -71,6 +82,72 @@ function Harness({
   )
 }
 const advance = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+it('抽帧续镜跟随未直连前镜的采用、切回和删除，前镜草稿不触发重读', async () => {
+  vi.useFakeTimers()
+  const doc = openDoc()
+  docs.push(doc)
+  const parent = createElement(
+    doc,
+    makeNode({
+      nodeType: 'plein/video',
+      ports: { inputs: [], outputs: [{ id: 'video', type: 'video', label: '视频' }] },
+    }),
+  )
+  addResults(
+    doc,
+    parent,
+    ['a', 'b'].map((id) => ({
+      id,
+      runId: id,
+      port: 'video',
+      at: 1,
+      value: { type: 'video', assetId: id },
+    })),
+  )
+  const image = createElement(doc, box({ assetId: 'frame' }))
+  const next = createElement(
+    doc,
+    makeNode({
+      nodeType: 'plein/video',
+      ports: { inputs: [{ id: 'images', type: 'image', label: '图片' }], outputs: [] },
+      params: {
+        mode: 'image',
+        continuesFrom: { elementId: parent, assetId: 'a', frameAssetId: 'frame', at: 2 },
+      },
+    }),
+  )
+  connect(doc, [image, 'image'], [next, 'images'])
+  doc.flush()
+  const requests = mockFetch(() =>
+    Response.json(
+      prepared(
+        next,
+        videoAssetOf(doc.get(parent)) === 'b'
+          ? { status: 'blocked', blocked: [{ code: 'prepare_failed', message: '前镜视频已更新' }] }
+          : {},
+      ),
+    ),
+  )
+  renderApp(<Harness engine={{ doc } as Engine} id={next} />)
+  await advance()
+  const change = async (edit: () => void) => {
+    act(() => {
+      edit()
+      doc.flush()
+    })
+    await advance(400)
+  }
+  await change(() => setParam(doc, parent, 'prompt', '未提交的草稿'))
+  expect(requests).toHaveBeenCalledTimes(1)
+  await change(() => adoptResult(doc, parent, 'b'))
+  expect(screen.getByText('不会提交')).toBeTruthy()
+  await change(() => adoptResult(doc, parent, 'a'))
+  expect(screen.queryByText('不会提交')).toBeNull()
+  expect(screen.getByTestId('stale').textContent).toBe('false')
+  await change(() => deleteElements(doc, [parent]))
+  expect(requests).toHaveBeenCalledTimes(4)
+})
 
 it('本地序列显示本地处理，模型节点未选模型仍保留提示', () => {
   const { engine, doc, id } = fixture()

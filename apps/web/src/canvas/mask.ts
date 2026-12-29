@@ -11,6 +11,14 @@ export type MaskOp =
   /** 已有的蒙版图（重画时打底） */
   | { type: 'image'; image: CanvasImageSource }
 
+interface OverlayLayers {
+  tint?: { image: CanvasImageSource; color: string; canvas: HTMLCanvasElement }
+  committed?: { ops: readonly MaskOp[]; scale: number; color: string; canvas: HTMLCanvasElement }
+}
+
+// 每个编辑画布只保留一张着色底图和一张已提交笔画快照，关闭画布时一起释放。
+const overlays = new WeakMap<CanvasRenderingContext2D, OverlayLayers>()
+
 /** 拖出来的矩形：任意方向拖都规整成左上角 + 正宽高，并夹在图内 */
 export function normRect(
   a: [number, number],
@@ -31,7 +39,7 @@ export function normRect(
 export function drawMask(
   ctx: CanvasRenderingContext2D,
   ops: readonly MaskOp[],
-  opts: { scale: number; mode: 'overlay' | 'export'; color?: string },
+  opts: { scale: number; mode: 'overlay' | 'export'; color?: string; draft?: MaskOp | null },
 ) {
   const { scale, mode } = opts
   const { width, height } = ctx.canvas
@@ -44,16 +52,53 @@ export function drawMask(
   } else ctx.clearRect(0, 0, width, height)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
+  const layers = mode === 'overlay' ? (overlays.get(ctx) ?? {}) : undefined
+  if (layers) overlays.set(ctx, layers)
+  const draft = layers && opts.draft
+  const committed = layers?.committed
+  if (
+    draft &&
+    committed?.ops === ops &&
+    committed.scale === scale &&
+    committed.color === paint &&
+    committed.canvas.width === width &&
+    committed.canvas.height === height
+  ) {
+    ctx.drawImage(committed.canvas, 0, 0)
+  } else {
+    paintOps(ctx, ops, scale, paint, layers)
+    if (draft && layers) {
+      // 每条草稿第一次绘制时截取已提交层。之后只更新草稿，橡皮仍作用在合成结果上。
+      const canvas = committed?.canvas ?? document.createElement('canvas')
+      if (canvas.width !== width) canvas.width = width
+      if (canvas.height !== height) canvas.height = height
+      const base = canvas.getContext('2d')!
+      base.clearRect(0, 0, width, height)
+      base.drawImage(ctx.canvas, 0, 0)
+      layers.committed = { canvas, ops, scale, color: paint }
+    }
+  }
+  if (draft) paintOps(ctx, [draft], scale, paint, layers)
+  ctx.restore()
+}
+
+function paintOps(
+  ctx: CanvasRenderingContext2D,
+  ops: readonly MaskOp[],
+  scale: number,
+  paint: string,
+  layers?: OverlayLayers,
+) {
   for (const op of ops) {
     if (op.type === 'image') {
       ctx.globalCompositeOperation = 'source-over'
-      if (mode === 'export') ctx.drawImage(op.image, 0, 0, width, height)
-      else drawTinted(ctx, op.image, paint)
+      if (layers) drawTinted(ctx, op.image, paint, layers)
+      else ctx.drawImage(op.image, 0, 0, ctx.canvas.width, ctx.canvas.height)
       continue
     }
     const erase = op.type === 'erase'
     // 叠加层用 destination-out 擦成透明；导出直接涂黑
-    ctx.globalCompositeOperation = erase && mode === 'overlay' ? 'destination-out' : 'source-over'
+    ctx.globalCompositeOperation = erase && layers ? 'destination-out' : 'source-over'
     const color = erase ? '#000000' : paint
     if (op.type === 'rect') {
       ctx.fillStyle = color
@@ -76,16 +121,32 @@ export function drawMask(
     for (const [x, y] of rest) ctx.lineTo(x * scale, y * scale)
     ctx.stroke()
   }
-  ctx.restore()
 }
 
 /** 黑白蒙版图转成高亮色叠加：白的地方着色，黑的地方透明 */
-function drawTinted(ctx: CanvasRenderingContext2D, image: CanvasImageSource, color: string) {
+function drawTinted(
+  ctx: CanvasRenderingContext2D,
+  image: CanvasImageSource,
+  color: string,
+  layers: OverlayLayers,
+) {
   const { width, height } = ctx.canvas
-  const tmp = document.createElement('canvas')
-  tmp.width = width
-  tmp.height = height
+  const cached = layers.tint
+  if (
+    cached?.image === image &&
+    cached.color === color &&
+    cached.canvas.width === width &&
+    cached.canvas.height === height
+  ) {
+    ctx.drawImage(cached.canvas, 0, 0)
+    return
+  }
+  const tmp = cached?.canvas ?? document.createElement('canvas')
+  if (tmp.width !== width) tmp.width = width
+  if (tmp.height !== height) tmp.height = height
   const t = tmp.getContext('2d')!
+  t.globalCompositeOperation = 'source-over'
+  t.clearRect(0, 0, width, height)
   t.drawImage(image, 0, 0, width, height)
   const data = t.getImageData(0, 0, width, height)
   for (let i = 0; i < data.data.length; i += 4) {
@@ -97,6 +158,7 @@ function drawTinted(ctx: CanvasRenderingContext2D, image: CanvasImageSource, col
   t.globalCompositeOperation = 'source-in'
   t.fillStyle = color
   t.fillRect(0, 0, width, height)
+  layers.tint = { image, color, canvas: tmp }
   ctx.drawImage(tmp, 0, 0)
 }
 

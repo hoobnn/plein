@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { api } from '../api/client'
 import { canvasSyncCredential, watchDocSync, type DocSync } from './syncBarrier'
 
 const trackers: DocSync[] = []
@@ -105,4 +106,25 @@ it('本机缓存落盘也算安全，凭据只给当前画布', async () => {
   expect(tracker.dirty()).toBe(false)
   expect(canvasSyncCredential('canvas')).toEqual(expect.any(String))
   expect(canvasSyncCredential('other')).toBeUndefined()
+})
+
+it('过期标记查询随请求正文发送当前文档快照，包括缓存已保存的离线编辑', async () => {
+  const { tracker, local } = setup(async () => false)
+  const before = tracker.credential()
+  local()
+  tracker.cacheSaved()
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json({ stale: [], upstream: [], kept: [] }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  try {
+    await api.canvasStale('canvas')
+    const [path, init] = fetch.mock.calls[0]!
+    expect(path).toBe('/api/canvases/canvas/stale')
+    expect(init.method).toBe('POST')
+    expect(tracker.credential()).not.toBe(before)
+    expect(JSON.parse(String(init.body))).toEqual({ expectSnapshot: tracker.credential() })
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

@@ -105,7 +105,7 @@ export function describeRecovery(job: JobInfo): RecoveryView | null {
               .join(' · '),
             tone: 'muted',
           }
-        : job.status === 'failed'
+        : job.status === 'failed' || job.status === 'succeeded'
           ? {
               title: '平台已受理，结果尚未取回',
               detail: [

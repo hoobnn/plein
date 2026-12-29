@@ -11,12 +11,7 @@ import {
   setParams,
   replaceInput,
 } from '@plein/doc'
-import type {
-  InputReferenceOrigin,
-  InputSentReference,
-  InputUnsentReference,
-  PreparedInput,
-} from '@plein/protocol'
+import type { InputReferenceOrigin, InputSentReference, PreparedInput } from '@plein/protocol'
 import {
   type CollisionDetection,
   DndContext,
@@ -34,7 +29,8 @@ import {
   type ReferenceIdentity,
 } from '@plein/plugin-sdk'
 import { filterReferenceCandidates, referenceCandidates } from './referenceCandidates'
-import { referenceMedia, submittedMedia } from './submittedMedia'
+import { type LinkedReference, referenceLink, unsentReferences } from './referenceLinks'
+import { submittedMedia } from './submittedMedia'
 import { bindReferenceName, referenceName, replaceReferenceName } from './referenceNames'
 import { RoleReferencePicker, RoleReferencePopover, useRoleViews } from './RoleReferencePicker'
 import { removePresetImage, VIDEO_MODE_LABELS } from '@plein/nodes'
@@ -270,7 +266,6 @@ export function Inputs({
     engine.zoomToFit([id])
   }
 
-  const submitted = prepared && !preparing ? referenceMedia(prepared, el.params, ups) : null
   /** 把这条参考插进提示词末尾，并建立名称绑定，正文里就能 @ 它。 */
   const insertReference = (identity: ReferenceIdentity) => {
     const current = engine.doc.get(el.id)
@@ -300,27 +295,6 @@ export function Inputs({
   }
   // ── 顶部参考素材：只认服务端给的送入清单，编号与最终提示词一致 ──
   const upsList = media.flatMap((port) => (ups.get(port.id) ?? []).map((u) => ({ port, u })))
-  /** 找到送入这张图的那条连线；只有连线来的素材才能排序、替换、移除。 */
-  const findUpstream = (item: InputSentReference) => {
-    for (const { port, u } of upsList) {
-      const v = u.value
-      if (!v || !('assetId' in v) || v.assetId !== item.assetId) continue
-      if (item.elementId && u.source.id !== item.elementId) continue
-      return { port, u }
-    }
-    return undefined
-  }
-  /** 未送入的项也要能管理：按来源元素找到仍然存在的连线。 */
-  const findUnsentUpstream = (item: InputUnsentReference) => {
-    if (item.elementId) {
-      const exact = upsList.find(({ u }) => u.source.id === item.elementId)
-      if (exact) return exact
-    }
-    if (!item.assetId) return undefined
-    return upsList.find(
-      ({ u }) => u.value && 'assetId' in u.value && u.value.assetId === item.assetId,
-    )
-  }
   const moveUpstream = (port: InputPort, edgeId: string, delta: number) => {
     const ids = (ups.get(port.id) ?? []).map((up) => up.edgeId)
     const i = ids.indexOf(edgeId)
@@ -333,25 +307,28 @@ export function Inputs({
     engine.doc.undo.stopCapturing()
   }
   /** 服务端还没给清单时（例如旧记录），退回按连线顺序显示。 */
-  const fallbackSent = (): InputSentReference[] => {
-    let imageCount = 0
-    return upsList.flatMap(({ port, u }, index) => {
+  const fallbackSent = (): LinkedReference[] => {
+    const submitted = prepared && !preparing ? submittedMedia(prepared) : []
+    const ordinals = { image: 0, video: 0, audio: 0 }
+    let index = 0
+    return upsList.flatMap(({ port, u }) => {
       const v = u.value
       if (!v || !('assetId' in v)) return []
-      const position = v.type === 'image' ? ++imageCount : undefined
-      const sent = submitted?.find(
+      const position = ++ordinals[v.type]
+      const match = submitted.findIndex(
         (item) =>
           item.port === port.id &&
           item.type === v.type &&
           item.assetId === v.assetId &&
-          (!item.source || item.source === u.source.id),
+          (!item.source || item.source === u.source.id) &&
+          (!item.sourcePort || item.sourcePort === u.sourcePort),
       )
-      const number = sent?.index ?? position ?? index + 1
-      // 首尾帧模式下按图片位置标用途；服务端给了 sent 时按它给出的顺序。
-      const role = position ? frameRole(sent?.index ?? position) : undefined
+      // 旧记录没有来源身份时按连线顺序逐条消耗，不重复使用同素材的第一个编号。
+      const number = match < 0 ? position : submitted.splice(match, 1)[0]!.index
+      const role = v.type === 'image' ? frameRole(number) : undefined
       return [
         {
-          index: number,
+          index: ++index,
           token: mediaToken(node, el.params, v.type, number),
           ...(role ? { role } : {}),
           assetId: v.assetId,
@@ -359,6 +336,7 @@ export function Inputs({
           elementId: u.source.id,
           name: u.source.name ?? '参考素材',
           origins: ['edge' as const],
+          link: { port, u },
         },
       ]
     })
@@ -367,20 +345,18 @@ export function Inputs({
    * 服务端 sent 只包含图片。参考视频 / 音频同样必须出现在唯一的顶部列表里，
    * 按媒体类型各自编号（与最终提示词一致），并从实际输入补进来。
    */
-  const extraMedia = (images: InputSentReference[]): InputSentReference[] => {
+  const extraMedia = (images: InputSentReference[]): LinkedReference[] => {
     if (!prepared) return []
     let offset = images.length
     return submittedMedia(prepared).flatMap((item) => {
       if (item.type === 'image' || !item.assetId) return []
-      const found = upsList.find(
-        ({ u }) =>
-          u.value &&
-          'assetId' in u.value &&
-          u.value.assetId === item.assetId &&
-          u.value.type === item.type,
-      )
+      const found = referenceLink(upsList, item)
+      const source = item.source ?? found?.u.source.id
       const mentioned = (prepared.refs ?? []).filter(
-        (ref) => ref.media === item.type && ref.sent.includes(item.assetId!),
+        (ref) =>
+          ref.media === item.type &&
+          ref.sent.includes(item.assetId!) &&
+          (!source || ref.elementId === source),
       )
       const origins = new Set<InputReferenceOrigin>()
       if (found) origins.add('edge')
@@ -388,7 +364,7 @@ export function Inputs({
       if (mentioned.some((ref) => ref.kind === 'character')) origins.add('role')
       // 旧执行记录没有 refs 时保留原来的连线来源展示。
       if (!origins.size) origins.add('edge')
-      const elementId = found?.u.source.id ?? mentioned[0]?.elementId ?? item.source
+      const elementId = source ?? mentioned[0]?.elementId
       const name =
         found?.u.source.name ??
         mentioned[0]?.name ??
@@ -401,6 +377,7 @@ export function Inputs({
           token: mediaToken(node, el.params, item.type, item.index),
           assetId: item.assetId,
           kind: item.type,
+          link: found,
           ...(elementId ? { elementId } : {}),
           name,
           origins: [...origins],
@@ -408,8 +385,12 @@ export function Inputs({
       ]
     })
   }
-  // 必需参考是引用的一项设置，跟着参考素材走：送入的在素材上改，没送入的在「未送入」里改。
-  const canRequire = !!node.paramsSchema && fieldsOf(node).some(([key]) => key === 'requiredRefs')
+  // 服务端只对实际解析到的 @ 元素应用 requiredRefs。单有连线或残留绑定都不算。
+  const requirable = new Set(
+    !preparing && node.paramsSchema && fieldsOf(node).some(([key]) => key === 'requiredRefs')
+      ? (prepared?.refs ?? []).map((ref) => ref.elementId).filter((id) => engine.doc.has(id))
+      : [],
+  )
   const requiredRefs = Array.isArray(el.params?.requiredRefs)
     ? (el.params.requiredRefs as string[]).filter((id) => engine.doc.has(id))
     : []
@@ -420,11 +401,25 @@ export function Inputs({
       'requiredRefs',
       requiredRefs.includes(id) ? requiredRefs.filter((x) => x !== id) : [...requiredRefs, id],
     )
-  const authoritative = Array.isArray(prepared?.sent)
-  const sentItems = authoritative
-    ? [...prepared!.sent!, ...extraMedia(prepared!.sent!)]
-    : fallbackSent()
-  const unsentItems: InputUnsentReference[] = prepared?.unsent ?? []
+  const sentItems: LinkedReference[] =
+    prepared?.status === 'unprepared'
+      ? []
+      : Array.isArray(prepared?.sent)
+        ? [
+            ...prepared.sent.map((item) => ({
+              ...item,
+              link: item.origins.includes('edge')
+                ? referenceLink(upsList, {
+                    source: item.elementId,
+                    type: item.kind ?? 'image',
+                    assetId: item.assetId,
+                  })
+                : undefined,
+            })),
+            ...extraMedia(prepared.sent),
+          ]
+        : fallbackSent()
+  const unsentItems = unsentReferences(prepared, upsList, sentItems)
   const idlePresetImages = unsentItems.filter(
     (item) => item.origins.includes('preset') && item.reason === 'unsupported',
   ).length
@@ -529,9 +524,8 @@ export function Inputs({
   const tiles: React.ReactNode[] = []
   const sortableIds: string[] = []
   for (const [position, item] of sentItems.entries()) {
-    const found = item.origins.includes('edge') ? findUpstream(item) : undefined
-    const port = found?.port
-    const up = found?.u
+    const port = item.link?.port
+    const up = item.link?.u
     if (up && port) sortableIds.push(up.edgeId)
     // 角色的图：名字变成打开这个角色选择器的入口。靠送入的 assetId 找角色，不看连线来源
     const role =
@@ -562,25 +556,12 @@ export function Inputs({
         }
         onReplace={up && port ? () => setReplacing({ port, edgeId: up.edgeId }) : undefined}
         onUpload={up && port ? () => pick(port, up.edgeId) : undefined}
-        onMove={
-          up && port
-            ? (delta) => {
-                const ids = (ups.get(port.id) ?? []).map((item) => item.edgeId)
-                const i = ids.indexOf(up.edgeId)
-                const j = i + delta
-                if (i < 0 || j < 0 || j >= ids.length) return
-                const ordered = [...ids]
-                ;[ordered[i], ordered[j]] = [ordered[j]!, ordered[i]!]
-                engine.doc.undo.stopCapturing()
-                reorderInputs(engine.doc, [el.id, port.id], ordered)
-                engine.doc.undo.stopCapturing()
-              }
-            : undefined
-        }
-        canRequire={canRequire && !!item.elementId}
+        onMove={up && port ? (delta) => moveUpstream(port, up.edgeId, delta) : undefined}
         required={!!item.elementId && requiredRefs.includes(item.elementId)}
         onToggleRequired={
-          canRequire && item.elementId ? () => toggleRequired(item.elementId!) : undefined
+          item.elementId && requirable.has(item.elementId)
+            ? () => toggleRequired(item.elementId!)
+            : undefined
         }
         canPrevious={!!up && !!port && (ups.get(port.id) ?? [])[0]?.edgeId !== up.edgeId}
         canNext={!!up && !!port && (ups.get(port.id) ?? []).at(-1)?.edgeId !== up.edgeId}
@@ -610,14 +591,15 @@ export function Inputs({
         (ref) => ref.elementId === r.elementId && ref.reason === 'unsupported',
       ),
   )
-  const candidates = filterReferenceCandidates(
-    referenceCandidates(engine, el, media, catalog),
-    canvasQuery,
-  )
+  const candidates = canvasAnchor
+    ? filterReferenceCandidates(referenceCandidates(engine, el, media, catalog), canvasQuery)
+    : []
+  const cycles = upsList.filter(({ u }) => u.cycle)
   const hasTiles = tiles.length > 0
   const hasAdds = media.some((port) => port.multiple || !(ups.get(port.id) ?? []).length)
   // 没有媒体端口 / 连线的节点也要显示服务端报告的未送入项（例如 @ 的参考图不被支持）。
-  if (!hasTiles && !hasAdds && !texts.length && !unsentItems.length && !toolbar) return null
+  if (!hasTiles && !hasAdds && !texts.length && !unsentItems.length && !cycles.length && !toolbar)
+    return null
   return (
     // 拖拽换序的上下文：主行与未送入折叠区共用，放下才写文档，Esc 取消不写
     <DndContext sensors={sensors} collisionDetection={collision} onDragEnd={onDragEnd}>
@@ -801,6 +783,21 @@ export function Inputs({
             </div>
           )}
         </div>
+        {cycles.map(({ u }) => (
+          <div
+            key={u.edgeId}
+            role="status"
+            className="flex items-center gap-2 text-xs text-warning"
+          >
+            <span className="min-w-0 break-words">「{u.source.name ?? '参考图'}」存在循环引用</span>
+            <Button variant="quiet" size="xs" onClick={() => locate(u)}>
+              定位来源
+            </Button>
+            <Button variant="quiet" size="xs" onClick={() => disconnect(u)}>
+              断开连线
+            </Button>
+          </div>
+        ))}
         {node.capability === 'video.generate' &&
           (mode ?? node.defaults?.mode ?? 'text') === 'text' &&
           idleConnected > 0 && (
@@ -869,14 +866,16 @@ export function Inputs({
             <ul className="flex flex-col gap-1 pb-1">
               {unsentItems.map((item) => {
                 const preset = item.origins.includes('preset')
-                const found = preset ? undefined : findUnsentUpstream(item)
-                const up = found?.u
-                const port = found?.port
+                const up = item.link?.u
+                const port = item.link?.port
                 const order = port ? (ups.get(port.id) ?? []).map((x) => x.edgeId) : []
                 const at = up ? order.indexOf(up.edgeId) : -1
                 return (
                   <li
-                    key={`${item.reason}:${item.elementId ?? ''}:${item.assetId ?? ''}:${item.name}`}
+                    key={
+                      up?.edgeId ??
+                      `${item.reason}:${item.elementId ?? ''}:${item.assetId ?? ''}:${item.name}`
+                    }
                   >
                     <span className="text-ink-muted">{item.name}</span>
                     <span className="mx-1">·</span>
@@ -913,17 +912,19 @@ export function Inputs({
                     {/* 连线来源的未送入项保留原有管理入口：预览、替换、排序、断开。 */}
                     {up && port && (
                       <>
-                        <Button
-                          variant="quiet"
-                          size="xs"
-                          className="ml-1"
-                          aria-label={`预览未送入参考「${item.name}」`}
-                          title={`预览「${item.name}」`}
-                          onClick={() => previewUpstream(up)}
-                        >
-                          <Icon name="image" size={12} />
-                          预览
-                        </Button>
+                        {up.value && 'assetId' in up.value && (
+                          <Button
+                            variant="quiet"
+                            size="xs"
+                            className="ml-1"
+                            aria-label={`预览未送入参考「${item.name}」`}
+                            title={`预览「${item.name}」`}
+                            onClick={() => previewUpstream(up)}
+                          >
+                            <Icon name={up.value.type} size={12} />
+                            预览
+                          </Button>
+                        )}
                         <Button
                           variant="quiet"
                           size="xs"
@@ -980,7 +981,7 @@ export function Inputs({
                         </Button>
                       </>
                     )}
-                    {canRequire && item.elementId && (
+                    {item.elementId && requirable.has(item.elementId) && (
                       <Button
                         variant="quiet"
                         size="xs"

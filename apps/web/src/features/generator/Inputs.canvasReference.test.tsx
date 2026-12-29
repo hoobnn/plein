@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { Engine } from '@plein/canvas-core'
-import { connect, createElement, inputEdges, type PleinDoc } from '@plein/doc'
+import { connect, createElement, inputEdges, type PleinDoc, setParam } from '@plein/doc'
 import { openDoc } from '@plein/doc/testing'
 import { corePlugin } from '@plein/nodes'
 import { describeNode } from '@plein/plugin-sdk'
@@ -10,6 +10,7 @@ import { upstreams, type NodeInfo } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
 import { act, renderApp, screen, waitFor } from '../../testing/render'
 import { Inputs } from './Inputs'
+import * as candidates from './referenceCandidates'
 
 const docs: PleinDoc[] = []
 afterEach(() => docs.splice(0).forEach((doc) => doc.destroy()))
@@ -68,6 +69,27 @@ function setup() {
 }
 
 describe('画布参考的接入与撤销', () => {
+  it('弹层关闭时，改提示词不会枚举画布参考', async () => {
+    const compute = vi.spyOn(candidates, 'referenceCandidates')
+    const f = setup()
+    const edit = (prompt: string) =>
+      act(() => {
+        setParam(f.doc, f.target, 'prompt', prompt)
+        f.doc.flush()
+      })
+    edit('第一幕')
+    expect(compute).not.toHaveBeenCalled()
+    const button = screen.getByRole('button', { name: '画布参考' })
+    await f.user.click(button)
+    expect(compute).toHaveBeenCalled()
+    await f.user.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    compute.mockClear()
+    edit('第二幕')
+    expect(compute).not.toHaveBeenCalled()
+    compute.mockRestore()
+  })
+
   it('搜索到画布素材后点选会真的接上连线，撤销后连线消失', async () => {
     const f = setup()
     await f.user.click(screen.getByRole('button', { name: '画布参考' }))

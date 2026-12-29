@@ -5,6 +5,7 @@ import {
   mentionTargetsIn,
   nodeElementOf,
   type NodeFactory,
+  type UpstreamLike,
 } from '@plein/capabilities'
 import type { Engine } from '@plein/canvas-core'
 import {
@@ -12,6 +13,7 @@ import {
   connect,
   compareZ,
   inputEdges,
+  compareInputOrder,
   createElement,
   currentResult,
   type Edge,
@@ -21,6 +23,7 @@ import {
   parseAspect,
   type Port,
   type PortType,
+  type PleinDoc,
   portsCompatible,
   type ResultValue,
   aspectSize,
@@ -29,7 +32,7 @@ import {
   findFreeSpot,
   setParam,
 } from '@plein/doc'
-import type { MentionTarget } from '@plein/nodes'
+import { ContinuesFrom, type MentionTarget } from '@plein/nodes'
 import type { Catalog } from '@plein/protocol'
 import { CompositionSourceRef } from '@plein/plugin-sdk'
 import { modelProblem, selectedModel } from './modelParams'
@@ -86,35 +89,42 @@ export function nodeElement(node: NodeInfo, params = node.defaults): Omit<NewEle
 
 type PortFrom = { elementId: string; port: Port; side: 'in' | 'out' }
 
-/** 按最终世界坐标找能完整容纳元素的最上层 Frame。 */
-export function containingFrame(engine: Engine, rect: Rect): string | null {
+/** 按当前文档的绘制顺序准备分组查询。同一批放置共用，不能跨文档修改复用。 */
+export function frameLookup(engine: Engine) {
   // 创建事务和同帧移动尚未通知场景时，索引中的层级与坐标可能仍是旧值。
   const { doc } = engine
   const children = new Map<string | null, CanvasElement[]>()
   for (const el of doc.elements()) {
+    if (el.kind !== 'frame') continue
     const parent = doc.effectiveParent(el)
     const list = children.get(parent) ?? []
     list.push(el)
     children.set(parent, list)
   }
-  const visit = (parent: string | null): string | null => {
-    // 与场景绘制顺序一致：后绘制的兄弟及其后代优先，子级在父级之上。
-    for (const el of (children.get(parent) ?? []).sort(compareZ).reverse()) {
-      const nested = visit(el.id)
-      if (nested) return nested
-      if (el.kind !== 'frame') continue
-      const r = doc.worldRect(el.id)!
-      if (
+  const frames: Array<{ id: string; rect: Rect }> = []
+  const visit = (parent: string | null) => {
+    // 后绘制的兄弟及其后代优先，子级在父级之上。
+    const group = children.get(parent)
+    if (!group) return
+    for (const el of group.sort(compareZ).reverse()) {
+      visit(el.id)
+      frames.push({ id: el.id, rect: doc.worldRect(el.id)! })
+    }
+  }
+  visit(null)
+  return (rect: Rect) =>
+    frames.find(
+      ({ rect: r }) =>
         rect.x >= r.x &&
         rect.y >= r.y &&
         rect.x + rect.w <= r.x + r.w &&
-        rect.y + rect.h <= r.y + r.h
-      )
-        return el.id
-    }
-    return null
-  }
-  return visit(null)
+        rect.y + rect.h <= r.y + r.h,
+    )
+}
+
+/** 按最终世界坐标找能完整容纳元素的最上层 Frame。 */
+export function containingFrame(engine: Engine, rect: Rect): string | null {
+  return frameLookup(engine)(rect)?.id ?? null
 }
 
 /** 连接点上的全部端口：每侧只有一个连接点，拉线时按类型挑其中能接上的 */
@@ -220,6 +230,8 @@ export interface Upstream {
   outputLabel?: string
   /** 上游当前能提供的值；为空表示没有生效结果（未生成或待采用） */
   value?: ResultValue
+  /** 沿资产卡的首张参考图向上追溯时遇到循环，保留原边以便断开。 */
+  cycle?: boolean
 }
 
 /** 节点各输入端口的上游，按文档中的稳定顺序排列。 */
@@ -230,44 +242,113 @@ export function upstreams(
 ): Map<string, Upstream[]> {
   const { doc } = engine
   const out = new Map<string, Upstream[]>()
-  const edges = inputEdges(doc, id)
-  for (const e of edges) {
-    const source = doc.get(e.from[0])
-    if (!source) continue
-    let value: ResultValue | undefined
-    if (source.kind === 'markdown') value = { type: 'text', text: source.text ?? '' }
-    else if (source.kind === 'node') {
-      value = currentResult(source, e.from[1])?.value
-      // 纯节点（文本、资产卡）没有结果时，运行下游会就地计算
-      const info = findNode(catalog, source.nodeType)
-      if (!value && info && isPure(info)) {
-        const out = info.outputs.find((p) => p.id === e.from[1])
-        if (out?.type === 'text')
-          value = { type: 'text', text: String(source.params?.[promptKey(info) ?? 'text'] ?? '') }
-        else value = upstreams(engine, source.id, catalog).get('references')?.[0]?.value
+  // 资产卡只读取第一张参考图。按需建一次索引，不递归展开后面的分支。
+  let firstRefs: Map<string, Edge> | undefined
+  const firstReference = (card: string) => {
+    if (!firstRefs) {
+      firstRefs = new Map()
+      for (const edge of doc.edges()) {
+        if (edge.to[1] !== 'references' || !doc.has(edge.from[0])) continue
+        const first = firstRefs.get(edge.to[0])
+        if (!first || compareInputOrder(edge, first) < 0) firstRefs.set(edge.to[0], edge)
       }
-    } else if (
+    }
+    return firstRefs.get(card)
+  }
+
+  type Resolution = Pick<Upstream, 'value' | 'cycle'>
+  const resolved = new Map<string, Resolution>()
+  const resolve = (source: CanvasElement, port: string, path: Set<string>): Resolution => {
+    while (source.kind === 'node') {
+      const value = currentResult(source, port)?.value
+      if (value) return { value }
+      const info = findNode(catalog, source.nodeType)
+      if (!info || !isPure(info)) return {}
+      if (info.outputs.find((p) => p.id === port)?.type === 'text')
+        return {
+          value: { type: 'text', text: String(source.params?.[promptKey(info) ?? 'text'] ?? '') },
+        }
+
+      const cached = resolved.get(source.id)
+      if (cached) return cached
+      if (path.has(source.id)) return { cycle: true }
+      path.add(source.id)
+      const edge = firstReference(source.id)
+      if (!edge) return {}
+      const next = doc.get(edge.from[0])
+      if (!next) return {}
+      source = next
+      port = edge.from[1]
+    }
+    if (source.kind === 'markdown') return { value: { type: 'text', text: source.text ?? '' } }
+    if (
       (source.kind === 'image' || source.kind === 'video' || source.kind === 'audio') &&
       source.assetId
     ) {
       const composition = CompositionSourceRef.safeParse(source.params?.compositionSource)
-      value = {
-        type: source.kind,
-        assetId: source.assetId,
-        ...(composition.success ? { compositionSource: composition.data } : {}),
+      return {
+        value: {
+          type: source.kind,
+          assetId: source.assetId,
+          ...(composition.success ? { compositionSource: composition.data } : {}),
+        },
       }
     }
+    return {}
+  }
+  for (const e of inputEdges(doc, id)) {
+    const source = doc.get(e.from[0])
+    if (!source) continue
+    const path = new Set<string>()
+    const result = resolve(source, e.from[1], path)
+    for (const card of path) resolved.set(card, result)
     const list = out.get(e.to[1]) ?? []
     list.push({
       edgeId: e.id,
       source,
       sourcePort: e.from[1],
-      value,
+      ...result,
       outputLabel: source.ports?.outputs.find((p) => p.id === e.from[1])?.label ?? e.from[1],
     })
     out.set(e.to[1], list)
   }
   return out
+}
+
+/** 节点上记的续镜来路；没有或格式不对时为 null */
+export function continuesFromOf(el: CanvasElement | undefined): ContinuesFrom | null {
+  if (!el?.params?.continuesFrom) return null
+  const parsed = ContinuesFrom.safeParse(el.params.continuesFrom)
+  return parsed.success ? parsed.data : null
+}
+
+/** 与服务端 continuationInputs 一致：接续帧放在首位且只计一次，不能把它伪装成画布连线。 */
+function validationInputs(
+  node: NodeInfo,
+  el: CanvasElement,
+  ups: Map<string, Upstream[]>,
+  doc?: PleinDoc,
+): Map<string, UpstreamLike[]> {
+  if (node.capability !== 'video.generate' || el.params?.mode === 'text') return ups
+  const from = continuesFromOf(el)
+  const port = node.inputs.find((p) => p.type === 'image')?.id
+  if (!from || !port) return ups
+  const images = ups.get(port) ?? []
+  const live = images.find((u) => u.source.id === from.elementId && u.sourcePort === 'lastFrame')
+  const parent = live?.source ?? doc?.get(from.elementId)
+  const tail = from.last && parent ? currentResult(parent, 'lastFrame')?.value : undefined
+  const tailId = tail?.type === 'image' ? tail.assetId : undefined
+  const frame =
+    live && tailId
+      ? tailId
+      : (from.frameAssetId ?? (videoAssetOf(parent) === from.assetId ? tailId : undefined))
+  if (!frame) return ups
+  const inputs = new Map<string, UpstreamLike[]>(ups)
+  inputs.set(port, [
+    { value: { type: 'image' } },
+    ...images.filter(({ value }) => value?.type !== 'image' || value.assetId !== frame),
+  ])
+  return inputs
 }
 
 /**
@@ -279,6 +360,7 @@ export function validate(
   el: CanvasElement,
   ups: Map<string, Upstream[]>,
   catalog: Catalog | null,
+  doc?: PleinDoc,
 ): string | null {
   if (isPure(node)) return null
   if (!node.executable) return '这个节点还没有执行器'
@@ -311,14 +393,15 @@ export function validate(
     }
   }
   // 所选模型的约束（分辨率、画幅、时长、张数、参考图数量）
+  const inputs = validationInputs(node, el, ups, doc)
   if (catalog) {
     const params = { ...node.defaults, ...el.params }
-    const problem = modelProblem(node, params, selectedModel(catalog, node, params)?.info, ups)
+    const problem = modelProblem(node, params, selectedModel(catalog, node, params)?.info, inputs)
     if (problem) return problem
   }
   for (const port of node.inputs) {
     const list = ups.get(port.id) ?? []
-    if (port.required && list.length === 0) return `需要连入${port.label}`
+    if (port.required && !inputs.get(port.id)?.length) return `需要连入${port.label}`
     const pending = list.find((u) => !u.value)
     if (pending) {
       if (pending.source.adopted === null && pending.source.results?.length)
@@ -334,7 +417,7 @@ export function validate(
     node.capability === 'video.generate' &&
     selectedModel(catalog, node, params)?.info.limits?.optionalVideoPrompt &&
     (['image', 'frames'].includes(String(params.mode)) || params.mode === 'reference') &&
-    ['images', 'videos', 'audios'].some((port) => (ups.get(port)?.length ?? 0) > 0)
+    ['images', 'videos', 'audios'].some((port) => (inputs.get(port)?.length ?? 0) > 0)
   if (key && node.capability !== 'image.process' && !videoPromptOptional) {
     const own = String(el.params?.[key] ?? '').trim()
     const textPort = node.inputs.find((p) => p.type === 'text')

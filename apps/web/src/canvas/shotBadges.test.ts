@@ -166,10 +166,24 @@ describe('分镜组角标刷新', () => {
     f.view(true)
     expect(f.badge(f.a)?.textContent).toBe('2')
     expect(f.badge(f.b)?.textContent).toBe('1')
-    const refreshed = scans.mock.calls.length
-    expect(refreshed).toBeGreaterThan(0)
+    expect(scans).not.toHaveBeenCalled()
     for (let frame = 0; frame < 20; frame++) f.view()
-    expect(scans).toHaveBeenCalledTimes(refreshed)
+    expect(scans).not.toHaveBeenCalled()
+  })
+
+  it('离屏无关改动不重排可见组，组内变化只读取该组子项', () => {
+    const f = fixture()
+    const children = vi.spyOn(f.scene, 'children')
+    const scans = vi.spyOn(f.doc, 'elements')
+    f.doc.mutable(f.cover)!.set('name', '离屏图片')
+    f.commit()
+    expect(children).not.toHaveBeenCalled()
+    f.doc.mutable(f.a)!.delete('assetId')
+    f.commit()
+    expect(f.badge(f.a)).toBeUndefined()
+    expect(f.badge(f.b)?.textContent).toBe('1')
+    expect(children.mock.calls).toEqual([[f.frame]])
+    expect(scans).not.toHaveBeenCalled()
   })
 
   it('移组后刷新两组编号，取消分镜组移除对应角标', () => {

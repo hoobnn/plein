@@ -177,6 +177,27 @@ it('原图和已有蒙版加载错误可重试，等待中关闭不保存', asyn
   expect(button('完成').disabled).toBe(false)
 })
 
+it('重画已有蒙版时连续移动只读取底图一次，不重置画布，撤销重做仍沿用底图', async () => {
+  const f = await setup({ initial: true })
+  const canvas = await f.ready()
+  const setWidth = vi.spyOn(canvas, 'width', 'set')
+  const setHeight = vi.spyOn(canvas, 'height', 'set')
+  const before = f.drawing.draws(canvas)
+  fireEvent.pointerDown(canvas, { pointerId: 1, button: 0, clientX: 20, clientY: 20 })
+  for (let i = 0; i < 19; i++)
+    fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 21 + i, clientY: 40 })
+  fireEvent.pointerUp(canvas, { pointerId: 1 })
+  const after = f.drawing.draws(canvas)
+  expect(after.some(([kind]) => kind === 'stroke')).toBe(true)
+  await f.user.click(button('撤销'))
+  expect(f.drawing.draws(canvas)).toEqual(before)
+  await f.user.click(button('重做'))
+  expect(f.drawing.draws(canvas)).toEqual(after)
+  expect(f.drawing.readPixels).toHaveBeenCalledOnce()
+  expect(setWidth).not.toHaveBeenCalled()
+  expect(setHeight).not.toHaveBeenCalled()
+})
+
 it('上传失败在弹窗内保留区域和重试说明，重复点击只提交一次', async () => {
   const f = await setup()
   const canvas = await f.ready()

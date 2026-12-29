@@ -1,7 +1,7 @@
 import type { GroupRunStarted, GroupRunState } from '@plein/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { ApiError, api } from '../api/client'
-import { runGroup } from './groups'
+import { describeImpactRun, runGroup } from './groups'
 
 vi.mock('../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/client')>()),
@@ -69,6 +69,15 @@ describe('整组运行轮询', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     await failed
     expect(at).toHaveLength(1)
+  })
+
+  it('输入变化待审时提示重新审查', async () => {
+    polls(state('done', { succeeded: 0, cached: 0, failed: 0, review: 1 }))
+    const run = runGroup('c', 'f')
+    await vi.advanceTimersByTimeAsync(1000)
+    const result = await run
+    expect(result.review).toBe(1)
+    expect(describeImpactRun(result)).toContain('1 个待重新审查')
   })
 
   it('整组被停止时 stopped 为 true', async () => {

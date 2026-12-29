@@ -1,10 +1,12 @@
 import type { Engine } from '@plein/canvas-core'
 import {
+  addResults,
   type CanvasElement,
   connect,
   createDoc,
   createElement,
   deleteElements,
+  inputEdges,
   removeEdges,
   setParam,
   updateElement,
@@ -12,6 +14,8 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api } from '../api/client'
 import { nearestAspect } from '@plein/nodes'
+import type { Catalog } from '@plein/protocol'
+import { box } from '@plein/doc/testing'
 import {
   continueParams,
   continueShot,
@@ -19,7 +23,7 @@ import {
   continueStale,
   refreshContinue,
 } from './continueShot'
-import type { NodeInfo } from './nodes'
+import { type NodeInfo, upstreams, validate } from './nodes'
 
 const ASPECTS = ['auto', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
 
@@ -178,6 +182,141 @@ function continuation() {
 }
 
 describe('续镜异步取帧的保存边界', () => {
+  it('校验将保存的接续帧补在首位，同资产只计一次，额外图片仍计入模式上限', () => {
+    const { doc, engine, frame, next, edge, parent } = continuation()
+    updateElement(doc, parent, { assetId: 'video-old' })
+    setParam(doc, next, 'model', 'mock:video')
+    setParam(doc, next, 'mode', 'image')
+    setParam(doc, next, 'prompt', '')
+    const catalog = {
+      nodes: [video],
+      providers: [
+        {
+          id: 'mock',
+          enabled: true,
+          configured: true,
+          models: [
+            {
+              id: 'video',
+              title: '视频',
+              capabilities: ['video.generate'],
+              limits: { optionalVideoPrompt: true },
+            },
+          ],
+        },
+      ],
+    } as unknown as Catalog
+    const check = () =>
+      validate(video, doc.get(next)!, upstreams(engine, next, catalog), catalog, doc)
+    expect(check()).toBeNull()
+    removeEdges(doc, [edge!.id])
+    expect(check()).toBeNull()
+    expect(inputEdges(doc, next)).toHaveLength(0)
+    const tailSource = createElement(doc, {
+      kind: 'node',
+      nodeType: 'plein/video',
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 100,
+      ports: { inputs: [], outputs: video.outputs },
+    })
+    addResults(doc, tailSource, [
+      { id: 'v', runId: 'run', port: 'video', at: 1, value: { type: 'video', assetId: 'v' } },
+      { id: 'f', runId: 'run', port: 'lastFrame', at: 1, value: { type: 'image', assetId: 'f' } },
+    ])
+    const saved = continuesFromOf(doc.get(next))
+    setParam(doc, next, 'continuesFrom', { elementId: tailSource, assetId: 'v', last: true })
+    expect(check()).toBeNull()
+    setParam(doc, next, 'continuesFrom', {
+      elementId: tailSource,
+      assetId: 'old-video',
+      last: true,
+      frameAssetId: 'old-tail',
+    })
+    const tail = connect(doc, [tailSource, 'lastFrame'], [next, 'images'])
+    expect(check()).toBeNull()
+    removeEdges(doc, [tail!.id])
+    setParam(doc, next, 'continuesFrom', saved)
+    const copy = createElement(doc, box({ assetId: 'frame-old' }))
+    connect(doc, [frame, 'image'], [next, 'images'])
+    connect(doc, [copy, 'image'], [next, 'images'])
+    expect(check()).toBeNull()
+    updateElement(doc, copy, { assetId: 'another-frame' })
+    expect(check()).toContain('首帧')
+    setParam(doc, next, 'mode', 'frames')
+    expect(check()).toBeNull()
+    doc.destroy()
+  })
+
+  it('只有连线丢失时，换帧会接回唯一原图，连线、来路和首帧可一起撤销', async () => {
+    const { doc, engine, frame, next, edge, from } = continuation()
+    removeEdges(doc, [edge!.id])
+    const finish = pendingFrame()
+    const run = refreshContinue(engine, next)
+    finish()
+    await run
+    expect(inputEdges(doc, next, 'images').map((e) => e.from)).toEqual([[frame, 'image']])
+    expect(doc.get(frame)?.assetId).toBe('new-frame')
+    expect(continuesFromOf(doc.get(next))?.frameAssetId).toBe('new-frame')
+    doc.undo.undo()
+    expect(inputEdges(doc, next)).toHaveLength(0)
+    expect(doc.get(frame)?.assetId).toBe('frame-old')
+    expect(continuesFromOf(doc.get(next))).toEqual(from)
+    doc.destroy()
+  })
+
+  it('换帧接回首帧时不覆盖已有的尾帧，顺序也与实际输入一致', async () => {
+    const { doc, engine, frame, next, edge } = continuation()
+    removeEdges(doc, [edge!.id])
+    const tail = createElement(doc, box({ assetId: 'tail' }))
+    connect(doc, [tail, 'image'], [next, 'images'])
+    setParam(doc, next, 'mode', 'image')
+    await expect(refreshContinue(engine, next)).rejects.toThrow('已连入其他图片')
+    expect(api.mediaDerive).not.toHaveBeenCalled()
+    setParam(doc, next, 'mode', 'frames')
+    const finish = pendingFrame()
+    const run = refreshContinue(engine, next)
+    finish()
+    await run
+    expect(inputEdges(doc, next, 'images').map((e) => e.from[0])).toEqual([frame, tail])
+    expect(doc.get(tail)?.assetId).toBe('tail')
+    doc.destroy()
+  })
+
+  it('断线时不猜同素材副本，指定连线后只替换选中的那张', async () => {
+    const { doc, engine, frame, next, edge } = continuation()
+    removeEdges(doc, [edge!.id])
+    const copy = createElement(doc, box({ assetId: 'frame-old' }))
+    await expect(refreshContinue(engine, next)).rejects.toThrow('多张同素材')
+    expect(api.mediaDerive).not.toHaveBeenCalled()
+    connect(doc, [copy, 'image'], [next, 'images'])
+    const finish = pendingFrame()
+    const run = refreshContinue(engine, next)
+    finish()
+    await run
+    expect(doc.get(frame)?.assetId).toBe('frame-old')
+    expect(doc.get(copy)?.assetId).toBe('new-frame')
+    doc.destroy()
+  })
+
+  it.each(['新增副本', '手动连线', '锁定原图'])('断线换帧期间%s，不覆盖后来编辑', async (edit) => {
+    const { doc, engine, frame, next, edge, from } = continuation()
+    removeEdges(doc, [edge!.id])
+    const finish = pendingFrame()
+    const run = refreshContinue(engine, next)
+    if (edit === '新增副本') createElement(doc, box({ assetId: 'frame-old' }))
+    if (edit === '手动连线') connect(doc, [frame, 'image'], [next, 'images'])
+    if (edit === '锁定原图') updateElement(doc, frame, { locked: true })
+    const before = inputEdges(doc, next)
+    finish()
+    await expect(run).rejects.toThrow()
+    expect(inputEdges(doc, next)).toEqual(before)
+    expect(doc.get(frame)?.assetId).toBe('frame-old')
+    expect(continuesFromOf(doc.get(next))).toEqual(from)
+    doc.destroy()
+  })
+
   it('创建续镜时父视频改变，拒绝接出旧画面且不创建节点', async () => {
     const { doc, engine, parent } = continuation()
     const finish = pendingFrame()

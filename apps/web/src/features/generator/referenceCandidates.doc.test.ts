@@ -1,7 +1,14 @@
 import type { Engine } from '@plein/canvas-core'
-import { connect, createElement, inputEdges, type PleinDoc } from '@plein/doc'
-import { openDoc } from '@plein/doc/testing'
-import { afterEach, describe, expect, it } from 'vite-plus/test'
+import {
+  addResults,
+  adoptResult,
+  connect,
+  createElement,
+  inputEdges,
+  type PleinDoc,
+} from '@plein/doc'
+import { box, node, openDoc } from '@plein/doc/testing'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { filterReferenceCandidates, referenceCandidates } from './referenceCandidates'
 
 const docs: PleinDoc[] = []
@@ -56,6 +63,76 @@ const media = [
 ]
 
 describe('画布参考候选', () => {
+  it('候选增多也只扫一遍连线，保留素材顺序并排除已连接的输出', () => {
+    const { doc, engine, target, image, video } = setup()
+    const others = Array.from({ length: 50 }, (_, i) =>
+      createElement(doc, box({ assetId: `image-${i}` })),
+    )
+    connect(doc, [image, 'image'], [target, 'images'])
+    const scans = vi.spyOn(doc, 'edges')
+    const candidates = referenceCandidates(engine, { id: target }, media)
+    expect(scans).toHaveBeenCalledTimes(1)
+    expect(candidates.map((item) => item.sourceId)).toEqual([video, ...others])
+  })
+
+  it('候选按采用组与输出口显示视频和图片，不借用其它组的尾帧', () => {
+    const { doc, engine, target } = setup()
+    const source = createElement(
+      doc,
+      node({
+        nodeType: 'plein/video',
+        ports: {
+          inputs: [],
+          outputs: [
+            { id: 'video', label: '视频', type: 'video' },
+            { id: 'lastFrame', label: '尾帧', type: 'image' },
+            { id: 'poster', label: '封面', type: 'image' },
+          ],
+        },
+      }),
+    )
+    addResults(
+      doc,
+      source,
+      ['a', 'b', 'c'].flatMap((group) =>
+        (group === 'c' ? ['video'] : ['video', 'lastFrame', 'poster']).map((port) => ({
+          id: `${port}-${group}`,
+          port,
+          runId: 'same-run',
+          outputGroup: group,
+          at: 1,
+          value: {
+            type: port === 'video' ? ('video' as const) : ('image' as const),
+            assetId: `${group}-${port}`,
+          },
+        })),
+      ),
+    )
+    const outputs = () =>
+      referenceCandidates(engine, { id: target }, media)
+        .filter((item) => item.sourceId === source)
+        .map((item) => [item.outputId, item.media?.assetId])
+    for (const group of ['a', 'b']) {
+      adoptResult(doc, source, `video-${group}`)
+      expect(outputs()).toEqual([
+        ['video', `${group}-video`],
+        ['lastFrame', `${group}-lastFrame`],
+        ['poster', `${group}-poster`],
+      ])
+    }
+    adoptResult(doc, source, 'video-c')
+    expect(outputs()).toEqual([
+      ['video', 'c-video'],
+      ['lastFrame', undefined],
+      ['poster', undefined],
+    ])
+    connect(doc, [source, 'lastFrame'], [target, 'images'])
+    expect(outputs()).toEqual([
+      ['video', 'c-video'],
+      ['poster', undefined],
+    ])
+  })
+
   it('列出别处能接进本节点媒体口的输出，排除本节点自己', () => {
     const { engine, target } = setup()
     const candidates = referenceCandidates(engine, { id: target }, media)

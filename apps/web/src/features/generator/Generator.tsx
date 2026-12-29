@@ -390,11 +390,13 @@ export function GeneratorPanel({
     !input.loading && !input.error && input.data?.blocked.length
       ? issueText(input.data.blocked).join('；')
       : null
-  const own = validate(node, el, ups, catalog)
+  const own = validate(node, el, ups, catalog, engine.doc)
   const problem = own ?? blocked
   // 只差提示词时不在底栏重复说（输入框的占位文字已经在说），按钮的悬停提示照常给原因
   const onlyPromptMissing =
-    !!own && !!pk && !validate(node, { ...el, params: { ...el.params, [pk]: '-' } }, ups, catalog)
+    !!own &&
+    !!pk &&
+    !validate(node, { ...el, params: { ...el.params, [pk]: '-' } }, ups, catalog, engine.doc)
   const running = el.run?.status === 'running' || el.run?.status === 'queued'
   const submitting = useRunRequests((s) => s.pending.has(runRequestKey(canvasId, el.id)))
   const awaitingAcceptance = submitting && !running
@@ -526,11 +528,7 @@ export function GeneratorPanel({
   ) : null
 
   const run = () => {
-    if (canceling || awaitingAcceptance) return false
-    if (running) {
-      void cancelNode(el.id, el.run?.id)
-      return true
-    }
+    if (canceling || awaitingAcceptance || running) return false
     // 带上用户看到的实际输入：提交时输入已经变了就不运行，换成新的预览
     if (problem) return false
     // 本机改动还没到服务端：服务端会拒绝，也不该把本机的输入当成已提交的输入
@@ -618,7 +616,7 @@ export function GeneratorPanel({
         if (composingKey(e.nativeEvent)) return
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
           e.preventDefault()
-          requestRun()
+          if (!e.repeat && !pure) requestRun()
         }
       }}
     >
@@ -842,7 +840,7 @@ export function GeneratorPanel({
                   />
                 )}
                 <Button
-                  onClick={requestRun}
+                  onClick={running ? () => void cancelNode(el.id, el.run?.id) : requestRun}
                   disabled={runDisabled}
                   aria-busy={canceling || awaitingAcceptance}
                   title={blockReason ?? (running ? runLabel : withShortcut(runLabel, 'mod+enter'))}

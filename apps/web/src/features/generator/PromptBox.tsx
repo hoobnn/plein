@@ -168,12 +168,19 @@ export function PromptBox({
       .flatMap((up) => {
         const value = up.value
         return value && (value.type === 'image' || value.type === 'video' || value.type === 'audio')
-          ? [{ type: value.type, assetId: value.assetId, source: up.source.id }]
+          ? [
+              {
+                type: value.type,
+                assetId: value.assetId,
+                source: up.source.id,
+                sourcePort: up.sourcePort,
+              },
+            ]
           : []
       })
     const fresh = !preparing && prepared?.nodeId === selfId
     if (fresh) current.push(...referenceMedia(prepared, el.params))
-    migrateReferenceNames(engine.doc, selfId, current, fresh)
+    migrateReferenceNames(engine.doc, selfId, current, fresh && prepared.status === 'ready')
   })
   const q = query?.query.toLowerCase() ?? ''
   // 重名时给每张卡一条候选，插进提示词时自带 #序号，写完再改名字也不会串

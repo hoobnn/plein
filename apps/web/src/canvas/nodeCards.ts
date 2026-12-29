@@ -1,6 +1,6 @@
 import { shotSeconds } from '../ui/format'
 import { type Engine, NODE_LAYOUT } from '@plein/canvas-core'
-import { type CanvasElement, currentResult, type Edge, type Rect, type RunStatus } from '@plein/doc'
+import { type CanvasElement, primaryResult, type Edge, type Rect, type RunStatus } from '@plein/doc'
 import { useCanvas } from '../stores/canvas'
 import {
   ANIMATIC_TYPE,
@@ -13,7 +13,8 @@ import {
   profileSize,
   STAGE_TYPE,
   STORYBOARD_TYPE,
-  type MentionTarget,
+  createMentionIndex,
+  type MentionIndex,
 } from '@plein/nodes'
 import type { Catalog } from '@plein/protocol'
 import { useCatalog } from '../stores/catalog'
@@ -65,6 +66,8 @@ interface Card {
   live?: LiveBox
   /** 上次渲染的签名，没变化就不碰 DOM */
   sig: string
+  /** 同一文档快照复用候选解析，其他卡片的改动不重扫历史。 */
+  output?: ReturnType<typeof cardOutput>
 }
 
 interface LiveBox {
@@ -131,7 +134,8 @@ function glyphOf(el: CanvasElement, kind: string): IconName {
  * 卡片本身不接收指针事件（拖动、选择照常交给画布），只有按钮可点。
  */
 export class NodeCards {
-  private mentions: MentionTarget[] = []
+  private mentions?: MentionIndex
+  private mentionsDirty = true
   private mentionKey = ''
   /** 可引用元素变了就递增：卡片签名里放它，不必每张卡片都带上整份清单 */
   private mentionVersion = 0
@@ -192,19 +196,16 @@ export class NodeCards {
     const viewport = engine.camera.viewRect
     this.viewport = viewport
     if (content) {
-      this.mentions = mentionTargets(engine)
-      const key = JSON.stringify(this.mentions)
-      if (key !== this.mentionKey) {
-        this.mentionKey = key
-        this.mentionVersion++
-      }
+      this.mentionsDirty = true
       this.references = null
     }
-    const want = new Set<string>()
+    const want = new Map<string, CanvasElement>()
     if (engine.highDetail) {
+      // 撤销创建时，可见集合和选区会比场景晚一帧更新。只保留仍存在的快照。
       for (const id of engine.visibleIds) {
-        const kind = engine.scene.get(id)?.kind
-        if (kind === 'node' || (kind !== 'frame' && engine.selection.has(id))) want.add(id)
+        const el = engine.scene.get(id)
+        if (el && (el.kind === 'node' || (el.kind !== 'frame' && engine.selection.has(id))))
+          want.set(id, el)
       }
     }
     for (const [id, c] of this.cards) {
@@ -213,8 +214,7 @@ export class NodeCards {
         this.cards.delete(id)
       }
     }
-    for (const id of want) {
-      const el = engine.scene.get(id)!
+    for (const [id, el] of want) {
       const rect = engine.scene.rect(id)
       if (!rect) continue
       let card = this.cards.get(id)
@@ -235,7 +235,7 @@ export class NodeCards {
         card.h = rect.h
       }
       // 缩放卡片跨过预设展示阈值时仍要更新正文，纯位移只改位置和裁剪。
-      if (render) this.render(card, { ...el, ...rect }, selected)
+      if (render) this.render(card, el, selected)
       card.selected = selected
       clipOverlay(card.root, engine.scene, id, rect, NODE_LAYOUT.title, viewport, settled)
     }
@@ -312,9 +312,7 @@ export class NodeCards {
     const step = (d: number) => {
       const el = this.engine.scene.get(id)
       if (!el) return
-      const list = primaryResults(el)
-      const cur = currentResult(el, list[0]?.port)
-      const i = list.findIndex((r) => r.id === cur?.id)
+      const { list, index: i } = cardOutput(el)
       const target =
         list[i < 0 ? (d > 0 ? 0 : list.length - 1) : (i + d + list.length) % list.length]
       if (target)
@@ -355,10 +353,50 @@ export class NodeCards {
     return this.references.get(id) ?? []
   }
 
+  /** 有引用的卡片才依赖名称索引，同一批变更只需构建一次。 */
+  private syncMentions() {
+    if (this.mentionsDirty) {
+      const targets = mentionTargets(this.engine)
+      const key = JSON.stringify(targets)
+      if (!this.mentions || key !== this.mentionKey) {
+        this.mentionKey = key
+        this.mentions = createMentionIndex(targets)
+        this.mentionVersion++
+      }
+      this.mentionsDirty = false
+    }
+    return this.mentionVersion
+  }
+
+  private renderText(root: HTMLElement, text: string, self: string) {
+    renderMentionText(
+      root,
+      text,
+      this.mentions ?? [],
+      (id) => {
+        this.engine.selection.set([id])
+        this.engine.zoomToFit([id])
+      },
+      self,
+    )
+  }
+
   private render(card: Card, el: CanvasElement, selected: boolean) {
     const catalog = useCatalog.getState().catalog
     // 导入的图片、视频、音频和文本也共用可编辑标题；只在选中时显示。
     if (el.kind !== 'node') {
+      if (card.output) {
+        card.output = undefined
+        card.live = undefined
+        card.sig = ''
+        card.root.title = ''
+        delete card.root.dataset.status
+        delete card.root.dataset.stale
+        card.status.title = ''
+        card.status.textContent = ''
+        card.body.className = 'plein-node-body'
+        card.body.replaceChildren()
+      }
       card.root.dataset.kind = outlineType(el)
       card.root.dataset.selected = String(selected)
       card.title.textContent = outlineTitle(el, catalog)
@@ -380,34 +418,44 @@ export class NodeCards {
         ? targetImages(this.engine, el, this.referenceEdges(el.id))
         : []
     const board = el.nodeType === STORYBOARD_TYPE
+    const asset = ASSET_NODE_TYPES.has(el.nodeType ?? '')
+    if (card.output?.el !== el) card.output = cardOutput(el)
+    const { list, cur, index } = card.output
+    const body = asset
+      ? el.params?.description
+      : key
+        ? el.params?.[key]
+        : cur?.value.type === 'text'
+          ? cur.value.text
+          : undefined
+    const hasMention = typeof body === 'string' && body.includes('@')
     const sig = JSON.stringify([
       thumbs,
-      el.w,
-      el.h,
+      el.nodeType,
+      card.w,
+      card.h,
       el.name,
       this.engine.doc.readOnly,
       el.run,
       useRunRequests.getState().pending.has(runRequestKey(this.actions.canvasId, el.id)),
       useStale.getState().nodes.get(el.id),
-      el.adopted,
-      el.results?.length,
-      el.results?.[0]?.id,
+      // 协作者可判废正被本机采用的候选，采用字段未变，生效主输出却会消失。
+      cur?.id,
+      index,
+      list.length,
+      list[0]?.id,
       pk ? el.params?.[pk] : undefined,
       selected,
       Boolean(info),
       board ? el.params?.shots : undefined,
       el.params?.profile,
-      key || info?.outputs[0]?.type === 'text' || ASSET_NODE_TYPES.has(el.nodeType ?? '')
-        ? this.mentionVersion
-        : undefined,
+      hasMention ? this.syncMentions() : undefined,
     ])
     if (sig === card.sig) return
     card.sig = sig
 
     const run = el.run
     const active = run?.status === 'running' || run?.status === 'queued'
-    const list = primaryResults(el)
-    const cur = currentResult(el, list[0]?.port)
     const awaitingAdoption = !active && run?.status !== 'failed' && !cur && list.length > 0
     const kind = info?.outputs[0]?.type ?? ''
     card.root.dataset.status = run?.status ?? 'idle'
@@ -420,7 +468,7 @@ export class NodeCards {
 
     let status = run ? STATUS_TEXT[run.status] : ''
     // 任务历史保留取消事实；画布已明确采用该任务取回的结果时展示当前可用状态。
-    if (run?.status === 'canceled' && currentResult(el)?.runId === run.id) status = '已取回'
+    if (run?.status === 'canceled' && cur?.runId === run.id) status = '已取回'
     const view = run && active ? describeActive(run, Date.now()) : undefined
     if (view) {
       status = view.retrying ? '重试中' : view.label
@@ -446,9 +494,7 @@ export class NodeCards {
 
     const v = cur?.value
     card.nav.hidden = list.length < 2
-    card.count.textContent = cur
-      ? `${list.findIndex((r) => r.id === cur.id) + 1}/${list.length}`
-      : `待采用 · ${list.length}`
+    card.count.textContent = cur ? `${index + 1}/${list.length}` : `待采用 · ${list.length}`
 
     card.editMotion.hidden = el.nodeType !== MOTION_TYPE
     const editHint =
@@ -460,6 +506,7 @@ export class NodeCards {
             ? '双击编辑动态合成'
             : undefined
     card.root.title = editHint ?? ''
+    card.body.hidden = false
     card.body.className = 'plein-node-body'
     if (!info) {
       card.body.textContent = `未安装的节点类型：${el.nodeType ?? '未知'}`
@@ -476,15 +523,7 @@ export class NodeCards {
       }
       if (!thumbs.length) strip.textContent = '从左侧连入 2–4 张多角度参考图'
       const text = document.createElement('div')
-      renderMentionText(
-        text,
-        String(el.params?.description ?? '') || '在下方写设定',
-        this.mentions.filter((t) => t.id !== el.id),
-        (id) => {
-          this.engine.selection.set([id])
-          this.engine.zoomToFit([id])
-        },
-      )
+      this.renderText(text, String(el.params?.description ?? '') || '在下方写设定', el.id)
       text.className = el.params?.description ? '' : 'plein-node-muted'
       card.body.replaceChildren(strip, ...profileRow(el), text)
       card.body.classList.add('is-text')
@@ -511,15 +550,7 @@ export class NodeCards {
       card.body.classList.add('is-text')
     } else if (key) {
       const text = String(el.params?.[key] ?? '')
-      renderMentionText(
-        card.body,
-        text || '双击写下文本，连到下游节点',
-        this.mentions.filter((t) => t.id !== el.id),
-        (id) => {
-          this.engine.selection.set([id])
-          this.engine.zoomToFit([id])
-        },
-      )
+      this.renderText(card.body, text || '双击写下文本，连到下游节点', el.id)
       card.body.classList.add('is-text')
       card.body.classList.toggle('is-hint', !text)
     } else if (active) {
@@ -549,15 +580,7 @@ export class NodeCards {
       card.body.replaceChildren(pending)
       card.body.classList.add('is-hint')
     } else if (v?.type === 'text') {
-      renderMentionText(
-        card.body,
-        v.text,
-        this.mentions.filter((t) => t.id !== el.id),
-        (id) => {
-          this.engine.selection.set([id])
-          this.engine.zoomToFit([id])
-        },
-      )
+      this.renderText(card.body, v.text, el.id)
       card.body.classList.add('is-text')
     } else if (v?.type === 'json') {
       card.body.textContent = JSON.stringify(v.value, null, 2)
@@ -620,7 +643,7 @@ export class NodeCards {
       hint.textContent = '双击摆人物和机位，截一张构图'
       center.appendChild(hint)
     }
-    const room = el.h >= 150 && el.w >= 160
+    const room = card.h >= 150 && card.w >= 160
     if (room && presets.length) {
       const tries = document.createElement('div')
       tries.className = 'plein-node-tries'
@@ -628,7 +651,7 @@ export class NodeCards {
       label.className = 'plein-node-tries-label'
       label.textContent = '示例'
       tries.appendChild(label)
-      for (const p of presets.slice(0, el.h >= 220 ? 3 : 2)) {
+      for (const p of presets.slice(0, card.h >= 220 ? 3 : 2)) {
         const b = button('plein-node-try', p.description ?? p.title, { text: p.title })
         b.addEventListener('click', (e) => {
           e.stopPropagation()
@@ -679,7 +702,7 @@ export class NodeCards {
       card.live = { box, label, detail, steps, time, cancel, nodeId: el.id }
     }
     // 卡片太矮时只留转圈、标签和取消
-    card.live.box.dataset.compact = String(el.h < 150 || el.w < 160)
+    card.live.box.dataset.compact = String(card.h < 150 || card.w < 160)
     if (el.run) this.updateLive(card, el.run)
   }
 
@@ -777,9 +800,13 @@ export class NodeCards {
 }
 
 /** 主输出端口的结果（卡片只展示和切换它） */
-function primaryResults(el: CanvasElement) {
+function cardOutput(el: CanvasElement) {
   const port = el.ports?.outputs[0]?.id
-  return (el.results ?? []).filter((r) => port === undefined || r.port === port)
+  const results = el.results ?? []
+  const list = port === undefined ? results : results.filter((r) => r.port === port)
+  const cur = primaryResult(el)
+  const index = cur ? list.findIndex((r) => r.id === cur.id) : -1
+  return { el, list, cur, index }
 }
 
 /** 角色卡的档案行：时期名一排小标签，后面是服饰和表情的数量 */

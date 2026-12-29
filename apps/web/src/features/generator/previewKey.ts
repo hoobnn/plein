@@ -1,8 +1,14 @@
 import type { Engine } from '@plein/canvas-core'
-import { currentResult, inputEdges, type CanvasElement, type PleinDoc } from '@plein/doc'
+import {
+  currentResult,
+  inputEdges,
+  type CanvasElement,
+  type PleinDoc,
+  videoAssetOf,
+} from '@plein/doc'
 import { ASSET_NODE_TYPES, findMentions, sortMentionTargets } from '@plein/nodes'
 import { boundReferenceTokens, referenceBindings } from '@plein/plugin-sdk'
-import { mentionTargets } from '../../canvas/nodes'
+import { continuesFromOf, mentionTargets } from '../../canvas/nodes'
 
 /** 引用绑定在正文里的遮蔽方式：服务端只把这些位置换成素材编号，不再当普通 @ 解析 */
 type MaskMode = 'all' | 'external' | 'none'
@@ -47,6 +53,21 @@ export function previewInputKey(
   /** 绑定指向本画布来源时，来源本身也是依赖（换采用/换素材都要重取预览） */
   const boundSources = new Map<string, { source: string; port?: string }>()
   const consumer = doc.get(nodeId)
+  // 抽帧续镜只连着一张图片。前镜即使没有直连，换视频或删除也会改变接续帧的有效性。
+  const from = continuesFromOf(consumer)
+  if (from) {
+    const parent = doc.get(from.elementId)
+    const video = videoAssetOf(parent)
+    parts.push({
+      continuation: from.elementId,
+      missing: !parent,
+      video,
+      // 直连尾帧已由下方连线记录；旧来路未保存帧时，服务端还会取原视频的当前尾帧。
+      ...(parent && from.last && !from.frameAssetId && video === from.assetId
+        ? { tail: resultKey(parent, 'lastFrame') }
+        : {}),
+    })
+  }
   const referenceMode = options.referenceMode ?? defaultReferenceMode(consumer)
   const queue = [nodeId]
   while (queue.length) {

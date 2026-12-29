@@ -72,7 +72,7 @@ describe('批次记录读取与恢复', () => {
     mockFetch(async (request) => {
       if (request.url.endsWith(`/api/runs/groups/${groupId}/items`))
         return fail ? json({ error: 'boom', message: '读取批次记录失败' }, 500) : json([item()])
-      if (request.url.endsWith(`/api/canvases/${canvasId}/jobs`)) return json(jobs)
+      if (request.url.endsWith(`/api/canvases/${canvasId}/jobs?includePending=1`)) return json(jobs)
       return undefined
     })
     const { user } = renderApp(<Tasks />)
@@ -93,7 +93,7 @@ describe('批次记录读取与恢复', () => {
     mockFetch(async (request) => {
       if (request.url.endsWith(`/api/runs/groups/${groupId}/items`))
         return fail ? json({ error: 'boom', message: '刷新批次记录失败' }, 500) : json([item()])
-      if (request.url.endsWith(`/api/canvases/${canvasId}/jobs`)) return json(jobs)
+      if (request.url.endsWith(`/api/canvases/${canvasId}/jobs?includePending=1`)) return json(jobs)
       return undefined
     })
     const { user } = renderApp(<Tasks />)
@@ -125,7 +125,7 @@ describe('批次记录读取与恢复', () => {
         await gate
         return json([item()])
       }
-      if (request.url.endsWith(`/api/canvases/${canvasId}/jobs`)) return json(jobs)
+      if (request.url.endsWith(`/api/canvases/${canvasId}/jobs?includePending=1`)) return json(jobs)
       return undefined
     })
     const { user } = renderApp(<Tasks />)

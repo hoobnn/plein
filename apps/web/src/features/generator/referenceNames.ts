@@ -10,6 +10,17 @@ export function referenceName(doc: PleinDoc, item: ReferenceIdentity) {
   return referenceAlias(doc, item) ?? '参考素材'
 }
 
+function namedBinding(name: string, item: ReferenceIdentity) {
+  return {
+    [`referenceNameBinding:${encodeURIComponent(name)}:${item.source ?? item.assetId}`]: {
+      type: item.type,
+      assetId: item.assetId,
+      ...(item.source ? { source: item.source } : {}),
+      ...(item.sourcePort ? { sourcePort: item.sourcePort } : {}),
+    },
+  }
+}
+
 export function bindReferenceName(
   doc: PleinDoc,
   nodeId: string,
@@ -18,21 +29,20 @@ export function bindReferenceName(
   explicitName?: string,
 ) {
   const name = explicitName ?? referenceName(doc, item)
-  setParam(
-    doc,
-    nodeId,
-    `referenceNameBinding:${encodeURIComponent(name)}:${item.source ?? item.assetId}`,
-    {
-      type: item.type,
-      assetId: item.assetId,
-      ...(item.source ? { source: item.source } : {}),
-      ...(item.sourcePort ? { sourcePort: item.sourcePort } : {}),
-    },
-  )
+  setParams(doc, nodeId, namedBinding(name, item))
   return name
 }
 
-/** 旧编号改为当前来源名称；已被移除的旧素材不再留下失效编号。 */
+function sameIdentity(a: ReferenceIdentity, b: ReferenceIdentity) {
+  return (
+    a.type === b.type &&
+    a.source === b.source &&
+    a.sourcePort === b.sourcePort &&
+    a.assetId === b.assetId
+  )
+}
+
+/** 旧编号改为当前来源名称。先验证整段正文和所有绑定，再一次写入，歧义时保留原文。 */
 export function migrateReferenceNames(
   doc: PleinDoc,
   nodeId: string,
@@ -41,10 +51,15 @@ export function migrateReferenceNames(
 ) {
   const el = doc.get(nodeId)
   if (!el) return
-  const bindings = referenceBindings(el.params)
   const prompt = String(el.params?.prompt ?? '')
+  if (!/@(?:image|video|audio)[1-9]/.test(prompt)) return
+  const bindings = referenceBindings(el.params)
+  const patch: Record<string, unknown> = {}
+  const names = new Map<string, ReferenceIdentity>()
+  const replacements = new Map<string, string>()
+  const tokens = boundReferenceTokens(prompt, el.params)
   let next = prompt
-  for (const token of boundReferenceTokens(prompt, el.params).reverse()) {
+  for (const token of [...tokens].reverse()) {
     if (!/^(image|video|audio)[1-9]\d*$/.test(token.name)) continue
     if (
       Object.keys(el.params ?? {}).some((key) =>
@@ -54,16 +69,39 @@ export function migrateReferenceNames(
       continue
     const binding = bindings[token.name]
     if (!binding || !binding.assetId) continue
-    const item = current.find(
+    const candidates = current.filter(
       (item) =>
         item.type === binding.type &&
+        (!binding.sourcePort || item.sourcePort === binding.sourcePort) &&
         (binding.source ? item.source === binding.source : item.assetId === binding.assetId),
     )
-    if (!item && !removeMissing) continue
-    const replacement = item ? `@${bindReferenceName(doc, nodeId, item)}` : ''
+    // 连线和预览可能同时提供同一份素材。不同输出口或不同素材不得按顺序猜测。
+    const item = candidates[0]
+    if (item && candidates.some((candidate) => !sameIdentity(item, candidate))) return
+    if (!item && (!removeMissing || !binding.source || doc.has(binding.source))) continue
+    const name = item ? referenceName(doc, item) : ''
+    if (item) {
+      const prior = names.get(name) ?? bindings[name]
+      if (prior && !sameIdentity(prior, item)) return
+      names.set(name, item)
+      Object.assign(patch, namedBinding(name, item))
+    }
+    replacements.set(token.name, name)
+    const replacement = name ? `@${name}` : ''
     next = next.slice(0, token.start) + replacement + next.slice(token.end)
   }
-  if (next !== prompt) setParam(doc, nodeId, 'prompt', next)
+  if (next === prompt) return
+  const params = { ...el.params, ...patch }
+  const saved = referenceBindings(params)
+  for (const [name, item] of names) {
+    if (!saved[name] || !sameIdentity(saved[name], item)) return
+  }
+  // 避免新别名与正文中的其他 @ 字样粘连，额外绑定或吞掉原有引用。
+  const expected = tokens.map((token) => replacements.get(token.name) ?? token.name).filter(Boolean)
+  const actual = boundReferenceTokens(next, params)
+  if (actual.length !== expected.length || actual.some((token, i) => token.name !== expected[i]))
+    return
+  setParams(doc, nodeId, { ...patch, prompt: next })
 }
 
 /** 用户明确替换槽位时，让正文引用跟着替换；与连线一起撤销。 */

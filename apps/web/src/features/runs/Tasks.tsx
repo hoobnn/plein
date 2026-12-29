@@ -177,7 +177,7 @@ export function Tasks() {
     return () => window.removeEventListener('keydown', onKey)
   }, [open])
 
-  const { active, done, groups, latest } = useMemo(() => {
+  const { active, pending, done, groups, latest } = useMemo(() => {
     const jobs = list?.jobs ?? []
     // 每个节点最近的一次：失败或取消后仍需按恢复状态决定操作，更早的记录只是历史
     const latest = new Set<string>()
@@ -188,9 +188,23 @@ export function Tasks() {
       latest.add(j.id)
     }
     const all = list?.groups ?? []
+    const pending: JobInfo[] = []
+    const done: JobInfo[] = []
+    for (const job of jobs) {
+      if (isActive(job.status)) continue
+      const r = job.recovery
+      if (
+        r &&
+        !r.dismissed &&
+        ['submit_unknown', 'remote_pending', 'fetch_failed'].includes(r.state)
+      )
+        pending.push(job)
+      else done.push(job)
+    }
     return {
       active: jobs.filter((j) => isActive(j.status)).reverse(),
-      done: jobs.filter((j) => !isActive(j.status)),
+      pending,
+      done,
       groups: [
         ...all.filter((g) => g.status === 'running'),
         ...all.filter((g) => g.status !== 'running').slice(0, 3),
@@ -307,35 +321,27 @@ export function Tasks() {
                     ))}
                   </Section>
                 )}
-                {active.length > 0 && (
-                  <Section title="进行中">
-                    {active.map((j) => (
-                      <JobRow
-                        key={j.id}
-                        job={j}
-                        doc={doc}
-                        name={nameOf(j)}
-                        now={now}
-                        latest={latest.has(j.id)}
-                        onLocate={() => locate(j.nodeId)}
-                      />
-                    ))}
-                  </Section>
-                )}
-                {done.length > 0 && (
-                  <Section title="最近">
-                    {done.map((j) => (
-                      <JobRow
-                        key={j.id}
-                        job={j}
-                        doc={doc}
-                        name={nameOf(j)}
-                        now={now}
-                        latest={latest.has(j.id)}
-                        onLocate={() => locate(j.nodeId)}
-                      />
-                    ))}
-                  </Section>
+                {[
+                  { title: '进行中', jobs: active },
+                  { title: '待核查或取回', jobs: pending },
+                  { title: '最近', jobs: done },
+                ].map(
+                  ({ title, jobs }) =>
+                    jobs.length > 0 && (
+                      <Section key={title} title={title}>
+                        {jobs.map((j) => (
+                          <JobRow
+                            key={j.id}
+                            job={j}
+                            doc={doc}
+                            name={nameOf(j)}
+                            now={now}
+                            latest={latest.has(j.id)}
+                            onLocate={() => locate(j.nodeId)}
+                          />
+                        ))}
+                      </Section>
+                    ),
                 )}
               </>
             )}
@@ -412,6 +418,7 @@ function JobRow(props: {
       : undefined
   let detail =
     job.status === 'canceled' && job.canceledBy ? CANCELED_BY[job.canceledBy] : STATUS[job.status]
+  if (job.status === 'succeeded' && job.recovery?.calls?.length) detail = '部分完成'
   // 不是节点最新一次的失败记录不能再重试（会重放旧输入），说明原因而不是悄悄隐藏按钮
   if ((job.status === 'failed' || job.status === 'canceled') && !props.latest)
     detail += ' · 已有更新的运行'
@@ -491,15 +498,39 @@ function JobRow(props: {
             <p className="mt-tight text-2xs text-ink-subtle">{detail}</p>
           </>
         )}
-        {recovery && (
-          <RecoveryBlock
-            job={job}
-            view={recovery}
-            doc={doc}
-            onLocate={props.onLocate}
-            latest={props.latest}
-          />
-        )}
+        {recovery && job.recovery?.calls?.length
+          ? job.recovery.calls.map((call) => {
+              const item = {
+                ...job,
+                recovery: call,
+                submissionHistory: job.submissionHistory?.filter(
+                  (event) => event.callKey === call.callKey,
+                ),
+              }
+              const view = describeRecovery(item)
+              return (
+                view && (
+                  <RecoveryBlock
+                    key={call.callKey}
+                    job={item}
+                    callKey={call.callKey}
+                    view={{ ...view, title: `第 ${call.position} 条 · ${view.title}` }}
+                    doc={doc}
+                    onLocate={props.onLocate}
+                    latest={props.latest}
+                  />
+                )
+              )
+            })
+          : recovery && (
+              <RecoveryBlock
+                job={job}
+                view={recovery}
+                doc={doc}
+                onLocate={props.onLocate}
+                latest={props.latest}
+              />
+            )}
         {(settings || retry) && (
           <div className="mt-2 flex flex-wrap gap-1">
             {retry && (
@@ -783,6 +814,7 @@ function BatchItems(props: {
  */
 export function RecoveryBlock(props: {
   job: JobInfo
+  callKey?: string
   view: NonNullable<ReturnType<typeof describeRecovery>>
   doc: PleinDoc
   onLocate: () => void
@@ -853,7 +885,11 @@ export function RecoveryBlock(props: {
     if (!canvasId || !useRecoveryRequests.getState().begin(requestKey)) return
     setError(null)
     try {
-      await api.recoverJob(canvasId, job.id, body)
+      await api.recoverJob(
+        canvasId,
+        job.id,
+        props.callKey ? { ...body, callKey: props.callKey } : body,
+      )
       await client.invalidateQueries({ queryKey: queryKeys.canvasJobs(canvasId) })
       setAttach(null)
       setConfirm(false)
@@ -866,7 +902,19 @@ export function RecoveryBlock(props: {
       useRecoveryRequests.getState().end(requestKey)
     }
   }
-  const pick = r.resultIds?.find((id) => el?.results?.some((x) => x.id === id))
+  // 候选可被协作者删除或判废，变化不一定引起任务状态变化。
+  const candidate = () => {
+    if (r.state !== 'stored' || doc.readOnly) return
+    const current = doc.get(job.nodeId)
+    const id = r.resultIds?.find((id) =>
+      current?.results?.some((result) => result.id === id && result.runId === job.id),
+    )
+    return id && !isRejectedResult(current, id) ? id : undefined
+  }
+  const pick = useSyncExternalStore(
+    (notify) => (r.state === 'stored' ? doc.subscribe(notify) : () => {}),
+    candidate,
+  )
   const tone =
     view.tone === 'warning'
       ? 'text-warning'
@@ -925,12 +973,14 @@ export function RecoveryBlock(props: {
             标记已处理
           </Button>
         )}
-        {r.state === 'stored' && el && pick && !doc.readOnly && !isRejectedResult(el, pick) && (
+        {pick && (
           <Button
+            key={pick}
             size="xs"
             variant="secondary"
             onClick={() => {
-              adoptResultManually(doc, el.id, pick)
+              if (candidate() !== pick || !adoptResultManually(doc, job.nodeId, pick))
+                setError('该候选已变化或不可采用，请刷新任务后重新选择')
               if (canvasId)
                 void client.invalidateQueries({ queryKey: queryKeys.canvasJobs(canvasId) })
             }}

@@ -80,3 +80,26 @@ it.each(['node', 'import'] as const)('%s 在分组移动后保留落点和归属
   expect(doc.get(id)?.parentId).toBe(frame)
   expect(doc.worldRect(id)).toEqual({ x: 2100, y: 1100, w: 100, h: 80 })
 })
+
+it('批量导入共用分组快照，按顶层顺序与嵌套位置归组，整批可一步撤销', () => {
+  const { doc, engine } = setup()
+  const upper = createElement(doc, { kind: 'frame', x: 0, y: 0, w: 700, h: 500 })
+  const inner = createElement(doc, { kind: 'frame', parentId: upper, x: 60, y: 60, w: 200, h: 200 })
+  doc.undo.clear()
+  const scans = vi.spyOn(doc, 'elements')
+  const list = Array.from({ length: 500 }, (_, i) => ({
+    ...inside,
+    kind: 'image' as const,
+    x: 100 + 200 * i,
+    assetId: String(i),
+  }))
+  const created = placeImports(engine, list)
+  expect(scans.mock.calls.length).toBeLessThan(10)
+  expect(created).toHaveLength(500)
+  expect(doc.get(created[0]!)).toMatchObject({ parentId: inner, x: 40, y: 40 })
+  expect(doc.get(created[1]!)).toMatchObject({ parentId: upper, x: 300, y: 100 })
+  expect(doc.get(created.at(-1)!)?.parentId).toBeNull()
+  expect(doc.undo.undoStack).toHaveLength(1)
+  doc.undo.undo()
+  expect([...doc.elements()]).toHaveLength(3)
+})

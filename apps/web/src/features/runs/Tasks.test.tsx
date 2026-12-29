@@ -1,7 +1,16 @@
 // @vitest-environment happy-dom
 import type { Engine } from '@plein/canvas-core'
 import { Selection } from '@plein/canvas-core'
-import { createElement, createDoc, deleteElements, type PleinDoc } from '@plein/doc'
+import {
+  addResults,
+  createElement,
+  createDoc,
+  currentResult,
+  deleteElements,
+  removeResults,
+  setParam,
+  type PleinDoc,
+} from '@plein/doc'
 import type { BatchItem, GroupInfo, JobInfo, JobList } from '@plein/protocol'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
 import { queryClient } from '../../api/query'
@@ -25,6 +34,7 @@ import { Tasks } from './Tasks'
 resetStoreAfterEach(useCancelRequests)
 resetStoreAfterEach(useRunRequests)
 resetStoreAfterEach(useRecoveryRequests)
+resetStoreAfterEach(useCatalog)
 
 const CANVAS = 'canvas-1'
 const JOBS_PATH = `/api/canvases/${CANVAS}/jobs`
@@ -174,6 +184,11 @@ const minimalCatalog = {
   prompts: [],
 } as unknown as ReturnType<typeof useCatalog.getState>['catalog']
 
+const imageCatalog = {
+  ...minimalCatalog!,
+  nodes: [{ ...minimalCatalog!.nodes[0]!, capability: 'image.generate' as const }],
+}
+
 const panel = () => screen.getByRole('complementary', { name: '任务' })
 
 beforeEach(() => {
@@ -252,6 +267,21 @@ it('已有任务刷新失败保留旧列表并说明状态未更新，重试后�
   expect(within(panel()).queryByRole('alert')).toBeNull()
 })
 
+it('较早的待核查任务单独显示在最近记录前，保留核查入口', async () => {
+  const f = setup({
+    jobs: [
+      job({ id: 'recent', status: 'succeeded', nodeId: 'node-2' }),
+      job({ recovery: { state: 'submit_unknown', attachable: true } }),
+    ],
+    groups: [],
+  })
+  await within(panel()).findByRole('button', { name: '标记已处理' })
+  expect(String(callsOf(f.fetch, 'GET', JOBS_PATH)[0]![0])).toContain('includePending=1')
+  const headings = within(panel()).getAllByRole('heading', { level: 3 })
+  expect(headings.map((h) => h.textContent)).toEqual(['待核查或取回', '最近'])
+  expect(within(headings[0]!.parentElement!).getByRole('button', { name: '高级选项' })).toBeTruthy()
+})
+
 it('恢复操作按状态分流：明确失败才重试，可取回的重新获取，其余标记已处理', async () => {
   const f = setup(
     { jobs: [job({ recovery: { state: 'remote_failed' } })], groups: [] },
@@ -319,6 +349,37 @@ it.each([
     await waitFor(() => expect(within(panel()).queryByTestId('job-recovery')).toBeNull())
   // 两种恢复动作都不触发重新生成
   expect(callsOf(f.fetch, 'POST', `/api/canvases/${CANVAS}/nodes/node-1/run`)).toHaveLength(0)
+})
+
+it('部分成功时逐条展示未决状态，重新获取只指定点中的调用', async () => {
+  const bodies: unknown[] = []
+  const f = setup(
+    {
+      jobs: [
+        job({
+          status: 'succeeded',
+          recovery: {
+            state: 'remote_pending',
+            calls: [
+              { position: 2, callKey: 'video#1', state: 'remote_pending', refetchable: true },
+              { position: 3, callKey: 'video#2', state: 'submit_unknown', attachable: true },
+            ],
+          },
+        }),
+      ],
+      groups: [],
+    },
+    {
+      [`POST ${JOBS_PATH}/job-1/recover`]: async (request) => {
+        bodies.push(await request.json())
+        return Response.json(job({ status: 'running' }))
+      },
+    },
+  )
+  await within(panel()).findByText('第 2 条 · 平台已受理，结果尚未取回')
+  expect(within(panel()).getByText('第 3 条 · 平台暂时没回结果')).toBeTruthy()
+  await f.user.click(within(panel()).getByRole('button', { name: '重新获取' }))
+  expect(bodies).toEqual([{ action: 'refetch', callKey: 'video#1' }])
 })
 
 it('填平台任务 ID 续查：失败保留输入，成功清理表单', async () => {
@@ -710,7 +771,52 @@ it('批次记录可展开收开，定位目标随文档删除禁用', async () =
   await waitFor(() => expect(within(panel()).queryByRole('list', { name: '批次记录' })).toBeNull())
 })
 
+it('协作者删除待采用结果时及时移除按钮，点击旧按钮不改动原选择', async () => {
+  const stored = (id: string) =>
+    job({
+      id: 'run-' + id,
+      status: 'succeeded',
+      recovery: { state: 'stored', resultIds: [id] },
+    })
+  const f = setup({ jobs: [stored('C'), stored('B')], groups: [] })
+  const target = 'node-1'
+  act(() => {
+    for (const id of ['A', 'B', 'C']) {
+      addResults(
+        f.doc,
+        target,
+        [
+          {
+            id,
+            port: 'images',
+            runId: 'run-' + id,
+            at: 1,
+            value: { type: 'image', assetId: id.repeat(64) },
+          },
+        ],
+        { adopt: id === 'A' },
+      )
+    }
+  })
+  const buttons = await within(panel()).findAllByRole('button', { name: '采用' })
+  expect(buttons).toHaveLength(2)
+  const before = f.doc.get(target)!.adoptionRevision
+  act(() => {
+    removeResults(f.doc, [{ elementId: target, resultId: 'C' }])
+    buttons[0]!.click()
+  })
+  await waitFor(() =>
+    expect(within(panel()).getAllByRole('button', { name: '采用' })).toHaveLength(1),
+  )
+  expect(f.doc.get(target)!.adopted).toBe('A')
+  expect(currentResult(f.doc.get(target)!)?.id).toBe('A')
+  expect(f.doc.get(target)!.adoptionRevision).toBe(before)
+  await f.user.click(within(panel()).getByRole('button', { name: '采用' }))
+  expect(f.doc.get(target)!.adopted).toBe('B')
+})
+
 it('重试只对最新一次的失败任务出现，并带上原运行身份', async () => {
+  useCatalog.setState({ catalog: imageCatalog })
   const f = setup(
     {
       jobs: [
@@ -720,6 +826,8 @@ it('重试只对最新一次的失败任务出现，并带上原运行身份', a
       groups: [],
     },
     {
+      [`POST /api/canvases/${CANVAS}/nodes/node-1/input`]: () =>
+        Response.json({ status: 'ready', inputHash: 'corrected-input', blocked: [] }),
       [`POST /api/canvases/${CANVAS}/nodes/node-1/run`]: () =>
         Response.json({ runId: 'rerun' }, { status: 202 }),
     },
@@ -751,7 +859,26 @@ it('重试只对最新一次的失败任务出现，并带上原运行身份', a
       })[0]![1]!.body,
     ),
   )
-  expect(body).toMatchObject({ retryOf: 'latest' })
+  expect(body).toMatchObject({ retryOf: 'latest', expect: 'corrected-input' })
+})
+
+it('点击重试后在等待预览时又改了数量，拒绝提交改动后的输入', async () => {
+  useCatalog.setState({ catalog: imageCatalog })
+  let release!: (response: Response) => void
+  const held = new Promise<Response>((resolve) => {
+    release = resolve
+  })
+  const inputPath = `/api/canvases/${CANVAS}/nodes/node-1/input`
+  const f = setup({ jobs: [job()], groups: [] }, { [`POST ${inputPath}`]: () => held })
+  const retry = await within(panel()).findByRole('button', { name: '重试' })
+  await f.user.click(retry)
+  expect(callsOf(f.fetch, 'POST', inputPath)).toHaveLength(1)
+  act(() => setParam(f.doc, 'node-1', 'count', 4))
+  await act(async () =>
+    release(Response.json({ status: 'ready', inputHash: 'changed-input', blocked: [] })),
+  )
+  await waitFor(() => expect(useCanvas.getState().notice).toContain('实际输入已变化'))
+  expect(callsOf(f.fetch, 'POST', `/api/canvases/${CANVAS}/nodes/node-1/run`)).toHaveLength(0)
 })
 
 it('重试等待中关闭重开面板仍显示等待，失败后可再次提交', async () => {

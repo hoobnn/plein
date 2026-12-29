@@ -122,6 +122,7 @@ function serveRun(
   { delay = false, firstStatus = 202, firstBody = { runId: 'run-1' } }: RunHandlers = {},
 ) {
   const calls: string[] = []
+  const cancels: string[] = []
   let release!: (response: Response) => void
   const gate = new Promise<Response>((resolve) => {
     release = resolve
@@ -134,8 +135,10 @@ function serveRun(
         return gate.then(() => Response.json(firstBody as never, { status: firstStatus as 202 }))
       return Response.json({ runId: 'run-1' }, { status: 202 })
     }
-    if (request.method === 'POST' && path.endsWith('/cancel'))
+    if (request.method === 'POST' && path.endsWith('/cancel')) {
+      cancels.push(path)
       return Response.json({ ok: true }, { status: 202 })
+    }
     if (path.endsWith('/input'))
       return Response.json({
         v: 1,
@@ -155,7 +158,7 @@ function serveRun(
       })
     return undefined
   })
-  return { fetch, calls, release: (r: Response) => release(r) }
+  return { fetch, calls, cancels, release: (r: Response) => release(r) }
 }
 
 function renderPanel(id: string, engine: Engine) {
@@ -169,6 +172,47 @@ function renderPanel(id: string, engine: Engine) {
 const runButton = () => screen.getByRole('button', { name: '生成' })
 
 describe('生成受理等待与取消', () => {
+  it.each(['ctrlKey', 'metaKey'])(
+    '按住 %s + Enter 只生成一次，运行中只有点击取消才会停止',
+    async (modifier) => {
+      const { id, engine, doc } = setup()
+      const { calls, cancels, release } = serveRun(id, { delay: true })
+      renderPanel(id, engine)
+      await act(() => vi.advanceTimersByTimeAsync(500))
+      const press = (repeat: boolean) => {
+        expect(fireEvent.keyDown(promptBox(), { key: 'Enter', [modifier]: true, repeat })).toBe(
+          false,
+        )
+      }
+      await act(async () => press(false))
+      expect(calls).toHaveLength(1)
+      await act(async () => press(true))
+      await act(async () => {
+        release(Response.json({ runId: 'run-1' }, { status: 202 }))
+        writeRun(doc, id, { id: 'run-1', status: 'running', at: Date.now() })
+        doc.flush()
+      })
+      expect(screen.getByRole('button', { name: '取消' })).toBeTruthy()
+      await act(async () => {
+        press(true)
+        press(false)
+      })
+      expect(cancels).toHaveLength(0)
+      act(() => {
+        writeRun(doc, id, { id: 'run-1', status: 'succeeded', at: Date.now() })
+        doc.flush()
+      })
+      await act(async () => press(true))
+      expect(calls).toHaveLength(1)
+      act(() => {
+        writeRun(doc, id, { id: 'run-2', status: 'running', at: Date.now() })
+        doc.flush()
+      })
+      await act(async () => screen.getByRole('button', { name: '取消' }).click())
+      expect(cancels).toHaveLength(1)
+    },
+  )
+
   it('等待应答期间按钮与快捷键共享同一次提交，不会重复发请求', async () => {
     const { id, engine } = setup()
     const { calls, release } = serveRun(id, { delay: true })
@@ -311,13 +355,14 @@ interface DeferredPreview {
 }
 
 /** 预览请求由用例控制返回顺序；运行请求只记账 */
-function servePreviews(id: string, doc: PleinDoc) {
+function servePreviews(id: string, doc: PleinDoc, firstRun?: Promise<Response>) {
   const runs: Array<Record<string, unknown>> = []
   const previews: DeferredPreview[] = []
   const fetch = mockFetch(async (request) => {
     const path = new URL(request.url).pathname
     if (request.method === 'POST' && path.endsWith('/run')) {
       runs.push(JSON.parse(await request.text()) as never)
+      if (runs.length === 1 && firstRun) return firstRun
       return Response.json({ runId: 'run-1' }, { status: 202 })
     }
     if (request.method === 'POST' && path.endsWith('/input'))
@@ -589,6 +634,44 @@ describe('等待预览期间的运行授权', () => {
     })
   })
 
+  it('提交后继续编辑，迟到的冲突回执不能取消新预览或把旧阻断标为当前', async () => {
+    const { id, engine, doc } = setup()
+    let release!: (response: Response) => void
+    const gate = new Promise<Response>((resolve) => {
+      release = resolve
+    })
+    const { runs, live } = servePreviews(id, doc, gate)
+    renderPanel(id, engine)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    await act(async () => live()[0]!.resolve(readyInput(id, '透明水杯', 'hash-1') as PreparedInput))
+    await act(async () => runButton().click())
+    expect(runs[0]).toMatchObject({ expect: 'hash-1' })
+
+    typePrompt(doc, '清晨的天台')
+    await act(() => vi.advanceTimersByTimeAsync(400))
+    const next = live()[0]!
+    expect(next.prompt).toBe('清晨的天台')
+    await act(async () =>
+      release(
+        Response.json(
+          {
+            error: 'input_changed',
+            message: '实际输入在预览后变了，请确认后再生成',
+            input: {
+              ...readyInput(id, '冲突时的旧输入', 'hash-2'),
+              blocked: [{ code: 'prepare_failed', message: '旧输入缺少参考' }],
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    )
+    expect(next.signal.aborted).toBe(false)
+    await act(async () => next.resolve(readyInput(id, next.prompt, 'hash-3') as PreparedInput))
+    await act(async () => runButton().click())
+    expect(runs[1]).toMatchObject({ expect: 'hash-3' })
+  })
+
   it('服务端说输入已变时不自行提交带回的新输入', async () => {
     const { id, engine } = setup()
     const runs: Array<Record<string, unknown>> = []
@@ -627,6 +710,7 @@ describe('等待预览期间的运行授权', () => {
       runButton().click()
     })
     await waitFor(() => expect(runs).toHaveLength(2))
+    expect(runs[1]).toMatchObject({ expect: 'hash-9' })
   })
 })
 

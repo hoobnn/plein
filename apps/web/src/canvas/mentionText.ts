@@ -5,7 +5,15 @@ import {
   type ReferenceIdentity,
   videoReferenceTokens,
 } from '@plein/plugin-sdk'
-import { findMentions, isMentionStart, mentionProblem, type MentionTarget } from '@plein/nodes'
+import {
+  findMentions,
+  isMentionStart,
+  mentionProblem,
+  type MentionTarget,
+  type MentionIndex,
+} from '@plein/nodes'
+
+type MentionSource = readonly MentionTarget[] | MentionIndex
 
 /** 正文里一处引用的最终编号与问题：编号来自服务端，与最终提示词完全一致。 */
 export interface MentionNumber {
@@ -52,8 +60,9 @@ export interface MentionReferences {
 
 export function mentionParts(
   text: string,
-  targets: readonly MentionTarget[],
+  targets: MentionSource,
   references?: MentionReferences,
+  excludeId?: string,
 ) {
   const parts: Array<{
     text: string
@@ -93,7 +102,7 @@ export function mentionParts(
               : undefined,
         }))
       : undefined
-  const ranges: MentionRange[] = serverRanges ?? localRanges(text, targets, references)
+  const ranges: MentionRange[] = serverRanges ?? localRanges(text, targets, references, excludeId)
   for (const m of ranges) {
     if (m.start < end) continue
     if (m.start > end) parts.push({ text: text.slice(end, m.start), start: end })
@@ -115,12 +124,13 @@ export function mentionParts(
 /** 服务端没有 `promptReferences` 时的本地兜底：只做名称绑定与同名元素解析。 */
 function localRanges(
   text: string,
-  targets: readonly MentionTarget[],
+  targets: MentionSource,
   references?: MentionReferences,
+  excludeId?: string,
 ): MentionRange[] {
   const bindings = referenceBindings(references?.bindings)
   const bound = references ? boundReferenceTokens(text, references.bindings) : []
-  const matches = findMentions(text, targets).filter(
+  const matches = findMentions(text, targets, excludeId).filter(
     (m) => !bound.some((t) => t.start <= m.start && t.end > m.start),
   )
   const reserved = new Set(videoReferenceTokens(text).map((t) => t.start))
@@ -176,11 +186,16 @@ function localRanges(
 export function renderMentionText(
   root: HTMLElement,
   text: string,
-  targets: readonly MentionTarget[],
+  targets: MentionSource,
   locate?: (id: string) => void,
+  excludeId?: string,
 ) {
+  if (!text.includes('@')) {
+    root.textContent = text
+    return
+  }
   root.replaceChildren(
-    ...mentionParts(text, targets).map((part) => {
+    ...mentionParts(text, targets, undefined, excludeId).map((part) => {
       if (!part.mention) return document.createTextNode(part.text)
       const mark = document.createElement('mark')
       mark.className = 'plein-mention'
