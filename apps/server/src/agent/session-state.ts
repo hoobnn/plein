@@ -1,11 +1,10 @@
 import type {
   AgentAccess,
   AgentApprovalMode,
-  AgentEvent,
-  AgentItem,
   AgentKind,
   AgentSession,
   AgentSessionSummary,
+  AgentTurnSummary,
   AgentSettings,
   AgentSkill,
   AgentSkillDetail,
@@ -21,12 +20,11 @@ import { AgentPlan } from './plan'
 import { TurnStore } from './turn-store'
 import { AgentSkills } from './skills'
 import { Approvals } from './approvals'
-import { McpServer, type McpTool } from './mcp'
-import { SessionStore, type SessionRow } from './session-store'
+import { SessionStore, type SummaryRow } from './session-store'
 import { SessionCatalog } from './session-catalog'
 import { configureTurn } from './session-mcp'
 import { buildPrompt } from './session-prompt'
-import { skillsCatalog, skillDetail, skillToggle } from './session-skills'
+import { skillsCatalog, skillDetail, skillToggle, resolveSkill } from './session-skills'
 import { startCliTurn } from './cli-driver'
 import { startBuiltin } from './builtin-turn'
 import {
@@ -35,12 +33,14 @@ import {
   type Live,
   type SessionEnv,
   type SessionHost,
+  type SessionListener,
   MAX_QUEUED,
   contextOf,
   settingsOf,
   storableSettings,
 } from './session-types'
 import {
+  cancelQueued,
   closeRunningTools,
   configuration,
   emit,
@@ -55,6 +55,9 @@ import {
   showEditPlan,
 } from './session-events'
 
+/** 无订阅、无租约的历史只缓存最近几条。 */
+const MAX_IDLE_SESSIONS = 16
+
 /**
  * 智能体会话：会话与回合的状态机，以及对外的会话 CRUD。
  * 传输层（CLI / 内置模型）、条目事件、MCP 构造、模型目录、提示词
@@ -63,6 +66,9 @@ import {
  */
 export class AgentSessions {
   private live = new Map<string, Live>()
+  /** 记住按需发现过的工具名，避免历史换出后模型在下一轮失去它们。 */
+  private loaded = new Map<string, { canvasId: string; names: string[] }>()
+  private offDrop: () => void
   private byToken = new Map<string, { session: Live; turn: TurnExecution }>()
   private turns: TurnStore
   private store: SessionStore
@@ -85,7 +91,12 @@ export class AgentSessions {
     this.turns = new TurnStore(deps.db)
     this.turns.reconcile()
     this.store = new SessionStore(deps.db)
-    this.env = { deps: this.deps, store: this.store, turns: this.turns }
+    this.env = {
+      deps: this.deps,
+      store: this.store,
+      turns: this.turns,
+      retire: (s) => this.retire(s),
+    }
     this.catalog = new SessionCatalog(this.env, (refresh) => this.detect(refresh))
     this.host = {
       env: this.env,
@@ -98,7 +109,7 @@ export class AgentSessions {
       prompt: (s, text, selection, skill) => this.prompt(s, text, selection, skill),
       stop: (id, reason) => this.stop(id, reason),
     }
-    deps.rooms.onDrop((id) => this.closeCanvas(id))
+    this.offDrop = deps.rooms.onDrop((id) => this.closeCanvas(id))
   }
 
   /** 是否允许调用本机 CLI */
@@ -128,7 +139,7 @@ export class AgentSessions {
   list(canvasId: string, ownerId: string): AgentSessionSummary[] {
     return this.store
       .list(canvasId, ownerId)
-      .map((r) => this.summary(this.live.get(r.id)?.row ?? r))
+      .map(({ row, lastTurn }) => this.summary(this.live.get(row.id)?.row ?? row, lastTurn))
   }
 
   skills(ownerId: string, agent: AgentKind, refresh = false) {
@@ -181,10 +192,18 @@ export class AgentSessions {
     if (s.busy) throw new AgentError('busy', '这一轮还没结束，先停止再修改模型')
     const revision = s.revision
     const previous = settingsOf(s.row)
-    const resolved = await this.validateSettings(s.row.agent, settings)
+    s.validating++
+    let resolved: AgentSettings
+    try {
+      resolved = await this.validateSettings(s.row.agent, settings)
+    } finally {
+      s.validating--
+      this.trimIdle(s)
+    }
     // 模型目录可能需要启动只读查询；等待期间另一条请求可能已经开始一轮。
-    if (this.live.get(id) !== s) throw new AgentError('not_found', '会话不存在')
-    if (s.busy || revision !== s.revision) throw new AgentError('busy', '会话配置已变化，请重试')
+    if (s.deleted) throw new AgentError('not_found', '会话不存在')
+    if (this.live.get(id) !== s || s.busy || revision !== s.revision)
+      throw new AgentError('busy', '会话配置已变化，请重试')
     s.revision++
     settings = storableSettings(s.row.agent, settings)
     s.row.settings = JSON.stringify(settings)
@@ -252,18 +271,20 @@ export class AgentSessions {
     const s = this.load(id)
     if (!s || s.row.owner_id !== ownerId) return false
     this.stop(id)
-    this.drop(s)
     this.store.remove(id)
+    this.drop(s)
     return true
   }
 
-  subscribe(id: string, fn: (e: AgentEvent) => void): () => void {
+  subscribe(id: string, fn: SessionListener, onShutdown?: () => void): () => void {
     const s = this.load(id)
     if (!s) return () => {}
     s.listeners.add(fn)
+    if (onShutdown) s.onShutdown.add(onShutdown)
     keep(s)
     return () => {
-      s.listeners.delete(fn)
+      if (onShutdown) s.onShutdown.delete(onShutdown)
+      if (!s.listeners.delete(fn) || this.live.get(id) !== s) return
       scheduleRelease(this.env, s)
     }
   }
@@ -294,6 +315,8 @@ export class AgentSessions {
       throw new AgentError('not_undoable', '这个方案已经处理过或过期了')
     try {
       const plan = await plans.revise(item.plan.id, ownerId, edits)
+      if (this.live.get(id) !== s || s.approvals.get(approvalId)?.status !== 'pending')
+        throw new AgentError('not_undoable', '这个方案已经处理过或过期了')
       showEditPlan(this.env, s, approvalId, plan)
       return plan
     } catch (err) {
@@ -344,8 +367,9 @@ export class AgentSessions {
     const revision = ++s.revision
     let dispatched: TurnExecution | null = null
     const assertPending = () => {
-      if (this.live.get(id) !== s) throw new AgentError('not_found', '会话不存在')
-      if (revision !== s.revision) throw new AgentError('busy', '本次发送已取消，请重新发送')
+      if (s.deleted) throw new AgentError('not_found', '会话不存在')
+      if (this.live.get(id) !== s || revision !== s.revision)
+        throw new AgentError('busy', '本次发送已取消，请重新发送')
     }
     try {
       // 在任何目录/模型查询之前复制选区；其他客户端的选区和调用方的数组变动不影响本轮。
@@ -358,15 +382,15 @@ export class AgentSessions {
       assertPending()
       let skill: AgentSkillDetail | undefined
       if (skillId) {
-        skill = await this.skillManager.resolve(ownerId, s.row.agent, skillId, selected ?? [])
+        skill = await resolveSkill(this.skillManager, ownerId, s.row.agent, skillId, selected ?? [])
       }
       assertPending()
       s.mode = mode
-      s.plan.begin(plan)
       if (s.row.agent === 'builtin') {
-        startBuiltin(this.host, s, text, selected, skill)
+        startBuiltin(this.host, s, text, plan, selected, skill)
         dispatched = s.active
       } else {
+        s.plan.begin(plan)
         const started = startCliTurn(this.host, s, text, selected, access, settings, skill)
         dispatched = s.active
         await started
@@ -378,7 +402,10 @@ export class AgentSessions {
         fail(this.env, s, (err as Error).message)
         dispatched.close('failed', (err as Error).message)
         this.endTurn(s, dispatched)
-      } else if (!s.active) s.busy = false
+      } else if (!s.active) {
+        s.busy = false
+        scheduleRelease(this.env, s)
+      }
       throw err
     }
   }
@@ -409,8 +436,7 @@ export class AgentSessions {
     if (!s.queued.length) return
     if (turn.state !== 'completed') {
       const dropped = s.queued.splice(0)
-      const ids = new Set(dropped.map((q) => q.item.id))
-      s.items = s.items.filter((i) => !ids.has(i.id))
+      cancelQueued(s)
       notice(
         this.env,
         s,
@@ -423,11 +449,19 @@ export class AgentSessions {
     s.busy = true
     s.revision++
     try {
-      startBuiltin(this.host, s, next.item.text, next.selection, undefined, next.item.id)
+      startBuiltin(
+        this.host,
+        s,
+        next.item.text,
+        s.plan.planMode,
+        next.selection,
+        undefined,
+        next.item.id,
+      )
     } catch (err) {
       if (!s.active) s.busy = false
       s.queued.length = 0
-      s.items = s.items.filter((i) => !(i.type === 'user' && i.queued))
+      cancelQueued(s)
       fail(this.env, s, (err as Error).message)
       emit(s, { type: 'session', session: this.view(s) })
     }
@@ -443,6 +477,7 @@ export class AgentSessions {
         s.busy = false
         notice(this.env, s, '已停止')
         setRunning(this.env, s, false)
+        scheduleRelease(this.env, s)
       }
       return
     }
@@ -467,15 +502,20 @@ export class AgentSessions {
 
   /** 画布被删除：停掉它的智能体会话并释放内存（数据库记录随画布级联删除） */
   closeCanvas(canvasId: string) {
+    for (const [id, saved] of this.loaded) if (saved.canvasId === canvasId) this.loaded.delete(id)
     for (const s of [...this.live.values()]) {
       if (s.row.canvas_id !== canvasId) continue
-      this.stop(s.row.id)
       this.drop(s)
     }
   }
 
   close() {
+    this.offDrop()
     for (const s of this.live.values()) {
+      keep(s)
+      s.listeners.clear()
+      for (const close of s.onShutdown) close()
+      s.onShutdown.clear()
       s.revision++
       s.abort?.abort()
       s.stopped = true
@@ -489,6 +529,7 @@ export class AgentSessions {
         finishTurn(this.env, s)
         turn.detach()
         s.active = null
+        this.releaseTools(s)
       }
       if (s.turnTimer) clearTimeout(s.turnTimer)
       s.turnTimer = null
@@ -497,6 +538,9 @@ export class AgentSessions {
       s.busy = false
       s.changes.release()
     }
+    this.live.clear()
+    this.loaded.clear()
+    this.byToken.clear()
   }
 
   // ── MCP ──────────────────────────────────────────
@@ -506,7 +550,7 @@ export class AgentSessions {
     const binding = this.byToken.get(token)
     if (!binding || binding.session.active !== binding.turn || binding.turn.state !== 'running')
       return undefined
-    return binding.session.mcp.handle(body)
+    return binding.session.mcp?.handle(body)
   }
 
   // ── 回合 ─────────────────────────────────────────
@@ -574,9 +618,18 @@ export class AgentSessions {
     closeRunningTools(this.env, s, turn.state === 'stopped' ? 'stopped' : 'error')
     finishTurn(this.env, s)
     s.active = null
+    this.releaseTools(s)
     setRunning(this.env, s, false)
-    scheduleRelease(this.env, s)
     this.flushQueued(s, turn)
+    scheduleRelease(this.env, s)
+  }
+
+  /** 工具、确认单的回调都引用本轮执行记录。下轮由 configureTurn 重新构建。 */
+  private releaseTools(s: Live) {
+    s.token = ''
+    s.mcp = null
+    s.tools = []
+    s.approvals = new Approvals(() => {})
   }
 
   private prompt(s: Live, text: string, selection?: string[], skill?: AgentSkillDetail) {
@@ -587,7 +640,11 @@ export class AgentSessions {
 
   private load(id: string): Live | null {
     const cached = this.live.get(id)
-    if (cached) return cached
+    if (cached) {
+      this.live.delete(id)
+      this.live.set(id, cached)
+      return cached
+    }
     const row = this.store.find(id)
     if (!row) return null
     const { rooms, runs } = this.deps
@@ -598,12 +655,7 @@ export class AgentSessions {
     const plan = new AgentPlan((item) => push(this.env, s, item))
     // History loading cannot grant executable tools or credentials.
     const approvals = new Approvals(() => {})
-    const tools: McpTool[] = []
-    const mcp = new McpServer({ name: 'plein', version: '0.2.0' }, tools)
-    let items: AgentItem[] = []
-    try {
-      items = JSON.parse(row.items) as AgentItem[]
-    } catch {}
+    let items = this.store.items(row)
     // 撤销栈只在内存里：重新加载的会话，之前的改动都不能再撤销
     // 排队中的消息没有随进程保留，重新加载时去掉
     items = items.filter((it) => !(it.type === 'user' && it.queued))
@@ -623,18 +675,23 @@ export class AgentSessions {
     )
     s = {
       revision: 0,
+      deleted: false,
       active: null,
       row,
       items,
+      itemIndex: new Map(items.map((item, i) => [item.id, i])),
+      dirtyItems: new Map(),
+      validating: 0,
       driver: null,
       busy: false,
       turnTimer: null,
       token: '',
-      mcp,
-      tools,
-      loadedTools: [],
+      mcp: null,
+      tools: [],
+      loadedTools: this.loaded.get(id)?.names ?? [],
       abort: null,
       listeners: new Set(),
+      onShutdown: new Set(),
       stopped: false,
       turn: '',
       changes,
@@ -644,24 +701,67 @@ export class AgentSessions {
       releaseTimer: null,
       queued: [],
     }
+    this.loaded.delete(id)
     this.live.set(id, s)
+    this.trimIdle(s)
     return s
   }
 
+  private idle(s: Live) {
+    return (
+      !s.busy &&
+      !s.validating &&
+      !s.active &&
+      !s.listeners.size &&
+      !s.changes.attached &&
+      !s.driver &&
+      !s.releaseTimer &&
+      !s.queued.length
+    )
+  }
+
+  private trimIdle(current: Live) {
+    if (this.live.size <= MAX_IDLE_SESSIONS) return
+    let retained = this.idle(current) ? 1 : 0
+    for (const s of [...this.live.values()].reverse()) {
+      if (s === current || !this.idle(s)) continue
+      if (++retained > MAX_IDLE_SESSIONS) this.retire(s)
+    }
+  }
+
+  private retire(s: Live) {
+    const { id, canvas_id: canvasId } = s.row
+    if (this.live.get(id) !== s || !this.idle(s)) return
+    if (s.loadedTools.length) this.loaded.set(id, { canvasId, names: s.loadedTools })
+    this.live.delete(id)
+  }
+
+  /** 删除画布时数据库已经级联清掉会话，先断开回调，再取消执行，避免补写已删记录。 */
   private drop(s: Live) {
+    const turn = s.active
+    s.deleted = true
+    this.live.delete(s.row.id)
+    this.loaded.delete(s.row.id)
+    this.byToken.delete(s.token)
     s.revision++
     keep(s)
+    if (s.turnTimer) clearTimeout(s.turnTimer)
+    s.turnTimer = null
+    turn?.detach()
+    s.active = null
+    turn?.close('stopped')
+    s.abort = null
+    s.approvals.expireAll()
+    this.releaseTools(s)
     s.driver?.close()
     s.driver = null
     s.changes.release()
-    this.live.delete(s.row.id)
-    this.byToken.delete(s.token)
-    s.active?.detach()
-    s.active = null
-    if (s.turnTimer) clearTimeout(s.turnTimer)
+    emit(s, { type: 'deleted', id: s.row.id })
+    s.listeners.clear()
+    s.onShutdown.clear()
   }
 
-  private summary(row: SessionRow): AgentSessionSummary {
+  private summary(row: SummaryRow, lastTurn: AgentTurnSummary | undefined): AgentSessionSummary {
     return {
       id: row.id,
       canvasId: row.canvas_id,
@@ -670,13 +770,13 @@ export class AgentSessions {
       status: this.live.get(row.id)?.busy ? 'running' : 'idle',
       createdAt: row.created_at,
       updatedAt: row.updated_at,
-      lastTurn: this.turns.last(row.id),
+      lastTurn,
       settings: settingsOf(row),
       context: contextOf(row),
     }
   }
 
   private view(s: Live): AgentSession {
-    return { ...this.summary(s.row), items: s.items }
+    return { ...this.summary(s.row, this.turns.last(s.row.id)), items: s.items }
   }
 }

@@ -15,13 +15,10 @@ import type { NodeRuns } from '../runs/runs'
 import { ownsCanvas } from '../storage/canvases'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
-import { AgentChanges } from './changes'
+import { AgentChanges, CapabilityCalls } from './changes'
 import { toToolResult } from './mcp'
 import { capabilitiesOf, serverContext } from './tools'
 import { capabilityToolName } from '@plein/plugin-sdk'
-
-/** 从 ⌘K 调用后多久内还能撤销 */
-const UNDO_TTL_MS = 10 * 60_000
 
 interface Deps {
   db: DB
@@ -37,19 +34,8 @@ interface Deps {
  * 每次调用单独记一份改动，返回撤销号，一段时间内能整次撤销（和智能体“撤销这一轮”同一套机制）。
  */
 export function capabilityRoutes(deps: Deps) {
-  const undoable = new Map<
-    string,
-    { changes: AgentChanges; ownerId: string; timer: NodeJS.Timeout }
-  >()
-  const forget = (id: string) => {
-    const u = undoable.get(id)
-    if (!u) return
-    clearTimeout(u.timer)
-    u.changes.release()
-    undoable.delete(id)
-  }
-
-  return new Hono<AuthEnv>()
+  const calls = new CapabilityCalls()
+  const routes = new Hono<AuthEnv>()
     .get('/api/capabilities', (c) => {
       const list: PluginCapabilityInfo[] = [...deps.host.registry.capabilities.values()].map(
         ({ def, plugin }) => ({
@@ -63,6 +49,11 @@ export function capabilityRoutes(deps: Deps) {
       )
       return c.json(list)
     })
+    .use('/api/canvases/:canvas/capabilities/:name', async (c, next) =>
+      calls.closed
+        ? c.json({ error: 'unavailable', message: '服务正在关闭' }, 503)
+        : calls.track(next()),
+    )
     .post('/api/canvases/:canvas/capabilities/:name', async (c) => {
       const { canvas, name } = c.req.param()
       const p = c.var.principal
@@ -93,43 +84,38 @@ export function capabilityRoutes(deps: Deps) {
         onRun: (nodeId, runId) => changes.recordRun(nodeId, runId),
         onGroup: (groupId) => changes.recordGroup(groupId),
       })
-      let out: unknown
+      let text: string
       try {
-        out = await registry.invoke(name, ctx, body.data.input)
+        const out = await registry.invoke(name, ctx, body.data.input)
+        const result = toToolResult(out, Infinity)
+        text =
+          typeof result === 'string'
+            ? result
+            : result.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n')
       } catch (err) {
-        changes.end()
-        changes.undoTurn(id)
-        changes.release()
+        try {
+          changes.end()
+          changes.undoTurn(id)
+        } finally {
+          changes.release()
+        }
         if (err instanceof CapabilityError)
           return c.json({ error: 'failed', message: err.message }, 422)
         throw err
       }
-      const changed = changes.end()
-      const result = toToolResult(out, Infinity)
-      const text =
-        typeof result === 'string'
-          ? result
-          : result.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n')
-      if (!changed) {
-        changes.release()
+      changes.end()
+      if (!calls.retain(deps.rooms, id, p.id, changes))
         return c.json({ result: text } satisfies CapabilityCallResult)
-      }
-      undoable.set(id, {
-        changes,
-        ownerId: p.id,
-        timer: setTimeout(() => forget(id), UNDO_TTL_MS),
-      })
       return c.json({ result: text, undo: id } satisfies CapabilityCallResult)
     })
     .post('/api/capability-calls/:id/undo', (c) => {
       const id = c.req.param('id')
-      const u = undoable.get(id)
-      if (!u || u.ownerId !== c.var.principal.id)
+      const ok = calls.undo(id, c.var.principal.id)
+      if (ok === undefined)
         return c.json({ error: 'not_found', message: '这次操作已经不能撤销了' }, 404)
-      const ok = u.changes.undoTurn(id)
-      forget(id)
       if (!ok)
         return c.json({ error: 'conflict', message: '之后又有改动，不能单独撤销这一次' }, 409)
       return c.body(null, 204)
     })
+  return { routes, close: () => calls.close() }
 }

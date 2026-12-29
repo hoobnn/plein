@@ -1,9 +1,21 @@
 import { join } from 'node:path'
+import { expandShots } from '@plein/capabilities'
+import { connect, createElement, setParam } from '@plein/doc'
 import type { Canvas } from '@plein/protocol'
 import { ProviderError } from '@plein/plugin-sdk'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { insertCanvas, insertProject } from '../storage/canvases'
-import { addNode, bootServer, mockModel, request, tempDir } from '../testing'
+import {
+  addNode,
+  bootServer,
+  createCanvas,
+  makeNode,
+  mockModel,
+  mockSettings,
+  request,
+  tempDir,
+  until,
+} from '../testing'
 import { TokenStore } from './tokens'
 
 /** 起真实服务，用 JSON-RPC 请求测外部 MCP 的协议层行为 */
@@ -607,4 +619,226 @@ it('字幕识别的未知提交保留原始恢复凭据，重放不再次调用�
     submit.mockRestore()
     entry.def = original
   }
+})
+
+describe('画布契约与执行回执', () => {
+  it('原画布方案不能在未修改副本执行，回到原画布仍可按新输入执行一次', async () => {
+    const { server } = running
+    mockSettings(server, {})
+    const c = client((await issue()).token)
+    const { id: source, doc } = await createCanvas(server)
+    const id = addNode(doc, 'plein/image', { params: { prompt: '原提示词' } })
+    const copy = await request(server, '/api/canvases/' + source + '/duplicate', {
+      method: 'POST',
+      body: '{}',
+    })
+    const { id: duplicate } = (await copy.json()) as Canvas
+    const plan = (
+      await c.call('propose_edit', {
+        canvas_id: source,
+        summary: '改词',
+        edits: [{ id, params: { prompt: '新提示词' } }],
+      })
+    ).json()
+    const apply = (canvas_id: string, scope: string) =>
+      c.call('apply_edit_plan', { canvas_id, plan_id: plan.plan_id, scope, confirm: true })
+    for (const scope of ['text', 'images', 'full']) {
+      const rejected = await apply(duplicate, scope)
+      expect(rejected.isError).toBe(true)
+      expect(rejected.text).toContain('其他画布')
+    }
+    for (const canvas of [source, duplicate]) {
+      expect(server.rooms.withDoc(canvas, (d) => d.get(id)?.params?.prompt)).toBe('原提示词')
+      expect(server.runs.list(canvas)).toMatchObject({ jobs: [], groups: [] })
+    }
+    const accepted = await apply(source, 'images')
+    expect(accepted.sc?.undo_token).toBeTruthy()
+    const group = accepted.json().applied.group_id
+    await until(() => server.runs.groupState(group, 'local')?.status === 'done')
+    expect(server.runs.batchSnapshot(group, 'local')).toMatchObject({
+      canvasId: source,
+      items: [{ outcome: 'succeeded', input: { prompt: '新提示词' } }],
+    })
+    expect(server.rooms.withDoc(duplicate, (d) => d.get(id)?.params?.prompt)).toBe('原提示词')
+    expect(
+      (await c.call('undo_call', { canvas_id: source, token: accepted.sc?.undo_token })).isError,
+    ).toBe(false)
+    expect(doc.get(id)?.params?.prompt).toBe('原提示词')
+    doc.destroy()
+  })
+
+  it('纯运行返回取消指引，不发无法使用的 undo_token', async () => {
+    const { server } = running
+    const c = client((await issue()).token)
+    const { id: canvas_id, doc } = await createCanvas(server)
+    const id = addNode(doc, 'plein/image', { params: { prompt: '仅运行' } })
+    const runningNode = await c.call('run_node', { canvas_id, id, wait_seconds: 0 })
+    expect(runningNode.isError).toBe(false)
+    expect(runningNode.sc?.undo_token).toBeUndefined()
+    expect(runningNode.sc?.cancel).toContain('cancel_run')
+    expect(await server.runs.wait(runningNode.json().run_id)).toBe('succeeded')
+    doc.destroy()
+  })
+
+  it('长序列按相同短版本续读，编辑后拒绝旧版本续读和写入', async () => {
+    const { server } = running
+    const c = client((await issue()).token)
+    const { id: canvas_id, doc } = await createCanvas(server)
+    const id = addNode(doc, 'plein/sequence')
+    for (let i = 0; i < 155; i++) {
+      const source = createElement(doc, {
+        kind: 'video',
+        x: i * 200,
+        y: 0,
+        w: 180,
+        h: 110,
+        assetId: 'a'.repeat(64),
+      })
+      connect(doc, [source, 'video'], [id, 'clips'])
+    }
+    const get = (params: Record<string, unknown> = {}) =>
+      c.call('get_sequence', { canvas_id, id, ...params })
+    const first = (await get()).json()
+    expect(first.total).toBe(155)
+    expect(first.version.length).toBeLessThan(64)
+    expect(first.next_offset).toBeGreaterThan(0)
+    expect((await get({ offset: first.next_offset })).isError).toBe(true)
+    const next = (offset: number) => get({ offset, expected_version: first.version })
+    const ids: string[] = []
+    let page = first
+    for (;;) {
+      expect(page.version).toBe(first.version)
+      ids.push(...page.clips.map((clip: { clipInstanceId: string }) => clip.clipInstanceId))
+      if (page.complete) break
+      expect(page.next_offset).toBe(ids.length)
+      page = (await next(page.next_offset)).json()
+    }
+    expect(new Set(ids).size).toBe(155)
+    const edit = () =>
+      c.call('edit_sequence', {
+        canvas_id,
+        id,
+        action: 'edit',
+        clip_id: ids[0],
+        expected_version: first.version,
+        patch: { in: 1 },
+      })
+    expect((await edit()).isError).toBe(false)
+    expect((await next(first.next_offset)).isError).toBe(true)
+    expect((await edit()).isError).toBe(true)
+    doc.destroy()
+  })
+
+  it('序列中单行超过消息预算时仍能获取版本并续读完整回执', async () => {
+    const { server } = running
+    const c = client((await issue()).token)
+    const { id: canvas_id, doc } = await createCanvas(server)
+    const id = addNode(doc, 'plein/sequence')
+    const source = createElement(doc, {
+      kind: 'video',
+      x: 0,
+      y: 0,
+      w: 180,
+      h: 110,
+      assetId: 'a'.repeat(64),
+    })
+    connect(doc, [source, 'video'], [id, 'clips'])
+    const line = '对白'.repeat(8000)
+    setParam(doc, id, 'clips', [{ source, subtitle: line }])
+    const response = await c.call('get_sequence', { canvas_id, id })
+    expect(response.sc).toMatchObject({
+      version: expect.any(String),
+      total: 1,
+      result_omitted: true,
+    })
+    let uri = response.sc?.recovery.uri
+    let content = ''
+    while (uri) {
+      const resource = (await c.rpc('resources/read', { uri })).result.contents[0]
+      const page = JSON.parse(resource.text)
+      content += page.text
+      uri = page.next_uri
+    }
+    expect(JSON.parse(content)).toMatchObject({
+      version: response.sc?.version,
+      clips: [{ subtitle: line }],
+    })
+    doc.destroy()
+  })
+
+  it('长分镜清单分页共用一份审批令牌，预览零任务，变化后重新审阅才提交', async () => {
+    const { server } = running
+    const c = client((await issue()).token)
+    const { id: canvas_id, doc } = await createCanvas(server)
+    const shots = Array.from({ length: 30 }, (_, i) => ({
+      id: 's-' + i,
+      no: i + 1,
+      duration: 3,
+      shotSize: '中景',
+      description: '镜头' + i,
+      characters: [],
+      emotion: '',
+      lighting: '',
+      sfx: '',
+      dialogue: [],
+      imagePrompt: '画面' + i,
+      motionPrompt: '推进',
+    }))
+    const unexpanded = Array.from({ length: 140 }, (_, i) => ({
+      ...shots[0],
+      no: i + 1,
+      id: 'pending-' + i,
+    }))
+    const blocked = addNode(doc, 'plein/storyboard', { params: { shots: unexpanded } })
+    const inspect = (options: Record<string, unknown>) =>
+      c.call('run_storyboard', { canvas_id, id: blocked, role: 'image', ...options })
+    const { token } = (await inspect({})).json().plan
+    const skipped = (await inspect({ token })).json()
+    expect(skipped).toMatchObject({
+      status: 'nothing_to_run',
+      plan: { token, summary: { run: 0 } },
+      total: 140,
+      complete: false,
+    })
+    expect(skipped.next_offset).toBe(skipped.plan.rows.length)
+    const id = addNode(doc, 'plein/storyboard', { params: { shots } })
+    const shot_ids = shots.map((shot) => shot.id)
+    expandShots(doc, id, shot_ids, makeNode)
+    const run = (options: Record<string, unknown>) =>
+      c.call('run_storyboard', { canvas_id, id, role: 'image', ...options })
+    const first = (await run({ shot_ids })).json()
+    expect(first.plan.token).toBeTruthy()
+    expect(first.plan.summary.run).toBe(30)
+    expect(first.total).toBe(30)
+    expect(first.next_offset).toBeGreaterThan(0)
+    const readAll = async (start: Json) => {
+      const token = start.plan.token
+      let page = start
+      const read: string[] = []
+      for (;;) {
+        expect(page.plan.token).toBe(token)
+        read.push(...page.plan.rows.map((row: { shotId: string }) => row.shotId))
+        if (page.complete) break
+        expect(page.next_offset).toBe(read.length)
+        page = (await run({ token, preview_only: true, offset: page.next_offset })).json()
+      }
+      expect(read).toEqual(shot_ids)
+    }
+    await readAll(first)
+    setParam(doc, first.plan.rows[0].nodeId, 'prompt', '已变化的画面')
+    const changed = await run({ token: first.plan.token, confirm: true })
+    expect(changed.json().status).toBe('input_changed')
+    expect(server.runs.list(canvas_id).jobs).toHaveLength(0)
+    const newPlan = changed.json()
+    expect(newPlan.plan.token).not.toBe(first.plan.token)
+    await readAll(newPlan)
+    const started = await run({ token: newPlan.plan.token, confirm: true })
+    expect(started.sc?.undo_token).toBeUndefined()
+    expect(started.sc?.cancel).toContain('cancel_group')
+    expect(started.json().total).toBe(30)
+    const group = started.json().group_id
+    server.runs.cancelGroup(group, 'local')
+    await until(() => server.runs.groupState(group, 'local')?.status !== 'running')
+    doc.destroy()
+  })
 })

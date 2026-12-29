@@ -1,10 +1,30 @@
-import { writeRun } from '@plein/doc'
+import { connect, setParams, writeRun } from '@plein/doc'
+import { AI_SCENE_TYPE } from '@plein/nodes'
 import { describe, expect, it } from 'vite-plus/test'
 import { batchItems } from '../storage/schema'
-import { addNode, bootServer, createCanvas } from '../testing'
+import { addNode, bootServer, createCanvas, mockSettings } from '../testing'
 import { approvalFor } from './approvals'
 import type { AgentChanges } from './changes'
 import { serverCapabilities, serverContext, type ToolEnv } from './tools'
+
+it('直接运行普通模型也保存实际输入，缺少显式确认时不代为提交 AI 拉片', async () => {
+  const { server } = await bootServer()
+  mockSettings(server, {})
+  const { id: canvasId, doc } = await createCanvas(server)
+  const { runs, rooms, plugins: host, assets } = server
+  const ctx = serverContext({ canvasId, ownerId: 'local', rooms, runs, host, assets })
+  const invoke = (id: string) =>
+    serverCapabilities.invoke('run_node', ctx, { id, wait_seconds: 10 })
+  const image = addNode(doc, 'plein/image', { params: { prompt: '晴天' } })
+  const { inputHash } = await runs.preview(canvasId, image, 'local')
+  expect(inputHash).toBeTruthy()
+  const result = (await invoke(image)) as { run_id: string; status: string }
+  expect(result.status).toBe('succeeded')
+  expect(JSON.parse(runs.store.get(result.run_id)!.expect ?? '{}')).toMatchObject({ inputHash })
+  const analysis = addNode(doc, AI_SCENE_TYPE)
+  await expect(invoke(analysis)).rejects.toThrow('必须重新预检并明确确认实际输入')
+  expect(runs.store.countForNode(canvasId, analysis)).toBe(0)
+})
 
 describe('run_nodes', () => {
   it('复用 runs.runBatch：返回 group_id，确认写明数量，参数 1..50 校验', async () => {
@@ -41,6 +61,15 @@ describe('run_nodes', () => {
     const ask = approvalFor('rules', cap as never, { ids: [a, b] }, ctx, changes)
     expect(ask?.reason).toContain('2 个节点')
     expect(ask?.ids).toEqual([a, b])
+    const card = addNode(doc, 'plein/character', { name: '林夏' })
+    const portrait = addNode(doc, 'plein/image', { name: '定妆' })
+    connect(doc, [portrait, 'images'], [card, 'references'])
+    setParams(doc, a, { prompt: '@林夏 推开窗户' })
+    const targets = () => approvalFor('rules', cap as never, { ids: [a, b, a] }, ctx, changes)
+    expect(targets()?.ids).toEqual([portrait, a, b])
+    expect(targets()?.reason).toContain('3 个节点（含 1 个素材准备项')
+    setParams(doc, a, { referenceImagePicks: { [card]: [] } })
+    expect(targets()?.ids).toEqual([a, b])
     await expect(serverCapabilities.invoke('run_nodes', ctx, { ids: [] })).rejects.toThrow()
     await expect(
       serverCapabilities.invoke('run_nodes', ctx, {

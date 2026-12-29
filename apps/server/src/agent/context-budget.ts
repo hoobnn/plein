@@ -1,7 +1,8 @@
 import type { ChatMessage, ChatTool, ModelSpec } from '@plein/plugin-sdk'
 import { CapabilityError } from '@plein/capabilities'
 
-const encoder = new TextEncoder()
+import type { HistoryTurn } from './turn-store'
+
 /** 未声明上下文窗口的模型使用的请求文本字节上限 */
 export const TEXT_BYTES = 256 * 1024
 export const RESULT_BYTES = 32 * 1024
@@ -59,14 +60,19 @@ export function budgetOf(spec: ModelWindow | undefined): ContextBudget {
   const tokens = window.contextWindow - outputReserve(window)
   return { tokens, bytes: Math.max(TEXT_BYTES, tokens * 4), declared: true }
 }
-export function textCost(value: unknown) {
+/** 加总后才向上取整，分段核算与序列化完整请求的结果一致。 */
+function jsonCost(value: unknown) {
   const text = JSON.stringify(value)
   let ascii = 0
   for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) < 128) ascii++
   return {
-    bytes: encoder.encode(text).byteLength,
-    tokens: Math.ceil(ascii / 4 + (text.length - ascii) * 2),
+    bytes: Buffer.byteLength(text),
+    tokens: ascii / 4 + (text.length - ascii) * 2,
   }
+}
+export function textCost(value: unknown) {
+  const cost = jsonCost(value)
+  return { bytes: cost.bytes, tokens: Math.ceil(cost.tokens) }
 }
 /**
  * 工具结果超过上限时保留开头：按 UTF-8 字节截断（不切坏多字节字符），末尾追加一行说明。
@@ -99,90 +105,142 @@ const KEEP_RECENT_TOOLS = 2
 const contentLength = (m: ChatMessage) =>
   typeof m.content === 'string' ? m.content.length : JSON.stringify(m.content).length
 
-/**
- * Complete user-led rounds only; history is never cut apart.
- * system 可传多段（系统指令、较早对话的摘要），依次作为开头的 system 消息，始终发送、不参与省略。
- * 历史丢完仍超预算时，从本轮最早的 tool 消息起把内容换成一行占位（消息本身保留，tool_call 与结果仍成对），
- * 最近 2 条 tool 消息与 assistant / user 消息不动。返回新数组，不改传入的消息。
- */
-export function budgetMessages(
-  system: string | readonly string[],
-  history: ChatMessage[],
-  current: ChatMessage[],
-  tools: ChatTool[],
-  report?: (context: {
-    tokens: number
-    bytes: number
-    messages: number
-    omittedRounds: number
-  }) => void,
-  limits: { budget?: ContextBudget; scale?: number } = {},
-) {
-  const { budget = DEFAULT_BUDGET, scale = 1 } = limits
+export type ChatHistory = ChatMessage[] | HistoryTurn[]
+type BudgetReport = (context: {
+  tokens: number
+  bytes: number
+  messages: number
+  omittedRounds: number
+}) => void
+type BudgetLimits = { budget?: ContextBudget; scale?: number }
+
+/** 持久化的轮次可能含排队插话，直接沿用边界。只有旧会话缺少轮次信息。 */
+function historyGroups(history: ChatHistory): ChatMessage[][] {
   const groups: ChatMessage[][] = []
-  for (const message of history) {
-    // Execution facts and images are supplementary user messages, not separate rounds.
+  for (const entry of history) {
+    if ('messages' in entry) {
+      groups.push(entry.messages)
+      continue
+    }
     if (
-      (message.role === 'user' &&
-        typeof message.content === 'string' &&
-        !message.content.startsWith('系统执行记录')) ||
-      !groups.length
+      !groups.length ||
+      (entry.role === 'user' &&
+        typeof entry.content === 'string' &&
+        !entry.content.startsWith('系统执行记录'))
     )
       groups.push([])
-    groups.at(-1)!.push(message)
+    groups.at(-1)!.push(entry)
   }
+  return groups
+}
+
+const OMITTED: ChatMessage = {
+  role: 'system',
+  content: '较早的若干组完整历史未发送，记录仍保留。不要假装记得省略的信息；必要时读取画布和任务。',
+}
+
+/**
+ * 同一轮只追加消息，已加载的工具清单变动时才重新计价。缓存只存活到本轮结束。
+ * 每条消息先算上一个分隔逗号，最后扣掉末条多算的逗号；其余结构已计入空数组请求。
+ */
+export function prepareBudget(system: string | readonly string[], history: ChatHistory) {
   const preamble = (typeof system === 'string' ? [system] : system).map((content): ChatMessage => ({
     role: 'system',
     content,
   }))
-  let omitted = 0
-  let cur = current
-  const compressible = current
-    .flatMap((m, i) => (m.role === 'tool' ? [i] : []))
-    .slice(0, -KEEP_RECENT_TOOLS)
-  let compressed = 0
-  for (;;) {
-    // 省略说明紧挨在保留下来的第一条历史之前：没有丢弃时它不存在，system 之后的前缀也就不变
-    const messages: ChatMessage[] = [
-      ...preamble,
-      ...(omitted
-        ? [
-            {
-              role: 'system' as const,
-              // 文案固定、不含丢弃组数：丢弃组数不变时，system 之后的请求前缀逐字节稳定（利于提示缓存）；
-              // 组数仍通过 report 的 omittedRounds 给界面
-              content:
-                '较早的若干组完整历史未发送，记录仍保留。不要假装记得省略的信息；必要时读取画布和任务。',
-            },
-          ]
-        : []),
-      ...groups.slice(omitted).flat(),
-      ...cur,
-    ]
-    if (requestWithinBudget(messages, tools, budget, scale)) {
-      const cost = textCost({ messages, tools })
-      report?.({
-        ...cost,
-        tokens: cost.tokens + messages.length * 16,
-        messages: messages.length,
-        omittedRounds: omitted,
-      })
-      return messages
+  const groups = historyGroups(history)
+  const costs = new WeakMap<ChatMessage, ReturnType<typeof jsonCost>>()
+  const measure = (m: ChatMessage) => {
+    let cost = costs.get(m)
+    if (!cost) {
+      cost = jsonCost(m)
+      costs.set(m, cost)
     }
-    if (omitted < groups.length) {
-      omitted++
-      continue
+    return cost
+  }
+  const measureGroup = (messages: ChatMessage[]) => {
+    let bytes = 0,
+      tokens = 0
+    for (const message of messages) {
+      const cost = measure(message)
+      bytes += cost.bytes
+      tokens += cost.tokens
     }
-    if (compressed >= compressible.length)
+    return { bytes, tokens, count: messages.length }
+  }
+  const historyCosts = groups.map(measureGroup)
+  const fixed = measureGroup(preamble)
+  const notice = measureGroup([OMITTED])
+  let cached: { tools: ChatTool[]; bytes: number; tokens: number } | undefined
+
+  return (
+    current: ChatMessage[],
+    tools: ChatTool[],
+    report?: BudgetReport,
+    { budget = DEFAULT_BUDGET, scale = 1 }: BudgetLimits = {},
+  ) => {
+    if (cached?.tools !== tools) cached = { tools, ...jsonCost({ messages: [], tools }) }
+    let bytes = cached.bytes
+    let tokens = cached.tokens
+    let count = 0
+    const add = (group: ReturnType<typeof measureGroup>, factor = 1) => {
+      bytes += factor * group.bytes
+      tokens += factor * group.tokens
+      count += factor * group.count
+    }
+    add(fixed)
+    for (const group of historyCosts) add(group)
+    add(measureGroup(current))
+    const separators = () => Math.max(0, count - 1)
+    const totalTokens = () => Math.ceil(tokens + separators() / 4) + count * 16
+    const fits = () =>
+      bytes + separators() <= budget.bytes && totalTokens() * scale <= budget.tokens
+    let omitted = 0
+    while (!fits() && omitted < groups.length) {
+      if (!omitted) add(notice)
+      add(historyCosts[omitted++]!, -1)
+    }
+    const cur = [...current]
+    if (!fits()) {
+      // 历史省略完仍然超限：只替换早期工具的内容，保留调用和结果的配对与最近两条结果。
+      const compressible = current
+        .flatMap((m, i) => (m.role === 'tool' ? [i] : []))
+        .slice(0, -KEEP_RECENT_TOOLS)
+      for (const index of compressible) {
+        const old = cur[index]!
+        const replacement = {
+          ...old,
+          content: `[较早的工具结果已省略以节省上下文：${old.toolName ?? '未知工具'}，原 ${contentLength(old)} 字符；需要时重新调用读取]`,
+        }
+        cur[index] = replacement
+        add(measureGroup([old]), -1)
+        add(measureGroup([replacement]))
+        if (fits()) break
+      }
+    }
+    if (!fits())
       throw new CapabilityError(
         'context_budget_exhausted: 当前需求和工具交换已达到处理预算，已完成的操作保留，请缩小范围后继续',
       )
-    const index = compressible[compressed++]!
-    const old = cur[index]!
-    cur = cur.slice()
-    cur[index] = {
-      ...old,
-      content: `[较早的工具结果已省略以节省上下文：${old.toolName ?? '未知工具'}，原 ${contentLength(old)} 字符；需要时重新调用读取]`,
-    }
+    report?.({
+      bytes: bytes + separators(),
+      tokens: totalTokens(),
+      messages: count,
+      omittedRounds: omitted,
+    })
+    // 省略提示不带动态组数，使保留轮次不变时的请求前缀保持稳定。
+    return [...preamble, ...(omitted ? [OMITTED] : []), ...groups.slice(omitted).flat(), ...cur]
   }
+}
+
+/** 单次请求的入口。模型循环通过 prepareBudget 在多步之间共享已核算的前缀。 */
+export function budgetMessages(
+  system: string | readonly string[],
+  history: ChatHistory,
+  current: ChatMessage[],
+  tools: ChatTool[],
+  report?: BudgetReport,
+  limits?: BudgetLimits,
+) {
+  return prepareBudget(system, history)(current, tools, report, limits)
 }

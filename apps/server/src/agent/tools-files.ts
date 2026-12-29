@@ -1,6 +1,7 @@
 import { createWriteStream } from 'node:fs'
 import { constants } from 'node:fs'
-import { copyFile, rm } from 'node:fs/promises'
+import { copyFile, link, mkdtemp, rm } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import {
@@ -161,11 +162,15 @@ async function saveLocal(
     if (err instanceof LocalPathError) throw new CapabilityError(err.message)
     throw err
   }
+  // 在同一文件系统中准备完整文件。并发保存只清理各自的临时目录。
+  ctx.env.execution?.assertOpen()
+  const staging = await mkdtemp(join(dirname(path), '.plein-save-'))
+  const temp = join(staging, 'file')
   try {
     if (target.kind === 'asset') {
       if (!ctx.env.assets.get(ctx.env.ownerId, target.assetId))
         throw new CapabilityError(`资产 ${target.assetId} 不存在`)
-      await copyFile(ctx.env.assets.originalPath(target.assetId), path, constants.COPYFILE_EXCL)
+      await copyFile(ctx.env.assets.originalPath(target.assetId), temp, constants.COPYFILE_EXCL)
     } else {
       if (!ctx.env.canvasApi) throw new CapabilityError('扩展画布服务不可用')
       const res = await ctx.env.canvasApi(
@@ -177,12 +182,28 @@ async function saveLocal(
       if (!res.ok || !res.body) throw new CapabilityError('导出文件已过期，请重新导出')
       await pipeline(
         Readable.fromWeb(res.body as never),
-        createWriteStream(path, { flags: 'wx', mode: 0o600 }),
+        createWriteStream(temp, { flags: 'wx', mode: 0o600 }),
+        { signal: ctx.env.execution?.abort.signal },
       )
     }
+    try {
+      // 准备文件时会话可能已停止，发布前再核对一次。
+      ctx.env.execution?.assertOpen()
+      await link(temp, path)
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      // 部分外接盘不支持硬链接，仍保留独占创建，不覆盖已发布的文件。
+      if (code !== 'ENOTSUP' && code !== 'EOPNOTSUPP' && code !== 'EPERM' && code !== 'EXDEV')
+        throw error
+      ctx.env.execution?.assertOpen()
+      await copyFile(temp, path, constants.COPYFILE_EXCL)
+    }
   } catch (err) {
-    await rm(path, { force: true })
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST')
+      throw new CapabilityError('save_to 指向的文件已存在，不会覆盖；换一个文件名')
     throw err
+  } finally {
+    await rm(staging, { recursive: true, force: true })
   }
   return path
 }
@@ -197,6 +218,7 @@ export async function deliverFile(
   meta: { name: string; mime?: string; size?: number; extra?: Record<string, unknown> },
   saveTo?: string,
 ) {
+  ctx.env.execution?.assertOpen()
   const f = files(ctx)
   // 先签票据：代理路径不在白名单时直接拒绝，不会先写出本地文件
   let ticket

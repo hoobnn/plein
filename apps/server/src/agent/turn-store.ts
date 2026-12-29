@@ -1,5 +1,5 @@
 import { sha256 } from '../hash'
-import { and, desc, eq, gt, inArray } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm'
 import type { ChatMessage } from '@plein/plugin-sdk'
 import type { AgentTurnSummary } from '@plein/protocol'
 import type { DB } from '../storage/db'
@@ -15,6 +15,30 @@ export const HISTORY_TURNS = 32
 export interface HistoryTurn {
   createdAt: number
   messages: ChatMessage[]
+}
+
+/** 列表和详情只读末轮状态及已启动的作业，执行记录可能包含整段工具结果。 */
+export const summaryFields = {
+  id: agentTurns.id,
+  state: agentTurns.state,
+  reason: agentTurns.reason,
+  runs: sql<string | null>`json_extract(${agentTurns.execution}, '$.runs')`,
+  groups: sql<string | null>`json_extract(${agentTurns.execution}, '$.groups')`,
+}
+export function turnSummary(row: {
+  id: string
+  state: AgentTurnSummary['state']
+  reason: string | null
+  runs: string | null
+  groups: string | null
+}): AgentTurnSummary {
+  return {
+    id: row.id,
+    state: row.state,
+    reason: row.reason ?? undefined,
+    runs: JSON.parse(row.runs ?? '[]'),
+    groups: JSON.parse(row.groups ?? '[]'),
+  }
 }
 
 export class TurnStore {
@@ -108,20 +132,12 @@ export class TurnStore {
   }
   last(sessionId: string): AgentTurnSummary | undefined {
     const row = this.db
-      .select()
+      .select(summaryFields)
       .from(agentTurns)
       .where(eq(agentTurns.session_id, sessionId))
       .orderBy(desc(agentTurns.created_at), desc(agentTurns.id))
       .get()
-    if (!row) return undefined
-    const facts = JSON.parse(row.execution) as TurnFacts
-    return {
-      id: row.id,
-      state: row.state,
-      reason: row.reason ?? undefined,
-      runs: facts.runs ?? [],
-      groups: facts.groups ?? [],
-    }
+    return row ? turnSummary(row) : undefined
   }
   cutoff(sessionId: string): number {
     return (

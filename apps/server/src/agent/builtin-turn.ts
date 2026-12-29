@@ -6,7 +6,7 @@ import { brief, toolText } from './drivers/util'
 import { builtinModel, chatTools, closestTools, runBuiltinTurn } from './builtin'
 import { builtinToolset } from './builtin-tools'
 import { calibrationOf } from './calibration'
-import { budgetOf, type ContextBudget, outputReserve } from './context-budget'
+import { budgetOf, type ChatHistory, type ContextBudget, outputReserve } from './context-budget'
 import {
   type CompactAt,
   type ContextSummary,
@@ -16,6 +16,7 @@ import {
   summaryPrompt,
 } from './compaction'
 import { newId } from '../ids'
+import type { TurnExecution } from './execution'
 import type { ToolResult } from './mcp'
 import { INSTRUCTIONS } from './session-instructions'
 import {
@@ -43,9 +44,10 @@ export function startBuiltin(
   host: SessionHost,
   s: Live,
   text: string,
+  plan: boolean,
   selection?: string[],
   skill?: AgentSkillDetail,
-  itemId?: string,
+  itemId = newId('it'),
 ): void {
   const env = host.env
   const selected = settingsOf(s.row).model
@@ -57,6 +59,8 @@ export function startBuiltin(
         ? `所选对话模型 ${selected} 已不可用，请在对话模型里重新选择`
         : '没有可用的工具调用模型：请启用一个支持工具调用的对话模型',
     )
+  // 自动接续也要开启一份独立计划，只沿用模式，不继承上一轮的同意结果和卡片。
+  s.plan.begin(plan)
   const prompt = host.prompt(s, text, selection, skill)
   const execution = host.beginTurn(s, text, selection, model.ref, skill, prompt, itemId)
   const abort = execution.abort
@@ -64,14 +68,23 @@ export function startBuiltin(
   s.stopped = false
   const turn = execution.id
   const id = (key: string) => `${turn}_${key}`
-  const timer = setTimeout(() => {
+  s.turnTimer = setTimeout(() => {
     if (s.active === execution) host.stop(s.row.id, 'turn_timeout')
   }, TURN_TIMEOUT_MS)
   const live = () => s.active === execution && execution.state === 'running'
   const budget = budgetOf(model)
   const compactAt = settingsOf(s.row).compactAt
   const run = async () => {
-    const prepared = await prepareHistory(host, s, model.ref, abort.signal, live, budget, compactAt)
+    const prepared = await prepareHistory(
+      host,
+      s,
+      model.ref,
+      execution,
+      live,
+      budget,
+      compactAt,
+      itemId,
+    )
     if (!prepared || abort.signal.aborted) return
     const { history, summary } = prepared
     await runBuiltinTurn({
@@ -91,7 +104,9 @@ export function startBuiltin(
       maxTokens: outputReserve(model),
       ...(compactAt === undefined ? {} : { compactAt }),
       takeQueued: () =>
-        s.active === execution && execution.state === 'running' ? takeQueued(env, s) : [],
+        s.active === execution && execution.state === 'running'
+          ? takeQueued(env, s, selection)
+          : [],
       onContext: (context) => {
         if (s.active === execution && execution.state === 'running') configuration(env, s, context)
       },
@@ -146,7 +161,6 @@ export function startBuiltin(
       }
     })
     .finally(() => {
-      clearTimeout(timer)
       if (s.active !== execution) return
       s.abort = null
       if (s.stopped) notice(env, s, '已停止')
@@ -163,12 +177,14 @@ async function prepareHistory(
   host: SessionHost,
   s: Live,
   model: string,
-  signal: AbortSignal,
+  execution: TurnExecution,
   live: () => boolean,
   budget: ContextBudget,
   compactAt: CompactAt | undefined,
-): Promise<{ history: ChatMessage[]; summary?: ContextSummary } | undefined> {
+  itemId: string,
+): Promise<{ history: ChatHistory; summary?: ContextSummary } | undefined> {
   const env = host.env
+  const signal = execution.abort.signal
   let summary = parseSummary(s.row.context_summary)
   let turns = env.turns.turns(s.row.id, s.row.context_cutoff)
   const scale = calibrationOf(model)
@@ -186,8 +202,10 @@ async function prepareHistory(
   if (plan) {
     const { older, recent } = plan
     const noticeId = newId('notice')
-    const say = (text: string) =>
-      push(env, s, { id: noticeId, type: 'notice', text, at: Date.now() })
+    const say = (text: string) => {
+      if (s.active?.abort.signal === signal)
+        push(env, s, { id: noticeId, type: 'notice', text, at: Date.now() })
+    }
     say('正在压缩较早的对话…')
     try {
       const text = await summarizeTurns({
@@ -195,6 +213,11 @@ async function prepareHistory(
         model,
         ownerId: s.row.owner_id,
         signal,
+        beforeRequest() {
+          execution.assertOpen()
+          execution.facts.requests++
+          execution.persist()
+        },
         ...(summary ? { previous: summary } : {}),
         turns: older,
         budget,
@@ -219,11 +242,10 @@ async function prepareHistory(
       say('较早的对话没能压缩，本轮按预算省略部分历史；完整记录仍保留。')
     }
   }
-  const persisted = turns.flatMap((t) => t.messages)
-  if (persisted.length || summary || s.row.context_reset_at != null)
-    return { history: persisted, ...(summary ? { summary } : {}) }
+  if (turns.length || summary || s.row.context_reset_at != null)
+    return { history: turns, ...(summary ? { summary } : {}) }
   // 没有新式记录的旧会话：退回展示记录里的文字；重置或压缩过的会话不走这里，否则旧对话会再次进入模型。
-  const legacy = historyOf(s.items)
+  const legacy = historyOf(s.items, itemId)
   return {
     history: legacy.length
       ? [
@@ -239,10 +261,11 @@ async function prepareHistory(
 }
 
 /** 之前几轮的对话给内置智能体：只留用户的话和回复的文字，最近的若干条 */
-function historyOf(items: AgentItem[]): ChatMessage[] {
+function historyOf(items: AgentItem[], currentId: string): ChatMessage[] {
   const out: ChatMessage[] = []
   for (const it of items) {
-    if (it.type === 'user') out.push({ role: 'user', content: it.text })
+    if (it.id === currentId) break
+    if (it.type === 'user' && !it.queued) out.push({ role: 'user', content: it.text })
     else if (it.type === 'text') {
       const last = out.at(-1)
       if (last?.role === 'assistant') last.content = `${last.content}\n\n${it.text}`

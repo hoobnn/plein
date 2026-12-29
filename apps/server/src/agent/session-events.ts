@@ -16,32 +16,47 @@ import {
  */
 
 /** 推给界面的一帧事件 */
-export function emit(s: Live, e: AgentEvent): void {
-  for (const fn of s.listeners) fn(e)
+export function emit(s: Live, e: AgentEvent, streaming = false): void {
+  for (const fn of s.listeners) fn(e, streaming)
 }
 
-/** 把会话当前状态写进数据库 */
+/** 流式文字与后续条目按首次出现的顺序共同保存，写入失败时保留待保存条目。 */
 export function save(env: SessionEnv, s: Live): void {
-  s.row.items = JSON.stringify(s.items)
-  env.store.save(s.row)
+  env.store.save(s.row, s.dirtyItems)
+  s.dirtyItems.clear()
+}
+
+function upsert(s: Live, item: AgentItem): void {
+  const i = s.itemIndex.get(item.id)
+  if (i === undefined) {
+    s.itemIndex.set(item.id, s.items.length)
+    s.items.push(item)
+  } else s.items[i] = item
+  s.dirtyItems.set(item.id, item)
+}
+
+/** 排队消息取消后，同下一条说明一起提交，不会在重启后恢复。 */
+export function cancelQueued(s: Live): void {
+  s.items = s.items.filter((item) => {
+    if (item.type !== 'user' || !item.queued) return true
+    s.dirtyItems.set(item.id, null)
+    return false
+  })
+  s.itemIndex = new Map(s.items.map((item, i) => [item.id, i]))
 }
 
 /** 新增或按 id 替换一项，存库并推送 */
 export function push(env: SessionEnv, s: Live, item: AgentItem): void {
-  const i = s.items.findIndex((x) => x.id === item.id)
-  if (i >= 0) s.items[i] = item
-  else s.items.push(item)
+  upsert(s, item)
   s.row.updated_at = Date.now()
   save(env, s)
   emit(s, { type: 'item', item })
 }
 
-/** 只推给界面、不存库（流式文字的中间状态） */
+/** 流式文字先推给界面，下一个持久化边界只写最新状态。 */
 export function pushLive(s: Live, item: AgentItem): void {
-  const i = s.items.findIndex((x) => x.id === item.id)
-  if (i >= 0) s.items[i] = item
-  else s.items.push(item)
-  emit(s, { type: 'item', item })
+  upsert(s, item)
+  emit(s, { type: 'item', item }, true)
 }
 
 /** 记录一次错误 */
@@ -74,7 +89,7 @@ export function finishTool(
   output: string | undefined,
   fallback?: { name: string; detail?: string },
 ): void {
-  const prev = s.items.find((i) => i.id === id)
+  const prev = s.items[s.itemIndex.get(id) ?? -1]
   const base =
     prev?.type === 'tool'
       ? prev
@@ -89,10 +104,14 @@ export function finishTool(
 }
 
 /**
- * 取走排队的消息（下一步前注入本轮）：对话里的那条去掉「已排队」，返回要追加进转录的提示词。
+ * 本轮工具绑定开轮时的选区。只取队首选区一致的消息，目标改变后整段保序留给新一轮。
  */
-export function takeQueued(env: SessionEnv, s: Live): string[] {
-  const taken = s.queued.splice(0)
+export function takeQueued(env: SessionEnv, s: Live, selection: readonly string[] = []): string[] {
+  const boundary = s.queued.findIndex(
+    ({ selection: ids = [] }) =>
+      ids.length !== selection.length || ids.some((id, i) => id !== selection[i]),
+  )
+  const taken = s.queued.splice(0, boundary < 0 ? s.queued.length : boundary)
   for (const q of taken) {
     const { queued: _, ...item } = q.item
     push(env, s, item)
@@ -103,6 +122,7 @@ export function takeQueued(env: SessionEnv, s: Live): string[] {
 /** 一轮结束：记下改动集，前面几轮不再能撤（只能从最近一轮往回撤） */
 export function finishTurn(env: SessionEnv, s: Live): void {
   s.approvals.expireAll()
+  if (s.dirtyItems.size) save(env, s)
   const c = s.changes.end()
   if (c) {
     push(env, s, {
@@ -134,7 +154,8 @@ export function keep(s: Live): void {
 
 /** 没人订阅且空闲时，过一段时间释放租约和撤销栈 */
 export function scheduleRelease(env: SessionEnv, s: Live): void {
-  if (s.listeners.size || s.busy || (!s.changes.attached && !s.driver)) return
+  if (s.listeners.size || s.busy) return
+  if (!s.changes.attached && !s.driver) return env.retire(s)
   keep(s)
   s.releaseTimer = setTimeout(() => {
     s.releaseTimer = null
@@ -144,6 +165,7 @@ export function scheduleRelease(env: SessionEnv, s: Live): void {
     s.driver = null
     s.changes.release()
     refreshUndoable(env, s)
+    env.retire(s)
   }, RELEASE_AFTER_MS)
   s.releaseTimer.unref?.()
 }

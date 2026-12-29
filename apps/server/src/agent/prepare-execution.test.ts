@@ -1,4 +1,5 @@
 import { expandShots, expandedNodes, type ShotSource } from '@plein/capabilities'
+import { setParams } from '@plein/doc'
 import type { Shot } from '@plein/nodes'
 import { mockProvider } from '@plein/providers'
 import { describe, expect, it, vi } from 'vite-plus/test'
@@ -87,6 +88,29 @@ async function setup(mode: 'auto' | 'rules' = 'auto') {
 }
 
 describe('prepare 与回合串行化', () => {
+  it('准备方案期间停止，不再为迟到的方案创建确认单', async () => {
+    const f = await setup()
+    const propose = f.server.plans.propose.bind(f.server.plans)
+    const delayed = vi.spyOn(f.server.plans, 'propose').mockImplementationOnce(async (...args) => {
+      const plan = await propose(...args)
+      f.execution.close('stopped')
+      return plan
+    })
+    const create = vi.spyOn(f.approvals, 'create')
+    try {
+      const { text } = await f.call('propose_edit', {
+        summary: '改成夜景',
+        edits: [{ id: f.img, params: { prompt: '月色' } }],
+      })
+      expect(text).toContain('turn_closed')
+      expect(create).not.toHaveBeenCalled()
+    } finally {
+      delayed.mockRestore()
+      create.mockRestore()
+      f.changes.release()
+    }
+  })
+
   it('auto 带回合执行：run_storyboard 无需确认直接提交，不再进同一串行化队列', async () => {
     const f = await setup('auto')
     const submit = vi.spyOn(mockProvider, 'submit')
@@ -106,11 +130,41 @@ describe('prepare 与回合串行化', () => {
 
   it('auto 带回合执行：run_node 的输入预检与执行不额外排队', async () => {
     const f = await setup('auto')
-    const done = (await f.call('run_node', { id: f.img, wait_seconds: 10 })).json<{
-      status: string
-    }>()
-    expect(done.status).toBe('succeeded')
-    f.changes.release()
+    const preview = vi.spyOn(f.server.runs, 'preview')
+    try {
+      const done = (await f.call('run_node', { id: f.img, wait_seconds: 10 })).json<{
+        status: string
+        run_id: string
+      }>()
+      expect(done.status).toBe('succeeded')
+      expect(preview).toHaveBeenCalledTimes(1)
+      const { inputHash } = await preview.mock.results[0]!.value
+      expect(inputHash).toBeTruthy()
+      expect(JSON.parse(f.server.runs.store.get(done.run_id)!.expect ?? '{}')).toMatchObject({
+        inputHash,
+      })
+    } finally {
+      preview.mockRestore()
+      f.changes.release()
+    }
+  })
+
+  it('普通视频未显式传哈希时也绑定审批前的输入，审批中改稿不会提交', async () => {
+    const f = await setup('rules')
+    try {
+      const video = addNode(f.doc, 'plein/video', { params: { prompt: '雨天' } })
+      const { approval_id } = (await f.call('run_node', { id: video })).json<{
+        approval_id: string
+      }>()
+      expect(approval_id).toBeTruthy()
+      setParams(f.doc, video, { prompt: '晴天' })
+      expect(f.approvals.decide(approval_id, true)).toBe(true)
+      const { text } = await f.call('await_approval', { approval_id })
+      expect(text).toContain('实际输入已变化')
+      expect(f.server.runs.store.countForNode(f.id, video)).toBe(0)
+    } finally {
+      f.changes.release()
+    }
   })
 
   it('auto 带回合执行：方案卡片批准后按范围执行，跳过的步骤回 skipped_by_user', async () => {

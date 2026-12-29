@@ -228,6 +228,7 @@ export const openCanvas = workspace(
           { method: 'GET', path: API.canvas(a.from_canvas_id), pathname: CANVAS_PATH },
           HINT_CANVAS,
         )
+      ctx.env.execution?.assertOpen()
       const sent = sendViewAction(ctx.env.rooms, a.from_canvas_id ?? ctx.env.canvasId, {
         action: 'open_canvas',
         id: target.id,

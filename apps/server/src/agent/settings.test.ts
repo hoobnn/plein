@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { AgentContext, AgentEvent, AgentKind, AgentSession } from '@plein/protocol'
 import type { ChatMessage, ChatTool } from '@plein/plugin-sdk'
 import type { AuthEnv } from '../auth'
-import { bootServer, request, tempDir } from '../testing'
+import { bootServer, request, tempDir, until } from '../testing'
+import { JsonLines } from './drivers/util'
 import { agentSessions, agentTurns, canvases, jobs } from '../storage/schema'
 import { budgetMessages, TEXT_BYTES, textCost } from './context-budget'
 import { discoverCodexModels } from './models'
@@ -316,6 +317,37 @@ describe('agent model and context management', () => {
 })
 
 describe('real driver parameter boundaries with fake subprocesses', () => {
+  it('stops Codex before its initialization response without sending turn/start', async () => {
+    const { server, session } = await setup('codex')
+    const rpc = vi.spyOn(JsonLines.prototype, 'write')
+    const { agents } = server
+    await agents.send(session.id, 'local', '慢慢来')
+    expect(rpc).toHaveBeenCalledWith(expect.objectContaining({ method: 'initialize' }))
+    agents.stop(session.id)
+    const read = () => agents.get(session.id, 'local')!
+    await until(() => read().status === 'idle')
+    expect(read().lastTurn?.state).toBe('stopped')
+    expect(read().items.some((it) => it.type === 'text')).toBe(false)
+    expect(rpc).not.toHaveBeenCalledWith(expect.objectContaining({ method: 'turn/start' }))
+  })
+
+  it('interrupts a dispatched Codex turn once and ignores its remaining output', async () => {
+    const { server, session, turn } = await setup('codex')
+    const rpc = vi.spyOn(JsonLines.prototype, 'write')
+    const { agents } = server
+    const off = agents.subscribe(session.id, (event) => {
+      if (event.type === 'item' && event.item.type === 'text' && event.item.text === '开始')
+        agents.stop(session.id)
+    })
+    const stopped = await turn('慢慢来')
+    off()
+    expect(stopped.lastTurn?.state).toBe('stopped')
+    expect(stopped.items.filter((it) => it.type === 'text')).toMatchObject([{ text: '开始' }])
+    const methods = rpc.mock.calls.map(([m]) => (m as { method?: string }).method)
+    expect(methods.filter((m) => m === 'turn/interrupt')).toHaveLength(1)
+    expect((await turn('继续')).lastTurn?.state).toBe('completed')
+  })
+
   it('discovers paginated Codex models lazily, caches them, validates effort, and passes model/effort to thread and turn', async () => {
     const f = await setup('codex')
     const log = join(tempDir(), 'codex.log')

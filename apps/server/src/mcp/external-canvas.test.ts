@@ -414,10 +414,15 @@ it('所选媒体必须保持目标空间和资产版本；导入、替换、发�
   expect(replace).toHaveBeenCalledTimes(1)
   expect((await f.call('media_publish', exp)).data().status).toBe('needs_approval')
   expect(publish).not.toHaveBeenCalled()
+  const mismatch = await f.call('media_publish', { ...exp, confirm: true })
+  expect(mismatch.result.isError).toBe(true)
+  expect(mismatch.text).toContain('已验证的发布身份发生变化')
+  publish.mockImplementationOnce(async (_target, _source, op) => ({ nodeId: '400', assetId: op }))
   expect((await f.call('media_publish', { ...exp, confirm: true })).data()).toEqual({
     nodeId: '400',
-    assetId: '500',
+    assetId: first.resourceId,
   })
+  expect(publish.mock.calls.map((args) => args[2])).toEqual([first.resourceId, first.resourceId])
   expect(runCli).not.toHaveBeenCalled()
 })
 
@@ -545,7 +550,7 @@ it('从官方目录导入、回填候选、按采用图装配双平台草稿，�
     '-i',
     'color=c=blue:s=32x32:r=4:d=1',
     '-c:v',
-    'libx264',
+    'h264',
     '-movflags',
     'frag_keyframe+empty_moov',
     '-f',

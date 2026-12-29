@@ -53,10 +53,10 @@ export function pluginCapabilities(host: PluginHost, builtin: CapabilityRegistry
       ...(prepare ? { prepare: (input) => prepare(input) } : {}),
       run: async (ctx, input) => {
         ctx.env.execution?.assertOpen()
-        const signal = AbortSignal.any([
-          AbortSignal.timeout(TIMEOUT_MS),
-          ...(ctx.env.execution ? [ctx.env.execution.abort.signal] : []),
-        ])
+        const timeout = new AbortController()
+        const signal = ctx.env.execution
+          ? AbortSignal.any([timeout.signal, ctx.env.execution.abort.signal])
+          : timeout.signal
         const services = host.services(manifest, { ownerId: ctx.env.ownerId, signal })
         const guardServices = <T extends object>(service: T): T =>
           new Proxy(service, {
@@ -82,11 +82,18 @@ export function pluginCapabilities(host: PluginHost, builtin: CapabilityRegistry
             media: guardServices(services.media),
           },
         }
+        // 单次调用结束即释放截止计时器，不等十分钟超时或回收 signal。
+        const timer = setTimeout(
+          () => timeout.abort(new DOMException('插件能力执行超时', 'TimeoutError')),
+          TIMEOUT_MS,
+        ).unref()
         try {
           return await def.run(pctx, input)
         } catch (err) {
           if (err instanceof CapabilityError) throw err
           throw new CapabilityError(`插件「${manifest.name}」出错：${(err as Error).message}`)
+        } finally {
+          clearTimeout(timer)
         }
       },
     })

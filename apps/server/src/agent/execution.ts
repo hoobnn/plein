@@ -17,11 +17,12 @@ export interface TurnFacts {
   approvals: Array<{ id: string; tool: string; status: string; choice?: unknown; plan?: unknown }>
   runs: Array<{ nodeId: string; runId: string }>
   groups: string[]
+  /** 本轮实际发起的模型请求数，含自动摘要和重试 */
   requests: number
   toolCalls: number
   /** 模型调用因限流、超时等被自动重试的次数 */
   retries: number
-  /** 每次模型调用一条（含空回复重试），按发生顺序 */
+  /** 每个对话步骤一条（空回复重试另记一步，平台错误重试计入步骤内），按发生顺序 */
   steps: TurnStep[]
   /** 本轮因模型调用失败而结束时的错误（保留错误码与是否可重试，不只消息） */
   error?: { code: string; message: string; retryable: boolean }

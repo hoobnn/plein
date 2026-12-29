@@ -52,9 +52,9 @@ CLI 会记住会话里的模型覆盖。为可靠地恢复本机配置，从指�
 
 每轮保存消息、工具调用、审批及执行事实。服务重启后，未正常结束的轮次标为中断；已经提交的任务仍可从任务面板查回，不能确认是否发生的操作保留未知状态，不会自动当成失败重做。面板里的停止表示该轮不再继续，已经提交的远端任务仍按原任务记录跟踪。
 
-内置智能体运行中可以继续发消息：消息在对话里显示为「已排队」，下一次模型请求前追加进本轮并交给模型；本轮结束时还没追加的，会自动作为下一轮开始，最多同时排 5 条。点停止或本轮失败时，没处理的排队消息会取消并提示。排队消息不带技能，沿用当前的确认方式。本机 CLI（Claude Code、Codex）运行中仍需等这一轮结束再发。同一次回复里连续的只读工具调用会并发执行，写入、运行和删除按顺序逐个执行。
+内置智能体运行中可以继续发消息，最多同时排 5 条。标有「已排队」的消息按发送顺序处理。选区与本轮一致时，消息会在下一次模型请求前加入本轮。换选区、移除选区，或本轮结束时仍有排队消息，助手会按顺序另起一轮。排队消息不带技能，沿用当前的确认方式，计划模式下每一轮都要重新确认计划。点停止或本轮失败时，没处理的排队消息会取消并提示。本机 CLI（Claude Code、Codex）运行中仍需等这一轮结束再发。同一次回复里连续的只读工具调用会并发执行，写入、运行和删除按顺序逐个执行。
 
-内置智能体每轮最多 30 次模型请求和 100 次工具调用；大画布用分页或分区读取，单页 24 KiB、单工具文本 32 KiB、单请求文本默认 256 KiB（声明了大窗口的模型随预算放宽）。历史按完整轮次保留，最多取最近 32 轮，更早的由自动压缩并入摘要。超过预算时会明确停止，避免截断成不完整的工具对话。
+内置智能体每轮最多 30 次模型请求和 100 次工具调用。自动摘要和每次重试都会占用一次模型请求。大画布用分页或分区读取，单页 24 KiB、单工具文本 32 KiB、单请求文本默认 256 KiB（声明了大窗口的模型随预算放宽）。历史按完整轮次保留，最多取最近 32 轮，更早的由自动压缩并入摘要。超过预算时会明确停止，避免截断成不完整的工具对话。
 
 视觉读取只向同时声明工具调用与视觉能力的模型发送图片，每轮累计最多八张、单图 1 MiB、合计 4 MiB。其余模型只得到素材标识与文字信息；模型目录的声明不等于真实账号的视觉能力已经验收。
 
@@ -94,7 +94,7 @@ Codex 目录来自本机 `skills/list`，显式选用时通过 `turn/start` 的 
 
 ### 确认、幂等与撤销
 
-- 运行类工具外部同样先做预检：输入被阻断时直接返回阻断原因，不会先让你确认再失败。批量分镜 `run_storyboard` 第一次调用只返回含费用的清单，审阅后带 `token` 才提交。
+- 运行类工具先预检，输入受阻时直接说明原因。外部 MCP 首次调用 `run_storyboard` 只返回分镜清单和费用。若有 `next_offset`，请用原 `id`、`role`、`token` 和 `preview_only: true` 传入 `offset` 续读。审阅完整清单后，带原 `token` 提交并省略 `offset`。若返回 `input_changed`，请用新令牌重新审阅。
 - 删除、单节点视频生成、批量运行、对话模型改写和声明了确认要求的远程编辑会返回 `status: "needs_approval"`（错误码 `needs_user`），带 `reason`，运行节点时还带模型价格。外部应用把原因讲给你，你同意后用相同参数加 `confirm: true` 重试。普通单节点图片、文本、配音生成可直接运行，外部令牌也没有内置智能体每轮的运行次数上限；要限额就在生成令牌时填每日运行次数上限。令牌范围不含 `run` / `destructive` 时直接拒绝。
 - 修改类和运行类工具可带 `client_request_id`。同一枚令牌以同一个 id、目标和参数重试时，会复用在途调用或第一次的回执，并带 `replayed: true`。不同参数返回 `invalid_params`。预检失败或等待确认时可以修正后沿用原 id。模型已调用或平台接收情况未知时，回执保留 `execution_outcome` 和本次运行额度。可先按恢复信息核对原任务，再决定下一步。幂等回执保存在进程内存，操作结束后最多保留 30 分钟，缓存满时会提前释放。重启或回执失效后先核对原操作。
 - 画布变更在记录了可撤销操作后返回 `undo_token`，有 `edit` 权限的原令牌在 10 分钟内用 `undo_call({ token })` 撤销这一次，机制与「让小满撤销这一轮」相同；只能撤销发起它的那枚令牌做的改动。撤销只回退这一次调用写入的内容，之后别人改过的字段按协同规则保留。项目、资产、外部平台写入及已提交的生成费用有各自的生命周期。
@@ -155,20 +155,20 @@ Agent 按语义调用画布功能。文档编辑复用 `packages/capabilities` �
 - `list_models` / `set_node_model`：模型目录与节点换模型。`list_models` 按能力列模型，不带 `ref` 返回摘要（是否启用、特性、价格、主要约束），带 `ref` 返回完整 limits 与模型专属参数的 `options_schema`；`enabled_only` 只列已启用平台。`set_node_model` 与界面换模型使用同一份校正逻辑（`packages/capabilities` 的 `adaptToModel`）：不支持的分辨率改回默认，不支持的画幅（含当前模式不接受的 auto）换成支持的，时长和张数夹进范围，草稿模式等收窄分辨率；模型不暴露的参数（如种子）保留但标为 `ignored_params`，模型专属参数按模型 ref 分别保存。返回 `changed`（参数前后值）和 `notes`（原因）。`update_element` 直接写 `params.model` 不会校正，返回里带提示改用 `set_node_model`。
 - `rename_element`：改名并同步所有 @ 引用，与界面重命名相同，返回改写的引用数和受影响元素；`update_element` 带 `name` 走同一实现（清空名称除外）。
 - `rewrite_prompt`：除 `mode`、`apply` 外支持 `structure`（auto / default / h3）、`detail`（refine / expand）和改写用的对话模型 `model`。预览和写回都会调用改写模型，需要运行权限和确认；写回还需编辑权限。改写期间用户修改了原文时，保留原文并返回生成的草稿。生成模型取自节点 `params.model`，参考素材取自节点实际输入（与 `inspect_node_input` 同源），所以 auto 在 MiniMax H3 的多模态参考任务上会用六段结构。
-- `get_sequence` / `edit_sequence`：读取剪辑实例，按版本凭据修改、排序、固定候选、复制固定片段、加入或替换固定素材、移除一次使用。固定片段使用真实素材时长；替换只影响指定实例，旧素材保留。
+- `get_sequence` 按页读取剪辑实例，用 `next_offset` 作为下一页的 `offset`。续读和 `edit_sequence` 写回时，都要把首页的 `version` 作为 `expected_version`。可修改、排序、固定候选、复制固定片段、加入或替换固定素材、移除一次使用。固定片段使用真实素材时长，替换只影响指定实例，旧素材保留。
 - `edit_production` / `edit_delivery_notes`：选择试制镜头和目标序列、追加制作目标及决策版本、编辑指定交付版本的反馈。Agent 的目标与决策明确记录 `source=agent`，不产生用户确认。
 - `list_canvas_templates` / `place_canvas_template`：铺设插件或用户保存的工作流模板，复用界面的依赖预检、连线校验与引用映射；只创建结构，不运行。
-- `extract_analysis_assets` / `plan_analysis`：提取既有拉片关键帧、片段和音轨，建立逐镜分析或采样归纳草稿，或将精确候选转为带来源的分镜计划；模型推断保留未经人工核实的标记。
+- `extract_analysis_assets` 提取既有拉片关键帧、片段和音轨。`plan_analysis` 可建立逐镜分析或采样归纳草稿，或将精确候选转为带来源的分镜计划。运行草稿前，用 `inspect_node_input` 向用户展示实际输入，确认后把 `inputHash` 作为 `run_node` 的 `expected_input_hash` 提交。输入变化后须重新核对。模型推断保留未经人工核实的标记。
 - `get_story_inputs` / `edit_story_state`：固定原文来源、标记事件与对白范围、关联镜头、记录改编提案、登记连续性主体与追加镜头状态计划。计划写入保留父版本校验。
-- `review_candidate`：对审看片刻的具体资产及候选记录状态、标签和意见；候选变化时拒绝旧意见。审片独立于采用，也不等于用户确认内容或批准交付。
+- `review_candidate` 对审看片刻的具体资产及候选记录状态、标签和意见，候选变化时拒绝旧意见。判废当前候选会撤下采用。更正误判时从 `get_element` 的 `reviews` 读取该候选的判废记录，带上原 `asset_id`、`result_id` 和 `expected_rejected_at`（该记录的 `at`）更新结论。更正后仍须单独采用。
 - `search_media` / `get_media_sources`：检索跨画布已有文件并读取来源，得到的资产 id 可用 `create_element` 放入画布。
 - `list_jobs` / `recover_job` / `cancel_group`：读取任务、按原回执恢复，以及取消整组运行。指定节点查询最新任务不受最近任务窗口限制。未知提交重新提交前须核实平台未受理。
 - `create_checkpoint` / `list_checkpoints` / `restore_checkpoint` / `delete_checkpoint`：保存已同步到服务端的画布、查看项目检查点、恢复为新画布或删除检查点。恢复不会自动改变本轮工具的目标画布。
 - `list_projects` / `create_project` / `rename_project` / `delete_project` / `list_canvases` / `open_canvas` / `create_canvas` / `rename_canvas` / `duplicate_canvas` / `move_canvas` / `delete_canvas`：项目与画布管理，复用项目与画布路由及所有权校验，三种驱动共用。不依赖当前画布，外部 MCP 在空工作区也能调用。项目和画布都可按标题 `query` 搜索。`list_canvases` 返回所属项目和相对链接 `open_path`，可按 `project_id` 过滤并用 `offset` / `limit` 翻页。`open_canvas` 在用户要求时从当前窗口或指定的 `from_canvas_id` 发起导航，保留离开确认，没有打开窗口时返回链接。读写别的画布可直接使用其 ID。`duplicate_canvas` 复制画布（可指定标题和目标 `project_id`，不复制检查点与会话），`move_canvas` 把画布移到另一个项目且不改内容；两个删除工具是破坏性操作，走确认，且不能删除本会话正在操作的画布。
 - `delete_results`：删除节点生成历史里的候选记录，语义与历史面板一致（只删记录不删素材，删到当前采用项时回到「尚未采用」，不自动换候选）。正在被固定片段精确使用的候选及其配对输出会保留，需先在固定片段里替换素材；混合删除会删掉可删的，并用 `kept_fixed` 列出被占用项和占用它的片段，全部被占用时明确拒绝、不返回该字段。返回 `removed`、`current_changed`（是否实际改变了当前输出）、`kept_fixed`（仅在被部分保留时）和没找到的 id。破坏性操作，走确认。
 - `get_impact` / `keep_stale` / `revoke_keep` / `run_impact`：影响面板。`get_impact` 只读，返回过期节点及原因、建议、可沿用的候选、费用汇总（缺价格的计入 `cost.unknown`）和每个节点的 `input_hash`；`keep_stale` 带这个哈希确认保留现有结果，输入在那之后又变了会拒绝；`run_impact` 只运行指定节点（默认优先沿用已有候选），需要确认，返回 `group_id` 后用 `wait_for_group` 等结果。
-- `run_nodes`：一次运行多个指定节点（1 到 50 个），与界面多选运行共用 `runs.runBatch`：这些节点总是重新运行，它们 @ 引用的卡片的上游先跑；需要确认，返回 `group_id` 后用 `wait_for_group` 等结果。
-- `estimate_cost`：运行前估价，不调用平台。`scope` 为 `node`、`upstream`、`downstream`、`frame`，目标范围和「沿用仍有效结果」的判定与对应的运行工具一致；逐节点标 `run`（一定调用）、`maybe`（上游重做后输入变了才会调用）、`reused`（沿用），费用按币种分别合计，模型没配价格的调用记入 `unknown`，不当作 0。
+- `run_nodes` 一次运行 1 到 50 个指定节点，与界面多选运行共用 `runs.runBatch`。指定节点总是重跑，实际用到的 @ 卡片素材先准备，已有有效结果的沿用。仅文字引用、配音和文生视频不会额外生成定妆图。确认单包含准备项，返回 `group_id` 后用 `wait_for_group` 等结果。
+- `estimate_cost` 在运行前估价，不调用平台。`scope` 为 `node`、`upstream`、`downstream`、`frame`，目标范围和「沿用仍有效结果」的判定与对应的运行工具一致。逐节点标 `run`（一定调用）、`maybe`（上游重做后输入变了才会调用）、`local`（本地执行）、`reused`（沿用）。视频每条提交一次，图片一次可出多张，费用按币种分别合计，模型没配价格的调用记入 `unknown`，不当作 0。
 - `list_providers` / `set_provider_enabled` / `test_provider` / `refresh_remote_models` / `set_default_model`：平台与默认模型设置，复用设置页的路由。读取只返回启用状态和每个密钥「是否已填写」，永远不返回密钥明文（设置里疑似密钥的字段也会掩码）；写入只开放启用开关，密钥录入留在设置页。`test_provider` 只检查配置或连接，不证明具体模型、权限或余额可用。
 - `get_group_items` 按页读批次内每一项的状态和任务 ID，包括等待复核或使用缓存的项。`get_job` 查看指定任务，`inspect_node_input` 可按 `run_id` 查看当时的输入。用同一 `run_id` 调用 `wait_for_run` 或 `cancel_run`，可以准确等待或取消那次运行。
 - 线上画布同步目前支持即梦全能画布、即梦短剧画布和可灵 AI 画布。`external_canvas_*` 工具覆盖登录状态、空间和项目、预览及逐项读取、导入和同步，以及素材读取、导入、替换和发布。写入前可预览具体目标与版本；账号登录由用户在 Plein 中完成。详见[线上画布同步](external-canvases.md)。

@@ -1,11 +1,11 @@
 import { canonicalHash } from '../hash'
 import { join } from 'node:path'
 import { CapabilityError } from '@plein/capabilities'
-import type { ExternalMcpScope, ExternalMcpStatus } from '@plein/protocol'
+import type { ExternalMcpScope, ExternalMcpStatus, StoryboardBatchPlan } from '@plein/protocol'
 import { z } from 'zod'
 import { approvalFor } from '../agent/approvals'
 import { describeCanvasActions, externalActionInput } from '../agent/action-caps'
-import { AgentChanges } from '../agent/changes'
+import { AgentChanges, CapabilityCalls, CALL_UNDO_TTL_MS } from '../agent/changes'
 import { classifyError } from '../agent/error-codes'
 import {
   type CallContext,
@@ -61,19 +61,10 @@ const PROTOCOL_NOTES = `
 
 /** 带进度通知时每段等多久 */
 const WAIT_CHUNK_S = 5
-const UNDO_TTL_MS = 10 * 60_000
 const IDEMPOTENCY_TTL_MS = 30 * 60_000
 const IDEMPOTENCY_MAX = 500
 
 const WAITERS = new Set(['run_node', 'wait_for_run', 'wait_for_group'])
-
-/** 一次变更调用可撤销的记录 */
-interface Undoable {
-  changes: AgentChanges
-  tokenId: string
-  canvasId: string
-  timer: NodeJS.Timeout
-}
 
 interface Replay {
   fingerprint: string
@@ -87,10 +78,29 @@ function asResult(out: ToolResult | string): ToolResult {
   return typeof out === 'string' ? { content: [textBlock(out)] } : out
 }
 
+/** 单行清单过长转成回执分页时，首条消息仍包含版本、范围和清单费用。 */
+function pageReceipt(name: string | undefined, out: unknown) {
+  if (!out || typeof out !== 'object') return {}
+  const { total, offset, next_offset, complete, status, version, plan } = out as Record<
+    string,
+    unknown
+  > & { plan?: StoryboardBatchPlan }
+  const page = { total, offset, next_offset, complete }
+  if (name === 'get_sequence') return { ...page, version }
+  if (name === 'run_storyboard' && plan?.token)
+    return {
+      ...page,
+      status,
+      plan: { token: plan.token, expiresAt: plan.expiresAt, summary: plan.summary },
+    }
+  return {}
+}
+
 /** MCP 客户端会解析 JSON；超过预算时交付可读回执，避免把半段 JSON 当成成功数据。 */
 function externalResult(
   out: unknown,
   retain?: (text: string) => ReturnType<ResultPages['save']>,
+  name?: string,
 ): ToolResult | string {
   const result = toToolResult(out, Infinity)
   const text =
@@ -105,6 +115,7 @@ function externalResult(
       ? '回执已分页。用同一令牌通过 resources/read 读取 recovery.uri，沿 next_uri 拼接各页 text。结果最长保留 30 分钟，缓存满时会提前释放。'
       : '结果超过单次 4 MiB 的短期恢复上限，完整回执未保留。请查看原操作的状态，不要重复提交。'
     const receipt = {
+      ...pageReceipt(name, out),
       result_omitted: true,
       code: 'too_large',
       bytes,
@@ -166,7 +177,7 @@ export class ExternalMcp {
   private tokens: TokenStore
   private audit: McpAudit
   private server: McpServer | null = null
-  private undoable = new Map<string, Undoable>()
+  private calls = new CapabilityCalls()
   private replays = new Map<string, Replay>()
   private catalog = new Map<string, McpTool>()
   private resultPages = new ResultPages()
@@ -208,7 +219,7 @@ export class ExternalMcp {
   revokeOne(id: string) {
     const ok = this.tokens.revokeOne(id)
     if (ok) this.resultPages.revoke(id)
-    if (ok) for (const [key, u] of this.undoable) if (u.tokenId === id) this.forget(key)
+    if (ok) this.calls.clear(id)
     return ok
   }
 
@@ -216,7 +227,16 @@ export class ExternalMcp {
   revoke() {
     this.tokens.revokeAll()
     this.resultPages.revoke()
-    for (const key of [...this.undoable.keys()]) this.forget(key)
+    this.calls.clear()
+    this.server = null
+  }
+
+  /** 服务关闭只清理内存资源，持久化令牌供下次启动继续使用。 */
+  async close() {
+    await this.calls.close()
+    this.resultPages.revoke()
+    this.replays.clear()
+    this.catalog.clear()
     this.server = null
   }
 
@@ -234,6 +254,7 @@ export class ExternalMcp {
   }
 
   handle(body: unknown, auth: SavedToken, rc: Omit<RequestContext, 'auth'> = {}) {
+    if (this.calls.closed) return Promise.resolve(null)
     if (!this.server) {
       const tools = this.tools()
       this.catalog = new Map(tools.map((tool) => [tool.name, tool]))
@@ -259,7 +280,7 @@ export class ExternalMcp {
         true,
       )
     }
-    return this.server.handle(body, { ...rc, auth })
+    return this.calls.track(this.server.handle(body, { ...rc, auth }))
   }
 
   // ── 工具清单 ──────────────────────────────────────────────
@@ -345,7 +366,7 @@ export class ExternalMcp {
       {
         name: 'undo_call',
         title: '撤销一次调用',
-        description: `撤销一次变更调用：传该调用结果里的 undo_token。只在 ${UNDO_TTL_MS / 60_000} 分钟内有效，只能撤销这枚令牌自己做的修改；之后又有别的改动夹在中间时不能单独撤销。`,
+        description: `撤销一次变更调用：传该调用结果里的 undo_token。只在 ${CALL_UNDO_TTL_MS / 60_000} 分钟内有效，只能撤销这枚令牌自己做的修改；之后又有别的改动夹在中间时不能单独撤销。`,
         annotations: {
           title: '撤销一次调用',
           readOnlyHint: false,
@@ -361,14 +382,12 @@ export class ExternalMcp {
           this.audited('undo_call', call, raw, () => {
             const token = this.requireScope(call, 'edit', 'undo_call')
             const { token: key, canvas_id } = raw as { token: string; canvas_id?: string }
-            const u = this.undoable.get(key)
-            if (!u || u.tokenId !== token.id || (canvas_id && canvas_id !== u.canvasId))
+            const ok = this.calls.undo(key, token.id, canvas_id)
+            if (ok === undefined)
               throw new CodedToolError(
                 'not_found',
                 '这次操作已经不能撤销了（超过时限、已撤销，或不是这枚令牌做的）',
               )
-            const ok = u.changes.undoTurn(key)
-            this.forget(key)
             if (!ok) throw new CodedToolError('stale', '之后又有改动，不能单独撤销这一次')
             return '已撤销'
           }),
@@ -628,14 +647,18 @@ export class ExternalMcp {
     let out: ToolResult | string
     try {
       changes?.begin(callId)
-      const namedContract =
-        (name === 'list_node_types' && args.type) || (name === 'list_models' && args.ref)
+      // 清单和剪辑序列按行分页；单行仍超限时保留完整回执，不能丢掉 token 或版本。
+      const pagedRead =
+        (name === 'list_node_types' && args.type) ||
+        (name === 'list_models' && args.ref) ||
+        name === 'run_storyboard' ||
+        name === 'get_sequence'
       out = await this.runCap(
         name,
         args,
         ctx,
         call,
-        effect !== 'read' || namedContract ? token.id : undefined,
+        effect !== 'read' || pagedRead ? token.id : undefined,
       )
     } catch (err) {
       const outcome = err instanceof CodedToolError ? err.details?.execution_outcome : undefined
@@ -661,9 +684,12 @@ export class ExternalMcp {
         }
       } else {
         if (changes) {
-          changes.end()
-          changes.undoTurn(callId)
-          changes.release()
+          try {
+            changes.end()
+            changes.undoTurn(callId)
+          } finally {
+            changes.release()
+          }
         }
         if (chargedDay) this.tokens.refundRun(token.id, chargedDay)
         throw err
@@ -671,20 +697,22 @@ export class ExternalMcp {
     }
     const changed = changes?.end()
     if (!changes) return out
-    if (!changed) {
+    if (!this.tokens.alive(token.id)) {
       changes.release()
       return out
     }
-    this.undoable.set(callId, {
-      changes,
-      tokenId: token.id,
-      canvasId,
-      timer: setTimeout(() => this.forget(callId), UNDO_TTL_MS),
-    })
+    if (!this.calls.retain(this.deps.rooms, callId, token.id, changes)) {
+      if (changed?.runs) {
+        const cancel =
+          '尚在运行时，单节点用 cancel_run 传 id 和 run_id，批次用 cancel_group 传 group_id。'
+        return decorate(out, { cancel }, cancel)
+      }
+      return out
+    }
     return decorate(
       out,
       { undo_token: callId },
-      `undo_token: ${callId}（${UNDO_TTL_MS / 60_000} 分钟内可用 undo_call 撤销这一次）`,
+      `undo_token: ${callId}（${CALL_UNDO_TTL_MS / 60_000} 分钟内可用 undo_call 撤销这一次）`,
     )
   }
 
@@ -738,6 +766,7 @@ export class ExternalMcp {
     return externalResult(
       withResumeHint(name, args, out),
       retainForToken ? (text) => this.resultPages.save(retainForToken, text) : undefined,
+      name,
     )
   }
 
@@ -750,14 +779,6 @@ export class ExternalMcp {
     } catch {
       return {}
     }
-  }
-
-  private forget(key: string) {
-    const u = this.undoable.get(key)
-    if (!u) return
-    clearTimeout(u.timer)
-    u.changes.release()
-    this.undoable.delete(key)
   }
 
   // ── 画布与环境 ─────────────────────────────────────────────

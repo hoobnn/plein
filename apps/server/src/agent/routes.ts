@@ -18,6 +18,7 @@ import type { DB } from '../storage/db'
 import { progressTokenOf, type RequestContext } from './mcp'
 import { cliDetails, isCliKind, updateCli } from './cli'
 import { AgentError, type AgentSessions } from './sessions'
+import { SessionStream } from './session-stream'
 
 const STATUS: Record<AgentError['code'], 400 | 403 | 404 | 409 | 503> = {
   not_found: 404,
@@ -250,31 +251,33 @@ export function agentRoutes(
         const session = agents.get(id, c.var.principal.id)
         if (!session) return c.json(notFound, 404)
         return streamSSE(c, async (stream) => {
-          const queue: string[] = []
-          let wake: (() => void) | null = null
-          const unsubscribe = agents.subscribe(id, (e) => {
-            queue.push(JSON.stringify(e))
-            wake?.()
-          })
-          stream.onAbort(() => {
+          const feed = new SessionStream(c.req.query('text') === 'delta', () =>
+            agents.get(id, c.var.principal.id),
+          )
+          const unsubscribe = agents.subscribe(
+            id,
+            (event, streaming) => feed.push(event, streaming),
+            () => feed.close(),
+          )
+          const close = () => {
+            feed.close()
             unsubscribe()
-            wake?.()
-          })
-          await stream.writeSSE({ data: JSON.stringify({ type: 'session', session }) })
-          while (!stream.aborted) {
-            while (queue.length) await stream.writeSSE({ data: queue.shift()! })
-            // 没有事件时 25 秒发一次注释保活，防止代理断开空闲连接
-            await Promise.race([
-              new Promise<void>((r) => {
-                wake = r
-              }),
-              stream
-                .sleep(25_000)
-                .then(() => (stream.aborted ? undefined : stream.write(': ping\n\n'))),
-            ])
-            wake = null
           }
-          unsubscribe()
+          stream.onAbort(close)
+          try {
+            await stream.writeSSE({ data: JSON.stringify({ type: 'session', session }) })
+            while (!stream.aborted) {
+              const event = await feed.next()
+              if (!event || stream.aborted) break
+              if (event === 'ping') await stream.write(': ping\n\n')
+              else {
+                await stream.writeSSE({ data: JSON.stringify(event) })
+                if (event.type === 'deleted') break
+              }
+            }
+          } finally {
+            close()
+          }
         })
       })
   )

@@ -1,5 +1,14 @@
-import { CapabilityError, capabilityFor, need, resultSummary, shotsOf } from '@plein/capabilities'
+import { setTimeout as delay } from 'node:timers/promises'
+import {
+  CapabilityError,
+  capabilityFor,
+  need,
+  resultSummary,
+  rowPage,
+  shotsOf,
+} from '@plein/capabilities'
 import type { StoryboardBatchPlan } from '@plein/protocol'
+import { isAiAnalysisType } from '@plein/nodes'
 import { z } from 'zod'
 import { NodeRunError } from '../plugins/provider-protocol'
 import { RUN_LIMIT } from './approvals'
@@ -20,6 +29,56 @@ const elName = (ctx: ServerContext, elId: string) =>
     return el ? `「${el.name ?? el.kind}」` : elId
   })
 
+/** 预检只读且可能很慢。停止时立刻退出等待，迟到的结果不能触发审批或提交。 */
+async function previewRun(ctx: ServerContext, nodeId: string) {
+  const { canvasId, ownerId, runs, execution } = ctx.env
+  const pending = runs.preview(canvasId, nodeId, ownerId)
+  if (!execution) return pending
+  const { signal } = execution.abort
+  let stop!: () => void
+  const stopped = new Promise<never>((_, reject) => {
+    stop = () => reject(signal.reason)
+    if (signal.aborted) stop()
+    else signal.addEventListener('abort', stop, { once: true })
+  })
+  try {
+    const input = await Promise.race([pending, stopped])
+    execution.assertOpen()
+    return input
+  } finally {
+    signal.removeEventListener('abort', stop)
+  }
+}
+
+async function submitNode(
+  ctx: ServerContext,
+  nodeId: string,
+  seconds: number,
+  expectedHash?: string,
+  prechecked = false,
+) {
+  const { env } = ctx
+  let runId: string
+  try {
+    // 无需审批的普通节点复用刚完成的预检。批准后和显式指定哈希的调用必须重新核对。
+    const input = prechecked ? undefined : await previewRun(ctx, nodeId)
+    env.execution?.assertOpen()
+    if (input && expectedHash && (input.status !== 'ready' || input.inputHash !== expectedHash))
+      throw new CodedToolError('input_changed', '实际输入已变化，请重新用 inspect_node_input 核对')
+    // 外部 MCP 不经过 prepare，按实际输入锁定普通模型任务，不能代用户确认 AI 拉片。
+    const lock = input?.capability && !isAiAnalysisType(input.nodeType)
+    const inputHash = expectedHash ?? (lock ? input.inputHash : undefined)
+    const expect = inputHash ? { inputHash } : lock ? { unprepared: true as const } : undefined
+    // 复核轮次后同步入队并记账，任务执行前仍要按持久化的哈希再次复核。
+    runId = env.runs.start(env.canvasId, nodeId, env.ownerId, undefined, expect)
+  } catch (err) {
+    if (err instanceof NodeRunError) throw new CapabilityError(err.message)
+    throw err
+  }
+  env.onRun?.(nodeId, runId)
+  return waitRun(ctx, nodeId, runId, seconds)
+}
+
 export const runNode = serverCapability({
   name: 'run_node',
   title: '运行节点',
@@ -31,10 +90,10 @@ export const runNode = serverCapability({
   // 要不要问由调度层兜底：rules 里返回 null 就不问，声明关不掉通用回退
   approval: (a, ctx, { changes, mode }) => {
     const node = elName(ctx, a.id)
-    const capability = ctx.withDoc((doc) => {
-      const type = doc.get(a.id)?.nodeType
-      return type ? ctx.nodes.latest(type)?.def.capability : undefined
-    })
+    const type = ctx.withDoc((doc) => doc.get(a.id)?.nodeType)
+    if (type && isAiAnalysisType(type))
+      return { reason: `按已预检的输入运行 AI 拉片${node}，将调用模型`, ids: [a.id] }
+    const capability = type ? ctx.nodes.latest(type)?.def.capability : undefined
     if (mode === 'always') return { reason: `运行 ${node}`, ids: [a.id] }
     if (capability === 'video.generate')
       return { reason: `生成视频 ${node}（较贵、较慢）`, ids: [a.id] }
@@ -44,7 +103,7 @@ export const runNode = serverCapability({
   },
   // 输入预检：不花钱地看一次实际输入，状态不对就拦下，不进审批
   prepare: async (a, ctx) => {
-    const input = await ctx.env.runs.preview(ctx.env.canvasId, a.id, ctx.env.ownerId)
+    const input = await previewRun(ctx, a.id)
     if (input.status !== 'ready')
       return {
         answer: {
@@ -52,24 +111,40 @@ export const runNode = serverCapability({
           isError: true,
         },
       }
+    const analysis = isAiAnalysisType(input.nodeType)
+    if (analysis && !a.expected_input_hash)
+      throw new CodedToolError(
+        'needs_user',
+        '请先用 inspect_node_input 展示实际输入，用户确认后将 inputHash 作为 expected_input_hash 传给 run_node',
+      )
+    if (a.expected_input_hash && input.inputHash !== a.expected_input_hash)
+      throw new CodedToolError('input_changed', '实际输入已变化，请重新用 inspect_node_input 核对')
+    // 即使在自动模式，模型拉片也需要独立确认这一版实际输入。
+    if (analysis)
+      return {
+        request: {
+          reason: `使用 ${input.model?.title ?? '所选模型'} 运行 AI 拉片${elName(ctx, a.id)}，请确认已审阅实际输入`,
+          ids: [a.id],
+        },
+        detail: { inputHash: input.inputHash, model: input.model },
+      }
+    const hash = input.inputHash
+    if (!a.expected_input_hash && hash)
+      return {
+        serialize: true,
+        run: async (_choice, approvalId) =>
+          toToolResult(await submitNode(ctx, a.id, a.wait_seconds, hash, !approvalId)),
+      }
     return null
   },
   input: z.object({
     id,
+    expected_input_hash: id
+      .optional()
+      .describe('AI 拉片必填。用 inspect_node_input 审阅后传 inputHash，输入变化时拒绝运行'),
     wait_seconds: z.number().min(0).max(MAX_WAIT_S).default(MAX_WAIT_S),
   }),
-  run: async (ctx, { id, wait_seconds }) => {
-    const { env } = ctx
-    let runId: string
-    try {
-      runId = env.runs.start(env.canvasId, id, env.ownerId)
-    } catch (err) {
-      if (err instanceof NodeRunError) throw new CapabilityError(err.message)
-      throw err
-    }
-    env.onRun?.(id, runId)
-    return waitRun(ctx, id, runId, wait_seconds)
-  },
+  run: (ctx, a) => submitNode(ctx, a.id, a.wait_seconds, a.expected_input_hash),
 })
 
 export const inspectNodeInput = serverCapability({
@@ -91,10 +166,7 @@ export const inspectNodeInput = serverCapability({
         if (!input) throw new CapabilityError('这个任务没有保存提交时的输入')
         return { ...preparedInputPage(input, a), run_id: row.id }
       }
-      return preparedInputPage(
-        await ctx.env.runs.preview(ctx.env.canvasId, a.id, ctx.env.ownerId),
-        a,
-      )
+      return preparedInputPage(await previewRun(ctx, a.id), a)
     } catch (err) {
       if (err instanceof NodeRunError) throw new CapabilityError(err.message)
       throw err
@@ -192,17 +264,23 @@ export const runNodes = serverCapability({
   name: 'run_nodes',
   title: '批量运行节点',
   description:
-    '一次运行多个指定节点（1 到 50 个），和界面多选后“运行”是同一套调度：这些节点总是重新运行，它们 @ 引用的卡片的上游先跑，已有结果且没改动的沿用；不带其他上游。会产生费用，通常需要用户确认。立即返回 group_id，用 wait_for_group 等结果。',
+    '一次运行多个指定节点（1 到 50 个），和界面多选后“运行”是同一套调度。指定节点总是重新运行，实际用到的 @ 卡片素材先准备，已有有效结果的沿用。会产生费用，通常需要用户确认。立即返回 group_id，用 wait_for_group 等结果。',
   group: 'run',
   where: 'server',
   effect: 'run',
-  approval: (a, ctx) => ({
-    reason: `批量运行 ${a.ids.length} 个节点：${a.ids
+  approval: (a, ctx) => {
+    const ids = ctx.withDoc((doc) => ctx.env.runs.previewBatchTargets(doc, a.ids))
+    const picked = new Set(a.ids)
+    const count = ids.filter((id) => !picked.has(id)).length
+    const names = ids
       .slice(0, 3)
-      .map((nodeId) => elName(ctx, nodeId))
-      .join('、')}${a.ids.length > 3 ? ' 等' : ''}`,
-    ids: a.ids,
-  }),
+      .map((id) => elName(ctx, id))
+      .join('、')
+    return {
+      reason: `批量运行 ${ids.length} 个节点${count ? `（含 ${count} 个素材准备项，已有有效结果的沿用）` : ''}，包括${names}${ids.length > 3 ? ' 等' : ''}`,
+      ids,
+    }
+  },
   input: z.object({
     ids: z.array(id).min(1).max(50).describe('要运行的节点 id，重复项会合并'),
   }),
@@ -270,7 +348,7 @@ export const waitForGroup = serverCapability({
       const state = ctx.env.runs.groupState(group_id, ctx.env.ownerId)
       if (!state) throw new CapabilityError(`没有运行记录 ${group_id}`)
       if (state.status !== 'running' || Date.now() >= deadline) return state
-      await new Promise((r) => setTimeout(r, 500))
+      await delay(500, undefined, { signal: ctx.env.execution?.abort.signal })
     }
   },
 })
@@ -288,10 +366,14 @@ export const listStale = serverCapability({
 })
 
 async function waitRun(ctx: ServerContext, nodeId: string, runId: string, seconds: number) {
+  // 停止只中断对话里的等待。已提交的任务仍由任务系统跟踪，先完成时也要清掉超时计时器。
+  const finished = new AbortController()
+  const turn = ctx.env.execution?.abort.signal
+  const signal = turn ? AbortSignal.any([turn, finished.signal]) : finished.signal
   const status = await Promise.race([
     ctx.env.runs.wait(runId),
-    new Promise<'running'>((r) => setTimeout(() => r('running'), seconds * 1000)),
-  ])
+    delay(seconds * 1000, 'running' as const, { signal }),
+  ]).finally(() => finished.abort())
   return ctx.withDoc((doc) => {
     const el = doc.get(nodeId)
     const run = el?.run?.id === runId ? el.run : undefined
@@ -326,9 +408,17 @@ const StoryboardRun = z.object({
     .default(false)
     .describe('只读生成清单，不执行；可用返回 token 确认相同范围'),
   token: id.optional().describe('已审阅清单的短期 token；不可跨范围或服务重启后沿用'),
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe('仅续读清单使用，传上一页 next_offset、原 token 和 preview_only=true'),
 })
 
 async function storyboardPlan(ctx: ServerContext, a: z.output<typeof StoryboardRun>) {
+  if (a.offset !== undefined && (!a.token || !a.preview_only))
+    throw new CapabilityError('清单续读需要原 token 和 preview_only=true，请勿携带 offset 提交')
   const { env } = ctx
   try {
     if (a.token) {
@@ -368,6 +458,23 @@ function storyboardReview(plan: StoryboardBatchPlan) {
   return review
 }
 
+function storyboardPage(plan: StoryboardBatchPlan, offset = 0) {
+  return rowPage(plan.rows, offset, (rows, page) => ({
+    status: 'ready_for_review',
+    plan: { ...plan, rows },
+    ...page,
+    next: !page.complete
+      ? '传相同 id、role、token、preview_only=true 和 offset=next_offset 继续审阅。'
+      : plan.summary.run
+        ? '完整审阅清单后调用 run_storyboard，携带相同 id、role 和 token，不带 offset。'
+        : '本次没有需要运行的任务。',
+  }))
+}
+
+function nothingToRun(plan: StoryboardBatchPlan) {
+  return { ...storyboardPage(plan), status: 'nothing_to_run' }
+}
+
 async function commitStoryboard(ctx: ServerContext, plan: StoryboardBatchPlan) {
   const { env } = ctx
   try {
@@ -380,9 +487,9 @@ async function commitStoryboard(ctx: ServerContext, plan: StoryboardBatchPlan) {
     )
     if ('changed' in result)
       return {
+        ...storyboardPage(result.changed),
         status: 'input_changed',
-        plan: result.changed,
-        next: '输入或任务已变化，原批准未执行。重新审阅清单后用 run_storyboard 携带新 token；不会自动提交新清单。',
+        next: '输入或任务已变化，原批准未执行。按 next_offset 和新 token 分页重新审阅，再用 run_storyboard 携带新 token 提交。',
       }
     env.onGroup?.(result.started.groupId)
     return { group_id: result.started.groupId, total: result.started.total, summary: plan.summary }
@@ -410,9 +517,8 @@ export const runStoryboard = serverCapability({
     const a = StoryboardRun.parse(raw)
     const plan = await storyboardPlan(ctx, a)
     ctx.env.execution?.assertOpen()
-    if (a.preview_only) return { answer: toToolResult({ status: 'ready_for_review', plan }) }
-    if (!plan.summary.run)
-      return { answer: toToolResult({ status: 'nothing_to_run', plan: storyboardReview(plan) }) }
+    if (a.preview_only) return { answer: toToolResult(storyboardPage(plan, a.offset)) }
+    if (!plan.summary.run) return { answer: toToolResult(nothingToRun(plan)) }
     const review = storyboardReview(plan)
     return {
       request: { storyboardBatch: review },
@@ -430,13 +536,8 @@ export const runStoryboard = serverCapability({
   run: async (ctx, raw) => {
     const a = StoryboardRun.parse(raw)
     const plan = await storyboardPlan(ctx, a)
-    if (a.preview_only)
-      return {
-        status: 'ready_for_review',
-        plan,
-        next: '审阅清单后调用 run_storyboard，携带相同 id、role 和 token。',
-      }
-    if (!plan.summary.run) return { status: 'nothing_to_run', plan: storyboardReview(plan) }
+    if (a.preview_only) return storyboardPage(plan, a.offset)
+    if (!plan.summary.run) return nothingToRun(plan)
     return commitStoryboard(ctx, plan)
   },
 })

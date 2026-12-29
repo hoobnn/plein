@@ -17,33 +17,43 @@ export function skillsCatalog(
   return manager.catalog(ownerId, agent, refresh)
 }
 
-/** 一份技能的完整说明（正文只在内置指南里有） */
-export async function skillDetail(
-  manager: AgentSkills,
-  ownerId: string,
-  agent: AgentKind,
-  id: string,
-): Promise<AgentSkillDetail> {
+async function skillRequest<T>(run: () => Promise<T>): Promise<T> {
   try {
-    return await manager.detail(ownerId, agent, id)
+    return await run()
   } catch (error) {
     if (error instanceof SkillError) throw new AgentError(error.code, error.message)
     throw error
   }
 }
 
+/** 发送前按实际选区校验技能，沿用目录与详情的错误码。 */
+export function resolveSkill(
+  manager: AgentSkills,
+  ownerId: string,
+  agent: AgentKind,
+  id: string,
+  selection: readonly string[],
+): Promise<AgentSkillDetail> {
+  return skillRequest(() => manager.resolve(ownerId, agent, id, selection))
+}
+
+/** 一份技能的完整说明（正文只在内置指南里有） */
+export function skillDetail(
+  manager: AgentSkills,
+  ownerId: string,
+  agent: AgentKind,
+  id: string,
+): Promise<AgentSkillDetail> {
+  return skillRequest(() => manager.detail(ownerId, agent, id))
+}
+
 /** 启用或停用一份技能 */
-export async function skillToggle(
+export function skillToggle(
   manager: AgentSkills,
   ownerId: string,
   agent: AgentKind,
   id: string,
   enabled: boolean,
 ): Promise<AgentSkill> {
-  try {
-    return await manager.toggle(ownerId, agent, id, enabled)
-  } catch (error) {
-    if (error instanceof SkillError) throw new AgentError(error.code, error.message)
-    throw error
-  }
+  return skillRequest(() => manager.toggle(ownerId, agent, id, enabled))
 }

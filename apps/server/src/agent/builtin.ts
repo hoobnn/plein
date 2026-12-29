@@ -7,7 +7,8 @@ import type { AgentContext, CompactAt } from '@plein/protocol'
 import { builtinToolset, markLoaded } from './builtin-tools'
 import { calibrated, calibrationOf, recordUsage } from './calibration'
 import {
-  budgetMessages,
+  prepareBudget,
+  type ChatHistory,
   type ContextBudget,
   contextWindowOf,
   DEFAULT_BUDGET,
@@ -21,14 +22,20 @@ import {
  * 模型要调用工具就执行后把结果发回去，直到模型不再调用工具或达到步数上限。
  */
 
-/** 一轮最多几步（一步 = 一次模型调用） */
+/** 一轮的模型请求总数上限，包括摘要、空回复及平台错误重试。 */
 export const MAX_STEPS = 30
 /** 重试前的等待（毫秒），长度即最多重试次数 */
 export const RETRY_DELAYS_MS: readonly number[] = [1000, 2000, 4000]
 
-/** 剩余步数等于它时提醒模型收尾 */
+/** 剩余请求数达到阈值时提醒模型收尾 */
 const WRAP_UP_STEPS = 3
-const WRAP_UP_NOTICE = `系统提示：本轮只剩 ${WRAP_UP_STEPS} 步，请停止开启新操作，汇报已完成和未完成的部分，并给出下一步建议。`
+const WRAP_UP_NOTICE =
+  '系统提示：本轮只剩最后几次请求，请停止开启新操作，汇报已完成和未完成的部分，并给出下一步建议。'
+const requestLimitError = () =>
+  new ProviderError(
+    'unknown',
+    `这一轮已达到 ${MAX_STEPS} 次模型请求上限，已完成的操作保留。可以继续说“接着做”`,
+  )
 
 // ProviderError 按 code 给出默认值（限流、超时、暂不可用为真），平台显式标了不可重试时尊重它
 const retryable = (err: unknown) => err instanceof ProviderError && err.retryable
@@ -78,8 +85,8 @@ export interface BuiltinTurn {
   model: string
   ownerId: string
   system: string
-  /** 之前几轮的对话（只留文字） */
-  history: ChatMessage[]
+  /** 完整历史轮次，兼容没有轮次边界的旧会话。 */
+  history: ChatHistory
   /** 更早对话压缩成的摘要（已带抬头），紧跟系统指令发送，不参与省略 */
   summary?: string
   /** 这一轮用户说的话（含选区说明） */
@@ -220,6 +227,10 @@ export async function runBuiltinTurn(t: BuiltinTurn): Promise<void> {
     | undefined
   const budget = t.budget ?? DEFAULT_BUDGET
   const maxTokens = t.maxTokens ?? OUTPUT_TOKENS
+  const budgetStep = prepareBudget(t.summary ? [t.system, t.summary] : t.system, t.history)
+  // 工具按加载顺序追加；只有新增工具时才重新生成 schema 和核算预算。
+  let loadedCount = -1
+  let tools: ChatTool[] = []
   /** 预算相关的上下文字段：窗口推出的预算、字节上限、生效的压缩阈值和校准系数 */
   const limits = () => ({
     limit: budget.tokens,
@@ -229,17 +240,23 @@ export async function runBuiltinTurn(t: BuiltinTurn): Promise<void> {
     ...(calibrated(t.model) ? { calibration: calibrationOf(t.model) } : {}),
   })
 
-  for (let step = 0; step < MAX_STEPS; step++) {
+  const counts = t.execution?.facts ?? { requests: 0, retries: 0 }
+  let warned = false
+  for (let step = 0; counts.requests < MAX_STEPS; step++) {
     if (t.signal.aborted) return
     t.execution?.assertOpen()
     for (const queued of t.takeQueued?.() ?? []) append({ role: 'user', content: queued })
     // 每步取一次校准系数：同一步内预算判断与显示口径一致
     const scale = calibrationOf(t.model)
-    const tools = chatTools(toolset.send())
-    const budgeted = budgetMessages(
-      t.summary ? [t.system, t.summary] : t.system,
-      t.history,
-      current,
+    if (loadedCount !== toolset.loader.loaded.length) {
+      loadedCount = toolset.loader.loaded.length
+      tools = chatTools(toolset.send())
+    }
+    // 收尾提示只参与本步请求和预算估算，不写入转录。平台重试可能一次消耗多份额度。
+    const warn = !warned && MAX_STEPS - counts.requests <= WRAP_UP_STEPS
+    if (warn) warned = true
+    const messages = budgetStep(
+      warn ? [...current, { role: 'user', content: WRAP_UP_NOTICE }] : current,
       tools,
       (context) => {
         estimate = context
@@ -255,21 +272,17 @@ export async function runBuiltinTurn(t: BuiltinTurn): Promise<void> {
       },
       { budget, scale },
     )
-    // 只剩最后几步时提醒模型收尾；这条消息只进本步请求，不写入转录
-    const messages: ChatMessage[] =
-      MAX_STEPS - step === WRAP_UP_STEPS
-        ? [...budgeted, { role: 'user', content: WRAP_UP_NOTICE }]
-        : budgeted
     const record: TurnStep = { startedAt: Date.now(), durationMs: 0, retries: 0 }
-    if (t.execution) {
-      t.execution.facts.requests++
-      t.execution.facts.steps.push(record)
-      t.execution.persist()
-    }
+    t.execution?.facts.steps.push(record)
     const key = `s${step}`
     const delays = t.retryDelaysMs ?? RETRY_DELAYS_MS
     let res: Awaited<ReturnType<PluginHost['call']>> | undefined
     for (let attempt = 0; ; attempt++) {
+      // 仅在真正发起请求时记数，退避期间停止不计作一次重试。
+      counts.requests++
+      if (attempt > 0) record.retries++
+      if (attempt > 0 || (step === 0 && emptyRetried)) counts.retries++
+      t.execution?.persist()
       let streamed = ''
       try {
         res = await t.host.call(
@@ -290,7 +303,8 @@ export async function runBuiltinTurn(t: BuiltinTurn): Promise<void> {
       } catch (err) {
         record.durationMs = Date.now() - record.startedAt
         if (t.signal.aborted) return
-        if (attempt >= delays.length || !retryable(err)) {
+        const retry = attempt < delays.length && retryable(err)
+        if (!retry || counts.requests >= MAX_STEPS) {
           const failure = {
             code: err instanceof ProviderError ? err.code : 'unknown',
             message: (err as Error).message,
@@ -301,15 +315,10 @@ export async function runBuiltinTurn(t: BuiltinTurn): Promise<void> {
             t.execution.facts.error = failure
             t.execution.persist()
           }
-          throw err
+          throw retry ? requestLimitError() : err
         }
         // 这一次已流式输出的半截文字作废
         if (streamed) t.onText(key, '', false)
-        record.retries++
-        if (t.execution) {
-          t.execution.facts.retries++
-          t.execution.persist()
-        }
         await sleep(delays[attempt]!, t.signal)
         if (t.signal.aborted) return
         t.execution?.assertOpen()
@@ -343,10 +352,6 @@ export async function runBuiltinTurn(t: BuiltinTurn): Promise<void> {
       // 本轮第一步就空回复：重试一次，仍空则报错；有过工具调用后的空回复视为正常结束
       if (emptyRetried) throw new ProviderError('unknown', '模型没有返回内容，请重试或换一个模型')
       emptyRetried = true
-      if (t.execution) {
-        t.execution.facts.retries++
-        t.execution.persist()
-      }
       step--
       continue
     }
@@ -423,8 +428,5 @@ export async function runBuiltinTurn(t: BuiltinTurn): Promise<void> {
     }
     if (media.length) append({ role: 'user', content: media })
   }
-  throw new ProviderError(
-    'unknown',
-    `这一轮已经走了 ${MAX_STEPS} 步还没结束，先停下来；可以继续说“接着做”`,
-  )
+  throw requestLimitError()
 }

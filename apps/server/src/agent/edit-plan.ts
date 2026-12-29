@@ -1,5 +1,11 @@
 import { CapabilityError, capabilityFor, clip } from '@plein/capabilities'
-import { type EditEstimate, type EditPlan, ApplyEditPlan, EditScope } from '@plein/protocol'
+import {
+  type EditEstimate,
+  type EditPlan,
+  ApplyEditPlan,
+  EditScope,
+  selectedRuns,
+} from '@plein/protocol'
 import { z } from 'zod'
 
 import { NodeRunError } from '../plugins/provider-protocol'
@@ -55,13 +61,15 @@ export function planBrief(plan: EditPlan) {
       ),
       ...(t.issues.length ? { issues: t.issues.map((i) => i.message) } : {}),
     })),
-    steps: plan.steps.map((s) => ({
+    steps: selectedRuns(plan.steps).map(({ node: s, reuse, conditional, maxCalls }) => ({
       id: s.nodeId,
       name: s.name,
       ...(s.shot ? { shot: shotLabel(s) } : {}),
       stage: s.stage,
       scope: s.scope,
-      ...(s.cached ? { cached: true } : {}),
+      maxCalls,
+      ...(reuse ? { cached: true } : {}),
+      ...(conditional ? { conditional: true } : {}),
     })),
     keep: plan.keep.map((k) => `${k.name}：${k.reason}`),
     untouched: plan.untouched,
@@ -195,7 +203,12 @@ const applyEdit = serverCapability({
   }),
   run: async (ctx, a) => {
     try {
-      const plan = await plansOf(ctx).apply(
+      const plans = plansOf(ctx)
+      // 副本可能保留完全相同的元素 id 和文档版本。写入和排队必须在同一张画布。
+      const pending = plans.get(a.plan_id, ctx.env.ownerId)
+      if (pending && pending.canvasId !== ctx.env.canvasId)
+        throw new CapabilityError('此方案属于其他画布，请切回提出方案的画布或重新提出')
+      const plan = await plans.apply(
         a.plan_id,
         ctx.env.ownerId,
         {

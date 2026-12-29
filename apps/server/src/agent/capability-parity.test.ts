@@ -202,12 +202,20 @@ describe('画布与 Agent 能力契约', () => {
 
   it('序列使用真实素材时长固定实例，支持复制、单次剪辑和并发拒绝', async () => {
     const f = await fixture()
-    // 固定命令只读已入库元数据，这里无需生成或探测真实视频。
+    // 模拟迁移前只有容器时长的旧视频，读取元数据后画面时长可用。
     const hash = 'a'.repeat(64)
     const video = createElement(f.doc, { kind: 'video', x: 0, y: 0, w: 320, h: 180, assetId: hash })
     const seq = addNode(f.doc, 'plein/sequence')
     connect(f.doc, [video, 'video'], [seq, 'clips'])
-    const ctx = { ...serverContext(f.env), assetMeta: () => ({ kind: 'video', duration: 8 }) }
+    const asset = { kind: 'video', duration: 8.2 }
+    const ctx = {
+      ...serverContext(f.env),
+      assetMeta: () => asset,
+      loadAssetMeta: async (id: string) => {
+        expect(id).toBe(hash)
+        return { ...asset, videoDuration: 8 }
+      },
+    }
     const run = (name: string, args: unknown) => serverCapabilities.invoke(name, ctx, args)
     const read = () =>
       run('get_sequence', { id: seq }) as Promise<{

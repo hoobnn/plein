@@ -104,7 +104,11 @@ export class Approvals {
     if (a?.status !== 'pending') return false
     a.status = allow ? 'approved' : 'denied'
     if (allow && choice !== undefined) a.choice = choice
-    if (allow) a.result = a.run(choice)
+    if (allow) {
+      // 批准即执行，同步异常和异步拒绝统一在这里接管。模型稍后用 await_approval 仍能取到原错误。
+      a.result = new Promise((resolve) => resolve(a.run(choice)))
+      void a.result.catch(() => {})
+    }
     this.settle(a)
     return true
   }

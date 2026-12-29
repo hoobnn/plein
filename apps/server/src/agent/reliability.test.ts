@@ -457,6 +457,49 @@ const quietTurn = (host: unknown, extra: Partial<Parameters<typeof runBuiltinTur
   }) satisfies Parameters<typeof runBuiltinTurn>[0]
 
 describe('builtin model call retry', () => {
+  it.each(['empty', 'rate_limit', 'timeout', 'last', 'normal'])(
+    'keeps the per-turn request limit including %s responses',
+    async (scenario) => {
+      let calls = 0
+      const host = {
+        call: async () => {
+          calls++
+          if (scenario === 'empty' && calls === 1) return { outputs: [] }
+          if ((scenario === 'rate_limit' || scenario === 'timeout') && calls % 2 === 1)
+            throw new ProviderError(scenario, '重试')
+          if (scenario === 'last' && calls === MAX_STEPS) throw new ProviderError('timeout', '超时')
+          if (scenario === 'normal' && calls === MAX_STEPS)
+            return { outputs: [{ type: 'text', text: '完成' }] }
+          return {
+            outputs: [
+              { type: 'tool_calls', calls: [{ id: String(calls), name: 'read', arguments: {} }] },
+            ],
+          }
+        },
+      }
+      const execution = new TurnExecution(
+        'requests',
+        () => true,
+        () => {},
+      )
+      execution.append({ role: 'user', content: 'go' })
+      const result = runBuiltinTurn(
+        quietTurn(host, {
+          execution,
+          retryDelaysMs: [0],
+          tools: [{ name: 'read', description: '', input: z.object({}), run: () => 'x' }],
+        }),
+      )
+      if (scenario === 'normal') await expect(result).resolves.toBeUndefined()
+      else await expect(result).rejects.toThrow('模型请求上限')
+      expect(calls).toBe(MAX_STEPS)
+      expect(execution.facts.requests).toBe(MAX_STEPS)
+      const transient = scenario === 'rate_limit' || scenario === 'timeout'
+      expect(execution.facts.retries).toBe(transient ? MAX_STEPS / 2 : scenario === 'empty' ? 1 : 0)
+      expect(execution.facts.steps).toHaveLength(transient ? MAX_STEPS / 2 : MAX_STEPS)
+    },
+  )
+
   it('retries rate limits, clears streamed text and counts retries in facts', async () => {
     let calls = 0
     const texts: string[] = []

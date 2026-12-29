@@ -64,7 +64,7 @@ export const planAnalysis = cap({
   where: 'server',
   effect: 'edit',
   description:
-    '与拉片工作台共用模型逐镜草稿、采样归纳和草稿转分镜命令。action=scenes 从拉片结果选择 1–3 个 scene_ids；summary 归纳 drafts；convert 将经过精确原候选校验的 drafts 转为带来源的分镜计划。只建不跑，需生成时另用 run_node。模型推断始终保留为未经人工核实的草稿，不形成观片或原剧情事实。',
+    'action=scenes 从拉片结果选 1–3 个 scene_ids；summary 归纳 drafts；convert 将校验过原候选的 drafts 转为带来源的分镜计划。只建不跑。用 inspect_node_input 展示实际输入，经用户确认后把 inputHash 作为 run_node 的 expected_input_hash。模型推断仅为未核实草稿。',
   input: z.object({
     action: z.enum(['scenes', 'summary', 'convert']),
     id: id.optional(),

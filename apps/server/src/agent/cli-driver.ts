@@ -14,7 +14,7 @@ import {
   type Live,
   type SessionHost,
 } from './session-types'
-import { configuration, fail, finishTool, notice, push, pushLive } from './session-events'
+import { configuration, fail, finishTool, notice, push, pushLive, save } from './session-events'
 
 /**
  * CLI 传输：起一个长驻 CLI 进程，把它的事件落到这个会话里。
@@ -110,10 +110,10 @@ export function startDriver(
       session: (id) => {
         if (!mine() || id === s.row.cli_session) return
         s.row.cli_session = id
-        host.env.store.save({ ...s.row, items: JSON.stringify(s.items) })
+        save(host.env, s)
       },
       text: (id, text, done) => {
-        if (!mine() || !s.busy) return
+        if (!mine() || !s.busy || turn.state !== 'running') return
         const item = { id: tid(id), type: 'text' as const, text, at: Date.now() }
         // 流式增量只推给界面，一段结束再存库
         if (done) {
@@ -122,7 +122,7 @@ export function startDriver(
         } else pushLive(s, item)
       },
       toolStart: (id, name, detail) => {
-        if (!mine() || !s.busy) return
+        if (!mine() || !s.busy || turn.state !== 'running') return
         push(host.env, s, {
           id: tid(id),
           type: 'tool',

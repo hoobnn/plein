@@ -17,6 +17,8 @@ import {
   contextWindowOf,
   DEFAULT_BUDGET,
   outputReserve,
+  prepareBudget,
+  textCost,
   requestWithinBudget,
   TEXT_BYTES,
   TEXT_TOKENS,
@@ -340,5 +342,109 @@ describe('runBuiltinTurn budget wiring', () => {
     expect(harness.contexts.length).toBeGreaterThan(0)
     expect(odd.at(-1)!.calibration).toBeUndefined()
     expect(calibrationOf('cal')).toBe(1)
+  })
+})
+
+describe('按完整轮次核算上下文', () => {
+  const current: ChatMessage[] = [{ role: 'user', content: '现在继续' }]
+
+  it('同一轮的多条用户插话与首条要求、工具记录一起保留或一起省略', () => {
+    const first = turn(0, 1300)
+    first.messages.push(
+      { role: 'user', content: '请接着处理这个' },
+      { role: 'assistant', content: '已经处理好' },
+    )
+    const newer = turn(1)
+    const history = [first, newer]
+    const step = prepareBudget(['系统', '摘要'], history)
+    const all = step(current, [])
+    const exact = textCost({ messages: all, tools: [] })
+    expect(all.slice(2)).toEqual([...first.messages, ...newer.messages, ...current])
+    let omitted = 0
+    const kept = step(
+      current,
+      [],
+      (report) => {
+        omitted = report.omittedRounds
+      },
+      { budget: { ...DEFAULT_BUDGET, bytes: exact.bytes - 1 } },
+    )
+    expect(omitted).toBe(1)
+    expect(kept[2]?.content).toContain('未发送')
+    expect(kept.slice(3)).toEqual([...newer.messages, ...current])
+  })
+
+  it('分段计价与完整 JSON 一致，校准后在临界 token 或字节处裁剪', () => {
+    const history = [turn(0, 3000)]
+    const tools = [{ name: 'read', description: '画布🙂', parameters: { type: 'object' } }]
+    const step = prepareBudget(['换行\n"横线"', '😀\\摘要'], history)
+    const messages = step(current, tools)
+    const exact = textCost({ messages, tools })
+    const tokens = exact.tokens + 16 * messages.length
+    const scale = 1.5
+    const budget = { bytes: exact.bytes, tokens: tokens * scale, declared: true }
+    expect(
+      step(
+        current,
+        tools,
+        (report) => {
+          expect(report).toEqual({
+            bytes: exact.bytes,
+            tokens,
+            messages: messages.length,
+            omittedRounds: 0,
+          })
+        },
+        { budget, scale },
+      ),
+    ).toEqual(messages)
+    for (const key of ['bytes', 'tokens'] as const) {
+      const smaller = { ...budget, [key]: budget[key] - 1 }
+      const clipped = step(current, tools, undefined, { budget: smaller, scale })
+      expect(clipped[2]?.content).toContain('未发送')
+      expect(requestWithinBudget(clipped, tools, smaller, scale)).toBe(true)
+    }
+  })
+
+  it('32 轮大历史跨步骤只核算一次，工具清单变化时重新计价', () => {
+    let reads = 0,
+      toolReads = 0
+    const history = Array.from({ length: 32 }, (_, i): HistoryTurn => ({
+      createdAt: i,
+      messages: [
+        { role: 'user', content: '读取' },
+        {
+          role: 'assistant',
+          get content() {
+            reads++
+            return 'x'.repeat(66000)
+          },
+        },
+      ],
+    }))
+    const tools = [
+      {
+        name: 'read',
+        get description() {
+          toolReads++
+          return '读取画布'
+        },
+        parameters: {},
+      },
+    ]
+    const step = prepareBudget('系统', history)
+    for (let i = 0; i < 5; i++)
+      step([...current, { role: 'assistant', content: String(i) }], tools, (context) =>
+        expect(context.omittedRounds).toBe(29),
+      )
+    expect(reads).toBe(32)
+    expect(toolReads).toBe(1)
+    step(
+      current,
+      [...tools, { name: 'another', description: 'x'.repeat(90000), parameters: {} }],
+      (context) => expect(context.omittedRounds).toBe(30),
+    )
+    expect(reads).toBe(32)
+    expect(toolReads).toBe(2)
   })
 })

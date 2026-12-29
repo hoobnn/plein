@@ -235,6 +235,28 @@ describe('Plein skill catalog and owner preferences', () => {
     ).rejects.toMatchObject({ code: 'not_found' })
   })
 
+  it('maps skill errors before starting a turn when the target disappeared or the skill changed', async () => {
+    const { server, session } = await setup()
+    const send = (skill: string, selection?: string[]) =>
+      request(server, `/api/agent/sessions/${session.id}/messages`, {
+        method: 'POST',
+        ...json({ text: '优化镜头', skill, selection }),
+      })
+    for (const selection of [undefined, ['removed']]) {
+      const response = await send('plein:shot-revise', selection)
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({
+        error: 'invalid_input',
+        message: expect.stringContaining('请先选择'),
+      })
+    }
+    expect((await send('missing')).status).toBe(404)
+    await server.agents.toggleSkill('local', 'builtin', 'plein:canvas-audit', false)
+    expect((await send('plein:canvas-audit')).status).toBe(403)
+    expect(server.db.select().from(agentTurns).all()).toHaveLength(0)
+    expect(server.agents.get(session.id, 'local')!.status).toBe('idle')
+  })
+
   it('keeps builtin guides available remotely and never discovers Claude filesystem skills', async () => {
     const f = await setup()
     const detect = vi.fn(async () => {

@@ -25,27 +25,39 @@ import type { AgentPlan } from './plan'
 import type { SessionRow, SessionStore } from './session-store'
 import type { TurnStore } from './turn-store'
 
+/** 仅流式文字可在 SSE 发送前合并，普通事件均保留。 */
+export type SessionListener = (e: AgentEvent, streaming?: boolean) => void
+
 /** 一个会话在内存里的运行期状态 */
 export interface Live {
   /** 空闲配置与待验证发送的代次，阻止目录查询回来后复活已取消的工作。 */
   revision: number
+  /** 区分真正删除与正常取消后释放缓存。 */
+  deleted: boolean
   active: TurnExecution | null
   row: SessionRow
   items: AgentItem[]
+  /** 展示条目首次出现的顺序，包含尚未结束的流式文字。 */
+  itemIndex: Map<string, number>
+  /** 下一个持久化边界需要提交的新增、更新与删除。 */
+  dirtyItems: Map<string, AgentItem | null>
+  /** 尚未结束的配置查询仍持有本会话。 */
+  validating: number
   /** 每轮独立进程，用 CLI 会话 id 续聊 */
   driver: CliDriver | null
   /** 这一轮已经开始到结束之间为 true，防止双击发送起两轮 */
   busy: boolean
   turnTimer: NodeJS.Timeout | null
   token: string
-  mcp: McpServer
+  mcp: McpServer | null
   /** 画布工具（MCP 和内置智能体共用一份，含确认关卡） */
   tools: McpTool[]
   /** 内置智能体已加载的非核心工具名（按加载先后）；只在内存里，重置上下文时清空 */
   loadedTools: string[]
   /** 内置智能体这一轮的取消开关 */
   abort: AbortController | null
-  listeners: Set<(e: AgentEvent) => void>
+  listeners: Set<SessionListener>
+  onShutdown: Set<() => void>
   stopped: boolean
   /** 当前这一轮的 id：CLI 的条目 id 加上它才保证唯一 */
   turn: string
@@ -98,6 +110,8 @@ export interface SessionEnv {
   readonly deps: AgentDeps
   readonly store: SessionStore
   readonly turns: TurnStore
+  /** 租约释放或最后一个订阅离开后，可卸载历史记录。 */
+  readonly retire: (s: Live) => void
 }
 
 /**
@@ -134,7 +148,7 @@ export const TURN_TIMEOUT_MS = 60 * 60 * 1000
 export const RELEASE_AFTER_MS = 10 * 60 * 1000
 
 /** 会话配置 */
-export function settingsOf(row: SessionRow): AgentSettings {
+export function settingsOf(row: Pick<SessionRow, 'settings'>): AgentSettings {
   try {
     return JSON.parse(row.settings) as AgentSettings
   } catch {
@@ -150,7 +164,7 @@ export function storableSettings(agent: AgentKind, settings: AgentSettings): Age
 }
 
 /** 会话的上下文统计 */
-export function contextOf(row: SessionRow): AgentContext {
+export function contextOf(row: Pick<SessionRow, 'context'>): AgentContext {
   try {
     return JSON.parse(row.context) as AgentContext
   } catch {

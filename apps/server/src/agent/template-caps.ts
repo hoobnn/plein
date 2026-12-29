@@ -2,9 +2,11 @@ import {
   CapabilityError,
   capabilityFor,
   expandPluginTemplate,
+  prepareSavedTemplate,
   referenceClipboard,
 } from '@plein/capabilities'
-import { type ClipboardData, isClipboardData, spotAfterContent } from '@plein/doc'
+import { type ClipboardData, spotAfterContent } from '@plein/doc'
+import { TemplateData } from '@plein/protocol'
 import { describeNode, executionOf, withDefaultModel } from '@plein/plugin-sdk'
 import { z } from 'zod'
 import type { ServerContext } from './tools'
@@ -50,8 +52,15 @@ export const placeTemplate = cap({
       if (!response.ok) throw new CapabilityError('无法读取模板')
       const templates = (await response.json()) as Array<{ id: string; data: unknown }>
       const data = templates.find((t) => t.id === a.id)?.data
-      if (!isClipboardData(data)) throw new CapabilityError('模板不存在或内容不合法')
-      saved = data
+      if (!data) throw new CapabilityError('模板不存在或内容不合法')
+      const parsed = TemplateData.safeParse(data)
+      if (!parsed.success)
+        throw new CapabilityError(parsed.error.issues[0]?.message ?? '模板内容不完整')
+      try {
+        saved = prepareSavedTemplate(parsed.data, ctx.env.canvasId)
+      } catch (error) {
+        throw new CapabilityError(error instanceof Error ? error.message : '模板预检失败')
+      }
     }
     return ctx.withDoc((doc) => {
       let data = saved

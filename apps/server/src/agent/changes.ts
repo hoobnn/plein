@@ -49,7 +49,7 @@ export class AgentChanges {
 
   constructor(
     sessionId: string,
-    private canvasId: string,
+    readonly canvasId: string,
     private ownerId: string,
     private rooms: Rooms,
     private runs: NodeRuns,
@@ -119,6 +119,8 @@ export class AgentChanges {
       !changes.deleted.length &&
       !changes.edges &&
       !changes.runs
+    // 创建又删除临时元素时没有回合卡片，不能让空栈项挡住上一次真实编辑。
+    if (empty) this.withTurnStack(this.turn, (undo) => undo.clear(true, false))
     return empty ? null : changes
   }
 
@@ -145,12 +147,30 @@ export class AgentChanges {
       if (live) this.runs.cancel(this.canvasId, nodeId)
     }
     this.turnRuns.delete(turn)
-    while (this.canUndo(turn)) this.undo.undo()
+    this.withTurnStack(turn, (undo) => {
+      while (undo.canUndo()) undo.undo()
+    })
     return true
+  }
+
+  /** Yjs 会越过没有可回退改动的栈项继续出栈，只让它看到当前轮的栈顶区间。 */
+  private withTurnStack(turn: string, action: (undo: Y.UndoManager) => void) {
+    const undo = this.undo
+    if (!undo || !this.canUndo(turn)) return
+    const history = undo.undoStack
+    const from = history.findLastIndex((item) => item.meta.get('turn') !== turn) + 1
+    undo.undoStack = history.splice(from)
+    try {
+      action(undo)
+    } finally {
+      history.push(...undo.undoStack)
+      undo.undoStack = history
+    }
   }
 
   /** 释放租约并作废撤销栈（会话空闲、画布删除时） */
   release() {
+    this.pending = null
     if (this.touchTimer) clearTimeout(this.touchTimer)
     this.touchTimer = null
     this.touched.clear()
@@ -208,7 +228,7 @@ export class AgentChanges {
           for (const [key, change] of ev.changes.keys) {
             if (change.action === 'add') p.created.add(key)
             else if (change.action === 'delete') {
-              if (p.created.has(key)) p.created.delete(key)
+              if (p.created.delete(key)) p.updated.delete(key)
               else p.deleted.add(key)
             } else p.updated.add(key)
           }
@@ -229,5 +249,77 @@ export class AgentChanges {
       edges.unobserve(onEdges)
     }
     this.undo = undo
+  }
+}
+
+/** 快捷操作和外部 MCP 各自保留一次调用的撤销记录，按用户或令牌隔离。 */
+export const CALL_UNDO_TTL_MS = 10 * 60_000
+
+export class CapabilityCalls {
+  private history = new Map<
+    string,
+    { actor: string; changes: AgentChanges; timer: NodeJS.Timeout }
+  >()
+  private active = new Set<Promise<unknown>>()
+  private offDrop?: () => void
+  private closing = false
+
+  get closed() {
+    return this.closing
+  }
+
+  /** 请求断开时能力可能仍在工作。关服要等它用完文档，再让房间落盘。 */
+  track<T>(work: Promise<T>): Promise<T> {
+    this.active.add(work)
+    return work.finally(() => this.active.delete(work))
+  }
+
+  /** 接管调用的租约。已关闭、已删除或没有可撤销文档操作时立即释放。 */
+  retain(rooms: Rooms, id: string, actor: string, changes: AgentChanges) {
+    if (this.closing || rooms.wasDropped(changes.canvasId) || !changes.canUndo(id)) {
+      changes.release()
+      return false
+    }
+    this.offDrop ??= rooms.onDrop((canvasId) => {
+      for (const [key, entry] of this.history)
+        if (entry.changes.canvasId === canvasId) this.forget(key)
+    })
+    this.history.set(id, {
+      changes,
+      actor,
+      timer: setTimeout(() => this.forget(id), CALL_UNDO_TTL_MS).unref(),
+    })
+    return true
+  }
+
+  undo(id: string, actor: string, canvasId?: string) {
+    const entry = this.history.get(id)
+    if (!entry || entry.actor !== actor || (canvasId && canvasId !== entry.changes.canvasId)) return
+    try {
+      return entry.changes.undoTurn(id)
+    } finally {
+      this.forget(id)
+    }
+  }
+
+  private forget(id: string) {
+    const entry = this.history.get(id)
+    if (!entry) return
+    this.history.delete(id)
+    clearTimeout(entry.timer)
+    entry.changes.release()
+  }
+
+  clear(actor?: string) {
+    for (const [key, entry] of this.history)
+      if (actor === undefined || entry.actor === actor) this.forget(key)
+  }
+
+  async close() {
+    this.closing = true
+    this.offDrop?.()
+    this.offDrop = undefined
+    this.clear()
+    await Promise.allSettled(this.active)
   }
 }

@@ -128,7 +128,7 @@ const id = z.string().min(1).max(200)
 const serverCapability = capabilityFor<ServerContext>()
 
 export function serverContext(env: ToolEnv): ServerContext {
-  const { host } = env
+  const { host, canvasApi } = env
   const guard = env.execution?.assertOpen
   const scoped = <T extends object>(value: T): T =>
     guard
@@ -144,8 +144,16 @@ export function serverContext(env: ToolEnv): ServerContext {
           },
         })
       : value
-  const safeEnv = {
+  const safeEnv: ToolEnv = {
     ...env,
+    // 内部路由不是网络 fetch，传入已取消的 Request 仍可能执行后续提交。
+    canvasApi:
+      guard && canvasApi
+        ? (ownerId, request) => {
+            guard()
+            return canvasApi(ownerId, request)
+          }
+        : canvasApi,
     selection: Object.freeze([...new Set(env.selection ?? [])]),
     runs: scoped(env.runs),
     host: scoped(env.host),
@@ -191,6 +199,8 @@ export function serverContext(env: ToolEnv): ServerContext {
       prompts: () => host.promptCatalog(env.ownerId).prompts,
     },
     assetMeta: (assetId) => env.assets.get(env.ownerId, assetId) ?? undefined,
+    loadAssetMeta: async (assetId) =>
+      (await safeEnv.assets.getMetadata(env.ownerId, assetId)) ?? undefined,
     viewport: () => viewOf(env.rooms, env.canvasId)?.viewport,
     library: env.library
       ? () => ({
@@ -486,6 +496,8 @@ export function agentTools(
           onEditPlan: (approvalId, plan) => opts.onEditPlan?.(approvalId, plan as EditPlan),
         })
       : null
+    // 异步预检回来时，停止操作可能已经使旧轮次及确认单失效。
+    env.execution?.assertOpen()
     if (prepared?.answer !== undefined) return prepared.answer
     let approvalId: string | undefined
     const resume = prepared?.run

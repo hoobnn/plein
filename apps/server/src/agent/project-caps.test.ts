@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { bootServer, createCanvas } from '../testing'
 import { Approvals } from './approvals'
 import { AgentChanges } from './changes'
+import { TurnExecution } from './execution'
 import { callTool } from './mcp'
 import { agentTools, serverCapabilities, serverContext, type ToolEnv } from './tools'
 
@@ -24,6 +25,36 @@ async function fixture() {
 }
 
 describe('项目与画布管理能力', () => {
+  it.each(['delete_project', 'open_canvas'])(
+    '停止后不会继续执行 %s 的后续操作',
+    async (operation) => {
+      const f = await fixture()
+      const project = (await f.invoke('create_project', { title: '目标项目' })) as {
+        project_id: string
+        canvas_id: string
+      }
+      const execution = new TurnExecution(
+        'turn',
+        () => true,
+        () => {},
+      )
+      const methods: string[] = []
+      const env: ToolEnv = {
+        ...f.env,
+        execution,
+        canvasApi: async (ownerId, request) => {
+          methods.push(request.method)
+          const response = await f.server.canvasApi(ownerId, request)
+          execution.close('stopped')
+          return response
+        },
+      }
+      await expect(f.invoke(operation, project, env)).rejects.toThrow('turn_closed')
+      expect(methods).toEqual(['GET'])
+      expect(await f.invoke('list_projects', { query: '目标项目' })).toMatchObject({ total: 1 })
+    },
+  )
+
   it('新建、改名、列出、分页并删除项目与画布', async () => {
     const f = await fixture()
     const project = (await f.invoke('create_project', { title: '短片' })) as {

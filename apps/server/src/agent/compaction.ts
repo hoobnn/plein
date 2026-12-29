@@ -167,6 +167,8 @@ export async function summarizeTurns(opts: {
   model: string
   ownerId: string
   signal: AbortSignal
+  /** 通过预算检查后才消耗本轮的一次模型请求。 */
+  beforeRequest?: () => void
   previous?: ContextSummary
   turns: HistoryTurn[]
   /** 摘要请求同样受模型预算约束，并按校准系数估算 */
@@ -189,6 +191,7 @@ export async function summarizeTurns(opts: {
     }
   }
   if (!messages) throw new ProviderError('unknown', '较早的对话太长，无法在一次请求内压缩')
+  opts.beforeRequest?.()
   const res = await opts.host.call(
     'text.chat',
     opts.model,

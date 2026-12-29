@@ -129,6 +129,8 @@ export function startCodex(o: DriverOptions, hooks: DriverHooks): CliDriver {
   let inTurn = false
   /** 这一轮还在等 thread/turn 建好：这期间进程退出由 send 的出错分支报告 */
   let starting = false
+  /** turn/start 已写给子进程，可能还没有拿到 turnId */
+  let dispatched = false
   let interrupted = false
   /** 这一轮已经发过 turn/interrupt */
   let interruptSent = false
@@ -152,6 +154,7 @@ export function startCodex(o: DriverOptions, hooks: DriverHooks): CliDriver {
     if (!inTurn) return
     inTurn = false
     starting = false
+    dispatched = false
     interrupted = false
     interruptSent = false
     turnId = null
@@ -283,6 +286,7 @@ export function startCodex(o: DriverOptions, hooks: DriverHooks): CliDriver {
       case 'turn/started': {
         const turn = p.turn as { id?: string } | undefined
         if (turn?.id) turnId = turn.id
+        if (interrupted) sendInterrupt()
         return
       }
       case 'turn/completed': {
@@ -373,8 +377,10 @@ export function startCodex(o: DriverOptions, hooks: DriverHooks): CliDriver {
       starting = true
       interrupted = false
       ready
-        .then(() =>
-          call('turn/start', {
+        .then(async () => {
+          if (!inTurn || interrupted) return endTurn()
+          dispatched = true
+          const r = await call('turn/start', {
             threadId: thread,
             input: [
               {
@@ -386,9 +392,7 @@ export function startCodex(o: DriverOptions, hooks: DriverHooks): CliDriver {
             ],
             ...(o.settings?.model ? { model: o.settings.model } : {}),
             ...(o.settings?.reasoningEffort ? { effort: o.settings.reasoningEffort } : {}),
-          }),
-        )
-        .then((r) => {
+          })
           starting = false
           const turn = r.turn as { id?: string } | undefined
           if (turn?.id && inTurn) turnId = turn.id
@@ -398,6 +402,7 @@ export function startCodex(o: DriverOptions, hooks: DriverHooks): CliDriver {
           else if (interrupted) sendInterrupt()
         })
         .catch((err: Error) => {
+          if (!inTurn) return
           starting = false
           error(err.message)
           endTurn()
@@ -407,6 +412,8 @@ export function startCodex(o: DriverOptions, hooks: DriverHooks): CliDriver {
     },
     interrupt() {
       if (!inTurn) return
+      // 初始化尚未结束，直接结束本轮，不能为取得用于中断的 id 而先发送用户需求。
+      if (!dispatched) return endTurn()
       interrupted = true
       for (const a of pending.values()) a.abort()
       sendInterrupt()
