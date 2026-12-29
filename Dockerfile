@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# plein 单容器镜像：本地服务端 + 前端静态文件 + ffmpeg（含中文字体，用于烧录字幕）
+# plein 单容器镜像：服务端、静态页面、字幕与动态合成所需的媒体工具和无头浏览器
 
 FROM node:26-slim AS build
 # Node 25 起不再自带 corepack，pnpm 版本与 package.json 的 packageManager 保持一致
@@ -29,7 +29,7 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 
 FROM node:26-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk \
+    && apt-get install -y --no-install-recommends ffmpeg fontconfig fonts-noto-cjk chromium-headless-shell \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data && chown node:node /data
 WORKDIR /app
@@ -38,8 +38,13 @@ ENV NODE_ENV=production \
     PLEIN_HOST=0.0.0.0 \
     PLEIN_PORT=8787 \
     PLEIN_DATA_DIR=/data \
+    PLEIN_FFMPEG_PATH=/usr/bin/ffmpeg \
+    PLEIN_FFPROBE_PATH=/usr/bin/ffprobe \
+    PLEIN_HYPERFRAMES_CHROME_PATH=/usr/bin/chromium-headless-shell \
     PLEIN_WEB_DIST=/app/web
 USER node
+# 确认渲染 worker 使用的绝对路径在运行用户下可执行。缺少组件时在构建阶段失败。
+RUN test -x "$PLEIN_FFMPEG_PATH" && test -x "$PLEIN_FFPROBE_PATH" && test -x "$PLEIN_HYPERFRAMES_CHROME_PATH"
 VOLUME /data
 EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \

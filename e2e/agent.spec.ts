@@ -88,17 +88,22 @@ test('原生自动重连补回断线完成状态并提示未读', { tag: '@core'
   const gate = new Promise<void>((resolve) => {
     release = resolve
   })
-  await page.route(`**/api/agent/sessions/${id}/events`, async (route) => {
-    requests++
-    if (requests === 1)
-      return route.fulfill({
-        contentType: 'text/event-stream',
-        body: `retry: 100\ndata: ${JSON.stringify({ type: 'session', session: running })}\n\n`,
-      })
-    if (requests === 2) return route.abort('failed')
-    await gate
-    return route.continue()
-  })
+  await page.route(
+    (url) =>
+      url.pathname === `/api/agent/sessions/${id}/events` &&
+      url.searchParams.get('text') === 'delta',
+    async (route) => {
+      requests++
+      if (requests === 1)
+        return route.fulfill({
+          contentType: 'text/event-stream',
+          body: `retry: 100\ndata: ${JSON.stringify({ type: 'session', session: running })}\n\n`,
+        })
+      if (requests === 2) return route.abort('failed')
+      await gate
+      return route.continue()
+    },
+  )
   const sent: string[] = []
   page.on('request', (request) => {
     if (request.method() === 'POST' && request.url().endsWith(`/api/agent/sessions/${id}/messages`))

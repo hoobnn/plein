@@ -18,16 +18,19 @@ let total = 0
 const walk = (suite, fileOfSuite = '') => {
   for (const spec of suite.specs ?? []) {
     for (const test of spec.tests ?? []) {
-      const duration = test.results?.reduce((max, r) => Math.max(max, r.duration ?? 0), 0) ?? 0
-      const file = spec.file ?? fileOfSuite
+      const attempts = (test.results ?? []).map((result) => result.duration ?? 0)
+      const duration = attempts.reduce((sum, ms) => sum + ms, 0)
+      const retry = duration - (attempts[0] ?? 0)
+      const longest = Math.max(0, ...attempts)
+      const file = spec.file ?? suite.file ?? fileOfSuite
       const title = [spec.title, ...(test.title !== spec.title ? [test.title] : [])]
         .filter(Boolean)
         .join(' › ')
-      rows.push({ file, title, duration, status: test.status ?? 'unknown' })
+      rows.push({ file, title, duration, retry, longest, status: test.status ?? 'unknown' })
       total += duration
     }
   }
-  for (const child of suite.suites ?? []) walk(child, fileOfSuite)
+  for (const child of suite.suites ?? []) walk(child, suite.file ?? fileOfSuite)
 }
 for (const suite of report.suites ?? []) walk(suite)
 
@@ -37,6 +40,7 @@ for (const row of rows) byFile.set(row.file, (byFile.get(row.file) ?? 0) + row.d
 
 console.log(`总用例数：${rows.length}`)
 console.log(`用例耗时合计：${(total / 1000).toFixed(1)}s`)
+console.log(`其中重试耗时：${(rows.reduce((sum, row) => sum + row.retry, 0) / 1000).toFixed(1)}s`)
 console.log(`报告总时长：${((report.stats?.duration ?? 0) / 1000).toFixed(1)}s`)
 console.log('')
 console.log(`=== 最慢的 ${limit} 个文件 ===`)
@@ -46,7 +50,9 @@ for (const [file, duration] of files)
 console.log('')
 console.log(`=== 最慢的 ${limit} 条用例 ===`)
 for (const row of rows.sort((a, b) => b.duration - a.duration).slice(0, limit))
-  console.log(`${(row.duration / 1000).toFixed(1).padStart(7)}s  ${row.file} :: ${row.title}`)
+  console.log(
+    `${(row.duration / 1000).toFixed(1).padStart(7)}s  最慢单次 ${(row.longest / 1000).toFixed(1)}s，重试 ${(row.retry / 1000).toFixed(1)}s  ${row.file} :: ${row.title}`,
+  )
 
 const failures = rows.filter((r) => r.status === 'unexpected')
 console.log('')

@@ -31,14 +31,16 @@ Electron 主进程（apps/desktop）
 | 方面         | Docker / 自部署（不变）                     | 桌面端                                                                                                                                                                                                                                                            |
 | ------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 服务端入口   | `main.ts` 读环境变量启动                    | 把启动逻辑抽成 `startServer(config) → { port, close }`，`main.ts` 和桌面端都调用它；`port: 0` 时由系统分配端口，再通过 `process.parentPort` 告诉主进程                                                                                                            |
-| 数据目录     | `PLEIN_DATA_DIR`，默认仓库下 `data/`        | 系统应用数据目录下的 `data/`（macOS `~/Library/Application Support/plein`，Windows `%APPDATA%\plein`，Linux `~/.config/plein`），日志在同级 `logs/`；目录结构与 Docker 完全相同，可以互相拷贝；设置里可一键打开，改位置以后再做；开发时可用 `PLEIN_DATA_DIR` 覆盖 |
+| 数据目录     | `PLEIN_DATA_DIR`，默认仓库下 `data/`        | 系统应用数据目录下的 `data/`（macOS `~/Library/Application Support/plein`，Windows `%APPDATA%\plein`，Linux `~/.config/plein`），日志在同级 `logs/`。目录结构与 Docker 完全相同，可以互相拷贝。设置里可一键打开，迁移会保留原件。开发时可用 `PLEIN_DATA_DIR` 覆盖 |
 | 认证         | 本机 `none`，对外 `password`（Better Auth） | 默认 `none`，但每次启动生成随机令牌，主进程把它写进窗口的 Cookie，服务端只认带令牌的请求，防止本机其他程序或浏览器里的网页访问这个端口。以后加「允许局域网访问」开关时切到 `password` 模式，账号体系不变                                                          |
-| ffmpeg       | 镜像里 `apt install ffmpeg`                 | 按平台随安装包附带 ffmpeg / ffprobe（选 LGPL 构建），路径通过新增的 `PLEIN_FFMPEG_PATH` / `PLEIN_FFPROBE_PATH` 传给服务端；找不到时沿用现在的降级逻辑（只存原文件）                                                                                               |
+| ffmpeg       | 镜像里 `apt install ffmpeg`                 | 安装包附带 LGPL 构建的 ffmpeg / ffprobe，通过 `PLEIN_FFMPEG_PATH` / `PLEIN_FFPROBE_PATH` 传给服务端。打包前和启动时都会检查两者能否执行。                                                                                                                         |
 | 字幕字体     | 镜像里 `apt install fonts-noto-cjk`         | 打包时下载 Noto Sans CJK SC（OFL，`scripts/fetch-font.mjs`，固定版本并校验 SHA-256）放进 `resources/fonts`，经 `PLEIN_SUBTITLE_FONT` 传给服务端；导出烧字幕和剪辑预览（JASSUB）用同一个字体文件                                                                   |
 | 前端静态文件 | `PLEIN_WEB_DIST`                            | 打进安装包 `resources/`，通过 `PLEIN_WEB_DIST` 传入（仓库路径只作为未设置时的默认值）                                                                                                                                                                             |
 | 原生模块     | 镜像内 `pnpm install`                       | 都是 N-API 预编译包，打包时按目标平台带上对应的包即可                                                                                                                                                                                                             |
-| 退出         | SIGTERM 时保存并退出                        | 主进程退出前先通知服务端关闭，等 Yjs 落盘和 SQLite 关闭后再退出                                                                                                                                                                                                   |
+| 退出         | SIGTERM 时保存并退出                        | 主进程等窗口确认关闭后再通知服务端保存文档、关闭数据库。页面取消关闭时继续同步。                                                                                                                                                                                  |
 | 更新         | 拉新镜像                                    | electron-updater，从 GitHub Releases 检查更新                                                                                                                                                                                                                     |
+
+数据迁移会在选择目标时和重启复制前两次检查项目目录。新目录需避开当前数据库和待恢复副本已绑定的项目目录中的 `Plein/`，同级独立目录可以使用。
 
 ## 分期
 
@@ -80,14 +82,18 @@ Electron 主进程（apps/desktop）
 
 ## 打包（2026-10-13）
 
+桌面安装包需要配备 Apple 芯片的 Mac 和 macOS 13 或更高版本。首次本地打包先执行 `pnpm --filter @plein/desktop ffmpeg`，再运行 `pnpm dist:desktop`。缺少媒体工具或字幕字体时会中止打包并给出准备命令。签名前会核对应用清单与主程序、Framework、Helper 的 macOS 部署目标。
+
 - `pnpm --filter @plein/desktop ffmpeg`：从源码构建 ffmpeg / ffprobe 到 `apps/desktop/stage/ffmpeg`（需要 `brew install meson ninja pkgconf`）。LGPL 构建，静态链接 libass、freetype、fribidi、harfbuzz，字体走 CoreText，只依赖系统框架；没有 libx264，服务端的 `h264Args()` 在这种情况下改用 `h264_videotoolbox`（按码率，`-allow_sw` 兜底）。
 - 未打包桌面（含开发模式）优先使用显式 `PLEIN_FFMPEG_PATH` / `PLEIN_FFPROBE_PATH`，否则使用已存在的 `apps/desktop/stage/ffmpeg` 工具；尚未构建时仍由服务端按 PATH 查找。安装包使用随包工具。工具选择在启动时确定，构建或修改配置后重启桌面生效。
 - `pnpm dist:desktop`：构建前端，`scripts/stage-server.mjs` 把服务端连同全部依赖打成一个 `main.mjs`，只有 better-sqlite3、sharp 两个原生模块按当前平台从已安装的依赖复制（约 40 MB）；再由 `electron-builder.config.mjs` 出 `release/Plein-<版本>-arm64.dmg` 和 zip。extraResources 会跳过 node_modules，原生模块在 afterPack 里补进去，签名时一并签上。
 - 打包后的服务端可以单独验证：`PLEIN_E2E_SERVER="node --no-experimental-webstorage apps/desktop/stage/server/main.mjs" pnpm e2e`。
-- CI：`.github/workflows/release.yml`（推送 `v*` 标签发布 GitHub Release；手动运行只出 Artifacts，可取消 `sign` 试运行，不需要凭据）。`ci.yml` 只跑检查与性能，不跑 e2e；e2e 在本地发版前跑（`pnpm e2e`），全绿才打标签。`check` 与 `perf` 并行。`build` job 用 main 上备好的 ffmpeg 缓存（按脚本内容，由 `ffmpeg-cache.yml` 维护）打出 ad-hoc 签名的 `Plein.app`，以 tar 上传；再调用 [hoobnn/ci-workflows](https://github.com/hoobnn/ci-workflows) 的 `macos-release.yml@v1`（`app-artifact`），用 `inner-binaries: auto` 和 `inner-entitlements` 由内向外重签 Helper、Framework、原生模块和 ffmpeg，公证后出 `Plein-<版本>-macOS-arm64.zip`、`.dmg` 和 `.sha256`。Helper 缺 `allow-jit` 会崩溃，所以内层签名必须带 entitlements。凭据与其他 macOS 应用相同，见 ci-workflows 的 README。本机 `pnpm dist:desktop` 照旧，没有证书时 ad-hoc 签名。
+- CI：`.github/workflows/release.yml`（推送 `v*` 标签发布 GitHub Release；手动运行只出 Artifacts。签名公证试跑请选择分支，取消 `sign` 后不需要凭据。手动选择标签时只做 ad-hoc 签名，避免复用工作流发布已签名的标签）。`ci.yml` 只跑检查与性能，不跑 e2e；e2e 在本地发版前跑（`pnpm e2e`），全绿才打标签。`check` 与 `perf` 并行。`build` job 用 main 上备好的 ffmpeg 缓存（按脚本内容，由 `ffmpeg-cache.yml` 维护）打出 ad-hoc 签名的 `Plein.app`，以 tar 上传；再调用 [hoobnn/ci-workflows](https://github.com/hoobnn/ci-workflows) 的 `macos-release.yml@v1`（`app-artifact`），用 `inner-binaries: auto` 和 `inner-entitlements` 由内向外重签 Helper、Framework、原生模块和 ffmpeg，公证后出 `Plein-<版本>-macOS-arm64.zip`、`.dmg` 和 `.sha256`。Helper 缺 `allow-jit` 会崩溃，所以内层签名必须带 entitlements。凭据与其他 macOS 应用相同，见 ci-workflows 的 README。本机构建没有证书时使用 ad-hoc 签名。
 - Intel Mac 暂不出包：要在 x64 机器上装依赖（sharp 的平台包）并单独构建 ffmpeg。
 
 ### 差分更新
+
+更新索引的 `minimumSystemVersion` 使用 Darwin 内核版本 `22.0.0`，对应 macOS 13。electron-updater 6 通过 `os.release()` 判断兼容性，macOS 12 上的旧客户端会跳过此版本。
 
 - `release.yml` 的 `update-feed` job 下载复用工作流签名、公证后的最终 ZIP，运行 `apps/desktop/scripts/prepare-update.mjs <ZIP> <版本>` 生成 `<ZIP>.blockmap` 和 `latest-mac.yml`。Release 在打标签时先建成草稿，两个文件上传后才转正并标为 latest，客户端不会在索引上传前看到新版本。生成过程不修改 ZIP，并核对 SHA-512、大小和 blockmap 格式；复用 lockfile 锁定的 electron-builder 内部实现，升级 builder 时必须通过下述合同测试。
 - blockmap 使用当前 electron-updater 6 支持的 gzip JSON v2。先上传 blockmap，再上传版本索引；不能在生成后重新打包或替换同版本 ZIP。保留历史 ZIP 和 blockmap，以支持跨版本差分下载。

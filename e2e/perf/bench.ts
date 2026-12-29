@@ -1,7 +1,7 @@
 /**
  * 渲染性能基准：真服务 + e2e 构建的前端，在无头 Chromium 里驱动画布并读 CDP 指标。
  *
- *   pnpm perf            # 先构建 apps/web/dist-e2e，再跑全部场景（约 10 分钟）
+ *   pnpm perf            # 先构建 apps/web/test-results/perf-web，再跑全部场景（约 10 分钟）
  *   PERF_N=3000 pnpm perf
  *   PERF_RENDERER=hardware pnpm perf  # 显式使用完整 Chromium，并校验实际 GPU
  *   PERF_PROFILE=会话 PERF_SESSION_MS=600000 pnpm perf  # 十分钟诊断，不作完整门禁报告
@@ -23,6 +23,8 @@ import {
   fitDemoMarkdown,
   MEDIA_FIXTURE_VERSION,
   normalizeDemoFixture,
+  prepareDemoMedia,
+  prepareRunningCards,
   seedMediaCanvas,
 } from './fixtures'
 import {
@@ -39,6 +41,7 @@ import {
   comparePerfReports,
   medianSample,
   PERF_FORMAT_VERSION,
+  RUNNING_SCENARIO,
   type PerfReport,
 } from './report'
 import { measureMarkdownRetention, measureSession } from './memory'
@@ -55,7 +58,7 @@ const OPEN_ROUNDS = Number(process.env.PERF_OPEN_ROUNDS ?? ROUNDS)
 const SESSION_MS = Number(process.env.PERF_SESSION_MS ?? 30_000)
 const SESSION_ITERATIONS = Number(process.env.PERF_SESSION_ITERATIONS ?? 12)
 const SESSION_STEPS_PER_FRAME = Number(process.env.PERF_SESSION_STEPS_PER_FRAME ?? 1)
-const WEB_DIST = process.env.PERF_DIST ?? join(ROOT, 'apps/web/dist-e2e')
+const WEB_DIST = process.env.PERF_DIST ?? join(ROOT, 'apps/web/test-results/perf-web')
 const failureContext: Record<string, unknown> = {
   environment: {
     runtime: `node ${process.versions.node}`,
@@ -326,14 +329,8 @@ async function deadline<T>(page: Page, pending: Promise<T>): Promise<T> {
   }
 }
 
-async function engineReady(page: Page) {
-  await page.waitForFunction(() => !!(window as unknown as PerfWindow).__plein?.engine, null, {
-    timeout: 60_000,
-  })
-}
-
 async function openFixture(page: Page, url: string, elements: number) {
-  await page.goto(`${BASE}/#/`)
+  if (page.url() !== `${BASE}/#/`) await page.goto(`${BASE}/#/`)
   await page.waitForFunction(() => !(window as unknown as PerfWindow).__plein)
   await page.goto(url)
   await page.waitForFunction((expected) => {
@@ -432,6 +429,7 @@ async function main() {
     openSamples,
     interactions: report,
     interactionSamples,
+    runningCards: [] as Array<Awaited<ReturnType<typeof prepareRunningCards>>>,
     demoFixture: null as ReturnType<typeof normalizeDemoFixture> | null,
   }
   let fixture: PerfReport['fixture'] = {
@@ -637,47 +635,55 @@ async function main() {
         await p.mouse.up()
         await p.keyboard.press('Control+z')
       },
-      '静止（20 个节点生成中）': async (p) => {
-        await p.evaluate(() => {
-          const e = (window as unknown as PerfWindow).__plein!.engine
-          const nodes = [...e.doc.elements()].filter((el) => el.kind === 'node').slice(0, 20)
-          if (nodes.length !== 20) throw new Error('Running scenario requires exactly 20 nodes')
-          e.doc.ydoc.transact(() => {
-            for (const n of nodes)
-              e.doc.mutable(n.id)!.set('run', { status: 'running', progress: 0.3 })
-          })
-        })
-        await p.waitForTimeout(2000)
-      },
+      [RUNNING_SCENARIO]: (p) => p.waitForTimeout(2000),
     }
 
     // PERF_PROFILE=<场景名>：只跑这一个场景一轮，打印 CPU 自耗时最多的函数
     const only = process.env.PERF_PROFILE
-    if (only) {
-      await page.goto(`${BASE}/#/demo?n=${N}`)
-      await engineReady(page)
+    const pick = process.env.PERF_SCENARIOS?.split(',')
+    // 演示页本身离线可用，不主动读目录。诊断模式跳过真实画布时须先从首页加载节点声明。
+    if (
+      !mediaCanvasId &&
+      (only ? only === RUNNING_SCENARIO : !pick || pick.includes(RUNNING_SCENARIO))
+    ) {
+      await Promise.all([
+        page.waitForResponse((res) => res.url() === `${BASE}/api/catalog` && res.ok()),
+        page.goto(`${BASE}/#/`),
+      ])
+    }
+    const openDemo = async () => {
+      await openFixture(page, `${BASE}/#/demo?n=${N}`, N)
+      await prepareDemoMedia(page, process.env.PERF_LEGACY_DEMO === '1')
       await page.evaluate(() => (window as unknown as PerfWindow).__plein!.engine.zoomTo(1))
       await page.waitForTimeout(500)
+    }
+    const prepare = async (name: string) => {
+      if (name !== RUNNING_SCENARIO) return
+      const observed = await deadline(page, prepareRunningCards(page))
+      details.runningCards.push(observed)
+      console.error('[perf] visible running cards', JSON.stringify(observed))
+    }
+    if (only) {
+      await openDemo()
+      await prepare(only)
       await startProfile(cdp)
       await scenarios[only]!(page)
       const { self } = await stopProfile(cdp)
       printTop(self)
+      diagnostic({ profile: [...self], mode: only })
       return
     }
 
     // PERF_SCENARIOS=平移,缩放：只跑这几个
-    const pick = process.env.PERF_SCENARIOS?.split(',')
     for (const [name, run] of Object.entries(scenarios)) {
       if (pick && !pick.includes(name)) continue
       const rs: Result[] = []
       interactionSamples[name] = rs
       for (let i = 0; i < ROUNDS; i++) {
-        await openFixture(page, `${BASE}/#/demo?n=${N}`, N)
+        await openDemo()
         if (renderer === 'unobserved') renderer = await observeRenderer(page)
         Object.assign(failureContext.environment as object, { renderer })
         assertRendererMode(renderMode, renderer)
-        await page.evaluate(() => (window as unknown as PerfWindow).__plein!.engine.zoomTo(1))
-        await page.waitForTimeout(500)
         await fitDemoMarkdown(page)
         const snapshot = await page.evaluate(() => {
           const doc = (window as unknown as PerfWindow).__plein!.engine.doc
@@ -697,6 +703,7 @@ async function main() {
           throw new Error(`Demo fixture changed between performance samples: ${name}`)
         }
         fixture.demoContentHash = contentHash
+        await prepare(name)
         rs.push(await measure(page, cdp, () => run(page)))
         console.error(`[perf] ${name} 第 ${i + 1} 轮`, JSON.stringify(rs.at(-1)))
       }

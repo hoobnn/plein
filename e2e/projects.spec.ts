@@ -159,7 +159,7 @@ for (const width of [320, 1440] as const) {
         y: 2000,
       }),
     )
-    await page.route('**/api/canvases/*/jobs', (route) =>
+    await page.route(/\/api\/canvases\/[^/]+\/jobs\?includePending=1$/, (route) =>
       route.fulfill({
         json: {
           jobs: [

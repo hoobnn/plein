@@ -6,6 +6,8 @@ import { expect, type Browser, type Page, test } from './fixtures'
 import { addNode, deselect, elements, waitEngine } from './canvas'
 import { slowFile } from './slow-file'
 
+test.use({ ownService: true })
+
 /**
  * 服务停掉再起来：验证文档同步在服务端重启后自动重连并合并。
  *
@@ -23,13 +25,15 @@ const syncStatus = (page: Page) => page.getByTestId('sync-status')
 /** 不带缓存的新页面打开画布，读出服务端那边的节点数 */
 async function serverNodes(browser: Browser, url: string) {
   const fresh = await browser.newContext()
-  const page = await fresh.newPage()
-  await page.goto(url)
-  await waitEngine(page)
-  await expect(syncStatus(page)).toHaveAttribute('data-sync', 'connected')
-  const n = await nodeCount(page)
-  await fresh.close()
-  return n
+  try {
+    const page = await fresh.newPage()
+    await page.goto(url)
+    await waitEngine(page)
+    await expect(syncStatus(page)).toHaveAttribute('data-sync', 'connected')
+    return await nodeCount(page)
+  } finally {
+    await fresh.close()
+  }
 }
 
 // 首次由服务自身分配空闲端口；崩溃后复用它，保证原页面能重连。
@@ -50,6 +54,9 @@ const start = async () => {
       env: {
         ...process.env,
         PLEIN_PORT: String(port),
+        PLEIN_HOST: '127.0.0.1',
+        PLEIN_AUTH: 'none',
+        PLEIN_MCP: '0',
         PLEIN_DATA_DIR: dataDir,
         PLEIN_WEB_DIST: process.env.PLEIN_E2E_DIST ?? join(root, 'apps/web/dist-e2e'),
         PLEIN_MOCK_PROVIDER: '1',
@@ -158,6 +165,80 @@ test(
     await start()
     await expect(syncStatus(page)).toHaveAttribute('data-sync', 'connected', { timeout: 60_000 })
     await expect.poll(() => serverNodes(browser, url)).toBe(2)
+  },
+)
+
+test(
+  '整库恢复后原标签页只能下载旧稿，同一浏览器重开不会把旧编辑同步回去',
+  { tag: '@core' },
+  async ({ page, context, browser, request }) => {
+    const created = await request.post(`${base}/api/canvases`, {
+      data: { title: '重启时恢复备份' },
+    })
+    expect(created.ok()).toBe(true)
+    const { id } = await created.json()
+    const url = `${base}/#/c/${id}`
+    await page.goto(url)
+    await waitEngine(page)
+    await expect(syncStatus(page)).toHaveAttribute('data-sync', 'connected')
+    const write = async (name: string, x: number) => {
+      await page.evaluate(
+        ({ name, x }) =>
+          window.__plein.addNode({
+            name,
+            type: 'plein/text',
+            x,
+            y: 100,
+            params: { text: name },
+          }),
+        { name, x },
+      )
+      await page.waitForFunction(() => !window.__plein.unsaved())
+    }
+    await write('备份内', 100)
+    await expect.poll(() => serverNodes(browser, url)).toBe(1)
+    const backup = await request.post(`${base}/api/maintenance/backups`, { data: {} })
+    expect(backup.ok()).toBe(true)
+    const snapshot = await backup.json()
+    await write('备份后', 400)
+    await expect.poll(() => serverNodes(browser, url)).toBe(2)
+    const restore = await request.post(`${base}/api/maintenance/backups/${snapshot.id}/restore`, {
+      data: {},
+    })
+    expect(restore.ok()).toBe(true)
+    await kill()
+    await expect(syncStatus(page)).toHaveAttribute('data-sync', 'disconnected')
+    await write('离线时', 700)
+    await start()
+    await expect(syncStatus(page)).toHaveAttribute('data-sync', 'restored', { timeout: 60_000 })
+    expect(await nodeCount(page)).toBe(3)
+    expect(
+      await page.evaluate(
+        async (id) => (await fetch('/api/canvases/' + id, { method: 'DELETE' })).status,
+        id,
+      ),
+    ).toBe(409)
+
+    const reopened = await context.newPage()
+    await reopened.goto(url)
+    await waitEngine(reopened)
+    await expect(syncStatus(reopened)).toHaveAttribute('data-sync', 'connected')
+    expect((await elements(reopened)).filter((e) => e.kind === 'node').map((e) => e.name)).toEqual([
+      '备份内',
+    ])
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: '下载旧稿', exact: true }).click()
+    const stream = await (await download).createReadStream()
+    const chunks: Buffer[] = []
+    for await (const chunk of stream) chunks.push(chunk)
+    const draft = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    expect(draft.canvasId).toBe(id)
+    expect(
+      Object.values<{ name: string }>(draft.elements)
+        .map((e) => e.name)
+        .sort(),
+    ).toEqual(['备份内', '备份后', '离线时'].sort())
+    await expect.poll(() => serverNodes(browser, url)).toBe(1)
   },
 )
 

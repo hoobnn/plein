@@ -138,7 +138,7 @@ function report(sourceCommit: string): PerfReport {
       viewport: { width: 1440, height: 900 },
     },
     fixture: {
-      version: 2,
+      version: 3,
       elements: 1000,
       imageAssets: 32,
       videoAssets: 1,
@@ -151,7 +151,15 @@ function report(sourceCommit: string): PerfReport {
     rounds: 3,
     metrics: Object.fromEntries(EXPECTED_METRIC_KEYS.map((key) => [key, 1])),
     samples: Object.fromEntries(EXPECTED_METRIC_KEYS.map((key) => [key, [1, 1, 1]])),
-    details: {},
+    details: {
+      runningCards: Array.from({ length: 3 }, () => ({
+        visible: 20,
+        mounted: 20,
+        onScreen: 20,
+        connected: 17,
+        flowUpdated: true,
+      })),
+    },
   }
   assertCompletePerfReport(value)
   return value

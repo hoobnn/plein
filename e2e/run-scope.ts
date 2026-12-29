@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -17,6 +18,35 @@ export function dataPath(name: string) {
 /** 失败截图与 trace 也不能被另一轮的启动清理删除。 */
 export function outputPath(name: string) {
   return join(repositoryRoot, 'test-results', `playwright-${name}-${scope}`)
+}
+
+/** 按结束时间取同一检出、同一套件最新的完整记录。并行中的目录可能还没有记录。 */
+export function lastRun(name: string) {
+  const dir = join(repositoryRoot, 'test-results')
+  if (!existsSync(dir)) return
+  const prefix = `playwright-${name}-${repositoryId}-`
+  let latest:
+    | { file: string; contents: string; time: number; failures: number; passed: boolean }
+    | undefined
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith(prefix)) continue
+    const file = join(dir, entry.name, '.last-run.json')
+    try {
+      const time = statSync(file).mtimeMs
+      if (latest && latest.time >= time) continue
+      const contents = readFileSync(file, 'utf8')
+      const { status, failedTests } = JSON.parse(contents)
+      if (
+        ['passed', 'failed', 'timedout', 'interrupted'].includes(status) &&
+        Array.isArray(failedTests) &&
+        failedTests.every((id) => typeof id === 'string' && id.length > 0)
+      )
+        latest = { file, contents, time, failures: failedTests.length, passed: status === 'passed' }
+    } catch {
+      // 另一轮还在写入或已清理，继续找完整的记录。
+    }
+  }
+  return latest
 }
 
 // 各模式共用一个可覆盖的端口基准，避免 dev / creation 忽略并行运行的分配。

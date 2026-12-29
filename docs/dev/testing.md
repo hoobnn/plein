@@ -47,7 +47,9 @@ test.describe('关键创作旅程', { tag: '@core' }, () => {
 - `e2e/desktop-updates.spec.ts`：桌面更新界面与桥接合同，进入主配置全量；也可用 `pnpm e2e:file e2e/desktop-updates.spec.ts` 单独运行。它不证明打包安装与真实更新源可用。
 - `e2e/real/`：L4 真实付费验收，按独立授权和配置运行。
 - `e2e/perf/` 与 bench 配置：性能及基准测量。
-- dev / creation 配置：开发态副作用与自管服务重启的验收，不能仅凭生产构建通过就省略。
+- 开发态用 `pnpm exec playwright test -c e2e/playwright.dev.config.ts`。创作主流程会修改 mock 平台的故障模式，使用 `PLEIN_FLOW_DEV=1 pnpm exec playwright test -c e2e/playwright.creation.config.ts` 单独验收。
+- 开发态认证用 `PLEIN_E2E_AUTH_DEV=1 pnpm exec playwright test -c e2e/playwright.auth.config.ts`。首次建号和其他认证场景分别启动后端与 Vite。
+- `e2e/harness.contract.mjs` 在临时项目检查失败用例重跑、开发态页面和代理。它只使用 Playwright 的断言和 HTTP 请求，由 `pnpm verify` 运行。
 
 修改共享 e2e 辅助前，检查主配置及上述所有入口的引用，包括动态导入、命令行入口和 lifecycle 合同。仅删除无人使用的导出或文件；仍在模块内部使用的实现应收为私有。删除 spec 时同步检查 `package.json`、各 `playwright.*.config.ts`、脚本和文档中的路径。
 

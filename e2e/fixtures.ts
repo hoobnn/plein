@@ -89,7 +89,7 @@ interface E2EFixtures {
   resetProviders: void
   /**
    * 打开处漏了 Motion 宿主：浮层会降级为可见（不再透明），但少了进场动效。
-   * 开发期由 useOverlayMotion 报错，这里把它升级成用例失败，避免下一个浮层再漏。
+   * 开发态和 e2e 构建由 useMissingMotionHost 报错，这里将它升级成用例失败。
    */
   motionHost: void
 }

@@ -33,7 +33,7 @@ function report(): PerfReport {
       viewport: { width: 1440, height: 900 },
     },
     fixture: {
-      version: 2,
+      version: 3,
       elements: 1000,
       imageAssets: 32,
       videoAssets: 1,
@@ -48,7 +48,15 @@ function report(): PerfReport {
     samples: Object.fromEntries(
       Object.entries(metrics).map(([key, value]) => [key, [value + 0.25, value - 0.25, value]]),
     ),
-    details: {},
+    details: {
+      runningCards: Array.from({ length: 3 }, () => ({
+        visible: 20,
+        mounted: 20,
+        onScreen: 20,
+        connected: 17,
+        flowUpdated: true,
+      })),
+    },
   }
 }
 
@@ -129,7 +137,7 @@ test('refuses to compare incompatible fixtures and execution environments', () =
   }
 })
 
-test('v3 旧报告的会话节奏等价于默认值，CI 节奏只能与相同节奏比较', () => {
+test('未指定的会话节奏等价于默认值，CI 节奏只能与相同节奏比较', () => {
   const baseline = report()
   const current = report()
   current.fixture.sessionStepsPerFrame = 1
@@ -146,7 +154,7 @@ function openingRounds(value: PerfReport, rounds: number) {
       value.samples[key] = Array.from({ length: rounds }, () => value.metrics[key]!)
 }
 
-test('打开可独立增加样本，旧 v3 报告等价于所有场景使用 rounds', () => {
+test('打开可独立增加样本，未指定时等价于所有场景使用 rounds', () => {
   const baseline = report()
   const current = report()
   openingRounds(current, 3)
@@ -225,13 +233,16 @@ test.each([undefined, 'failed', 'partial'])('rejects non-complete report status:
   }
 })
 
-test.each([undefined, 1, 2, '3'])('rejects unsupported versions even when both match: %s', (v) => {
-  const current = report()
-  const baseline = report()
-  Object.assign(current, { formatVersion: v })
-  Object.assign(baseline, { formatVersion: v })
-  expect(() => comparePerfReports(current, baseline)).toThrow(/formatVersion/)
-})
+test.each([undefined, 1, 2, 3, '4'])(
+  'rejects unsupported versions even when both match: %s',
+  (v) => {
+    const current = report()
+    const baseline = report()
+    Object.assign(current, { formatVersion: v })
+    Object.assign(baseline, { formatVersion: v })
+    expect(() => comparePerfReports(current, baseline)).toThrow(/formatVersion/)
+  },
+)
 
 test('rejects empty or identically filtered suites, absent samples, and unknown metrics', () => {
   for (const empty of [false, true]) {
@@ -276,6 +287,8 @@ test('rejects sparse or missing rounds, forged medians, and unequal valid round 
   value.metrics[PAN] = 1
   expect(() => assertCompletePerfReport(value)).toThrow(/sample median/)
   value.rounds = 4
+  const { runningCards } = value.details as { runningCards: unknown[] }
+  runningCards.push(runningCards[0])
   for (const key of EXPECTED_METRIC_KEYS)
     value.samples[key] = [value.metrics[key]!, 0, value.metrics[key]! + 1, 0]
   expect(() => assertCompletePerfReport(value)).not.toThrow()
@@ -393,4 +406,27 @@ test('accepts observed GPU names while preserving software-mode comparisons', ()
     }
     expect(comparePerfReports(current, baseline)).toEqual([])
   }
+})
+
+test.each([
+  { visible: 0 },
+  { mounted: 19 },
+  { onScreen: 0 },
+  { connected: 0 },
+  { flowUpdated: false },
+])('拒绝运行卡场景的无效观测 %o', (invalid) => {
+  const bad = report()
+  const { runningCards } = bad.details as { runningCards: object[] }
+  Object.assign(runningCards[1]!, invalid)
+  expect(() => comparePerfReports(bad, report())).toThrow(/running cards/)
+  expect(() => comparePerfReports(report(), bad)).toThrow(/running cards/)
+})
+
+test('每轮都必须保留运行卡观测', () => {
+  const missing = report()
+  const { runningCards } = missing.details as { runningCards: object[] }
+  runningCards.pop()
+  expect(() => assertCompletePerfReport(missing)).toThrow(/running cards/)
+  missing.details = {}
+  expect(() => assertCompletePerfReport(missing)).toThrow(/running cards/)
 })

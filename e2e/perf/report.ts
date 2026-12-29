@@ -1,10 +1,12 @@
-export const PERF_FORMAT_VERSION = 3
+export const PERF_FORMAT_VERSION = 4
+export const RUNNING_CARD_COUNT = 20
+export const RUNNING_SCENARIO = `静止（${RUNNING_CARD_COUNT} 个节点生成中）`
 export const PERF_SCENARIO_NAMES = [
   '平移',
   '缩放',
   '平移（选中素材，浮动工具条跟随）',
   '拖动 12 个元素',
-  '静止（20 个节点生成中）',
+  RUNNING_SCENARIO,
 ] as const
 export const EXPECTED_METRIC_KEYS: readonly string[] = [
   'cold.engineReadyMs',
@@ -44,11 +46,11 @@ export interface PerfReport {
     contentHash: string
     demoContentHash: string
     sessionIterations: number
-    /** v3 早期报告省略此字段，等价于每帧一个步骤。 */
+    /** 省略时等价于每帧一个步骤。 */
     sessionStepsPerFrame?: number
   }
   rounds: number
-  /** Cold/warm samples per metric; older v3 reports use rounds for every scenario. */
+  /** Cold/warm samples per metric, defaulting to rounds. */
   openRounds?: number
   metrics: Record<string, number>
   /** Raw observations in measurement order, before taking each metric's median. */
@@ -96,6 +98,19 @@ const nonnegative = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0
 const positiveInteger = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0
 const expectedKeys = canonical([...EXPECTED_METRIC_KEYS].sort())
+
+/** 只看文档的 running 状态会把屏外节点、占位卡或停止绘制的连线计入基准。 */
+export function assertRunningCards(value: unknown) {
+  if (
+    !record(value) ||
+    value.visible !== RUNNING_CARD_COUNT ||
+    value.mounted !== RUNNING_CARD_COUNT ||
+    value.onScreen !== RUNNING_CARD_COUNT ||
+    !positiveInteger(value.connected) ||
+    value.flowUpdated !== true
+  )
+    throw new Error(`Invalid visible running cards or animated edges: ${JSON.stringify(value)}`)
+}
 
 /** Validate persisted JSON as well as in-memory reports; partial suites cannot pass the gate. */
 export function assertCompletePerfReport(value: unknown): asserts value is PerfReport {
@@ -166,6 +181,10 @@ export function assertCompletePerfReport(value: unknown): asserts value is PerfR
     if (medianSample(samples) !== measurement)
       throw new Error(`Performance measurement does not match sample median: ${metric}`)
   }
+  const running = record(value.details) && value.details.runningCards
+  if (!Array.isArray(running) || running.length !== value.rounds)
+    throw new Error('Missing observed running cards for one or more rounds')
+  for (const sample of running) assertRunningCards(sample)
 }
 
 /** Both the relative and absolute slowdown must exceed the gate. */

@@ -2,7 +2,7 @@ name: Release
 
 # v* 标签：检查与性能 → 构建 → 签名、公证 macOS 安装包（Apple 芯片）并发布 GitHub Release。
 # e2e 在本地发版前跑，云端不再跑 e2e。
-# 手动运行只出 Artifacts 不发布；取消勾选 sign 时试运行（ad-hoc 签名、不公证），不需要凭据。
+# 手动运行只出 Artifacts。复用工作流会发布已签名的版本标签，签名试跑请选分支。
 # 签名、公证、打包与发布由 hoobnn/ci-workflows 的复用工作流完成，凭据见它的 README：
 #   Secrets：APPLE_CERT_APPLICATION_P12_BASE64、APPLE_CERT_APPLICATION_P12_PASSWORD、
 #            APPLE_NOTARY_KEY_ID、APPLE_NOTARY_ISSUER_ID、APPLE_NOTARY_KEY_P8_BASE64
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       sign:
-        description: 签名并公证（取消则试运行，不需要凭据）
+        description: 签名并公证（仅分支，手动选择标签时强制使用 ad-hoc 签名）
         type: boolean
         default: true
 
@@ -35,6 +35,8 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
+      - if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' && inputs.sign
+        run: echo "::warning::手动运行标签只生成 ad-hoc 签名的产物。需要签名和公证的试跑请选择分支。"
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -70,6 +72,7 @@ jobs:
   # latest-mac.yml 再转正。否则 Release 公开到索引上传之间，客户端检查更新会拿到 404。
   release-notes:
     name: Resolve release notes path
+    needs: [test, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -82,10 +85,10 @@ jobs:
         run: |
           IFS=. read -r major minor _ <<< "$TAG"
           echo "path=docs/releases/$major/$major.$minor/$TAG.md" >> "$GITHUB_OUTPUT"
-      - if: startsWith(github.ref, 'refs/tags/v')
+      - if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/checkout@v7
       - name: Create draft release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES_FILE: ${{ steps.path.outputs.path }}
@@ -117,7 +120,8 @@ jobs:
       make-dmg: true
       # 有对应的发版说明文件就用作 Release 正文，没有则自动生成
       release-notes-file: ${{ needs.release-notes.outputs.path }}
-      sign: ${{ github.event_name == 'push' || inputs.sign }}
+      # macos-release@v1 在版本标签上会发布所有已签名的产物，手动签名仅允许分支。
+      sign: ${{ github.event_name == 'push' || (github.ref_type == 'branch' && inputs.sign) }}
     secrets: inherit
 
   # 对复用工作流签名、公证后的最终 ZIP 生成 blockmap 和索引，不再重打 ZIP。
@@ -125,7 +129,7 @@ jobs:
   update-feed:
     name: Publish update feed
     needs: release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -58,9 +58,9 @@ pnpm e2e:fail                     # 只重跑上一轮失败的用例
 
 E2E 按文件并行：每个 worker 带一份自己的后端（独立端口 + 独立数据目录），文件之间并行、文件内部串行（一条用例走完整条流水线，状态前后相依）。默认并行度取核数的一半，可用 `PLEIN_E2E_WORKERS` 覆盖。默认由系统分配空闲端口；显式设置 `PLEIN_E2E_BASE_PORT` 时，每个 worker 占用从 `基准 + worker 序号 × 64` 开始的独立端口区间。并行运行若指定基准，应按 worker 总数预留互不重叠的区间。
 
-前端产物按源码哈希缓存：`pnpm e2e` 只在 `apps/web` 或 `packages` 的源码变了才重建 `dist-e2e`，没变就直接复用。强制重建用 `node scripts/build-e2e-web.mjs --force`，完全跳过用 `PLEIN_E2E_BUILD=0`。
+前端构建会同时核对输入和 `dist-e2e` 的文件内容，仅在两者均未变化时复用。性能基准单独构建到 `apps/web/test-results/perf-web`。强制重建用 `node scripts/build-e2e-web.mjs --force`，完全跳过用 `PLEIN_E2E_BUILD=0`。
 
-每轮运行的数据目录包含仓库标识、运行标识和 worker 序号，失败截图与 trace 也按运行隔离。用例里 `process.env.PLEIN_E2E_DATA` 指向当前 worker 的数据目录；`PLEIN_E2E_DATA_ROOT` 可覆盖自动目录的父目录。
+每轮运行的数据目录包含仓库标识、运行标识和 worker 序号，失败截图与 trace 也按运行隔离。`pnpm e2e:fail` 读取当前检出中主套件最近结束的一轮记录，跳过认证等独立套件和未完成的记录。用例里 `process.env.PLEIN_E2E_DATA` 指向当前 worker 的数据目录；`PLEIN_E2E_DATA_ROOT` 可覆盖自动目录的父目录。
 
 ### 验收分层
 
@@ -83,7 +83,7 @@ L1–L3 是合并门禁，L4 是发布门禁。mock 通过不能替代 L4；流�
 
 E2E 自动数据目录在启动服务时独占创建，服务停止后回收；`--list` 不建目录。显式设置 `PLEIN_E2E_DATA` 的目录由调用者管理，测试失败或中断后仍保留。目录监护支持 macOS/Linux；监护进程自身遭 `SIGKILL` 或机器崩溃不保证回收。
 
-性能比较需要两份独立检出和各自 lockfile 对应的依赖。设置 `PERF_BASE_ROOT=/path/to/baseline pnpm perf:compare`；默认基线为候选提交之前最近的 `v*` tag，可用 `PERF_BASE_REF=<tag-or-commit>` 指定，检出必须与之匹配且干净。CI 自动创建基线 worktree 并安装锁定依赖，本地命令不安装依赖。两份产品都由当前候选的测量脚本、同一 Chromium 和参数顺序测量，输出 `test-results/perf-comparison/{baseline,candidate,comparison}.json`；环境、实际夹具摘要、全部场景或三轮原始样本不符均失败。只验证已生成报告可用 `pnpm perf:compare --reports baseline.json candidate.json`。单版本诊断仍用 `pnpm perf`；formatVersion 1 历史报告不能充当新门禁基线。
+性能比较需要两份独立检出和各自 lockfile 对应的依赖。设置 `PERF_BASE_ROOT=/path/to/baseline pnpm perf:compare`；默认基线为候选提交之前最近的 `v*` tag，可用 `PERF_BASE_REF=<tag-or-commit>` 指定，检出必须与之匹配且干净。CI 自动创建基线 worktree 并安装锁定依赖，本地命令不安装依赖。两份产品都由当前候选的测量脚本、同一 Chromium 和参数顺序测量，输出 `test-results/perf-comparison/{baseline,candidate,comparison}.json`；环境、实际夹具摘要、全部场景或三轮原始样本不符均失败。只验证已生成报告可用 `pnpm perf:compare --reports baseline.json candidate.json`。单版本诊断仍用 `pnpm perf`；当前报告格式为 v4，请用同一套测量脚本重新测量旧基线。
 
 格式化遵循 `.gitignore`，排除构建产物；`pnpm-lock.yaml` 保留 pnpm 自己生成的格式。Markdown 段落不强制折行，代码块和 HTML 里内嵌的代码不做二次格式化。Markdown 规则另由 markdownlint 检查，配置在 `.markdownlint.jsonc`，VS Code 的 markdownlint 插件读取同一份配置。
 

@@ -4,13 +4,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import type { Engine } from '@plein/canvas-core'
+import type { EdgeLayer, Engine } from '@plein/canvas-core'
 import type { ClipboardData, CanvasElement, Edge } from '@plein/doc'
 import { sineWav, solidPng } from '@plein/providers/testing'
 import { waitEngine } from './probe'
-import { canonical } from './report'
+import { assertRunningCards, canonical, RUNNING_CARD_COUNT } from './report'
 
-export const MEDIA_FIXTURE_VERSION = 2
+export const MEDIA_FIXTURE_VERSION = 3
 
 export interface MediaFixture {
   version: number
@@ -30,6 +30,91 @@ export function fixtureContentHash(data: unknown): string {
 /** Hash the actual demo graph without random identifiers or transient run status. */
 export function demoContentHash(data: { elements: CanvasElement[]; edges: Edge[] }): string {
   return fixtureContentHash(normalizeDemoFixture(data))
+}
+
+/** 旧版演示把所有媒体槽都写成了音频。仅在测旧基线时补回视频，随后仍校验实际图和哈希。 */
+export async function prepareDemoMedia(page: Page, baseline: boolean) {
+  await page.evaluate((baseline) => {
+    const { doc } = (window as unknown as { __plein: { engine: Engine } }).__plein.engine
+    const media = [...doc.elements()].filter((el) => el.kind === 'video' || el.kind === 'audio')
+    if (media.length === 0) return
+    if (baseline && media.every((el) => el.kind === 'audio')) {
+      doc.ydoc.transact(() => {
+        for (let i = 0; i < media.length; i += 2) doc.mutable(media[i]!.id)!.set('kind', 'video')
+      })
+      doc.flush()
+      doc.undo.clear()
+    }
+    if (media.some(({ id }, i) => doc.get(id)?.kind !== (i % 2 === 0 ? 'video' : 'audio')))
+      throw new Error('Demo fixture must alternate video and audio')
+  }, baseline)
+}
+
+/** 在演示画布左上方的空白区域集中展示运行卡。排版、切换状态和验证均在计时前完成。 */
+export async function prepareRunningCards(page: Page) {
+  const observed = await page.evaluate(async (count) => {
+    const { engine } = (window as unknown as { __plein: { engine: Engine } }).__plein
+    const nodes = [...engine.doc.elements()]
+      .filter((el) => el.kind === 'node' && !el.parentId)
+      .slice(0, count)
+    if (nodes.length !== count) throw new Error(`Running scenario requires ${count} nodes`)
+    const ids = new Set(nodes.map((node) => node.id))
+    const at = Date.now()
+    engine.doc.ydoc.transact(() => {
+      nodes.forEach((node, i) => {
+        const target = engine.doc.mutable(node.id)!
+        target.set('x', -2400 + (i % 5) * 270)
+        target.set('y', -1800 + Math.floor(i / 5) * 215)
+        // 旧演示的“文生图”只是显示名，无法匹配目录，卡片会停在“未安装”状态。
+        target.set('nodeType', 'plein/image')
+        target.set('run', { id: `perf-run-${i}`, at, status: 'running', progress: 0.3 })
+      })
+    })
+    engine.doc.flush()
+    engine.doc.undo.clear()
+    engine.zoomToFit(ids, 24)
+    const paint = () => new Promise<void>((done) => requestAnimationFrame(() => done()))
+    await paint()
+    await paint()
+    // 旧版和当前版都通过这个独立的 Pixi 层逐帧重画流动虚线。
+    // 只观察绘制指令，不给被测的渲染循环打补丁。
+    const { flow } = (engine as unknown as { edges: EdgeLayer }).edges
+    const stroke = () =>
+      flow.visible && flow.context.instructions.find((op) => op.action === 'stroke')
+    const before = stroke()
+    await paint()
+    await paint()
+    const after = stroke()
+    const visible = new Set(engine.scene.query(engine.camera.viewRect))
+    const cards = [
+      ...document.querySelectorAll<HTMLElement>(
+        '.plein-node[data-status="running"] .plein-node-running',
+      ),
+    ]
+    return {
+      visible: engine.highDetail
+        ? [...ids].filter((id) => visible.has(id) && engine.visibleIds.has(id)).length
+        : 0,
+      mounted: cards.length,
+      onScreen: cards.filter((card) => {
+        const r = card.getBoundingClientRect()
+        return (
+          card.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+          r.width > 0 &&
+          r.height > 0 &&
+          r.left >= 0 &&
+          r.right <= innerWidth &&
+          r.top >= 0 &&
+          r.bottom <= innerHeight
+        )
+      }).length,
+      connected: [...engine.doc.edges()].filter((e) => ids.has(e.from[0]) && ids.has(e.to[0]))
+        .length,
+      flowUpdated: Boolean(before && after && before !== after),
+    }
+  }, RUNNING_CARD_COUNT)
+  assertRunningCards(observed)
+  return observed
 }
 
 /** 演示便签宽度、行结构相同；用实际量高统一几何，避免初始视口的异步量高竞态。 */

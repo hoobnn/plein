@@ -118,7 +118,7 @@ async function measureBoth() {
       const buildStartedAt = performance.now()
       await run(
         join(target, 'node_modules/.bin/vp'),
-        ['build', '--mode', 'e2e', '--outDir', 'dist-e2e'],
+        ['build', '--mode', 'e2e', '--outDir', 'test-results/perf-web'],
         join(target, 'apps/web'),
         env,
       )
@@ -131,6 +131,7 @@ async function measureBoth() {
         {
           ...env,
           PERF_ROOT: target,
+          PERF_LEGACY_DEMO: name === 'baseline' ? '1' : '0',
           PERF_OUTPUT: reportPath,
         },
       )

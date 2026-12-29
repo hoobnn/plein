@@ -78,21 +78,41 @@ test('密码登录成功但会话读取失败，手动重试回到原画布且�
   expect(logins).toBe(1)
 })
 
-for (const label of ['资产库', '素材', '创作检查点', '设置']) {
+for (const label of ['资产库', '素材', '创作检查点', '设置'] as const) {
   test(`${label} 读取遇到真实会话失效时不覆盖登录，重新登录也不残留旧窗口`, async ({ page }) => {
     const project = await authenticated(page)
-    expect(
-      (
-        await page.request.post('/api/auth/sign-out', {
-          data: {},
-          headers: { origin: new URL(page.url()).origin },
-        })
-      ).ok(),
-    ).toBe(true)
+    // 点击之前退出可能让首页尚未完成的加载先跳回登录页，根本没打开待测浮层。
+    const target = {
+      资产库: '/api/library',
+      素材: '/api/assets',
+      创作检查点: `/api/projects/${project.id}/checkpoints`,
+      设置: '/api/mcp/external',
+    }[label]
+    // StrictMode 可能中止首个请求并立即重发。整批请求都等同一次真实退出完成。
+    const matches = (url: URL) => url.pathname === target
+    const expire = async () => {
+      const response = await page.request.post('/api/auth/sign-out', {
+        data: {},
+        headers: { origin: new URL(page.url()).origin },
+      })
+      expect(response.ok()).toBe(true)
+    }
+    let expired: Promise<void> | undefined
+    await page.route(matches, async (route) => {
+      expired ??= expire()
+      await expired
+      await route.continue()
+    })
+    const statuses: number[] = []
+    page.on('response', (response) => {
+      if (matches(new URL(response.url()))) statuses.push(response.status())
+    })
     if (label === '创作检查点')
       await cardAction(page.locator(`[data-project="${project.id}"]`), '项目检查点')
     else await page.getByRole('banner').getByRole('button', { name: label, exact: true }).click()
     await expect(page.getByText('登录 Plein', { exact: true })).toBeVisible()
+    expect(statuses).toContain(401)
+    await page.unroute(matches)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await login(page)
     await expect(page.getByRole('heading', { name: '我的项目' })).toBeVisible()
