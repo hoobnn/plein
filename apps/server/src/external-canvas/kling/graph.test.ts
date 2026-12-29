@@ -1,10 +1,14 @@
-import type { Request } from 'playwright-core'
-import { describe, expect, it } from 'vite-plus/test'
-import { noteGuard, publicationName } from './editor'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Page, Request } from 'playwright-core'
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { noteGuard, publicationName, publishFile } from './editor'
 import {
   decodeGraph,
   graphSchema,
   klingProjects,
+  klingCanvasUrl,
   klingResource,
   readNote,
   writeNote,
@@ -118,4 +122,32 @@ describe('可灵 v4 画布', () => {
     expect(publicationName(source, 'abc')).toBe('镜头-plein-abc.png')
     expect(() => publicationName({ ...source, path: '/tmp/source.webp' }, 'abc')).toThrow()
   })
+})
+
+it('本地上传对话框打开期间取消时，不向可灵交付本地文件', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'plein-upload-test-'))
+  const path = join(dir, 'frame.png')
+  const cancel = new AbortController()
+  const setFiles = vi.fn()
+  const page = {
+    url: () => klingCanvasUrl + '?project=7',
+    waitForEvent: async () => ({ setFiles }),
+    locator: () => ({ click: async () => cancel.abort() }),
+  } as unknown as Page
+  try {
+    await writeFile(path, 'placeholder')
+    await expect(
+      publishFile(
+        page,
+        { graphId: '7', version: 1, nodes: [] },
+        { kind: 'image', title: '一帧', path },
+        'operation',
+        false,
+        cancel.signal,
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(setFiles).not.toHaveBeenCalled()
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

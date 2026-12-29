@@ -469,3 +469,30 @@ it('仅登记项目资源，不创建节点，拒绝其他项目的回执', asyn
   ])
   await expect(jimengCanvasMedia.upload!(target, source, op)).rejects.toThrow('其他画布')
 })
+
+it('全能画布上传返回身份后若已取消，只保留上传回执，不再创建节点', async () => {
+  const source = { kind: 'image' as const, title: '素材', path: '/tmp/frame.png' }
+  const cancel = new AbortController()
+  const received = vi.fn()
+  cli
+    .mockResolvedValueOnce('  ls  list')
+    .mockResolvedValueOnce(page([]))
+    .mockImplementationOnce(async () => {
+      cancel.abort()
+      return reply({ resourceId: op, mediaType: 'image', sourceProjectId: target })
+    })
+  await expect(
+    jimengCanvasMedia.publish!(target, source, op, false, cancel.signal, received),
+  ).rejects.toMatchObject({ name: 'AbortError' })
+  expect(cli.mock.calls.map(([, args]) => args.slice(0, 2))).toEqual([
+    ['node', '--help'],
+    ['node', 'ls'],
+    ['resource', 'upload'],
+  ])
+  expect(cli.mock.calls.every(([, , signal]) => signal === cancel.signal)).toBe(true)
+  expect(received).toHaveBeenCalledWith(op)
+  await expect(jimengCanvasMedia.upload!(target, source, op, cancel.signal)).rejects.toMatchObject({
+    name: 'AbortError',
+  })
+  expect(cli).toHaveBeenCalledTimes(3)
+})

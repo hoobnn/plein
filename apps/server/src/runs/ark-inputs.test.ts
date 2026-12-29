@@ -8,7 +8,7 @@ import { arkProvider } from '@plein/providers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { sineWav, solidPng, MOCK_WEBM_BASE64 } from '@plein/providers/testing'
 import { h264Args } from '../assets/media'
-import { addNode, bootServer, createCanvas, tempDir } from '../testing'
+import { addNode, bootServer, createCanvas, tempDir, until } from '../testing'
 
 const available = ['ffmpeg', 'ffprobe'].every(
   (tool) => spawnSync(tool, ['-version'], { stdio: 'ignore' }).status === 0,
@@ -114,6 +114,14 @@ describe.skipIf(!available)('火山本地素材经过宿主到 TOS / Ark HTTP �
     )
     expect(body.content[2].video_url.url).not.toContain('local-sk')
     expect(http.mock.calls[0]![1]!.body).toBeInstanceOf(Uint8Array)
+    // 新作业重新上传，作业内的四个候选只共享一次 PUT，仍逐条付费提交。
+    await until(() => !server.runs.isRunning(id, target))
+    http.mockClear()
+    setParam(doc, target, 'count', 4)
+    expect(await server.runs.wait(server.runs.start(id, target, 'local'))).toBe('succeeded')
+    expect(http.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
+    expect(http.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(4)
+    http.mockClear()
     // 同一路径空提示词也应被宿主接受，而不是被公共执行器强行拒绝。
     const empty = addNode(doc, 'plein/video', {
       params: {
@@ -136,7 +144,7 @@ describe.skipIf(!available)('火山本地素材经过宿主到 TOS / Ark HTTP �
     expect(automatic.status).toBe('ready')
     expect(automatic.params.duration).toBe(-1)
     expect(await server.runs.wait(server.runs.start(id, empty, 'local'))).toBe('succeeded')
-    const automaticBody = JSON.parse(String(http.mock.calls[2]![1]!.body))
+    const automaticBody = JSON.parse(String(http.mock.calls[0]![1]!.body))
     expect(automaticBody.content).toHaveLength(1)
     expect(automaticBody.duration).toBe(-1)
   }, 30_000)

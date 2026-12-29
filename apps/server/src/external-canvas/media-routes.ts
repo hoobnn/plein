@@ -57,6 +57,7 @@ export function externalMediaRoutes(
     await next()
   })
   app.onError((err, c) => {
+    if (c.req.raw.signal.aborted) return new Response(null, { status: 499 })
     const stale = err instanceof SelectionChanged
     const message =
       err instanceof z.ZodError || err instanceof SyntaxError
@@ -118,57 +119,78 @@ export function externalMediaRoutes(
         return c.json({ error: 'unsupported', message: '此渠道未提供素材发布接口。' }, 422)
       const canvas = c.req.param('canvas'),
         owner = c.var.principal.id
-      return queue.run(ref, async () => {
-        const target = (await provider.resolveTarget?.(ref.target)) ?? ref.target
-        if (req.data.expectTarget !== undefined && target !== req.data.expectTarget) throw stale()
-        if (action === 'upload' && target !== ref.target)
-          throw new SelectionChanged('目标项目或空间已变化，请重新选择。')
-        return await assets.activity.run(async () => {
-          const dir = await assets.tempDir('external-export-')
-          try {
-            const source = await localSource(
-              assets,
-              owner,
-              req.data.localAssetId,
-              dir,
-              uploadLimit(provider, maxSize),
-            )
-            if (
-              !ownsCanvas(db, owner, canvas) ||
-              rooms.wasDropped(canvas) ||
-              rooms.withDoc(canvas, (doc) => doc.readOnly)
-            )
-              throw new SelectionChanged('Plein 画布已变更，请刷新。')
-            const store = mediaExportStore(db, {
-              ...ref,
-              target,
-              canvasId: canvas,
-              localAssetId: req.data.localAssetId,
-            })
-            const intent = store.begin()
-            if (action === 'upload' && upload) {
-              const assetId = await upload(target, source, intent.operationId)
-              if (intent.remoteAssetId && intent.remoteAssetId !== assetId)
-                throw new SelectionChanged('上传资源身份已变化，请核对线上素材。')
-              store.recordUpload(intent.operationId, assetId)
-              return c.json(
-                uploadReceipt({ provider: ref.provider, target }, assetId, intent.remoteNodeId),
+      const signal = c.req.raw.signal
+      return queue.run(
+        ref,
+        async () => {
+          const target = (await provider.resolveTarget?.(ref.target)) ?? ref.target
+          signal.throwIfAborted()
+          if (req.data.expectTarget !== undefined && target !== req.data.expectTarget) throw stale()
+          if (action === 'upload' && target !== ref.target)
+            throw new SelectionChanged('目标项目或空间已变化，请重新选择。')
+          return await assets.activity.run(async () => {
+            const dir = await assets.tempDir('external-export-')
+            try {
+              const source = await localSource(
+                assets,
+                owner,
+                req.data.localAssetId,
+                dir,
+                uploadLimit(provider, maxSize),
               )
+              if (
+                !ownsCanvas(db, owner, canvas) ||
+                rooms.wasDropped(canvas) ||
+                rooms.withDoc(canvas, (doc) => doc.readOnly)
+              )
+                throw new SelectionChanged('Plein 画布已变更，请刷新。')
+              const store = mediaExportStore(db, {
+                ...ref,
+                target,
+                canvasId: canvas,
+                localAssetId: req.data.localAssetId,
+              })
+              signal.throwIfAborted()
+              const intent = store.begin()
+              // Once a write has returned an identity, persist it even if the
+              // caller disconnected. It will be verified on the next attempt.
+              let uploaded = intent.remoteAssetId
+              const recordUpload = (assetId: string) => {
+                if (uploaded && uploaded !== assetId)
+                  throw new SelectionChanged('上传资源身份已变化，请核对线上素材。')
+                store.recordUpload(intent.operationId, assetId)
+                uploaded = assetId
+              }
+              if (action === 'upload' && upload) {
+                const assetId = await upload(target, source, intent.operationId, signal)
+                recordUpload(assetId)
+                return c.json(
+                  uploadReceipt({ provider: ref.provider, target }, assetId, intent.remoteNodeId),
+                )
+              }
+              if (!publish) throw new Error('此渠道未提供素材发布接口。')
+              const result = await publish(
+                target,
+                source,
+                intent.operationId,
+                !!intent.remoteNodeId,
+                signal,
+                recordUpload,
+              )
+              if (
+                (intent.remoteNodeId && intent.remoteNodeId !== result.nodeId) ||
+                (uploaded && uploaded !== result.assetId)
+              )
+                throw new SelectionChanged('已验证的发布身份发生变化，请核对线上项目。')
+              store.confirm(intent.operationId, result)
+              return c.json(result)
+            } finally {
+              await rm(dir, { recursive: true, force: true })
             }
-            if (!publish) throw new Error('此渠道未提供素材发布接口。')
-            const result = await publish(target, source, intent.operationId, !!intent.remoteNodeId)
-            if (
-              intent.remoteNodeId &&
-              (intent.remoteNodeId !== result.nodeId || intent.remoteAssetId !== result.assetId)
-            )
-              throw new SelectionChanged('已验证的发布身份发生变化，请核对线上项目。')
-            store.confirm(intent.operationId, result)
-            return c.json(result)
-          } finally {
-            await rm(dir, { recursive: true, force: true })
-          }
-        })
-      })
+          })
+        },
+        signal,
+      )
     })
   function sourceLinks(canvas: string, ref: Target, target: string) {
     const store = linkStore(db, canvas)
@@ -202,14 +224,15 @@ export function externalMediaRoutes(
         const target = (await provider.resolveTarget?.(ref.target)) ?? ref.target
         if (expectTarget !== undefined && target !== expectTarget) throw stale()
         assertWritable(owner, canvas)
-        const ids = [...new Set(items.map((item) => item.nodeId))]
-        const read = async () =>
-          new Map(
-            (await (provider.readImportMedia?.(target, ids) ?? provider.listMedia(target))).map(
-              (item) => [mediaKey(item), item],
-            ),
-          )
-        const before = await read()
+        const readErrors = new Map<string, unknown>()
+        const read = async (selected: MediaIdentity[]) => {
+          const ids = [...new Set(selected.map((item) => item.nodeId))]
+          const media = await (provider.readImportMedia?.(target, ids, (id, reason) =>
+            readErrors.set(id, reason),
+          ) ?? provider.listMedia(target))
+          return new Map(media.map((item) => [mediaKey(item), item]))
+        }
+        const before = await read(items)
         const links = sourceLinks(canvas, ref, target)
         const dir = await assets.tempDir('external-media-')
         const failures: ExternalMediaBatchReceipt['failures'] = []
@@ -242,7 +265,7 @@ export function externalMediaRoutes(
         try {
           const staged = await collect(items, async (item, index) => {
             const media = before.get(mediaKey(item))
-            if (!media) throw stale()
+            if (!media) throw readErrors.get(item.nodeId) ?? stale()
             const previous = rooms.withDoc(
               canvas,
               (doc) =>
@@ -256,11 +279,11 @@ export function externalMediaRoutes(
             const mime = await validateFile(file, media.kind, maxSize, receipt)
             return { ...media, file, mime }
           })
-          const after = staged.length ? await read() : before
+          const after = staged.length ? await read(staged) : before
           assertWritable(owner, canvas)
           const ready = await collect(staged, async (item) => {
             const media = after.get(mediaKey(item))
-            if (!media || media.kind !== item.kind) throw stale()
+            if (!media || media.kind !== item.kind) throw readErrors.get(item.nodeId) ?? stale()
             const asset =
               'file' in item
                 ? await ingestMedia(assets, owner, item.file, item.mime, media)

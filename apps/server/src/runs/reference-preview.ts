@@ -75,8 +75,7 @@ export function referencePreview({
   const videoMode = isVideo ? String(params.mode ?? 'text') : undefined
   // 文生视频不送任何图；首尾帧模式的连线图按位置作帧，不是参考图。
   const textOnly = videoMode === 'text'
-  // 这几类能力不收 @ 参考图，但预览同样要给出 sent / unsent：
-  // @ 了却没送、连了图确实送了，都要看得见，不能静默。
+  // 不使用平台编号的节点也需要预览，视觉对话同样能接收 @ 引用。
   const plainMedia = !isVideo && capability !== 'image.generate'
   const ports = def.inputs.filter((port) => port.type === 'image').map((port) => port.id)
   const finalImages = ports.flatMap((port) =>
@@ -101,71 +100,56 @@ export function referencePreview({
       !bound.some((token) => token.start <= mention.start && token.end > mention.start),
   )
   const sent: InputSentReference[] = []
-  if (plainMedia) {
-    // 这类节点不写参考编号：媒体按连线顺序如实列出（与执行器实际送入的一致），
-    // token 只是面板徽标用的顺序标记，不是提示词里的编号写法。
-    for (const [index, value] of finalImages.entries()) {
-      if (!('assetId' in value)) continue
-      const elementId = 'source' in value ? value.source : undefined
-      sent.push({
-        index: index + 1,
-        token: `图${index + 1}`,
-        assetId: value.assetId,
-        ...(elementId ? { elementId } : {}),
-        name: (elementId && doc.get(elementId)?.name) ?? '参考素材',
-        // @ 引用不会并入这类节点的输入，这里的媒体都来自连线。
-        origins: ['edge'],
-      })
-    }
-  } else {
-    // 编号只有一份：这里的 token 就是最终提示词正文里写的那个编号。
-    const model = parseModelRef(String(params.model ?? ''))
-    const style = referenceLabelStyle(capability, model?.provider, model?.model)
-    const numbering = referenceNumbering(style, finalImages)
-    // 文生视频不送图：连线图不进 sent（预览与实际提交一致），稍后放进 unsent 说明原因。
-    for (const [index, value] of (textOnly ? [] : finalImages).entries()) {
-      if (!('assetId' in value)) continue
-      const assetId = value.assetId
-      const source = 'source' in value ? value.source : undefined
-      const refs = details.filter((detail) => detail.sent.includes(assetId))
-      const origins = new Set<InputSentReference['origins'][number]>()
-      if (
-        ports.some((port) =>
-          (collected[port] ?? []).some(
-            (item) => item.type === 'image' && 'assetId' in item && item.assetId === assetId,
-          ),
-        )
+  // 不写平台编号时，token 只用于面板徽标。
+  const model = parseModelRef(String(params.model ?? ''))
+  const style = plainMedia
+    ? undefined
+    : referenceLabelStyle(capability, model?.provider, model?.model)
+  const numbering = style && referenceNumbering(style, finalImages)
+  // 文生视频不送图：连线图不进 sent（预览与实际提交一致），稍后放进 unsent 说明原因。
+  for (const [index, value] of (textOnly ? [] : finalImages).entries()) {
+    if (!('assetId' in value)) continue
+    const assetId = value.assetId
+    const source = 'source' in value ? value.source : undefined
+    const refs = details.filter((detail) => detail.sent.includes(assetId))
+    const origins = new Set<InputSentReference['origins'][number]>()
+    if (
+      ports.some((port) =>
+        (collected[port] ?? []).some(
+          (item) => item.type === 'image' && 'assetId' in item && item.assetId === assetId,
+        ),
       )
-        origins.add('edge')
-      if (refs.length) origins.add('mention')
-      if (refs.some((ref) => ref.kind === 'character')) origins.add('role')
-      const continuation = params.continuesFrom
-      if (continuation && typeof continuation === 'object' && index === 0)
-        origins.add('continuation')
-      for (const token of bound) {
-        const binding = bindings[token.name]
-        if (
-          binding &&
-          bindingMatches(binding, value, token.name, el.params, finalMedia[binding.type])
-        )
-          origins.add('binding')
-      }
-      const primary = !origins.has('edge') && refs.length ? refs[0] : undefined
-      const elementId = primary?.elementId ?? source
-      // 首尾帧按位置标注用途；token 保留平台编号写法，前端有 role 时优先显示用途。
-      const role = frameRole(videoMode, index)
-      sent.push({
-        index: index + 1,
-        token: numbering.label(assetId) ?? referenceLabel(style, index + 1),
-        ...(role ? { role } : {}),
-        assetId,
-        ...(elementId ? { elementId } : {}),
-        name: primary?.name ?? (elementId && doc.get(elementId)?.name) ?? '参考素材',
-        origins: [...origins],
-      })
+    )
+      origins.add('edge')
+    if (refs.length) origins.add('mention')
+    if (refs.some((ref) => ref.kind === 'character')) origins.add('role')
+    const continuation = params.continuesFrom
+    if (isVideo && continuation && typeof continuation === 'object' && index === 0)
+      origins.add('continuation')
+    for (const token of bound) {
+      const binding = bindings[token.name]
+      if (
+        binding &&
+        bindingMatches(binding, value, token.name, el.params, finalMedia[binding.type])
+      )
+        origins.add('binding')
     }
+    const primary = !origins.has('edge') && refs.length ? refs[0] : undefined
+    const elementId = primary?.elementId ?? source
+    // 首尾帧按位置标注用途；token 保留平台编号写法，前端有 role 时优先显示用途。
+    const role = frameRole(videoMode, index)
+    sent.push({
+      index: index + 1,
+      token: style
+        ? (numbering?.label(assetId) ?? referenceLabel(style, index + 1))
+        : `图${index + 1}`,
+      ...(role ? { role } : {}),
+      assetId,
+      ...(elementId ? { elementId } : {}),
+      name: primary?.name ?? (elementId && doc.get(elementId)?.name) ?? '参考素材',
+      origins: [...origins],
+    })
   }
-
   const promptReferences: InputPromptReference[] = []
   const unsent: InputUnsentReference[] = []
   const unsentByKey = new Map<string, InputUnsentReference>()
@@ -337,7 +321,7 @@ export function referencePreview({
       ? 'mention_ambiguous'
       : indices.length
         ? undefined
-        : (detail?.reason ?? (detail ? 'no_image' : undefined))
+        : (detail?.reason ?? (detail && !detail.selected ? 'no_image' : undefined))
     const message =
       problem ??
       (reason ? reasonMessage(reason, name, limitFor(kind), kind, unsentScope) : undefined)
@@ -452,7 +436,16 @@ export function referencePreview({
             ? result.value.assetId
             : undefined
       const name = source.name ?? '连线素材'
-      if (!assetId) {
+      if (textOnly) {
+        addUnsent({
+          ...(assetId ? { assetId } : {}),
+          elementId: source.id,
+          name,
+          reason: 'unsupported',
+          message: reasonMessage('unsupported', name, referenceLimit, 'image', 'text'),
+          origins: ['edge'],
+        })
+      } else if (!assetId) {
         addUnsent({
           elementId: source.id,
           name,
@@ -462,19 +455,14 @@ export function referencePreview({
         })
       } else if (indexOf(assetId) === undefined) {
         const overLimit = referenceLimit !== undefined && sent.length >= referenceLimit
-        const reason: InputUnsentReason = textOnly
-          ? 'unsupported'
-          : overLimit
-            ? 'over_limit'
-            : 'not_sent'
+        const reason: InputUnsentReason = overLimit ? 'over_limit' : 'not_sent'
         addUnsent({
           assetId,
           elementId: source.id,
           name,
           reason,
-          message: textOnly
-            ? reasonMessage('unsupported', name, referenceLimit, 'image', 'text')
-            : reason === 'over_limit'
+          message:
+            reason === 'over_limit'
               ? reasonMessage(reason, name, referenceLimit)
               : `「${name}」已连线，但未送入当前模型`,
           origins: ['edge'],

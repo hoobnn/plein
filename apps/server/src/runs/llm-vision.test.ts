@@ -1,4 +1,4 @@
-import { connect, createElement } from '@plein/doc'
+import { connect, createElement, setParams } from '@plein/doc'
 import type { PreparedInput } from '@plein/protocol'
 import { describe, expect, it } from 'vite-plus/test'
 import type { Server } from '../app'
@@ -33,6 +33,43 @@ const setup = async (server: Server, model: string) => {
 }
 
 describe('对话模型连图', () => {
+  it('视觉对话按实际来源标记 @ 图片、角色图与同一素材的连线', async () => {
+    const { server } = await bootServer()
+    mockSettings(server, {})
+    const { id, doc } = await createCanvas(server)
+    const photo = createElement(doc, {
+      kind: 'image',
+      name: '照片',
+      assetId: asset('a'),
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 100,
+    })
+    const role = addNode(doc, 'plein/character', { name: '林夏' })
+    connect(doc, [photo, 'image'], [role, 'references'])
+    const llm = addNode(doc, 'plein/llm', {
+      params: { model: 'plein/mock:agent-vision', prompt: '描述 @照片' },
+    })
+    const inspect = () => preview(server, id, llm)
+    expect((await inspect()).sent).toMatchObject([
+      { elementId: photo, token: '图1', origins: ['mention'] },
+    ])
+    setParams(doc, llm, { prompt: '描述 @林夏' })
+    expect((await inspect()).sent).toMatchObject([
+      { elementId: role, token: '图1', origins: ['mention', 'role'] },
+    ])
+    setParams(doc, llm, { model: 'plein/mock:chat' })
+    expect(await inspect()).toMatchObject({
+      sent: [],
+      unsent: [{ elementId: role, reason: 'unsupported' }],
+    })
+    setParams(doc, llm, { model: 'plein/mock:agent-vision' })
+    connect(doc, [photo, 'image'], [llm, 'images'])
+    expect((await inspect()).sent).toMatchObject([
+      { elementId: photo, token: '图1', origins: ['edge', 'mention', 'role'] },
+    ])
+  })
   it('模型不支持看图：准备阶段就挡住，说清要换模型或断开图片', async () => {
     const { server } = await bootServer()
     mockSettings(server, {})
@@ -53,5 +90,6 @@ describe('对话模型连图', () => {
     expect(input.status).toBe('ready')
     expect(input.blocked).toEqual([])
     expect(input.inputs.images?.map((v) => v.assetId)).toEqual([asset('a')])
+    expect(input.sent).toMatchObject([{ origins: ['edge'] }])
   })
 })

@@ -66,6 +66,12 @@ export function checkModelInputs({
   )
   report(optionProblem)
   if (
+    def.capability === 'audio.transcribe' &&
+    spec?.transcriptionLanguage === false &&
+    String(effective.language ?? '').trim()
+  )
+    report(`${spec.title} 不支持单独指定识别语言，请清空「语言」或换用支持指定语言的模型`)
+  if (
     def.capability === 'video.generate' &&
     effective.resolution &&
     limits?.resolutions?.length &&

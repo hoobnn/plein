@@ -411,6 +411,7 @@ export function briefMaterials({
   details,
   style,
   uses,
+  connectedSources,
   presetImages,
 }: {
   doc: PleinDoc
@@ -420,6 +421,7 @@ export function briefMaterials({
   style: ReferenceLabelStyle
   /** 用户为连入的素材选定的用途，按来源元素记 */
   uses?: unknown
+  connectedSources?: ReadonlySet<string>
   presetImages?: ReadonlyMap<string, AppliedImage>
 }): BriefMaterial[] {
   const numbering = referenceMediaNumbering(style, media)
@@ -438,24 +440,31 @@ export function briefMaterials({
     const detail = details.find(
       (d) => (d.media ?? 'image') === kind && d.sent.includes(value.assetId),
     )
-    const element = doc.get(
-      detail?.elementId ?? ('source' in value ? value.source : undefined) ?? '',
-    )
+    const source = 'source' in value ? value.source : undefined
+    const element = doc.get(detail?.elementId ?? source ?? '')
     const type = CARD_ROLES[element?.nodeType ?? '']
     const name = element ? (mentionName(element) ?? element.name) : undefined
-    const chosen = element && (uses as Record<string, unknown> | undefined)?.[element.id]
-    const use =
-      typeof chosen === 'string' && chosen in REFERENCE_USES[kind]
-        ? (chosen as BriefRoleType)
+    const useOf = (id?: string) => {
+      if (!id) return
+      const chosen = (uses as Record<string, unknown> | undefined)?.[id]
+      return typeof chosen === 'string' && Object.hasOwn(REFERENCE_USES[kind], chosen)
+        ? { id, type: chosen as BriefRoleType }
         : undefined
-    const role: BriefRole = use
-      ? { type: use, ...cardOf(doc, element!.id, use) }
-      : element && type
-        ? { type, ...(name ? { name } : {}), elementId: element.id }
-        : {
-            type:
-              kind === 'image' ? (presetImages?.get(value.assetId)?.use ?? 'generic') : 'generic',
-          }
+    }
+    // 同图也被 @ 卡片引用时，连线来源才是界面记录用途的元素。
+    // 断开直连后，卡片内部的同一图片不能继续套用残留设置。
+    const direct =
+      source && (!connectedSources || connectedSources.has(source)) ? source : undefined
+    const use = useOf(direct) ?? (type ? useOf(element?.id) : undefined)
+    const role: BriefRole =
+      use && use.type !== type
+        ? { type: use.type, ...cardOf(doc, use.id, use.type) }
+        : element && type
+          ? { type, ...(name ? { name } : {}), elementId: element.id }
+          : {
+              type:
+                kind === 'image' ? (presetImages?.get(value.assetId)?.use ?? 'generic') : 'generic',
+            }
     out.push({ kind, index, label, role })
   }
   return out

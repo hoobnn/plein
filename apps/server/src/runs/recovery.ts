@@ -4,12 +4,12 @@ import type {
   CredentialLost,
   HeldReason,
   JobRecovery,
-  PreparedInput,
   RecoveryState,
 } from '@plein/protocol'
 
 import {
   type CallRecord,
+  type CallReplay,
   credentialLostOf,
   type FailureStage,
   NodeRunError,
@@ -23,7 +23,12 @@ import type { JobRow, JobStatus } from './store'
  */
 export interface StoredRecovery {
   state?: RecoveryState
+  replay?: CallReplay
+  /** 运行中的视频实际发起过的调用，明确失败后仍保留。缺失时旧作业只续查已有回执。 */
+  videoSubmissions?: string[]
   canceledBy?: CanceledBy
+  /** 已收到停止请求，尚未写入取消终态；取回已取消作业时不会携带这个标记。 */
+  cancelRequested?: true
   remoteId?: string
   note?: string
   held?: HeldReason
@@ -42,19 +47,31 @@ export function parseRecovery(raw: string | null | undefined): StoredRecovery {
   }
 }
 
-export function parseCalls(raw: string | null | undefined): CallRecord[] {
+function callMap(raw: string | null | undefined): Record<string, CallRecord> {
   try {
-    return Object.values(JSON.parse(raw ?? '{}') as Record<string, CallRecord>)
+    return JSON.parse(raw ?? '{}') ?? {}
   } catch {
-    return []
+    return {}
   }
+}
+
+export function parseCalls(raw: string | null | undefined): CallRecord[] {
+  return Object.values(callMap(raw))
+}
+
+/** 已完成的候选可以采用；余下调用仍须独立取回或核查。 */
+function unfinished(call: CallRecord) {
+  if (call.dismissed || call.state === 'done') return
+  if (call.state === 'pending') return 'remote_pending'
+  if (call.state === 'fetched') return 'fetch_failed'
+  return 'submit_unknown'
 }
 
 /** 平台在恢复上的能力（按插件声明） */
 export interface ProviderAbility {
   title: string
   poll: boolean
-  /** 有按幂等键查询或幂等提交的合同 */
+  /** 支持只按幂等键查询，无需提交。 */
   verify: boolean
   /** 原密钥失效时，重新提交确认里展示当前组 */
   currentCredentialLabel?: string
@@ -97,15 +114,17 @@ export function recoveryAfter(
   if ((err as { code?: string } | undefined)?.code === 'input_changed') out.state = 'review'
   const remoteId = (err as { remoteId?: string } | undefined)?.remoteId
   if (remoteId) out.remoteId = remoteId
-  if ((status === 'canceled' || status === 'failed') && !out.state) {
-    // 不只取消：登记错误可能没有stage；以持久calls兜底，不能把已发送/已生成误作未提交。
-    const pending = calls.find((c) => c.state === 'pending')
-    if (pending?.state === 'pending') {
-      out.state = 'remote_pending'
-      out.remoteId = pending.remoteId
-    } else if (calls.some((c) => c.state === 'unknown' || c.state === 'submitting'))
-      out.state = 'submit_unknown'
-    else if (calls.some((c) => c.state === 'fetched')) out.state = 'fetch_failed'
+  // 同批有一条成功或明确失败，都不能掩盖另一条已受理或提交状态未知的调用。
+  const pending = calls.find((c) => unfinished(c))
+  if (
+    pending &&
+    status !== 'running' &&
+    status !== 'queued' &&
+    (!out.state || out.state === 'stored' || out.state === 'adopted' || calls.length > 1)
+  ) {
+    out.state = unfinished(pending)
+    if ('remoteId' in pending && pending.remoteId) out.remoteId = pending.remoteId
+    else delete out.remoteId
   }
   return Object.keys(out).length ? out : null
 }
@@ -121,18 +140,19 @@ export function describeRecovery(
   ctx: {
     doc?: PleinDoc
     provider?: ProviderAbility
+    providerFor?(call: CallRecord): ProviderAbility | undefined
+    multipleVideos?: boolean
   },
 ): { recovery?: JobRecovery; canceledBy?: CanceledBy } {
   const stored = parseRecovery(row.recovery)
-  const calls = parseCalls(row.calls)
+  const records = callMap(row.calls)
+  const calls = Object.values(records)
   const canceledBy =
     stored.canceledBy ?? (row.status === 'canceled' ? ('user' as const) : undefined)
   const base = {
     ...(canceledBy && row.status === 'canceled' ? { canceledBy } : {}),
   }
   const provider = ctx.provider
-  const credential = stored.credentialLost ? calls.find((call) => call.credentialId) : undefined
-  const credentialLabel = credential?.credentialLabel ?? credential?.credentialId?.slice(0, 8)
   const remoteOf = () =>
     stored.remoteId ??
     calls.flatMap((c) =>
@@ -140,36 +160,101 @@ export function describeRecovery(
         ? [c.remoteId]
         : [],
     )[0]
-  const common = (state: RecoveryState): JobRecovery => {
-    const remoteId = remoteOf()
+  const common = (state: RecoveryState, call?: CallRecord, platform = provider): JobRecovery => {
+    const remoteId = call ? ('remoteId' in call ? call.remoteId : undefined) : remoteOf()
+    const credential = stored.credentialLost
+      ? (call ?? calls.find((item) => item.credentialId))
+      : undefined
+    const credentialLabel = credential?.credentialLabel ?? credential?.credentialId?.slice(0, 8)
     return {
       state,
       ...(remoteId ? { remoteId } : {}),
-      ...(provider ? { provider: provider.title } : {}),
+      ...(platform ? { provider: platform.title } : {}),
       ...(stored.note ? { note: stored.note } : {}),
       ...(stored.dismissed ? { dismissed: true as const } : {}),
       ...(stored.credentialLost ? { credentialLost: stored.credentialLost } : {}),
       ...(credentialLabel ? { credentialLabel } : {}),
-      ...(stored.credentialLost && provider?.currentCredentialLabel
-        ? { currentCredentialLabel: provider.currentCredentialLabel }
+      ...(stored.credentialLost && platform?.currentCredentialLabel
+        ? { currentCredentialLabel: platform.currentCredentialLabel }
         : {}),
     }
   }
 
   if (row.status === 'queued' || row.status === 'running') {
-    const pending = calls.find((c) => c.state === 'pending')
+    const pending = calls.find((c) => c.state === 'pending' && !c.dismissed)
     if (pending?.state !== 'pending') return base
     return { ...base, recovery: { ...common('remote_pending'), remoteId: pending.remoteId } }
   }
 
+  const el = ctx.doc?.get(row.node_id)
+  const unresolved = (state: RecoveryState, call?: CallRecord): JobRecovery => {
+    const platform = call && ctx.providerFor ? ctx.providerFor(call) : provider
+    const detail = common(state, call, platform)
+    if (state === 'submit_unknown')
+      return {
+        ...detail,
+        verifiable: !!call && !!platform?.verify,
+        attachable: !!call && !!platform?.poll && !!el && !!row.frozen,
+        refetchable: !!call && !!platform?.verify && !!el && !!row.frozen,
+        ...(ctx.doc && !el ? { note: '节点已删除' } : {}),
+      }
+    const hasBytes =
+      call?.state === 'fetched' &&
+      !call.outputs.some((o) => o.type === 'file' && 'dropped' in o && o.dropped)
+    const canPoll = !!platform?.poll && !!detail.remoteId
+    const expired = stored.note?.includes('平台不支持重新查询')
+    const refetchable = !!call && !!el && !!row.frozen && (canPoll || (hasBytes && !expired))
+    return {
+      ...detail,
+      refetchable,
+      ...(ctx.doc && !el ? { note: '节点已删除，无法重新获取' } : {}),
+      ...(el && !refetchable && !stored.note ? { note: '平台不支持重新查询，结果无法再取回' } : {}),
+    }
+  }
+  // 也修正旧版本已将部分成功写作 adopted / stored 的作业。核查时不借用已完成条目的 ID。
+  const pending = Object.entries(records)
+    .flatMap(([callKey, call], index) => {
+      const state = unfinished(call)
+      if (!state) return []
+      const slot = row.node_type === 'plein/video' && /#(\d+)$/.exec(callKey)
+      const position = (slot ? Number(slot[1]) : index) + 1
+      return [{ ...unresolved(state, call), callKey, position }]
+    })
+    .sort((a, b) => a.position - b.position)
+  if (
+    pending.length &&
+    !stored.dismissed &&
+    (stored.state !== 'remote_failed' || calls.length > 1 || row.node_type === 'plein/video')
+  ) {
+    const { callKey: _key, position: _position, ...first } = pending[0]!
+    return {
+      ...base,
+      recovery: {
+        ...first,
+        ...(ctx.multipleVideos || calls.length > 1 || _position > 1 ? { calls: pending } : {}),
+        ...(stored.resultIds?.length ? { resultIds: stored.resultIds } : {}),
+      },
+    }
+  }
+
   if (stored.state === 'stored' || stored.state === 'adopted' || row.status === 'succeeded') {
-    const el = ctx.doc?.get(row.node_id)
     const mine = (el?.results ?? []).filter((r) => r.runId === row.id).map((r) => r.id)
     const resultIds = mine.length ? mine : (stored.resultIds ?? [])
     if (!resultIds.length && !stored.assets?.length) {
       // 早于恢复状态的成功任务、结果已被清掉：不给状态
       if (!stored.state) return base
     }
+    // 文档暂不可读时保留入库事实，不能推断节点已被删除。
+    if (!ctx.doc)
+      return {
+        ...base,
+        recovery: {
+          ...common(stored.state === 'adopted' ? 'adopted' : 'stored'),
+          resultIds,
+          ...(stored.held ? { held: stored.held } : {}),
+          ...(stored.assets?.length ? { assets: stored.assets } : {}),
+        },
+      }
     // 旧文档的首个待采用候选可能没有 adopted 字段，不能用“默认最新”覆盖入库记录。
     const adopted =
       !!el &&
@@ -181,7 +266,7 @@ export function describeRecovery(
       recovery: {
         ...common('stored'),
         resultIds,
-        held: el ? (stored.held ?? 'superseded') : 'node_deleted',
+        held: el ? (stored.held ?? (stored.assets ? undefined : 'superseded')) : 'node_deleted',
         ...(stored.assets?.length ? { assets: stored.assets } : {}),
       },
     }
@@ -189,48 +274,7 @@ export function describeRecovery(
 
   if (!stored.state) return base
   const state = stored.state
-  const el = ctx.doc?.get(row.node_id)
-  if (state === 'submit_unknown')
-    return {
-      ...base,
-      recovery: {
-        ...common(state),
-        verifiable: !!provider?.verify,
-        attachable: !!provider?.poll && !!el && !!row.frozen,
-        // 有查询或幂等合同：可以让系统再核查一次（按幂等键查，不盲目重新提交）
-        refetchable: !!provider?.verify && !!el && !!row.frozen,
-        ...(el ? {} : { note: '节点已删除' }),
-      },
-    }
-  if (state === 'fetch_failed' || state === 'remote_pending') {
-    const fetched = calls.find((c) => c.state === 'fetched')
-    const hasBytes =
-      fetched?.state === 'fetched' &&
-      !fetched.outputs.some((o) => o.type === 'file' && 'dropped' in o && o.dropped)
-    const canPoll = !!provider?.poll && !!remoteOf()
-    const expired = stored.note?.includes('平台不支持重新查询')
-    const refetchable = !!el && !!row.frozen && (canPoll || (hasBytes && !expired))
-    return {
-      ...base,
-      recovery: {
-        ...common(state),
-        refetchable,
-        ...(!el ? { note: '节点已删除，无法重新获取' } : {}),
-        ...(el && !refetchable && !stored.note
-          ? { note: '平台不支持重新查询，结果无法再取回' }
-          : {}),
-      },
-    }
-  }
+  if (state === 'submit_unknown' || state === 'fetch_failed' || state === 'remote_pending')
+    return { ...base, recovery: unresolved(state) }
   return { ...base, recovery: common(state) }
-}
-
-/** 记录里的模型（取平台能力用） */
-export function modelOf(row: JobRow): string | undefined {
-  if (!row.input) return undefined
-  try {
-    return (JSON.parse(row.input) as PreparedInput).model?.ref
-  } catch {
-    return undefined
-  }
 }

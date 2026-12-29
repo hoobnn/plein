@@ -14,7 +14,7 @@ import { canonicalTarget } from './targets'
 import { ProjectQueue } from './project-queue'
 import { commonFields, makePlan, same } from './plan'
 import type { CanvasProvider } from './provider'
-import { linkStore } from './store'
+import { linkStore, nextLinkBaseline } from './store'
 
 export class SyncConflict extends Error {}
 const stale = () => new SyncConflict('两端内容或绑定关系已变化，请刷新预览后重新选择。')
@@ -111,7 +111,8 @@ export function externalService(
           const link = linkByLocal.get(row.localId!)
           if (!link || !row.local || !row.remote) continue
           const baseline = commonFields(link.baseline, row.local, row.remote)
-          if (!same(link.baseline, baseline)) store.updateBaseline(ref, link.localId, baseline)
+          if (!same(link.baseline, baseline))
+            store.updateBaseline(ref, link.localId, nextLinkBaseline(baseline, link.baseline))
         }
       }
       if (!apply) return { ...location, rows }
@@ -169,10 +170,18 @@ export function externalService(
         // The destination keeps its own unique changes. Record the source as the common
         // baseline, so those retained fields still show up for the opposite direction.
         if (pull)
-          pullRows(db, rooms, canvasId, ref, [{ ...row, remote: fields, baseline: row.remote }])
+          pullRows(
+            db,
+            rooms,
+            canvasId,
+            ref,
+            [{ ...row, remote: fields, baseline: row.remote }],
+            [item],
+          )
         else {
           await provider.update(target, item, fields)
-          if (!rooms.wasDropped(canvasId)) store.updateBaseline(ref, link.localId, row.local)
+          if (!rooms.wasDropped(canvasId))
+            store.updateBaseline(ref, link.localId, nextLinkBaseline(row.local, link.baseline))
         }
       } else if (
         (apply.action === 'merge' || apply.action === 'resolve') &&
@@ -199,13 +208,15 @@ export function externalService(
               '线上画布已保存合并内容。Plein 在保存期间有新改动，请刷新后核对。',
             )
         }
-        if (same(row.local, merged)) store.updateBaseline(ref, link.localId, merged)
-        else pullRows(db, rooms, canvasId, ref, [{ ...row, remote: merged }])
+        if (same(row.local, merged))
+          store.updateBaseline(ref, link.localId, nextLinkBaseline(merged, link.baseline))
+        else pullRows(db, rooms, canvasId, ref, [{ ...row, remote: merged }], [item])
       } else if (apply.action === 'push' && row.local && row.localId) {
         const fields = row.local
         if (item && link) {
           await provider.update(target, item, fields)
-          if (!rooms.wasDropped(canvasId)) store.save({ ...link, baseline: fields })
+          if (!rooms.wasDropped(canvasId))
+            store.save({ ...link, baseline: nextLinkBaseline(fields, link.baseline) })
         } else if (!link && provider.create) {
           const intent = {
             ...ref,

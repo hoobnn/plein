@@ -77,6 +77,49 @@ async function firstResult(server: Server, canvasId: string, doc: PleinDoc, node
 }
 
 describe('提交状态未知', () => {
+  it('其他节点超过 100 条新任务后，最新的未决任务仍能核查，标记已处理后退出恢复列表', async () => {
+    withoutLookup()
+    const { server } = await boot()
+    mock(server, { latencyMs: 0 })
+    const lost = loseSubmitResponse()
+    const { id, doc } = await canvas(server)
+    const target = addNode(doc, 'plein/image', { params: { prompt: '待核查', count: 1 } })
+    const other = addNode(doc, 'plein/image')
+    const run = server.runs.start(id, target, 'local')
+    expect(await server.runs.wait(run)).toBe('failed')
+    await until(() => !server.runs.isRunning(id, target))
+    const list = async () => {
+      const response = await call(server, `/api/canvases/${id}/jobs?includePending=1`)
+      expect(response.status).toBe(200)
+      return ((await response.json()) as { jobs: JobInfo[] }).jobs
+    }
+    for (let i = 1; i <= 101; i++) {
+      const newer = 'newer-' + i
+      server.runs.store.insert({
+        id: newer,
+        canvasId: id,
+        nodeId: other,
+        ownerId: 'local',
+        nodeType: 'plein/image',
+      })
+      server.runs.store.update(newer, { status: 'failed' })
+      if (i < 99) continue
+      const jobs = await list()
+      expect(jobs.filter((j) => j.id === run)).toMatchObject([
+        { recovery: { state: 'submit_unknown', attachable: true } },
+      ])
+      expect(jobs[0]?.id).toBe(newer)
+      expect(jobs).toHaveLength(i === 99 ? 100 : 101)
+    }
+    expect(server.runs.list(id, 100).jobs).toHaveLength(100)
+    const retry = await call(server, `/api/canvases/${id}/nodes/${target}/run`, { method: 'POST' })
+    expect(retry.status).toBe(409)
+    expect(await retry.json()).toMatchObject({ error: 'recovery_required' })
+    expect(lost.submit).toHaveBeenCalledTimes(1)
+    expect((await recover(server, id, run, { action: 'dismiss' })).status).toBe(200)
+    expect((await list()).some((j) => j.id === run)).toBe(false)
+  })
+
   it('平台有查询合同：按幂等键查到任务，接着取结果，不重复提交', async () => {
     const { server } = await boot()
     mock(server, { latencyMs: 200 })
@@ -418,6 +461,9 @@ describe('远端成功、本地获取失败', () => {
     expect(Object.keys(legacyBody).sort()).toEqual(['groups', 'jobs'])
     expect(legacyBody.jobs).toHaveLength(100)
     expect(legacyBody.jobs.some((job) => job.id === original)).toBe(false)
+    const panel = await call(server, `/api/canvases/${id}/jobs?includePending=1`)
+    const panelBody = (await panel.json()) as { jobs: JobInfo[] }
+    expect(panelBody.jobs.find((job) => job.id === original)?.recovery?.state).toBe('fetch_failed')
     const latest = async (nodes: string[]) =>
       call(server, `/api/canvases/${id}/jobs/latest`, {
         method: 'POST',

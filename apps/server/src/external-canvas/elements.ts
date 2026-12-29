@@ -21,6 +21,7 @@ import {
 } from '@plein/nodes'
 import { describeNode } from '@plein/plugin-sdk'
 import type { RemoteItem, RemoteNative, SyncFields } from './provider'
+import { referenceSnapshot } from './references'
 
 const native = [
   { kind: 'role', field: 'description', node: characterNode },
@@ -38,7 +39,14 @@ export const externalAudioPorts = {
   outputs: [{ id: 'audio', label: '音频', type: 'audio' as const }],
 }
 
-export function localCard(el: CanvasElement) {
+function legacyDescription(summary: string) {
+  const lines = summary.split('\n')
+  if (lines[0] !== '即梦主体素材摘要') return
+  while (/^(?:主素材|音色|辅助素材) · /.test(lines.at(-1)!)) lines.pop()
+  return lines.slice(1).join('\n')
+}
+
+export function localCard(el: CanvasElement, baseline?: SyncFields) {
   if (el.kind === 'markdown') return { kind: 'text', text: el.text ?? '' }
   if (el.kind === 'audio') return { kind: 'audio', text: el.text ?? '' }
   if (el.kind !== 'node') return
@@ -54,6 +62,23 @@ export function localCard(el: CanvasElement) {
   if (!field) return
   const text = el.params?.[field]
   if (text !== undefined && typeof text !== 'string') return
+  // The editable field is only one part of the remote subject summary.
+  // Older links predate the stored description. Match the corresponding
+  // whole lines in their immutable summary until their next pull.
+  const summary = el.params?.externalSummary
+  if (baseline && el.nodeType === subjectDesc.type && typeof summary === 'string') {
+    const original = referenceSnapshot(baseline)?.description ?? legacyDescription(summary)
+    const description = text ?? ''
+    if (description === original) return { kind: 'text', field, text: summary }
+    // Compare edited descriptions in the same representation as the remote.
+    // Keep the accepted bindings, so convergent edits are not conflicts.
+    if (original !== undefined) {
+      const prefix = (value: string) => (value ? '即梦主体素材摘要\n' + value : '即梦主体素材摘要')
+      const before = prefix(original)
+      if (summary === before || summary.startsWith(before + '\n'))
+        return { kind: 'text', field, text: prefix(description) + summary.slice(before.length) }
+    }
+  }
   return { kind: def?.kind ?? 'text', field, text: text ?? '' }
 }
 
@@ -75,6 +100,10 @@ export function importCard(
     const params = sequenceNode.params.parse({
       ...sequenceDesc.defaults,
       ...remoteNative.params,
+      // Remote source IDs are not local clip instances. The reference pass
+      // attaches the local edges and materializes every occurrence.
+      instanceVersion: 2,
+      clips: [],
       externalSummary: remoteNative.params.externalSummary || fields.text,
     })
     return { ...nodeElementOf(sequenceDesc, params), name: fields.title }
@@ -108,19 +137,22 @@ export function writeNativeCard(
   doc: PleinDoc,
   el: CanvasElement,
   fields: SyncFields,
-  remoteNative?: RemoteNative,
+  next?: ReturnType<typeof importCard>,
 ) {
-  if (!remoteNative) {
-    writeCardText(doc, el, fields.text)
+  if (next?.kind !== 'node') return writeCardText(doc, el, fields.text)
+  if (next.nodeType === el.nodeType) {
+    const keys =
+      next.nodeType === sequenceDesc.type
+        ? ['externalSummary', 'externalTracks']
+        : ['externalSummary', 'description', 'subjectType']
+    const patch = Object.fromEntries(
+      keys
+        .filter((key) => JSON.stringify(el.params?.[key]) !== JSON.stringify(next.params?.[key]))
+        .map((key) => [key, next.params?.[key]]),
+    )
+    if (Object.keys(patch).length) setParams(doc, el.id, patch)
     return
   }
-  const next = importCard(
-    el.nodeType === sequenceDesc.type ? 'timeline' : 'element',
-    fields,
-    undefined,
-    remoteNative,
-  )
-  if (next.kind !== 'node') return writeCardText(doc, el, fields.text)
   updateElement(doc, el.id, {
     kind: 'node',
     name: fields.title,

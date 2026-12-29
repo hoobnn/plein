@@ -70,7 +70,13 @@ const projectPage = z.object({
   nextCursor: z.string().nullish(),
 })
 
-export async function invoke(target: string | undefined, args: string[], explicitSpace?: string) {
+export async function invoke(
+  target: string | undefined,
+  args: string[],
+  explicitSpace?: string,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted()
   const location = target !== undefined ? parseNovelTarget(target) : undefined
   if (
     explicitSpace !== undefined &&
@@ -79,13 +85,26 @@ export async function invoke(target: string | undefined, args: string[], explici
   )
     throw new Error('短剧项目与素材空间不一致')
   const space = ExternalSpaceId.optional().parse(explicitSpace ?? location?.teamId)
-  const raw = await runCli('jimeng-novel', [
-    ...args,
-    ...(location ? ['--project-id', location.projectId] : []),
-    ...(space !== undefined ? ['--team-id', space] : []),
-    '--full',
-    '-j',
-  ])
+  const raw = await runCli(
+    'jimeng-novel',
+    [
+      ...args,
+      ...(location ? ['--project-id', location.projectId] : []),
+      ...(space !== undefined ? ['--team-id', space] : []),
+      '--full',
+      '-j',
+    ],
+    signal,
+  )
+  return verifyNovelReceipt(raw, location, space)
+}
+
+/** The quote and the submission must address the same project and confirmed space. */
+export function verifyNovelReceipt(
+  raw: string,
+  location: ReturnType<typeof parseNovelTarget> | undefined,
+  space = location?.teamId,
+) {
   const result = envelope.parse(JSON.parse(raw))
   if (result.status !== 'success' && result.status !== 'ok')
     throw new Error(`即梦短剧命令未完成（${result.error?.code ?? result.status}）`)
@@ -110,8 +129,13 @@ export async function resolveNovelTarget(target: string): Promise<string> {
   return confirmedTeam === undefined ? target : confirmedTeam + '/' + location.projectId
 }
 
-export async function command(target: string | undefined, args: string[], space?: string) {
-  return (await invoke(target, args, space)).data
+export async function command(
+  target: string | undefined,
+  args: string[],
+  space?: string,
+  signal?: AbortSignal,
+) {
+  return (await invoke(target, args, space, signal)).data
 }
 
 const media = new Set(['image', 'video', 'audio'])
@@ -195,10 +219,10 @@ async function pages<T extends { id: string }>(
   return items
 }
 
-export function projectsInSpace(space?: string) {
+export function projectsInSpace(space?: string, signal?: AbortSignal) {
   return pages(async (cursor) => {
     const data = projectPage.parse(
-      await command(undefined, ['canvas', 'list', '--limit', '100', ...cursor], space),
+      await command(undefined, ['canvas', 'list', '--limit', '100', ...cursor], space, signal),
     )
     return {
       items: data.items.map((row) => ({ id: row.projectId, title: row.name })),
@@ -224,21 +248,28 @@ export async function novelSpaces() {
   return rows.map((row) => ({ id: row.team_id, title: row.name, current: row.current }))
 }
 
+export const novelPageSize = 100
+export async function readNovelPage(target: string, args: string[] = []) {
+  const { data, confirmedTeam } = await invoke(target, [
+    'node',
+    'list',
+    '--config',
+    '--limit',
+    String(novelPageSize),
+    ...args,
+  ])
+  const result = page.parse(data)
+  if (new Set(result.items.map((item) => item.nodeId)).size !== result.items.length)
+    throw new Error('即梦短剧分页内容发生变化，请重新读取')
+  return { ...result, team: confirmedTeam }
+}
+
 export async function listCards(target: string, filter: string[] = []) {
   parseNovelTarget(target)
   const teams = new Set<string>()
   const cards = await pages(async (cursor) => {
-    const result = await invoke(target, [
-      'node',
-      'list',
-      '--config',
-      '--limit',
-      '100',
-      ...filter,
-      ...cursor,
-    ])
-    teams.add(result.confirmedTeam ?? '')
-    const data = page.parse(result.data)
+    const data = await readNovelPage(target, [...filter, ...cursor])
+    teams.add(data.team ?? '')
     return { items: data.items.map((n) => ({ ...n, id: n.nodeId })), nextCursor: data.nextCursor }
   })
   if (teams.size > 1) throw new Error('读取短剧分页期间空间发生变化，请重新读取')

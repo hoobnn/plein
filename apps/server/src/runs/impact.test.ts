@@ -1,9 +1,11 @@
 import { expandedNodes, expandShots, syncExpanded, type ShotSource } from '@plein/capabilities'
 import {
+  addResults,
   connect,
   createElement,
   currentResult,
   type PleinDoc,
+  recordCreativeReview,
   removeEdges,
   setParams,
 } from '@plein/doc'
@@ -106,6 +108,82 @@ const adopted = (doc: PleinDoc, ids: string[]) =>
   Object.fromEntries(ids.map((id) => [id, currentResult(doc.get(id)!)?.id]))
 
 describe('影响分析与局部返工', () => {
+  it('已判废的匹配候选不再出现在查看影响里，重新生成也不沿用它', async () => {
+    const { server } = await bootServer()
+    mockSettings(server, {})
+    const { id, doc } = await createCanvas(server)
+    const node = addNode(doc, 'plein/image')
+    for (const prompt of ['原图', '匹配候选']) {
+      setParams(doc, node, { prompt })
+      expect(await server.runs.wait(server.runs.start(id, node, 'local'))).toBe('succeeded')
+      await until(() => !server.runs.isRunning(id, node))
+    }
+    const candidate = doc.get(node)!.results![0]!
+    if (candidate.value.type !== 'image') throw new Error('缺少图片候选')
+    expect((await report(server, id)).nodes[0]?.cached?.resultId).toBe(candidate.id)
+    expect(
+      recordCreativeReview(doc, node, {
+        target: { kind: 'image', assetId: candidate.value.assetId, resultId: candidate.id },
+        status: 'rejected',
+      }),
+    ).toBe(true)
+    expect((await report(server, id)).summary.cached).toBe(0)
+    expect(await runImpact(server, id, [node])).toMatchObject({ cached: 0, succeeded: 1 })
+    expect(currentResult(doc.get(node)!)!.id).not.toBe(candidate.id)
+  })
+
+  it.each([201, 500])(
+    '%i 条保留外加已撤销记录，最旧有效决定在预览和执行时都生效',
+    async (count) => {
+      const { server } = await bootServer()
+      mockSettings(server, {})
+      const { id, doc } = await createCanvas(server)
+      const first = addNode(doc, 'plein/image', { params: { prompt: '原图' } })
+      const original = server.runs.start(id, first, 'local')
+      expect(await server.runs.wait(original)).toBe('succeeded')
+      await until(() => !server.runs.isRunning(id, first))
+      const image = currentResult(doc.get(first)!)!
+      const params = { prompt: '改过' }
+      setParams(doc, first, params)
+      const ids = [first]
+      doc.ydoc.transact(() => {
+        for (let n = 1; n < count; n++) {
+          const nodeId = addNode(doc, 'plein/image', { params })
+          addResults(doc, nodeId, [{ ...image, id: `result-${n}` }])
+          ids.push(nodeId)
+        }
+      })
+      const { inputHash } = await server.runs.preview(id, first, 'local')
+      const keep = (nodes: string[]) =>
+        request(server, `/api/canvases/${id}/impact/keep`, {
+          method: 'POST',
+          body: JSON.stringify({ nodes: nodes.map((nodeId) => ({ nodeId, inputHash })) }),
+        })
+      const kept = await keep(ids)
+      expect(kept.status).toBe(201)
+      const [oldest] = (await kept.json()) as ImpactDecision[]
+      const [latest] = (await (await keep([first])).json()) as ImpactDecision[]
+      expect(server.runs.store.activeDecision(id, first)?.id).toBe(latest!.id)
+      expect(server.runs.store.revokeDecision(id, latest!.id)).toBe(true)
+      const r = await report(server, id)
+      expect(r.summary.kept).toBe(count)
+      expect(r.decisions).toHaveLength(20)
+      expect(r.nodes.find((n) => n.nodeId === first)?.kept?.id).toBe(oldest!.id)
+      expect((await server.runs.staleNodes(id, 'local')).kept).toHaveLength(count)
+      const { groupId } = server.runs.runFlow(id, first, 'local', {
+        scope: 'upstream',
+        force: false,
+      })
+      await until(() => server.runs.groupState(groupId, 'local')?.status === 'done')
+      expect(server.runs.groupState(groupId, 'local')?.summary).toMatchObject({
+        cached: 1,
+        succeeded: 0,
+      })
+      expect(server.runs.store.recent(id, 10).map((row) => row.id)).toEqual([original])
+    },
+    30_000,
+  )
+
   it('六镜头改第三镜头：只跑勾选的分支，其余镜头的结果、配音和剪辑参数不变', async () => {
     const { server, canvas, doc, board, seq, byShot, all } = await sixShots()
     const others = [1, 2, 4, 5, 6].flatMap((n) => [

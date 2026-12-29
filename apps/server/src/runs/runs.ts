@@ -1,4 +1,4 @@
-import { RunInputs, type Inspection, type Prepared } from './run-inputs'
+import { assertRunWritable, RunInputs, type Inspection, type Prepared } from './run-inputs'
 export type { Inspection } from './run-inputs'
 import { canonicalHash } from '../hash'
 import { isAiAnalysisType, AI_ANALYSIS_LIMITS, MOTION_TYPE, SEQUENCE_TYPE } from '@plein/nodes'
@@ -11,9 +11,13 @@ import {
   type CanvasElement,
   createDoc,
   currentResult,
+  isRejectedResult,
+  LEGACY_RESULTS_KEY,
   type NodeResult,
   type NodeRun,
   type PleinDoc,
+  RESULTS_KEY,
+  RESULTS_RECORDED_KEY,
   setParams,
   SYSTEM_ORIGIN,
   writeRun,
@@ -45,17 +49,21 @@ import type {
   RecoverJobOptions,
   RunActivity,
   StaleNodes,
+  SubmissionAudit,
 } from '@plein/protocol'
 import { sleep } from '../plugins/limiter'
 import { type PluginHost } from '../plugins/host'
 import {
   type CallRecord,
+  type CallReplay,
+  canPoll,
   type ExternalSyncBinding,
   NodeRunError,
   SHUTDOWN,
   stageOf,
 } from '../plugins/provider-protocol'
 import { linkStore } from '../external-canvas/store'
+import { localCard } from '../external-canvas/elements'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
 import { fillModels, modelEntry } from './models'
@@ -64,6 +72,7 @@ import { executionEdges, runGraph, toResultValue } from './graph'
 
 import {
   executionOrigin,
+  firstVideoPublication,
   newSubmission,
   outputCall,
   outputEvidence,
@@ -73,10 +82,18 @@ import {
 import { adoptionChanged, adoptionRevisionOf, adoptionSnapshot, parseAdoption } from './adoption'
 import { decodeSyncCredential, includesSnapshot } from '../sync/snapshot'
 import { SequenceMediaChecks } from './sequence-media'
-import { type BatchItemRow, type GroupRow, type JobRow, type JobStatus, JobStore } from './store'
+import {
+  type BatchItemRow,
+  type DecisionRow,
+  type GroupRow,
+  type JobRow,
+  type JobStatus,
+  JobStore,
+} from './store'
 import {
   type BatchHost,
   batchItem,
+  budgetChange,
   expectOf,
   type JobExpect,
   outcomeOf,
@@ -88,7 +105,6 @@ import {
 import {
   canceledByOf,
   describeRecovery,
-  modelOf,
   parseCalls,
   parseRecovery,
   type ProviderAbility,
@@ -101,6 +117,21 @@ import {
 
 /** 进度写回文档的最小间隔，避免高频同步 */
 const PROGRESS_INTERVAL_MS = 500
+
+function externalLocalFields(el: CanvasElement, model: unknown) {
+  const provider = typeof model === 'string' && parseModelRef(model)?.provider
+  if (provider !== 'plein/jimeng-canvas' && provider !== 'plein/jimeng-novel') return
+  const card = localCard(el)
+  return card && { title: el.name ?? '', text: card.text }
+}
+
+function needsRecovery(recovery: JobInfo['recovery']) {
+  return (
+    !!recovery &&
+    !recovery.dismissed &&
+    ['submit_unknown', 'remote_pending', 'fetch_failed'].includes(recovery.state)
+  )
+}
 
 /**
  * 常规媒体生成器：这些节点的输出就是一段媒体，重跑后可以只进候选等用户确认。
@@ -115,6 +146,40 @@ const MEDIA_GENERATE_CAPABILITIES = new Set([
   'audio.music',
   'audio.sfx',
 ])
+
+/** 复核实际输入期间的文档变化。位置和进度高频变化，不会改变模型输入。 */
+const LAYOUT_OR_PROGRESS = new Set(['x', 'y', 'w', 'h', 'rotation', 'z', 'locked', 'run'])
+const RESULT_FIELDS = new Set([RESULTS_KEY, LEGACY_RESULTS_KEY, RESULTS_RECORDED_KEY, 'adopted'])
+function watchInputEdits(
+  doc: PleinDoc,
+  resultReads: ReadonlySet<string> | undefined,
+  changed: () => void,
+) {
+  const observeElements = (events: Array<Y.YEvent<Y.AbstractType<unknown>>>) => {
+    for (const event of events) {
+      const [id, nested] = event.path
+      // 同批并行出图时，其他镜头写入的结果不会改变本次已读输入。尚未读取的
+      // 上游在读取时就能看到新结果。人工修改、增删元素、改线仍然触发完整复核。
+      const unrelatedResult =
+        event.transaction.origin === SYSTEM_ORIGIN &&
+        typeof id === 'string' &&
+        resultReads &&
+        !resultReads.has(id)
+      if (event.path.length === 1) {
+        for (const key of event.changes.keys.keys()) {
+          if (LAYOUT_OR_PROGRESS.has(key) || (unrelatedResult && RESULT_FIELDS.has(key))) continue
+          return changed()
+        }
+      } else if (!(unrelatedResult && nested === RESULTS_KEY)) return changed()
+    }
+  }
+  doc.elementMaps.observeDeep(observeElements)
+  doc.edgeMap.observe(changed)
+  return () => {
+    doc.elementMaps.unobserveDeep(observeElements)
+    doc.edgeMap.unobserve(changed)
+  }
+}
 
 /** 任务的取消事实保留在历史里；已取回并入库的具体结果仍可按输入键沿用。 */
 function reusableResult(job: JobRow, resultId: string): boolean {
@@ -233,7 +298,9 @@ export class NodeRuns implements BatchHost {
   /** 节点名，没有时用节点类型的标题 */
   private titleOf(el: CanvasElement | undefined, fallback: string) {
     if (el?.name) return el.name
-    const def = el?.nodeType ? this.host.registry.latestNode(el.nodeType)?.def : undefined
+    const def = el?.nodeType
+      ? this.host.registry.nodeForRun(el.nodeType, el.nodeVersion)?.def
+      : undefined
     return def?.title ?? fallback
   }
 
@@ -286,6 +353,7 @@ export class NodeRuns implements BatchHost {
   ): string {
     if (this.isRunning(canvasId, nodeId)) throw new NodeRunError('busy', '节点正在运行')
     return this.rooms.withDoc(canvasId, (doc) => {
+      assertRunWritable(doc)
       const el = doc.get(nodeId)
       if (el?.kind !== 'node' || !el.nodeType) throw new NodeRunError('not_found', '节点不存在')
       if (isAiAnalysisType(el.nodeType)) {
@@ -326,11 +394,7 @@ export class NodeRuns implements BatchHost {
           (recovery && recovery.state !== 'remote_failed'))
       )
         throw new NodeRunError('run_changed', '任务已变化，旧重试请求未执行')
-      if (
-        recovery &&
-        !recovery.dismissed &&
-        ['submit_unknown', 'remote_pending', 'fetch_failed'].includes(recovery.state)
-      )
+      if (needsRecovery(recovery))
         throw new NodeRunError('recovery_required', '原任务尚待核查或取回，请先恢复或标记已处理')
       const id = newId('run')
       // 常规媒体重跑一个已经有采用结果的节点：受理时就定下「只进候选」并随任务持久化。
@@ -338,7 +402,7 @@ export class NodeRuns implements BatchHost {
       const candidateOnly =
         !groupId &&
         MEDIA_GENERATE_CAPABILITIES.has(
-          this.host.registry.latestNode(el.nodeType)?.def?.capability ?? '',
+          this.host.registry.nodeForRun(el.nodeType, el.nodeVersion)?.def?.capability ?? '',
         ) &&
         currentResult(el) !== undefined
       const storedExpect: JobExpect | undefined =
@@ -365,7 +429,7 @@ export class NodeRuns implements BatchHost {
 
   /**
    * 用户确认过实际输入后开始运行：重新准备，与确认时的 inputHash 不同就不运行，
-   * 返回新的实际输入（changed）让界面展示差异；一致或没带 expect 时同 start。
+   * 返回新的实际输入（changed）让界面展示差异。旧入口未带 expect 时也要锁定受理时的模型输入。
    * 确认的哈希随任务存下，排队期间输入又变了，执行前复核时不提交
    */
   async startChecked(
@@ -377,19 +441,27 @@ export class NodeRuns implements BatchHost {
     expectSnapshot?: string,
   ): Promise<{ runId: string } | { changed: PreparedInput }> {
     this.assertSynced(canvasId, expectSnapshot)
-    if (expect) {
+    let approved: JobExpect | undefined
+    const lockInput =
+      expect ||
+      this.rooms.withDoc(canvasId, (doc) => {
+        const el = doc.get(nodeId)
+        const type = el?.nodeType
+        // AI 拉片有专门的明确确认要求，不能代为批准。
+        return (
+          type &&
+          !isAiAnalysisType(type) &&
+          !!this.host.registry.nodeForRun(type, el.nodeVersion)?.def.capability
+        )
+      })
+    if (lockInput) {
       const now = await this.preview(canvasId, nodeId, ownerId)
-      if (!now.inputHash || now.inputHash !== expect) return { changed: now }
+      if (expect && now.inputHash !== expect) return { changed: now }
+      // 旧客户端允许未准备好的输入进队并记下失败。若排队期间变得可执行，仍需重新确认。
+      approved = now.inputHash ? { inputHash: now.inputHash } : { unprepared: true }
     }
     return {
-      runId: this.start(
-        canvasId,
-        nodeId,
-        ownerId,
-        undefined,
-        expect ? { inputHash: expect } : undefined,
-        retryOf,
-      ),
+      runId: this.start(canvasId, nodeId, ownerId, undefined, approved, retryOf),
     }
   }
 
@@ -436,7 +508,9 @@ export class NodeRuns implements BatchHost {
   cachedCandidate(el: CanvasElement, inspection: Inspection): string | undefined {
     const cur = currentResult(el)
     if (!cur) return undefined
-    const candidates = (el.results ?? []).filter((r) => r.port === cur.port && r.id !== cur.id)
+    const candidates = (el.results ?? []).filter(
+      (r) => r.port === cur.port && r.id !== cur.id && !isRejectedResult(el, r.id),
+    )
     const jobs = new Map(
       this.store.many([...new Set(candidates.map((r) => r.runId))]).map((j) => [j.id, j]),
     )
@@ -460,10 +534,13 @@ export class NodeRuns implements BatchHost {
 
   // ── 批次快照用（见 batch.ts）────────────────────────
 
-  /** 节点自身参数与实际模型的哈希（不含输入）：上游还没出结果时据此判断计划有没有变 */
-  planKey(el: CanvasElement): string {
-    const def = el.nodeType ? this.host.registry.latestNode(el.nodeType)?.def : undefined
-    return this.inputs.cacheFor(el, { def, params: el.params, inputs: {} }).key()
+  /** 上游结果可变，已确定的模型与实际音色（含角色和平台默认音色）不能随之更换。 */
+  planKey(el: CanvasElement, input: PreparedInput): string {
+    const def = el.nodeType
+      ? this.host.registry.nodeForRun(el.nodeType, el.nodeVersion)?.def
+      : undefined
+    const params = input.voice ? { ...el.params, voice: input.voice } : el.params
+    return this.inputs.cacheFor(el, { def, params, inputs: {} }).key()
   }
 
   /** 批次快照：整组运行启动时定下的目标、阶段、批准的输入与结局 */
@@ -509,8 +586,15 @@ export class NodeRuns implements BatchHost {
         throw new NodeRunError('run_changed', '此节点已开始其他任务，旧停止请求未执行')
     }
     if (a) {
-      if (a.started) a.ctrl.abort(USER_CANCEL)
-      else {
+      if (a.started) {
+        // 任务可能仍在等待平台返回。先保存停止意图，防止此时退出会重启该作业。
+        const row = this.store.get(a.id)
+        if (row?.status === 'running' && !a.ctrl.signal.aborted)
+          this.store.update(a.id, {
+            recovery: JSON.stringify({ ...parseRecovery(row.recovery), cancelRequested: true }),
+          })
+        a.ctrl.abort(USER_CANCEL)
+      } else {
         this.queue = this.queue.filter((q) => q !== a)
         this.rooms.withDoc(a.canvasId, (doc) =>
           this.finish(doc, a, 'canceled', undefined, { canceledBy: 'user' }),
@@ -556,7 +640,7 @@ export class NodeRuns implements BatchHost {
   /** 需要排队运行、装了执行器的节点；video 为 false 时不含输出视频的节点 */
   isJobNode(el: CanvasElement | undefined, video = true) {
     if (el?.kind !== 'node' || !el.nodeType) return false
-    const def = this.host.registry.latestNode(el.nodeType)?.def
+    const def = this.host.registry.nodeForRun(el.nodeType, el.nodeVersion)?.def
     if (!def || executionOf(def) !== 'job') return false
     if (!this.host.registry.executors.has(nodeKey(def.type, def.version))) return false
     return video || def.outputs[0]?.type !== 'video'
@@ -568,6 +652,10 @@ export class NodeRuns implements BatchHost {
       .descendants(frameId)
       .filter((el) => this.isJobNode(el, video))
       .map((el) => el.id)
+  }
+
+  executionGraph(doc: PleinDoc) {
+    return runGraph(doc, this.host)
   }
 
   /**
@@ -583,8 +671,9 @@ export class NodeRuns implements BatchHost {
   ): GroupRunStarted {
     this.assertSynced(canvasId, options.expectSnapshot)
     const targets = this.rooms.withDoc(canvasId, (doc) => {
+      assertRunWritable(doc)
       if (doc.get(nodeId)?.kind !== 'node') throw new NodeRunError('not_found', '节点不存在')
-      const graph = runGraph(doc)
+      const graph = this.executionGraph(doc)
       const around =
         options.scope === 'upstream' ? graph.ancestors(nodeId) : graph.descendants(nodeId)
       return [nodeId, ...around].filter((id) => this.isJobNode(doc.get(id)))
@@ -606,11 +695,20 @@ export class NodeRuns implements BatchHost {
     return { groupId: id, total: targets.length }
   }
 
-  /**
-   * 批量运行一组节点（如分镜编辑器里的「批量出分镜图」）：这些节点总是重新运行；
-   * 它们 @ 引用的卡片的上游（连进卡片的定妆图）一起排进来、先跑，已有结果且没改过的沿用。
-   * 不带其他上游：剧本、分镜改过也不在这里重跑，免得批量出图悄悄覆盖文本结果。
-   */
+  /** 确认单与调度使用同一份目标范围。只准备实际使用的 @ 卡片素材，不带入剧本等其他上游。 */
+  previewBatchTargets(doc: PleinDoc, nodeIds: string[]): string[] {
+    const picked = new Set(nodeIds.filter((id) => this.isJobNode(doc.get(id))))
+    const mentioned = new FlowGraph(mentionEdges(doc, this.host))
+    const edges = new FlowGraph(executionEdges(doc))
+    const before = new Set<string>()
+    for (const id of picked)
+      for (const card of mentioned.upstream(id))
+        for (const up of edges.ancestors(card))
+          if (!picked.has(up) && this.isJobNode(doc.get(up))) before.add(up)
+    return [...before, ...picked]
+  }
+
+  /** 指定节点总是重跑，额外准备项已有有效结果时沿用。 */
   runBatch(
     canvasId: string,
     /** 发起批量的元素（分镜节点）：整组的进度和结束提示挂在它上面 */
@@ -621,14 +719,8 @@ export class NodeRuns implements BatchHost {
   ): GroupRunStarted {
     this.assertSynced(canvasId, expectSnapshot)
     const targets = this.rooms.withDoc(canvasId, (doc) => {
-      const picked = [...new Set(nodeIds)].filter((id) => this.isJobNode(doc.get(id)))
-      const mentioned = new FlowGraph(mentionEdges(doc))
-      const edges = new FlowGraph(executionEdges(doc))
-      const before = new Set<string>()
-      for (const id of picked)
-        for (const card of mentioned.upstream(id))
-          for (const up of edges.ancestors(card)) if (this.isJobNode(doc.get(up))) before.add(up)
-      return [...before].filter((id) => !picked.includes(id)).concat(picked)
+      assertRunWritable(doc)
+      return this.previewBatchTargets(doc, nodeIds)
     })
     if (targets.length === 0) throw new NodeRunError('invalid_input', '没有需要运行的节点')
     const id = newId('grp')
@@ -650,20 +742,18 @@ export class NodeRuns implements BatchHost {
     const now = Date.now()
     const targets = items.map((item) => item.nodeId)
     // 批准这一刻冻结每个目标的采用身份：清单确认后用户再改选，结果按新选择处理
-    const adoptions = this.rooms.withDoc(
-      canvasId,
-      (doc) =>
-        new Map(
-          items.map((item) => {
-            const el = doc.get(item.nodeId)
-            return [
-              item.nodeId,
-              adoptionSnapshot(doc, el, el ? (currentResult(el)?.id ?? null) : null) ?? null,
-            ] as const
-          }),
-        ),
-      new Map<string, string | null>(),
-    )
+    const adoptions = this.rooms.withDoc(canvasId, (doc) => {
+      assertRunWritable(doc)
+      return new Map(
+        items.map((item) => {
+          const el = doc.get(item.nodeId)
+          return [
+            item.nodeId,
+            adoptionSnapshot(doc, el, el ? (currentResult(el)?.id ?? null) : null) ?? null,
+          ] as const
+        }),
+      )
+    })
     this.store.insertApprovedGroup(
       {
         id,
@@ -707,15 +797,27 @@ export class NodeRuns implements BatchHost {
     options: ImpactRunOptions & { candidateOnly?: boolean },
   ): GroupRunStarted {
     this.assertSynced(canvasId, options.expectSnapshot)
-    const targets = this.rooms.withDoc(canvasId, (doc) =>
-      [...new Set(options.nodes)].filter((id) => this.isJobNode(doc.get(id))),
-    )
+    const targets = this.rooms.withDoc(canvasId, (doc) => {
+      assertRunWritable(doc)
+      return [...new Set(options.nodes)].filter((id) => this.isJobNode(doc.get(id)))
+    })
+    if (options.expect) {
+      const reviewed = new Set(options.expect.map((e) => e.nodeId))
+      if (
+        reviewed.size !== options.expect.length ||
+        targets.length !== reviewed.size ||
+        targets.some((id) => !reviewed.has(id)) ||
+        options.nodes.some((id) => !reviewed.has(id))
+      )
+        throw reviewError('选择的节点与确认时不同')
+    }
     if (targets.length === 0) throw new NodeRunError('invalid_input', '没有需要运行的节点')
     const id = newId('grp')
     const stored: StoredGroupOptions = {
       video: true,
       force: options.force,
       scope: 'impact',
+      expect: options.expect,
       candidates: !options.force,
       candidateOnly: options.candidateOnly,
     }
@@ -749,7 +851,8 @@ export class NodeRuns implements BatchHost {
           if (!this.isRunning(canvasId, el.id)) stale.push(el.id)
         }
       }
-      const graph = runGraph(doc)
+      if (!staleRoots.length) return { stale, upstream: [], kept: [] }
+      const graph = this.executionGraph(doc)
       const marked = new Set(staleRoots)
       const upstream: string[] = []
       for (const id of staleRoots) {
@@ -762,9 +865,12 @@ export class NodeRuns implements BatchHost {
         }
       }
       const kept: string[] = []
+      if (!stale.length && !upstream.length) return { stale, upstream, kept }
+      const decisions = this.store.activeDecisions(canvasId)
       for (const id of [...stale, ...upstream]) {
         const el = doc.get(id)
-        if (el && (await this.isKept(canvasId, doc, el, ownerId, signal))) kept.push(id)
+        if (el && (await this.isKept(canvasId, doc, el, ownerId, signal, undefined, decisions)))
+          kept.push(id)
       }
       return { stale, upstream, kept }
     } finally {
@@ -782,6 +888,7 @@ export class NodeRuns implements BatchHost {
   ): GroupRunStarted {
     this.assertSynced(canvasId, options.expectSnapshot)
     const targets = this.rooms.withDoc(canvasId, (doc) => {
+      assertRunWritable(doc)
       if (doc.get(frameId)?.kind !== 'frame') throw new NodeRunError('not_found', '分组框不存在')
       return this.groupTargets(doc, frameId, options.video)
     })
@@ -797,13 +904,22 @@ export class NodeRuns implements BatchHost {
     return groupState(g)
   }
 
-  /** 任务面板：画布最近的任务和整组运行 */
-  list(canvasId: string, limit = 100): JobList {
+  /** 任务面板可额外显示窗口外仍在处理或阻止提交的任务。按数量读取历史的调用仍严格遵守 limit。 */
+  list(canvasId: string, limit = 100, options: { includePending?: boolean } = {}): JobList {
     const rows = this.store.recent(canvasId, limit)
-    // 候选有没有被采用要看画布；画布读不出来时不给这部分
-    const jobs =
-      this.rooms.withDoc(canvasId, (doc) => rows.map((r) => this.jobInfo(r, doc)), null) ??
-      rows.map((r) => this.jobInfo(r))
+    const last = rows.at(-1)
+    const recent = new Set(rows.map((row) => row.id))
+    if (options.includePending && last && rows.length === limit) {
+      for (const row of this.store.olderRecoveryCandidates(canvasId, last.created_at))
+        if (!recent.has(row.id)) rows.push(row)
+    }
+    const jobs = this.jobViews(canvasId, rows).filter(
+      (job) =>
+        recent.has(job.id) ||
+        job.status === 'queued' ||
+        job.status === 'running' ||
+        needsRecovery(job.recovery),
+    )
     const groups = this.store.recentGroups(canvasId, 20)
     const review = this.store.reviewCounts(groups.map((g) => g.id))
     return {
@@ -821,11 +937,19 @@ export class NodeRuns implements BatchHost {
 
   latestForNodes(canvasId: string, nodes: readonly string[]): LatestNodeJobs {
     const rows = this.store.latestForNodes(canvasId, nodes)
-    return {
-      jobs:
-        this.rooms.withDoc(canvasId, (doc) => rows.map((row) => this.jobInfo(row, doc)), null) ??
-        rows.map((row) => this.jobInfo(row)),
-    }
+    return { jobs: this.jobViews(canvasId, rows) }
+  }
+
+  private jobViews(canvasId: string, rows: JobRow[]): JobInfo[] {
+    if (!rows.length) return []
+    return (
+      this.rooms.withDocView(canvasId, (doc) => rows.map((row) => this.jobInfo(row, doc)), null) ??
+      rows.map((row) => this.jobInfo(row))
+    )
+  }
+
+  jobDetail(row: JobRow): JobInfo {
+    return this.jobViews(row.canvas_id, [row])[0]!
   }
 
   ownedJob(canvasId: string, jobId: string, ownerId: string): JobRow | undefined {
@@ -835,19 +959,36 @@ export class NodeRuns implements BatchHost {
 
   /** 任务面板里的一条：执行记录加上恢复状态 */
   jobInfo(row: JobRow, doc?: PleinDoc): JobInfo {
-    const model = modelOf(row)
-    return { ...jobInfo(row), ...describeRecovery(row, { doc, provider: this.abilityOf(model) }) }
+    const info = jobInfo(row)
+    const model = info.input?.model?.ref
+    const capability = info.input?.capability
+    const provider = this.abilityOf(model, capability)
+    return {
+      ...info,
+      ...describeRecovery(row, {
+        doc,
+        provider,
+        multipleVideos: row.node_type === 'plein/video' && Number(info.input?.params?.count) > 1,
+        providerFor: (call) =>
+          (!call.model || call.model === model) &&
+          (!call.capability || call.capability === capability)
+            ? provider
+            : this.abilityOf(call.model ?? model, call.capability ?? capability),
+      }),
+    }
   }
 
-  /** 平台在恢复上的能力：能不能按任务 ID 查询、有没有查询或幂等合同 */
-  private abilityOf(ref: string | undefined): ProviderAbility | undefined {
-    const providerId = ref ? parseModelRef(ref)?.provider : undefined
+  /** 人工恢复只允许按任务 ID 或幂等键查询，不会用幂等提交代替核查。 */
+  private abilityOf(ref: string | undefined, capability?: string): ProviderAbility | undefined {
+    const parsed = ref ? parseModelRef(ref) : undefined
+    const providerId = parsed?.provider
     const def = providerId ? this.host.registry.providers.get(providerId)?.def : undefined
     if (!providerId || !def) return undefined
+    const model = def.models.find((m) => m.id === parsed?.model)
     return {
       title: def.title,
-      poll: !!def.poll,
-      verify: !!def.lookup || !!def.idempotent,
+      poll: !!model && canPoll(def, model, capability),
+      verify: !!def.lookup,
       currentCredentialLabel: this.host.configs.credential(providerId)?.label,
     }
   }
@@ -866,25 +1007,90 @@ export class NodeRuns implements BatchHost {
   ): JobInfo | null {
     const row = this.store.get(jobId)
     if (!row || row.canvas_id !== canvasId || row.owner_id !== ownerId) return null
-    const view = this.rooms.withDoc(canvasId, (doc) => this.jobInfo(row, doc))
-    const rec = view.recovery
+    const view = this.rooms.withDoc(canvasId, (doc) => {
+      if (opt.action !== 'dismiss') assertRunWritable(doc)
+      return this.jobInfo(row, doc)
+    })
     const stored = parseRecovery(row.recovery)
+    const calls = JSON.parse(row.calls || '{}') as Record<string, CallRecord>
+    const unresolved = Object.keys(calls).filter(
+      (k) => calls[k]!.state !== 'done' && !calls[k]!.dismissed,
+    )
+    const items = view.recovery?.calls
+    const selected = opt.callKey
+      ? items?.find((item) => item.callKey === opt.callKey)
+      : items?.find((item) =>
+          opt.action === 'refetch' ? item.refetchable : item.state === 'submit_unknown',
+        )
+    const key = opt.callKey ?? selected?.callKey ?? items?.[0]?.callKey ?? unresolved[0]
+    if (opt.callKey && (!unresolved.includes(opt.callKey) || (items && !selected)))
+      throw new NodeRunError('invalid_input', '该项已经处理或调用记录已变化，请刷新任务')
+    const rec = selected ?? view.recovery
     if (opt.action === 'dismiss') {
-      const keys = Object.keys(JSON.parse(row.calls || '{}'))
+      const keys = opt.callKey ? [opt.callKey] : unresolved
       this.store.manualRecovery(jobId, 'dismiss', keys, {
-        recovery: JSON.stringify({ ...stored, dismissed: true }),
+        recovery: JSON.stringify({ ...stored, dismissed: keys.length === unresolved.length }),
       })
-      return this.jobInfo(this.store.get(jobId)!)
+      return this.jobDetail(this.store.get(jobId)!)
     }
     if (this.isRunning(canvasId, row.node_id))
       throw new NodeRunError('busy', '节点正在运行，等它结束后再处理')
-    const calls = JSON.parse(row.calls || '{}') as Record<string, CallRecord>
-    const unknown = Object.keys(calls).filter(
-      (k) => calls[k]!.state === 'unknown' || calls[k]!.state === 'submitting',
+    if (!key || rec?.dismissed)
+      throw new NodeRunError('invalid_input', '找不到需要恢复的原调用，请核对平台记录')
+    const original = calls[key]!
+    const submitted = new Set(
+      view.submissionHistory?.filter((e) => e.kind === 'submit_started').map((e) => e.callKey),
     )
+    // 重提才建立新的采用基线和候选策略。与清除调用、写入重提记录一同持久化，
+    // 避免重启沿用旧的自动采用权限。重新获取和挂回仍沿用原受理时的凭据。
+    const accepted =
+      opt.action === 'resubmit'
+        ? this.rooms.withDoc(canvasId, (doc) => {
+            const node = doc.get(row.node_id)
+            if (!node || node.nodeType !== row.node_type)
+              throw new NodeRunError('invalid_input', '原节点已删除或类型已改变，无法重新提交')
+            const candidateOnly =
+              !row.group_id &&
+              MEDIA_GENERATE_CAPABILITIES.has(
+                this.host.registry.nodeForRun(node.nodeType, node.nodeVersion)?.def?.capability ??
+                  '',
+              ) &&
+              currentResult(node) !== undefined
+            const { candidateOnly: _previous, ...rest } = parseExpect(row.expect) ?? {}
+            const expect: JobExpect = candidateOnly ? { ...rest, candidateOnly: true } : rest
+            return {
+              adoption: adoptionSnapshot(doc, node, currentResult(node)?.id ?? null),
+              expect: Object.keys(expect).length ? JSON.stringify(expect) : null,
+            }
+          })
+        : undefined
+    const video = row.node_type === 'plein/video'
+    const single =
+      Object.keys(calls).length === 1 &&
+      submitted.size <= 1 &&
+      (!video || Number(parseFrozen(row.frozen)?.params?.count ?? 1) === 1)
+    const replay: CallReplay = {
+      key,
+      action: opt.action,
+      ...(single ? { single: true } : {}),
+      ...(video ? { video: true } : {}),
+    }
+    const queued = {
+      ...accepted,
+      status: 'queued' as const,
+      error: null,
+      finished_at: null,
+      recovery: JSON.stringify({
+        replay,
+        canceledBy: stored.canceledBy,
+        // 人工重提只为指定调用开放一次新的提交，replay 仍排除其余条目。
+        ...(video && opt.action === 'resubmit' ? { videoSubmissions: [] } : {}),
+      }),
+    }
     if (opt.action === 'refetch') {
       if (!rec?.refetchable)
         throw new NodeRunError('invalid_input', rec?.note ?? '这个任务没有可以重新获取的结果')
+      this.store.update(jobId, queued)
     } else {
       if (opt.action === 'resubmit' && rec?.credentialLost?.voice)
         throw new NodeRunError(
@@ -898,69 +1104,37 @@ export class NodeRuns implements BatchHost {
         !!rec?.credentialLost &&
         !rec.credentialLost.voice &&
         (rec.state === 'remote_pending' || rec.state === 'fetch_failed')
-      if (!credentialResubmit && (rec?.state !== 'submit_unknown' || !unknown.length))
+      if (
+        !credentialResubmit &&
+        (rec?.state !== 'submit_unknown' ||
+          (original.state !== 'unknown' && original.state !== 'submitting'))
+      )
         throw new NodeRunError('invalid_input', '这个任务的提交状态不是未知')
       if (opt.action === 'attach') {
         if (!rec.attachable || !row.frozen)
           throw new NodeRunError('invalid_input', '这个平台不支持按任务 ID 查询，无法接着取结果')
+        if (
+          Object.values(calls).some((call) => 'remoteId' in call && call.remoteId === opt.remoteId)
+        )
+          throw new NodeRunError('invalid_input', '该平台任务 ID 已关联到本次作业的其他调用')
       }
-      const keys = credentialResubmit
-        ? Object.keys(calls).filter((key) => calls[key]!.state !== 'done')
-        : unknown
+      if (opt.action === 'resubmit' && !parseFrozen(row.frozen)?.inputs)
+        throw new NodeRunError('invalid_input', '原任务没有完整的冻结输入，不能按当前草稿重新提交')
       this.store.manualRecovery(
         jobId,
         opt.action,
-        keys,
-        {
-          status: 'queued',
-          error: null,
-          finished_at: null,
-          recovery: stored.canceledBy ? JSON.stringify({ canceledBy: stored.canceledBy }) : null,
-        },
+        [key],
+        queued,
         opt.action === 'attach' ? opt.remoteId : undefined,
       )
     }
-    // 只有「核查后重新提交」是新的受理时点：refetch / attach 都只是把同一次作业取回来，
-    // 不能据此覆盖运行期间用户改过的采用选择；沿用原受理时冻结的采用凭据。
-    // 采用基线和「只进候选」策略是同一次受理的两半，重新提交时一起按当前采用重算：
-    // 只刷基线的话，核查期间手工采用的候选会被新结果静默替换。
-    if (opt.action === 'resubmit') {
-      const accepted = this.rooms.withDoc(canvasId, (doc) => {
-        const node = doc.get(row.node_id)
-        return {
-          adoption: adoptionSnapshot(doc, node, node ? (currentResult(node)?.id ?? null) : null),
-          candidateOnly:
-            !row.group_id &&
-            !!node &&
-            MEDIA_GENERATE_CAPABILITIES.has(
-              this.host.registry.latestNode(node.nodeType ?? '')?.def?.capability ?? '',
-            ) &&
-            currentResult(node) !== undefined,
-        }
-      })
-      if (accepted !== undefined) {
-        const { candidateOnly: _previous, ...rest } = parseExpect(row.expect) ?? {}
-        const expect: JobExpect = accepted.candidateOnly ? { ...rest, candidateOnly: true } : rest
-        this.store.update(jobId, {
-          adoption: accepted.adoption,
-          expect: Object.keys(expect).length ? JSON.stringify(expect) : null,
-        })
-      }
-    }
-    this.resume(row, stored, opt.action !== 'refetch')
-    return this.jobInfo(this.store.get(jobId)!)
+    this.resume(row, stored)
+    return this.jobDetail(this.store.get(jobId)!)
   }
 
   /** 按调用记录重新执行一个已结束的任务（不新建任务，结果和费用都记在原任务上） */
-  private resume(row: JobRow, stored: StoredRecovery, prepared = false) {
+  private resume(row: JobRow, stored: StoredRecovery) {
     const canceled = stored.canceledBy === 'user' || row.status === 'canceled'
-    if (!prepared)
-      this.store.update(row.id, {
-        status: 'queued',
-        error: null,
-        finished_at: null,
-        recovery: stored.canceledBy ? JSON.stringify({ canceledBy: stored.canceledBy }) : null,
-      })
     this.enqueue({
       id: row.id,
       canvasId: row.canvas_id,
@@ -977,6 +1151,7 @@ export class NodeRuns implements BatchHost {
   cancelGroup(id: string, ownerId: string): boolean {
     const g = this.store.group(id)
     if (!g || g.owner_id !== ownerId) return false
+    if (g.status === 'running') this.store.requestGroupCancel(g)
     this.groups.get(id)?.ctrl.abort()
     for (const a of [...this.byId.values()]) {
       if (a.groupId === id) this.cancel(a.canvasId, a.nodeId)
@@ -984,19 +1159,78 @@ export class NodeRuns implements BatchHost {
     return true
   }
 
-  private async orchestrate(g: GroupRow) {
+  /** 共享另一个批次或单节点任务时，只取消等待，不停止它所属的作业。 */
+  private async waitShared(id: string, signal: AbortSignal): Promise<JobStatus> {
+    let cancel!: () => void
+    const canceled = new Promise<JobStatus>((resolve) => {
+      cancel = () => resolve('canceled')
+      signal.addEventListener('abort', cancel, { once: true })
+    })
+    try {
+      return await Promise.race([this.wait(id), canceled])
+    } finally {
+      signal.removeEventListener('abort', cancel)
+    }
+  }
+
+  /** 等待中的其他作业可能尚未冻结输入，结束时还要用最终冻结值和采用结果复核一次。 */
+  private async sharedInputHash(
+    doc: PleinDoc,
+    group: GroupRow,
+    item: BatchItemRow,
+    el: CanvasElement,
+    job: JobRow,
+    signal: AbortSignal,
+  ) {
+    const other = job.group_id && this.store.group(job.group_id)
+    const approval = parseAdoption(item.adoption)
+    if (
+      job.canvas_id !== group.canvas_id ||
+      job.node_id !== el.id ||
+      job.node_type !== el.nodeType ||
+      parseExpect(job.expect)?.candidateOnly ||
+      (other && (JSON.parse(other.options) as StoredGroupOptions).candidateOnly) ||
+      (approval &&
+        adoptionChanged(parseAdoption(job.adoption), {
+          result: approval.result,
+          revision: approval.revision,
+        }))
+    )
+      return undefined
+    const { input } = await this.inspect(doc, el, group.owner_id, signal, group.canvas_id)
+    const frozen = parseFrozen(job.frozen)
+    if (
+      input.status !== 'ready' ||
+      !input.inputHash ||
+      (frozen && frozen.inputHash !== input.inputHash) ||
+      planChange(
+        expectOf(item),
+        { inputHash: input.inputHash, planHash: this.planKey(el, input) },
+        { doc, groupId: group.id, store: this.store },
+      )
+    )
+      return undefined
+    return input.inputHash
+  }
+
+  private async orchestrate(g: GroupRow, recovering = false) {
     const ctrl = new AbortController()
     this.groups.set(g.id, { ctrl, canvasId: g.canvas_id })
     const options = JSON.parse(g.options) as StoredGroupOptions
+    if (options.cancelRequested) ctrl.abort()
     const rerun = new Set(options.rerun ?? [])
     const lease = this.rooms.acquire(g.canvas_id)
     const doc = createDoc(lease.room.doc, { origin: SYSTEM_ORIGIN })
     try {
-      const targets = (JSON.parse(g.targets) as string[]).filter((id) => doc.get(id))
-      const graph = runGraph(doc)
+      const existing = this.store.batchItems(g.id)
+      const resumedJobs = recovering ? this.store.groupJobIds(g.id) : undefined
+      const targets = JSON.parse(g.targets) as string[]
+      const graph = this.executionGraph(doc)
       // 批次快照：启动时（重启后继续时已经有了）定下每个目标的阶段、批准的输入和待解析依赖
-      if (!this.store.batchItems(g.id).length) {
+      if (!existing.length) {
         try {
+          const decisions =
+            options.scope === 'impact' ? undefined : this.store.activeDecisions(g.canvas_id)
           await snapshotBatch(
             this,
             g,
@@ -1005,13 +1239,22 @@ export class NodeRuns implements BatchHost {
             graph,
             {
               force: options.force,
+              expect: options.expect,
               rerun,
               // 用户确认保留的结果也按沿用记（按影响运行时除外）
               kept:
                 options.scope === 'impact'
                   ? undefined
                   : (el, inspection) =>
-                      this.isKept(g.canvas_id, doc, el, g.owner_id, ctrl.signal, inspection),
+                      this.isKept(
+                        g.canvas_id,
+                        doc,
+                        el,
+                        g.owner_id,
+                        ctrl.signal,
+                        inspection,
+                        decisions,
+                      ),
             },
             ctrl.signal,
           )
@@ -1019,6 +1262,8 @@ export class NodeRuns implements BatchHost {
           // 没有批准输入就不能继续提交；关闭或删除时由既有恢复/清理流程接管。
           if (this.closed || !this.store.group(g.id)) return
           const canceled = ctrl.signal.aborted
+          const review =
+            !canceled && error instanceof NodeRunError && error.code === 'input_changed'
           const reason = canceled
             ? '批次已取消'
             : `批次输入检查失败，请重新检查后运行：${(error as Error).message}`
@@ -1049,7 +1294,8 @@ export class NodeRuns implements BatchHost {
             this.finishGroup(g, doc, canceled ? 'canceled' : 'done', {
               succeeded: 0,
               cached: 0,
-              failed: canceled ? 0 : targets.length,
+              failed: canceled || review ? 0 : targets.length,
+              ...(review ? { review: targets.length } : {}),
               canceled: canceled ? targets.length : 0,
               skipped: 0,
             })
@@ -1065,109 +1311,181 @@ export class NodeRuns implements BatchHost {
           outcome,
           ...(resultId ? { result_id: resultId } : {}),
         })
-      const step = async (nodeId: string): Promise<StepOutcome> => {
+      const ensureActive = () => {
+        ctrl.signal.throwIfAborted()
+        assertRunWritable(doc)
+      }
+      const executeStep = async (nodeId: string): Promise<StepOutcome> => {
         if (ctrl.signal.aborted) return 'canceled'
+        const item = this.store.batchItem(g.id, nodeId)
         const el = doc.get(nodeId)
-        if (!el) {
-          this.store.updateBatchItem(g.id, nodeId, { outcome: 'failed', reason: '节点已删除' })
-          return 'failed'
-        }
-        const requireReview = (resultId?: string): StepOutcome => {
+        const requireReview = (reason: string, resultId?: string): StepOutcome => {
           this.store.updateBatchItem(g.id, nodeId, {
             outcome: 'review',
-            reason: '动态合成候选尚未采用，请审看并采用后再运行下游',
+            reason,
             ...(resultId ? { result_id: resultId } : {}),
           })
           return 'failed'
         }
-        // 重启后成功的渲染仍可能是待审候选，不能把旧采用项放行到下游。
-        const completed = this.store.succeededInGroup(g.id, nodeId)
-        if (completed) {
-          if (el.nodeType === MOTION_TYPE && currentResult(el)?.runId !== completed.id)
-            return requireReview(parseRecovery(completed.recovery).resultIds?.[0])
-          return 'succeeded'
+        const motionReview = '动态合成候选尚未采用，请审看并采用后再运行下游'
+        // 已落定的批次项是历史事实，即使同一节点后来有新作业也不能再次发起。
+        if (item && item.outcome !== 'pending' && item.outcome !== 'running') {
+          if (item.outcome === 'succeeded' || item.outcome === 'cached') {
+            if (
+              el?.nodeType === MOTION_TYPE &&
+              item.result_id &&
+              currentResult(el)?.id !== item.result_id
+            )
+              return requireReview(motionReview, item.result_id)
+            return item.outcome
+          }
+          return item.outcome === 'canceled' ? 'canceled' : 'failed'
         }
-        const item = this.store.batchItem(g.id, nodeId)
-        let jobId = this.active.get(this.key(g.canvas_id, nodeId))?.id
-        if (options.candidateOnly && jobId && this.store.get(jobId)?.group_id !== g.id) {
+        if (!el || !item) {
           this.store.updateBatchItem(g.id, nodeId, {
-            outcome: 'review',
-            reason: '节点已有其他运行，请等待完成后重新检查候选方案',
+            outcome: 'failed',
+            reason: el ? '缺少批次批准记录' : '节点已删除',
           })
           return 'failed'
         }
+        // 作业已结束、明细尚未落盘时重启，仍按原作业结案。
+        const activeId = () => this.active.get(this.key(g.canvas_id, nodeId))?.id
+        let jobId = item.job_id ?? resumedJobs?.get(nodeId) ?? activeId()
         if (!jobId) {
+          ensureActive()
           const reuse = !options.force && !rerun.has(nodeId)
-          if (reuse && (await this.isFresh(doc, el, g.owner_id, ctrl.signal))) {
-            settle(nodeId, 'cached', currentResult(el)?.id)
-            return 'cached'
+          // 先按同一份实际输入复核，再决定是否沿用。即使尚未创建任务也不能擅自换用其他候选。
+          const approved = options.expect ? expectOf(item) : undefined
+          if (options.expect && !approved?.budget) {
+            this.store.updateBatchItem(g.id, nodeId, {
+              outcome: 'review',
+              reason: '批次缺少已确认的输入和报价，请重新检查',
+            })
+            return 'failed'
           }
+          const inspected = approved
+            ? await this.inspect(doc, el, g.owner_id, ctrl.signal, g.canvas_id)
+            : undefined
+          ensureActive()
+          const current = inspected ? doc.get(nodeId) : el
+          if (approved && inspected) {
+            const reason = !current
+              ? '节点已删除'
+              : (planChange(
+                  approved,
+                  {
+                    inputHash: inspected.input.inputHash,
+                    planHash: this.planKey(current, inspected.input),
+                  },
+                  { doc, groupId: g.id, store: this.store },
+                ) ?? budgetChange(this, current, inspected, approved, false, doc))
+            if (reason) {
+              this.store.updateBatchItem(g.id, nodeId, { outcome: 'review', reason })
+              return 'failed'
+            }
+          }
+          const fresh =
+            reuse &&
+            (inspected
+              ? this.resultMatches(current!, inspected)
+              : await this.isFresh(doc, el, g.owner_id, ctrl.signal))
+          ensureActive()
           // 用户确认保留的过期结果：整组运行不花钱重跑；在「查看影响」里勾选了才重做
-          if (
+          const kept =
+            !fresh &&
             reuse &&
             options.scope !== 'impact' &&
             (await this.isKept(g.canvas_id, doc, el, g.owner_id, ctrl.signal))
-          ) {
+          ensureActive()
+          if (fresh || kept) {
+            const latest = doc.get(nodeId)
+            if (!latest || currentResult(latest)?.id !== currentResult(el)?.id)
+              return requireReview('缓存检查期间采用结果已变化，请重新检查')
             settle(nodeId, 'cached', currentResult(el)?.id)
             return 'cached'
           }
           if (options.candidates && reuse) {
-            const now = await this.inspect(doc, el, g.owner_id, ctrl.signal, g.canvas_id)
-            const hit = this.cachedCandidate(el, now)
+            const now =
+              inspected ?? (await this.inspect(doc, el, g.owner_id, ctrl.signal, g.canvas_id))
+            ensureActive()
+            const hit = this.cachedCandidate(current!, now)
             if (hit) {
-              if (el.nodeType === MOTION_TYPE) return requireReview(hit)
-              // 批次批准后用户改过采用：缓存的候选不能顶替人工选择，
-              // 也不能把这次算成「沿用了缓存」——那会让下游拿着未采用的候选 id 获得提交授权
-              if (this.adoptionOverridden(doc, nodeId, item)) {
-                this.store.updateBatchItem(g.id, nodeId, {
-                  outcome: 'review',
-                  reason: '缓存候选与当前采用不一致，请审看后再决定是否采用',
-                })
-                return 'failed'
-              }
+              if (el.nodeType === MOTION_TYPE) return requireReview(motionReview, hit)
+              // 缓存候选不能顶替批次批准后的人工选择，也不能作为下游提交的依据。
+              if (this.adoptionOverridden(doc, nodeId, item))
+                return requireReview('缓存候选与当前采用不一致，请审看后再决定是否采用')
+              const current = doc.get(nodeId)
+              if (!current?.results?.some((r) => r.id === hit) || isRejectedResult(current, hit))
+                return requireReview('缓存候选已被移除或判为不通过，请重新检查')
+              ensureActive()
               if (!options.candidateOnly) adoptResult(doc, nodeId, hit)
               settle(nodeId, 'cached', hit)
               return 'cached'
             }
           }
-          // 判断新旧要等一会儿，期间另一组可能已经发起了同一个节点（几组共用一张定妆图）：跟着等它
-          if (options.candidateOnly && this.isRunning(g.canvas_id, nodeId)) {
-            this.store.updateBatchItem(g.id, nodeId, {
-              outcome: 'review',
-              reason: '节点已有其他运行，请等待完成后重新检查候选方案',
-            })
-            return 'failed'
-          }
+          // 检查期间另一组可能已启动相同的定妆图；只有批准输入和采用策略一致时才共享。
+          ensureActive()
           jobId =
-            this.active.get(this.key(g.canvas_id, nodeId))?.id ??
+            activeId() ??
             this.start(
               g.canvas_id,
               nodeId,
               g.owner_id,
               g.id,
-              item ? expectOf(item) : undefined,
+              approved ?? expectOf(item),
               undefined,
-              item?.adoption ?? undefined,
+              item.adoption ?? undefined,
             )
-          this.store.updateBatchItem(g.id, nodeId, { job_id: jobId, outcome: 'running' })
         }
-        const status = await this.wait(jobId)
+        this.store.updateBatchItem(g.id, nodeId, { job_id: jobId, outcome: 'running' })
+        const linked = this.store.get(jobId)
+        const shared = linked && linked.group_id !== g.id
+        let sharedHash: string | undefined
+        if (shared) {
+          sharedHash = options.candidateOnly
+            ? undefined
+            : await this.sharedInputHash(doc, g, item, el, linked, ctrl.signal)
+          ensureActive()
+          if (!sharedHash)
+            return requireReview('节点已有其他运行，输入或采用策略与本批次不一致，请重新检查')
+        }
+        const status = shared ? await this.waitShared(jobId, ctrl.signal) : await this.wait(jobId)
+        if (this.closed || (shared && ctrl.signal.aborted)) return 'canceled'
         const job = this.store.get(jobId)
         const outcome = outcomeOf(job)
         const now = doc.get(nodeId)
-        settle(
-          nodeId,
-          outcome,
-          outcome === 'succeeded'
-            ? (parseRecovery(job?.recovery).resultIds?.[0] ?? (now && currentResult(now)?.id))
-            : undefined,
-        )
+        const adopted = now && currentResult(now)
         if (status === 'succeeded') {
-          if (now?.nodeType === MOTION_TYPE && currentResult(now)?.runId !== jobId)
-            return requireReview(parseRecovery(job?.recovery).resultIds?.[0])
-          return 'succeeded'
+          if (now?.nodeType === MOTION_TYPE && adopted?.runId !== jobId)
+            return requireReview(motionReview, parseRecovery(job?.recovery).resultIds?.[0])
+          if (
+            shared &&
+            (parseFrozen(job?.frozen)?.inputHash !== sharedHash || adopted?.runId !== jobId)
+          )
+            return requireReview('共享任务的实际输入已变化或结果尚未采用，请重新检查')
         }
-        return status === 'canceled' ? 'canceled' : 'failed'
+        const resultId =
+          adopted?.runId === jobId ? adopted.id : parseRecovery(job?.recovery).resultIds?.[0]
+        settle(nodeId, outcome, outcome === 'succeeded' ? resultId : undefined)
+        return status === 'succeeded' || status === 'canceled' ? status : 'failed'
+      }
+      const step = async (nodeId: string): Promise<StepOutcome> => {
+        try {
+          return await executeStep(nodeId)
+        } catch (err) {
+          if (this.closed || ctrl.signal.aborted) return 'canceled'
+          // 入队前抛出的错误没有子作业负责结案，明细和汇总仍需同步。
+          const previous =
+            err instanceof NodeRunError && err.code === 'recovery_required'
+              ? this.store.latestForNodes(g.canvas_id, [nodeId])[0]
+              : undefined
+          this.store.updateBatchItem(g.id, nodeId, {
+            outcome: 'failed',
+            reason: err instanceof Error ? err.message : '节点运行失败',
+            ...(previous ? { job_id: previous.id } : {}),
+          })
+          return 'failed'
+        }
       }
       // @ 引用带来的依赖是软的：参考图出不来（比如被平台审核拦下）时，镜头保留引用名称照常出，不追加文字设定
       const deps = graph.dependencies(targets)
@@ -1175,26 +1493,47 @@ export class NodeRuns implements BatchHost {
       const soft = new Map(
         [...deps].map(([id, ups]) => [id, new Set([...ups].filter((u) => !hard.get(id)?.has(u)))]),
       )
+      // 重启后连线可能已变化。已经结束的目标不再等待新上游，但原来的失败仍须阻断下游。
+      for (const item of existing) {
+        if (item.outcome === 'pending' || item.outcome === 'running') continue
+        hard.get(item.node_id)?.clear()
+        soft.get(item.node_id)?.clear()
+      }
       const r = await runDag(hard, step, { signal: ctrl.signal, soft })
       if (this.closed) return
-      for (const id of r.skipped)
-        this.store.updateBatchItem(g.id, id, {
-          outcome: 'skipped',
-          reason: '上游失败或取消，没有运行',
-        })
-      for (const id of r.canceled)
-        if (this.store.batchItem(g.id, id)?.outcome === 'pending')
-          this.store.updateBatchItem(g.id, id, { outcome: 'canceled' })
       const status = ctrl.signal.aborted ? 'canceled' : 'done'
-      // 待审阅不是失败：输入变了没提交、候选还没采用，都单列出来等审看。
-      const review = this.store.batchItems(g.id).filter((item) => item.outcome === 'review').length
-      const summary = {
-        succeeded: r.succeeded.length,
-        cached: r.cached.length,
-        failed: Math.max(0, r.failed.length - review),
-        ...(review ? { review } : {}),
-        canceled: r.canceled.length,
-        skipped: r.skipped.length,
+      const summary: GroupRunSummary = {
+        succeeded: 0,
+        cached: 0,
+        failed: 0,
+        canceled: 0,
+        skipped: 0,
+      }
+      const canceled = new Set(r.canceled)
+      const skipped = new Set(r.skipped)
+      // 只补未结案项；以持久明细汇总，避免缺失、覆盖或重复计数。
+      for (const item of this.store.batchItems(g.id)) {
+        let outcome = item.outcome as BatchItem['outcome']
+        if (outcome === 'pending' || outcome === 'running') {
+          const id = item.node_id
+          outcome =
+            canceled.has(id) || (ctrl.signal.aborted && item.job_id)
+              ? 'canceled'
+              : skipped.has(id)
+                ? 'skipped'
+                : 'failed'
+          this.store.updateBatchItem(g.id, id, {
+            outcome,
+            reason:
+              outcome === 'canceled'
+                ? '批次已取消'
+                : outcome === 'skipped'
+                  ? '上游失败或取消，没有运行'
+                  : '节点运行未完成，请重新检查',
+          })
+        }
+        if (outcome === 'review') summary.review = (summary.review ?? 0) + 1
+        else summary[outcome]++
       }
       this.finishGroup(g, doc, status, summary)
     } finally {
@@ -1225,15 +1564,16 @@ export class NodeRuns implements BatchHost {
    * 用户在「查看影响」里确认保留了当前结果：决定时的输入和采用的结果都还是现在这样才算。
    * 不改缓存有效性，结果仍算过期；整组运行据此不重跑它，按影响运行时勾选了照样重做
    */
-  private async isKept(
+  async isKept(
     canvasId: string,
     doc: PleinDoc,
     el: CanvasElement,
     ownerId: string,
     signal: AbortSignal,
     inspection?: Inspection,
+    decisions?: ReadonlyMap<string, DecisionRow>,
   ) {
-    const d = this.store.decisions(canvasId).find((x) => x.node_id === el.id && !x.revoked_at)
+    const d = decisions ? decisions.get(el.id) : this.store.activeDecision(canvasId, el.id)
     if (!d || currentResult(el)?.id !== d.result_id) return false
     const now = inspection ?? (await this.inspect(doc, el, ownerId, signal, canvasId))
     return now.input.inputHash === d.input_hash
@@ -1261,14 +1601,27 @@ export class NodeRuns implements BatchHost {
 
   /** 服务启动时接着跑上次没结束的任务和整组运行 */
   recover() {
+    const groups = this.store.activeGroups()
+    const stopped = new Set(
+      groups
+        .filter((g) => (JSON.parse(g.options) as StoredGroupOptions).cancelRequested)
+        .map((g) => g.id),
+    )
     for (const row of this.store.active()) {
       // 用户取消过、又去取回结果的任务：照旧只进候选，不动节点上更新的运行状态
-      const canceled = parseRecovery(row.recovery).canceledBy === 'user'
+      const recovery = parseRecovery(row.recovery)
+      const canceled = recovery.canceledBy === 'user'
+      const stopping = recovery.cancelRequested || (row.group_id && stopped.has(row.group_id))
       const ok = this.rooms.withDoc(
         row.canvas_id,
         (doc) => {
           const el = doc.get(row.node_id)
           if (el?.kind !== 'node') return false
+          if (stopping) {
+            if (el.run?.id === row.id)
+              writeRun(doc, row.node_id, { ...el.run, status: 'canceled', at: Date.now() })
+            return false
+          }
           if (!el.run || el.run.id === row.id)
             writeRun(doc, row.node_id, {
               id: row.id,
@@ -1285,7 +1638,9 @@ export class NodeRuns implements BatchHost {
           status: 'canceled',
           finished_at: Date.now(),
           recovery: JSON.stringify(
-            recoveryAfter('canceled', undefined, parseCalls(row.calls), { canceledBy: 'system' }),
+            recoveryAfter('canceled', undefined, parseCalls(row.calls), {
+              canceledBy: canceled || stopping ? 'user' : 'system',
+            }),
           ),
         })
         continue
@@ -1302,7 +1657,7 @@ export class NodeRuns implements BatchHost {
         ...(canceled ? { held: 'canceled' as const } : {}),
       })
     }
-    for (const g of this.store.activeGroups()) void this.orchestrate(g)
+    for (const g of groups) void this.orchestrate(g, true)
   }
 
   /** 服务退出：停止调度，中止正在跑的任务但保留“运行中”，重启后由 recover 续跑 */
@@ -1379,7 +1734,13 @@ export class NodeRuns implements BatchHost {
         : typeof (err as { code?: unknown })?.code === 'string'
           ? (err as { code: string }).code
           : undefined
-    const recovery = recoveryAfter(status, err, parseCalls(this.store.get(a.id)?.calls), extra)
+    // 用户取消过的任务即使中途取回失败，下一次取回也只能存为候选。
+    const recovery = recoveryAfter(
+      status,
+      err,
+      parseCalls(this.store.get(a.id)?.calls),
+      a.held === 'canceled' ? { ...extra, canceledBy: 'user' } : extra,
+    )
     this.store.update(a.id, {
       status,
       error: error ?? null,
@@ -1410,6 +1771,7 @@ export class NodeRuns implements BatchHost {
       const el = doc.get(a.nodeId)
       if (el?.kind !== 'node' || !el.nodeType)
         return this.finish(doc, a, 'canceled', undefined, { canceledBy: 'system' })
+      assertRunWritable(doc)
       const startedAt = Date.now()
       this.store.update(a.id, { status: 'running', started_at: startedAt })
       const base = { id: a.id, status: 'running', startedAt } as const
@@ -1509,46 +1871,79 @@ export class NodeRuns implements BatchHost {
     base: Omit<NodeRun, 'at'>,
     own = true,
   ): Promise<StoredRecovery & { held?: HeldReason }> {
+    assertRunWritable(doc)
     const el = doc.get(a.nodeId)
     if (!el?.nodeType) throw new NodeRunError('not_found', '节点不存在')
     const row = this.store.get(a.id)
-    const def = this.host.registry.latestNode(el.nodeType)?.def
     let frozen = parseFrozen(row?.frozen)
+    const initialDef = this.host.registry.nodeForRun(
+      el.nodeType,
+      frozen?.nodeVersion ?? el.nodeVersion,
+    )?.def
     if (el.nodeType === SEQUENCE_TYPE && !frozen && (row?.attempts ?? 0) > 1)
       throw reviewError('旧序列任务缺少冻结输入，不能从当前序列猜测原版本')
     // Local job executors have no provider journal; their frozen inputs still define recovery.
     // 动态合成也是本地 job，它的冻结输入同样决定恢复时用的是哪一版参数。
-    const frozenLocalJob = def?.execution === 'job' && !def.capability
-    const frozenAiRecovery =
-      isAiAnalysisType(el.nodeType) &&
-      (JSON.parse(row?.call_history || '[]') as Array<{ kind: string }>).some(
-        (event) => event.kind === 'manual_resubmit',
-      )
-    const frozenSequenceRecovery =
-      !!parseExpect(row?.expect)?.sequenceScope &&
-      (JSON.parse(row?.call_history || '[]') as Array<{ kind: string }>).some(
-        (event) => event.kind === 'manual_resubmit',
-      )
-    if (
-      !frozen ||
-      (!parseCalls(row?.calls).length &&
-        !frozenLocalJob &&
-        !frozenAiRecovery &&
-        !frozenSequenceRecovery)
-    ) {
+    const frozenLocalJob = initialDef?.execution === 'job' && !initialDef.capability
+    // 人工重提会清掉选中的调用记录，输入、模型和调用数仍以原提交为准。
+    const recovery = parseRecovery(row?.recovery)
+    const replay = recovery.replay
+    const history = JSON.parse(row?.call_history || '[]') as SubmissionAudit[]
+    const resubmit =
+      replay?.action === 'resubmit' || history.some((event) => event.kind === 'manual_resubmit')
+    // 视频执行器每次都会按数量重新枚举所有条目。明确拒绝或远端失败后，可能已经没有活动调用。
+    const video = row?.node_type === 'plein/video'
+    const submitted =
+      resubmit ||
+      parseCalls(row?.calls).length > 0 ||
+      // 仅因限流还没发出任何一条时，重试前照常复核原计划和价格。
+      (video &&
+        (recovery.videoSubmissions
+          ? recovery.videoSubmissions.length > 0
+          : !!frozen || history.length > 0))
+    if (submitted && (!frozen?.inputs || el.nodeType !== row?.node_type))
+      throw reviewError('原任务没有可用的冻结输入或节点类型已改变')
+    if (!frozen || (!submitted && !frozenLocalJob)) {
       const prepared = await this.inputs.prepare(doc, el, a.ownerId, signal, a.canvasId)
+      signal.throwIfAborted()
+      assertRunWritable(doc)
+      const { def } = prepared
       // 实际输入随任务存下来：降级、舍弃的参考图和所用模型以后查得到
       const input = this.inputs.summarize(el, prepared)
       this.store.update(a.id, { input: JSON.stringify(input) })
       // 付费节点：实际输入相对批准的计划变了（排队期间改过、批次里上游换了来源）就不提交
-      const expect = parseExpect(row?.expect)
+      let expect = parseExpect(row?.expect)
+      // 升级前已排队的阻断项可能只有本节点的 planHash，按原批次快照补回缺失的约束。
+      if (a.groupId && !expect?.inputHash && !expect?.deps?.length && !expect?.unprepared) {
+        const item = this.store.batchItem(a.groupId, a.nodeId)
+        if (item?.stage === 'blocked' && expectOf(item).unprepared)
+          expect = { ...expect, unprepared: true }
+      }
       if (expect && def?.capability) {
         const reason = planChange(
           expect,
-          { inputHash: input.inputHash, planHash: this.planKey(el) },
+          { inputHash: input.inputHash, planHash: this.planKey(el, input) },
           { doc, groupId: a.groupId, store: this.store },
         )
         if (reason) throw reviewError(reason)
+        if (expect.budget) {
+          const latest = doc.get(a.nodeId)
+          if (!latest) throw reviewError('节点已删除')
+          const changed = budgetChange(
+            this,
+            latest,
+            {
+              input,
+              inputs: prepared.inputs,
+              params: prepared.params ?? {},
+              matches: (job) => this.inputs.keyMatches(el, prepared, job),
+            },
+            expect,
+            true,
+            doc,
+          )
+          if (changed) throw reviewError(changed)
+        }
         if (expect.sequenceScope) {
           const problem = await this.sequenceMedia(a.ownerId, signal).scopeProblem(
             doc,
@@ -1559,7 +1954,7 @@ export class NodeRuns implements BatchHost {
           signal.throwIfAborted()
           const changed = planChange(
             expect,
-            { inputHash: input.inputHash, planHash: this.planKey(doc.get(a.nodeId)!) },
+            { inputHash: input.inputHash, planHash: this.planKey(doc.get(a.nodeId)!, input) },
             { doc, groupId: a.groupId, store: this.store },
           )
           if (changed) throw reviewError(changed)
@@ -1570,14 +1965,12 @@ export class NodeRuns implements BatchHost {
         throw new NodeRunError('invalid_input', input.blocked.map((b) => b.message).join('；'))
       const original = executionOrigin(frozen?.executionOrigin)
         ? { ...frozen.executionOrigin }
-        : !frozen &&
-            row?.attempts === 1 &&
-            !parseCalls(row.calls).length &&
-            !(JSON.parse(row.call_history || '[]') as unknown[]).length
+        : !frozen && row?.attempts === 1 && !parseCalls(row.calls).length && !history.length
           ? { canvasId: a.canvasId, nodeId: a.nodeId, runId: a.id }
           : undefined
       frozen = {
         nodeVersion: el.nodeVersion ?? def?.version,
+        externalLocal: externalLocalFields(el, prepared.params?.model),
         ...(original ? { executionOrigin: original } : {}),
         ...(outputEvidence(frozen?.outputEvidence)
           ? { outputEvidence: frozen.outputEvidence }
@@ -1591,7 +1984,11 @@ export class NodeRuns implements BatchHost {
           ? { deliveryOrigins: freezeDeliveryOrigins(doc, prepared.inputs) }
           : {}),
       }
-      this.store.update(a.id, { frozen: JSON.stringify(frozen) })
+      if (video) recovery.videoSubmissions = []
+      this.store.update(a.id, {
+        frozen: JSON.stringify(frozen),
+        ...(video ? { recovery: JSON.stringify(recovery) } : {}),
+      })
       if (a.groupId)
         this.store.updateBatchItem(a.groupId, a.nodeId, { frozen_hash: input.inputHash ?? null })
     }
@@ -1608,18 +2005,38 @@ export class NodeRuns implements BatchHost {
       frozen.nodeVersion !== parseInput(row?.input ?? null)!.nodeVersion
     )
       throw reviewError('旧序列任务的冻结版本证据冲突，请重新审阅')
+    const version = provenVersion ?? el.nodeVersion ?? initialDef?.version ?? 1
+    const def = this.host.registry.nodeForRun(el.nodeType, version)?.def
     const prepared: Prepared = { def, params: frozen.params, inputs: frozen.inputs }
+    const generatedLocal = frozen.externalLocal
     // 运行中的状态：进度、执行器提示和调用平台的阶段合在一起写回文档
     const live: Omit<NodeRun, 'at'> = { ...base }
     let lastProgress = 0
+    signal.throwIfAborted()
+    assertRunWritable(doc)
+    const journal = this.store.journal(a.id, a.ownerId)
+    journal.replay = replay
+    if (video) {
+      const issued = recovery.videoSubmissions
+      const count = Number(frozen.params?.count ?? 1)
+      // 每条视频使用同一输入哈希和不同序号。历史记录可能不完整，旧任务缺少独立提交清单时
+      // 只续查已知回执，不凭缺失的记录猜测平台尚未收到。执行器变更也不能另生成一批视频。
+      journal.canSubmitVideo = (key) => {
+        if (!issued) return false
+        const prefix = key.slice(0, key.lastIndexOf('#') + 1)
+        const slot = Number(key.slice(prefix.length))
+        if (!Number.isSafeInteger(slot) || slot < 0 || slot >= count) return false
+        return issued.every((previous) => previous !== key && previous.startsWith(prefix))
+      }
+    }
     const outputs = await this.host.runNode({
       type: el.nodeType,
-      version: provenVersion ?? el.nodeVersion ?? 1,
+      version,
       params: prepared.params,
       inputs: prepared.inputs,
       ownerId: a.ownerId,
       signal,
-      journal: this.store.journal(a.id, a.ownerId),
+      journal,
       execution: { canvasId: a.canvasId, nodeId: a.nodeId, runId: a.id },
       onExternalSync: (binding: ExternalSyncBinding) => {
         linkStore(this.db, a.canvasId).save({
@@ -1629,7 +2046,11 @@ export class NodeRuns implements BatchHost {
           localId: a.nodeId,
           remoteId: binding.remoteId,
           operationId: binding.operationId,
-          baseline: { title: binding.title, text: binding.text },
+          baseline: {
+            title: binding.title,
+            text: binding.text,
+            generatedLocal: generatedLocal ?? externalLocalFields(el, prepared.params?.model),
+          },
         })
       },
       onProgress: (progress, message) => {
@@ -1643,6 +2064,11 @@ export class NodeRuns implements BatchHost {
       },
       // 阶段变化不多，立即写回，界面上排队、生成、下载结果的切换不滞后
       onStage: ({ phase, via }) => {
+        // 限流等待、核查和多次调用都可能跨过文档升级，逐次在真实提交前核对。
+        if (phase === 'submitting') {
+          signal.throwIfAborted()
+          assertRunWritable(doc)
+        }
         if (live.phase === phase && live.via === via) return
         Object.assign(live, { phase, via })
         if (own) writeRun(doc, el.id, { ...live, at: Date.now() })
@@ -1661,7 +2087,9 @@ export class NodeRuns implements BatchHost {
       original &&
       call &&
       !publication &&
-      ((evidence && evidence.publications.length === 0) || newSubmission(row, after, call))
+      ((evidence &&
+        (evidence.publications.length === 0 || firstVideoPublication(replay, evidence, call))) ||
+        newSubmission(row, after, call))
     )
     const proofs: OutputEvidence['publications'][number]['outputs'] = []
     const results: NodeResult[] = Object.entries(outputs).flatMap(([port, values]) =>
@@ -1718,9 +2146,33 @@ export class NodeRuns implements BatchHost {
       // 单节点重跑已有采用的节点：新结果只进候选，等用户确认再替换。
       // 明确批量运行的流水线照旧自动采用，动态合成的审看策略也不变。
       this.rerunHoldsCandidate(def, group, parseExpect(row?.expect))
-    let held =
-      (await this.heldReason(doc, a, el, frozen.inputHash, row?.created_at ?? 0, signal)) ??
-      (candidateOnly ? 'candidate_only' : undefined)
+    // 复核本身会异步读取参考素材。期间有编辑就用最新文档再核一次，持续变化时保留为候选。
+    let held: HeldReason | undefined
+    let changed = false
+    // AI 拉片另从请求内的版本引用读取历史候选，保留全量复核。
+    const resultReads = isAiAnalysisType(el.nodeType) ? undefined : new Set([el.id])
+    const stop = watchInputEdits(doc, resultReads, () => {
+      changed = true
+    })
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        changed = false
+        held = await this.heldReason(
+          doc,
+          a,
+          el,
+          frozen.inputHash,
+          row?.created_at ?? 0,
+          signal,
+          resultReads,
+        )
+        if (held || !changed) break
+      }
+      if (!held && changed) held = 'input_changed'
+    } finally {
+      stop()
+    }
+    if (!held && candidateOnly) held = 'candidate_only'
     // 写结果前最后核对一次采用身份（这里没有 await）：复核期间用户刚采用过的话，
     // 这次结果只进候选。A→B→A 也会因为采用版本变了而算人工改过。
     // 常规媒体重跑本来就会停在候选，但「运行期间人工改过」是更具体的原因，
@@ -1739,11 +2191,16 @@ export class NodeRuns implements BatchHost {
       held = 'adopted_during_run'
     }
     const resultIds = results.map((r) => r.id)
-    if (held === 'node_deleted') {
-      // 节点没了：产物只留在执行记录里
+    if (doc.readOnly || !now || held === 'node_deleted') {
+      // 节点已删除或文档已升级，产物只留在执行记录里。
       const assets = results.flatMap((r) => ('assetId' in r.value ? [r.value.assetId] : []))
       this.store.update(a.id, { cache_key: this.inputs.cacheFor(el, prepared).key() })
-      return { state: 'stored', held, assets }
+      return {
+        state: 'stored',
+        assets,
+        held: held === 'canceled' ? held : !now ? 'node_deleted' : undefined,
+        ...(doc.readOnly ? { note: '文档已升级为只读，产物仅保留在任务记录中' } : {}),
+      }
     }
     addResults(doc, el.id, results, { adopt: !held, canvasId: a.canvasId })
     appendDeliveryRecord(
@@ -1777,6 +2234,7 @@ export class NodeRuns implements BatchHost {
     inputHash: string | undefined,
     createdAt: number,
     signal: AbortSignal,
+    resultReads?: Set<string>,
   ): Promise<HeldReason | undefined> {
     if (a.held) return a.held
     if (signal.aborted && signal.reason !== SHUTDOWN) return 'canceled'
@@ -1788,22 +2246,25 @@ export class NodeRuns implements BatchHost {
       const expect = parseExpect(this.store.get(a.id)?.expect)
       const checkSignal = new AbortController().signal
       if (expect?.sequenceScope) {
+        for (const dep of expect.deps ?? []) resultReads?.add(dep.nodeId)
+        for (const audio of expect.sequenceScope.audioSources ?? []) resultReads?.add(audio.source)
         const problem = await this.sequenceMedia(a.ownerId, checkSignal).scopeProblem(
           doc,
           a.canvasId,
           expect.sequenceScope,
         )
-        if (
-          problem ||
-          planChange(
-            expect,
-            { inputHash, planHash: this.planKey(now) },
-            { doc, groupId: a.groupId, store: this.store },
-          )
-        )
-          return 'input_changed'
+        if (problem) return 'input_changed'
       }
-      const p = await this.inputs.prepare(doc, now, a.ownerId, checkSignal, a.canvasId)
+      const p = await this.inputs.prepare(doc, now, a.ownerId, checkSignal, a.canvasId, resultReads)
+      if (expect?.sequenceScope) {
+        const input = this.inputs.summarize(now, p)
+        const changed = planChange(
+          expect,
+          { inputHash: input.inputHash, planHash: this.planKey(now, input) },
+          { doc, groupId: a.groupId, store: this.store },
+        )
+        return changed || input.inputHash !== inputHash ? 'input_changed' : undefined
+      }
       return this.inputs.cacheFor(now, p).key() === inputHash ? undefined : 'input_changed'
     } catch {
       return 'input_changed'
@@ -1821,6 +2282,8 @@ export type { JobRow }
 /** 存在 job_groups.options 里的设置：整组运行的选项，加上运行到此处 / 运行下游的范围 */
 interface StoredGroupOptions extends GroupRunOptions {
   scope?: 'upstream' | 'downstream' | 'impact'
+  expect?: ImpactRunOptions['expect']
+  cancelRequested?: boolean
   /** 不看缓存、总是重新运行的节点 */
   rerun?: string[]
   /** 结果过期时先找按现在的输入生成过的候选，有就改用它（按影响运行） */

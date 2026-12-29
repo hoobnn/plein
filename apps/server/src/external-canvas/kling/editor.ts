@@ -199,7 +199,9 @@ export async function publishFile(
   source: PublishSource,
   operation: string,
   completed: boolean,
+  signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted()
   const filename = publicationName(source, operation)
   const marker = '-plein-' + operation + extname(filename)
   const target = graph.graphId
@@ -218,11 +220,13 @@ export async function publishFile(
   try {
     const path = join(dir, filename)
     await copyFile(source.path, path, constants.COPYFILE_EXCL)
+    signal?.throwIfAborted()
     const [chooser] = await Promise.all([
       page.waitForEvent('filechooser'),
       page.locator('.canvas-side-toolbar button[aria-label="本地上传"]').click(),
     ])
     if (!atProject(page, target)) throw changed()
+    signal?.throwIfAborted()
     // A placeholder card can be saved before the upload completes. Keep the original page alive
     // until the editor saves the material and only confirm a matching file in a fresh snapshot.
     let sawFile = false

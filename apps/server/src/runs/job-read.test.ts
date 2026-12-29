@@ -1,3 +1,4 @@
+import { currentResult, deleteElements } from '@plein/doc'
 import { API, type JobInfo, type JobList } from '@plein/protocol'
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
@@ -5,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { Server } from '../app'
 import type { AuthEnv } from '../auth'
 import { canvases, jobs } from '../storage/schema'
-import { addNode, bootServer, createCanvas, request } from '../testing'
+import { addNode, bootServer, createCanvas, mockSettings, request, until } from '../testing'
 import { runRoutes } from './routes'
 
 afterEach(() => vi.restoreAllMocks())
@@ -24,6 +25,56 @@ function seed(server: Server, id: string, canvasId: string, nodeId: string, owne
 }
 
 describe('按精确ID只读历史作业', () => {
+  it('在线和已卸载的画布都与列表返回相同采用、删除和取回状态，离线读不重新打开房间', async () => {
+    const { server } = await bootServer()
+    mockSettings(server, {})
+    const { id, doc } = await createCanvas(server)
+    const node = addNode(doc, 'plein/image', { params: { prompt: '已采用' } })
+    const run = server.runs.start(id, node, 'local')
+    expect(await server.runs.wait(run)).toBe('succeeded')
+    await until(() => !server.runs.isRunning(id, node))
+    const result = currentResult(doc.get(node)!)!
+    const other = addNode(doc, 'plein/image')
+    const pending = {
+      status: 'failed' as const,
+      frozen: server.runs.store.get(run)!.frozen,
+      input: server.runs.store.get(run)!.input,
+      recovery: JSON.stringify({ state: 'remote_pending', remoteId: 'remote' }),
+    }
+    seed(server, 'no-call', id, other)
+    server.runs.store.update('no-call', pending)
+    seed(server, 'pending', id, other)
+    server.runs.store.update('pending', pending)
+    server.runs.store.journal('pending').set('call1', { state: 'pending', remoteId: 'remote' })
+    const read = async (job: string) => {
+      const detail = (await (await request(server, API.canvasJob(id, job))).json()) as JobInfo
+      const list = (await (await request(server, API.canvasJobs(id))).json()) as JobList
+      expect(detail).toEqual(list.jobs.find((row) => row.id === job))
+      return detail.recovery
+    }
+    expect(await read(run)).toMatchObject({ state: 'adopted', resultIds: [result.id] })
+    expect(await read('pending')).toMatchObject({ refetchable: true })
+    expect(await read('no-call')).toMatchObject({ refetchable: false })
+    server.rooms.unload(id)
+    expect(server.rooms.has(id)).toBe(false)
+    const changes = () => server.db.$client.prepare('SELECT total_changes() AS count').get()
+    const before = changes()
+    expect(await read(run)).toMatchObject({ state: 'adopted', resultIds: [result.id] })
+    expect(await read('pending')).toMatchObject({ refetchable: true })
+    expect(await read('no-call')).toMatchObject({ refetchable: false })
+    expect(server.rooms.has(id)).toBe(false)
+    expect(changes()).toEqual(before)
+    server.rooms.withDoc(id, (live) => deleteElements(live, [node, other]))
+    expect(await read(run)).toMatchObject({ state: 'stored', held: 'node_deleted' })
+    expect(await read('pending')).toMatchObject({
+      refetchable: false,
+      note: expect.stringContaining('已删除'),
+    })
+    vi.spyOn(server.rooms, 'withDocView').mockReturnValue(null)
+    expect((await read(run))?.held).not.toBe('node_deleted')
+    expect((await read('pending'))?.note).toBeUndefined()
+  })
+
   it('读取真实SQLite最新100条之外的作业，返回现成JobInfo且零submit/零画布或SQL写入', async () => {
     const { server } = await bootServer()
     const { id, doc } = await createCanvas(server)

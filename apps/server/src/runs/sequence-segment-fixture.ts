@@ -35,7 +35,7 @@ export async function sequenceSegmentFixture() {
     '-i',
     'sine=frequency=440:sample_rate=48000:duration=8',
     '-c:v',
-    'libx264',
+    'h264',
     '-threads',
     '1',
     '-c:a',

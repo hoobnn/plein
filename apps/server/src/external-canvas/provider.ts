@@ -42,6 +42,7 @@ export interface RemoteItem {
   fields: SyncFields
   referenceRevision?: string
   references?: ExternalReference[]
+  referencesIncomplete?: boolean
   layout?: RemoteLayout
   groupId?: string
   operationId?: string

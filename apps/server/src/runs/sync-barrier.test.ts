@@ -179,6 +179,34 @@ it('同步确认接口：服务端包含这一版才回 included', async () => {
   client.destroy()
 })
 
+it('过期标记按本机快照读取，断线编辑尚未同步时不返回旧结论', async () => {
+  const { server } = await bootServer()
+  mockSettings(server, { latencyMs: 0 })
+  const { id, doc } = await createCanvas(server)
+  const node = addNode(doc, 'plein/image', { params: { prompt: '原图', count: 1 } })
+  const run = server.runs.start(id, node, 'local')
+  expect(await server.runs.wait(run)).toBe('succeeded')
+  const { client, doc: clientDoc } = await syncedClient(server, id)
+  try {
+    const path = `/api/canvases/${id}/stale`
+    const read = () =>
+      request(server, path, {
+        method: 'POST',
+        body: JSON.stringify({ expectSnapshot: credential(client) }),
+      })
+    setParams(clientDoc, node, { prompt: '断线后改过' })
+    expect(await (await request(server, path)).json()).toMatchObject({ stale: [] })
+    const pending = await read()
+    expect(pending.status).toBe(409)
+    expect(await pending.json()).toMatchObject({ error: 'sync_pending' })
+    syncServer(server, id, client)
+    expect(await (await read()).json()).toMatchObject({ stale: [node] })
+  } finally {
+    clientDoc.destroy()
+    client.destroy()
+  }
+})
+
 it('服务端收到了但写不进数据库时不算已保存', async () => {
   const { server } = await bootServer()
   mockSettings(server, {})

@@ -11,6 +11,8 @@ import {
   projectsInSpace,
   toItem,
   readNovelCard,
+  readNovelPage,
+  novelPageSize,
   resolveNovelTarget,
   type NovelCard,
 } from './jimeng-novel'
@@ -27,14 +29,22 @@ async function uploadToSpace(
   team: string | undefined,
   source: string,
   kind: RemoteMedia['kind'],
+  signal?: AbortSignal,
 ) {
   if (team === undefined) throw new Error('无法确认项目所属即梦空间，未上传素材')
   const { projectId } = parseNovelTarget(target)
-  if (!(await projectsInSpace(team)).some((p) => p.id === projectId))
+  if (!(await projectsInSpace(team, signal)).some((p) => p.id === projectId))
     throw new Error('目标短剧不在当前确认的空间内，未上传素材')
   const asset = z
     .object({ assetId: nodeId, type: mediaKind, status: z.literal('ready') })
-    .parse(await command(undefined, ['resource', 'upload', '--file', source, '--wait', '30'], team))
+    .parse(
+      await command(
+        undefined,
+        ['resource', 'upload', '--file', source, '--wait', '30'],
+        team,
+        signal,
+      ),
+    )
   if (asset.type !== kind) throw new Error('上传后的素材类型与原文件不同')
   return asset
 }
@@ -104,32 +114,70 @@ async function selectedMedia(
   })
 }
 
+// A first-page hint saves CLI launches for small projects and dense batches.
+// Only remember node IDs for a bounded number of qualified projects, never
+// selected assets or cursors. Both checks always re-read the live selection.
+const firstPageIds = new Map<string, Set<string>>()
+function rememberFirstPage(target: string, cards: NovelCard[]) {
+  if (parseNovelTarget(target).teamId === undefined) return
+  firstPageIds.delete(target)
+  firstPageIds.set(target, new Set(cards.slice(0, novelPageSize).map((card) => card.nodeId)))
+  if (firstPageIds.size > 16) firstPageIds.delete(firstPageIds.keys().next().value!)
+}
+
 export const jimengNovelMedia: ExternalMediaProvider = {
   uploadLimit: 128 * 1024 * 1024,
   resolveTarget: resolveNovelTarget,
-  async upload(target, source) {
+  async upload(target, source, _operation, signal) {
     const asset = await uploadToSpace(
       target,
       parseNovelTarget(target).teamId,
       source.path,
       source.kind,
+      signal,
     )
     return asset.assetId
   },
   async listMedia(target) {
     const { cards, team } = await listCards(target)
+    rememberFirstPage(target, cards)
     return selectedMedia(target, cards, team)
   },
   async readMedia(target, id) {
     const { card, team } = await readNovelCard(target, id)
     return selectedMedia(target, [card], team)
   },
-  async readImportMedia(target, ids) {
-    const wanted = new Set(ids)
-    const { cards } = await listCards(target)
+  async readImportMedia(target, ids, onFailure) {
+    const unique = [...new Set(ids)]
+    const cards = new Map<string, NovelCard>()
+    const teams = new Set<string | undefined>()
+    const hint = firstPageIds.get(target)
+    if (hint && unique.filter((id) => hint.has(id)).length >= 2) {
+      const first = await readNovelPage(target)
+      teams.add(first.team)
+      rememberFirstPage(target, first.items)
+      for (const card of first.items) cards.set(card.nodeId, card)
+    }
+    // A moved item may have fallen off the first page. Never scan the rest
+    // of the project or reuse an old cursor to find it.
+    const missing = unique.filter((id) => !cards.has(id))
+    for (let start = 0; start < missing.length; start += 4) {
+      const group = missing.slice(start, start + 4)
+      const settled = await Promise.allSettled(group.map((id) => readNovelCard(target, id)))
+      for (const [index, result] of settled.entries()) {
+        if (result.status === 'rejected') {
+          if (!onFailure) throw result.reason
+          onFailure(group[index]!, result.reason)
+          continue
+        }
+        teams.add(result.value.team)
+        if (teams.size > 1) throw new Error('读取短剧节点期间空间发生变化，请重新读取')
+        cards.set(result.value.card.nodeId, result.value.card)
+      }
+    }
     return selectedMedia(
       target,
-      cards.filter((card) => wanted.has(card.nodeId)),
+      unique.flatMap((id) => cards.get(id) ?? []),
       undefined,
       false,
     )

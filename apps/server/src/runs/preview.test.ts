@@ -10,6 +10,7 @@ import {
   inputEdges,
   moveElements,
   reorderInputs,
+  replaceInput,
   removeEdges,
   updateElement,
   type PleinDoc,
@@ -132,6 +133,114 @@ const run = (server: Server, canvas: string, node: string, expect?: string) =>
     method: 'POST',
     body: JSON.stringify(expect ? { expect } : {}),
   })
+
+it('同图既有连线又被 @ 角色引用时，全能参考显式用途优先，断线后恢复角色用途', async () => {
+  const { server } = await bootServer()
+  const { id, doc } = await createCanvas(server)
+  const source = imgEl(doc, '照片', asset('a'), 0)
+  const hero = card(doc, 'plein/character', '林夏', null, 100)
+  connect(doc, [source, 'image'], [hero, 'references'])
+  const video = addNode(doc, 'plein/video', {
+    params: {
+      model: 'minimax/api:MiniMax-H3',
+      mode: 'reference',
+      prompt: '@林夏 走向镜头',
+      referenceUses: { [source]: 'character' },
+    },
+  })
+  const edge = connect(doc, [source, 'image'], [video, 'images'])!
+  const before = await preview(server, id, video)
+  expect(before.prompt).toContain('character reference')
+  setParams(doc, video, { referenceUses: { [source]: 'composition' } })
+  const changed = await preview(server, id, video)
+  expect(changed.status).toBe('ready')
+  expect(changed.sent).toMatchObject([{ origins: ['edge', 'mention', 'role'] }])
+  expect(changed.prompt).toContain('composition reference')
+  expect(changed.prompt).not.toContain('character reference')
+  expect(changed.inputHash).not.toBe(before.inputHash)
+  removeEdges(doc, [edge.id])
+  expect((await preview(server, id, video)).prompt).toBe(before.prompt)
+})
+
+it('同角色按档案共享选图，必需检查按角色汇总，显式仅文字不误报缺图', async () => {
+  const { server, id, doc, hero, shot } = await boot()
+  setParams(doc, hero, {
+    profile: {
+      periods: [],
+      expressions: [
+        { id: 'happy', name: '开心', aliases: [], description: '', images: [asset('f')] },
+      ],
+    },
+  })
+  setParams(doc, shot, {
+    prompt: '@林夏 和 @林夏/开心',
+    requiredRefs: [hero],
+    referenceImagePicks: { [hero]: [asset('f')] },
+  })
+  const result = await preview(server, id, shot)
+  expect(result.status).toBe('ready')
+  expect(result.sent?.map((s) => s.assetId)).toEqual([asset('f')])
+  expect(result.unsent).toEqual([])
+  const restore = limitReferences(1)
+  const edge = connect(doc, [imgEl(doc, '占用名额', asset('e'), 0), 'image'], [shot, 'references'])!
+  try {
+    expect((await preview(server, id, shot)).blocked).toContainEqual(
+      expect.objectContaining({ code: 'required_over_limit', elementId: hero }),
+    )
+  } finally {
+    restore()
+  }
+  removeEdges(doc, [edge.id])
+  setParams(doc, shot, { referenceImagePicks: { [hero]: [] } })
+  expect((await preview(server, id, shot)).blocked[0]?.message).toContain('仅文字')
+  setParams(doc, shot, { requiredRefs: [] })
+  const textOnly = await preview(server, id, shot)
+  expect(textOnly.status).toBe('ready')
+  expect(textOnly.sent).toEqual([])
+  expect(textOnly.unsent).toEqual([])
+  expect(textOnly.refs.every((ref) => !ref.reason)).toBe(true)
+})
+
+it('文生视频切换或移除闲置图片能复用缓存，未出图的连线也不触发上游任务', async () => {
+  const { server } = await bootServer()
+  mockSettings(server, { latencyMs: 0 })
+  const { id, doc } = await createCanvas(server)
+  const video = addNode(doc, 'plein/video', { params: { mode: 'text', prompt: '雪景' } })
+  const first = imgEl(doc, '甲', asset('a'), 0)
+  const second = imgEl(doc, '乙', asset('b'), 200)
+  const edge = connect(doc, [first, 'image'], [video, 'images'])!
+  const original = await preview(server, id, video)
+  expect(original.inputs.images).toBeUndefined()
+  const submit = vi.spyOn(mockProvider, 'submit')
+  const job = server.runs.start(id, video, 'local')
+  expect(await server.runs.wait(job)).toBe('succeeded')
+  await until(() => !server.runs.isRunning(id, video))
+  expect(replaceInput(doc, edge.id, [second, 'image'])).toBe(true)
+  const replaced = await preview(server, id, video)
+  expect(replaced.inputHash).toBe(original.inputHash)
+  expect(replaced.unsent).toMatchObject([{ assetId: asset('b'), reason: 'unsupported' }])
+  expect((await server.runs.staleNodes(id, 'local')).stale).toEqual([])
+  const missing = addNode(doc, 'plein/image', { params: { prompt: '首帧' } })
+  expect(replaceInput(doc, edge.id, [missing, 'images'])).toBe(true)
+  expect(await preview(server, id, video)).toMatchObject({
+    status: 'ready',
+    inputHash: original.inputHash,
+    unsent: [{ elementId: missing, reason: 'unsupported' }],
+  })
+  const group = server.runs.runFlow(id, video, 'local', { scope: 'upstream', force: false })
+  expect(group.total).toBe(1)
+  await until(() => server.runs.groupState(group.groupId, 'local')?.status === 'done')
+  expect(server.runs.groupState(group.groupId, 'local')?.summary?.cached).toBe(1)
+  expect(submit).toHaveBeenCalledTimes(1)
+  removeEdges(doc, [edge.id])
+  expect((await preview(server, id, video)).inputHash).toBe(original.inputHash)
+  connect(doc, [missing, 'images'], [video, 'images'])
+  for (const mode of ['image', 'reference']) {
+    setParams(doc, video, { mode })
+    expect((await preview(server, id, video)).status).toBe('unprepared')
+    expect(server.runs.executionGraph(doc).ancestors(video)).toContain(missing)
+  }
+})
 
 it('分辨率按实际模型提前校验，修正后的预览和提交一致', async () => {
   const { server } = await bootServer()
@@ -917,6 +1026,11 @@ describe('实际输入预览', () => {
     const n = addNode(doc, 'plein/image', { params: { prompt: '天台', model: '' }, x: 0, y: 800 })
     const p = await preview(server, id, n)
     expect(p.model).toBeUndefined()
+    expect(p.status).toBe('blocked')
+    expect(p.blocked).toContainEqual({
+      code: 'prepare_failed',
+      message: expect.stringContaining('还没选「生成图片」用的模型'),
+    })
     const runId = server.runs.start(id, n, 'local')
     expect(await server.runs.wait(runId)).toBe('failed')
     const job = server.runs.list(id, 10).jobs.find((j) => j.id === runId)
@@ -941,6 +1055,18 @@ describe('实际输入预览', () => {
     expect(server.rooms.withDoc(id, (d) => d.get(n)!.params?.model)).toBe('plein/mock:image')
     const stale = async () => (await server.runs.staleNodes(id, 'local')).stale
     expect(await stale()).not.toContain(n)
+    const setOptions = (options: Record<string, unknown>) =>
+      server.rooms.withDoc(id, (d) => setParams(d, n, { options }))
+    setOptions({ 'other:image': { watermark: true }, 'plein/mock:image': {} })
+    expect(await stale()).not.toContain(n)
+    setOptions({ 'plein/mock:image': { watermark: true } })
+    expect(await stale()).toContain(n)
+    const group = server.runs.runFlow(id, n, 'local', { scope: 'upstream', force: false })
+    await until(() => server.runs.groupState(group.groupId, 'local')?.status === 'done')
+    expect(server.runs.groupState(group.groupId, 'local')?.summary).toMatchObject({
+      cached: 0,
+      succeeded: 1,
+    })
   }, 30_000)
 
   it('升级前的缓存键（无版本前缀）仍按旧算法认作有效，不整组重跑', async () => {

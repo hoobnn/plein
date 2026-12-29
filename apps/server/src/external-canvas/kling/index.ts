@@ -73,9 +73,10 @@ export function klingChannel(browser: KlingBrowser, maxSize: number) {
       if (!file || file.target !== target) throw new KlingError('可灵素材选择已变化，请重新读取。')
       await downloadFile(file.url, destination, maxSize)
     },
-    async publish(target, source, operation, completed) {
+    async publish(target, source, operation, completed, signal) {
+      signal?.throwIfAborted()
       const { nodeId, assetId } = await browser.withPage(async (page) =>
-        publishFile(page, await openGraph(page, target), source, operation, completed),
+        publishFile(page, await openGraph(page, target), source, operation, completed, signal),
       )
       return { nodeId, assetId }
     },

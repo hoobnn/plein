@@ -1,6 +1,13 @@
 import { sha256 } from '../hash'
 import { expandedNodes, type ShotSource, shotsOf } from '@plein/capabilities'
-import { type CanvasElement, createDoc, type PleinDoc, setParams, SYSTEM_ORIGIN } from '@plein/doc'
+import {
+  type CanvasElement,
+  createDoc,
+  currentResult,
+  type PleinDoc,
+  setParams,
+  SYSTEM_ORIGIN,
+} from '@plein/doc'
 import { SEQUENCE_TYPE } from '@plein/nodes'
 import {
   type ApplyEditPlan,
@@ -14,6 +21,7 @@ import {
   estimateSteps,
   type ImpactNode,
   pickedTargets,
+  selectedRuns,
   stepsFor,
 } from '@plein/protocol'
 import * as Y from 'yjs'
@@ -23,7 +31,9 @@ import { type PluginHost } from '../plugins/host'
 import { NodeRunError } from '../plugins/provider-protocol'
 import type { DB } from '../storage/db'
 import { ImpactAnalyzer } from './impact'
-import type { NodeRuns } from './runs'
+import { sourceHashes } from './batch'
+import type { Inspection, NodeRuns } from './runs'
+import { reviewedQuote } from './quote'
 import { runGraph } from './graph'
 
 /**
@@ -57,6 +67,8 @@ interface Stored {
   ownerId: string
   /** 只含真正变化的键 */
   edits: Map<string, Record<string, unknown>>
+  /** 方案展示的改后输入、采用、候选及报价。 */
+  approvals: Map<string, string>
   expires: number
   /** 正在复核或执行：复核要等一会儿，期间同一方案的第二次批准直接拒绝，免得执行两次 */
   applying?: boolean
@@ -66,7 +78,8 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.
 
 /** 节点参数的哈希：方案绑定的文档版本 */
 const paramsHash = (el: CanvasElement) => sha256(JSON.stringify(el.params ?? {})).slice(0, 32)
-const canvasRevision = (doc: PleinDoc) => sha256(Y.encodeStateVector(doc.ydoc))
+// 状态向量不覆盖纯删除；把删除集一起纳入写入前的版本比对。
+const canvasRevision = (doc: PleinDoc) => sha256(Y.encodeSnapshot(Y.snapshot(doc.ydoc)))
 
 const stageOf = (capability: string | undefined): EditStage =>
   capability?.startsWith('image.')
@@ -128,18 +141,31 @@ export class EditPlans {
         const no = shotsOf(doc.get(src.storyboard)).find((s) => s.id === src.shot)?.no
         return { storyboard: src.storyboard, id: src.shot, role: src.role, ...(no ? { no } : {}) }
       }
+      const approvals = new Map<string, string>()
+      const sources = sourceHashes(sim)
+      const inspected = new Map<
+        string,
+        { binding: EditBinding; after: Inspection; quote: ReturnType<typeof reviewedQuote> }
+      >()
       const bind = async (el: CanvasElement) => {
+        const existing = inspected.get(el.id)
+        if (existing) return existing
         const now = await this.runs.inspect(doc, el, ownerId, signal)
         const binding: EditBinding = { version: paramsHash(el) }
         if (now.input.inputHash) binding.inputHash = now.input.inputHash
-        return { binding, input: now.input }
+        const changed = sim.get(el.id)!
+        const after = await this.runs.inspect(sim, changed, ownerId, signal)
+        const quote = reviewedQuote(this.runs, changed, after, sources)
+        approvals.set(el.id, quote.approval)
+        const entry = { binding, after, quote }
+        inspected.set(el.id, entry)
+        return entry
       }
 
       const targets: EditTarget[] = []
       for (const [id, params] of edits) {
         const el = doc.get(id)!
-        const after = await this.runs.inspect(sim, sim.get(id)!, ownerId, signal)
-        const { binding } = await bind(el)
+        const { binding, after } = await bind(el)
         const shot = shotOf(el)
         targets.push({
           nodeId: id,
@@ -194,7 +220,11 @@ export class EditPlans {
           keepOf(el, n.causes[0]?.label ?? '不受这次修改影响')
           continue
         }
-        const { binding, input } = await bind(el)
+        const {
+          binding,
+          after: { input },
+          quote,
+        } = await bind(el)
         // 没有模型的是本地加工（如序列导出），不算进方案
         if (!input.model) {
           keepOf(
@@ -214,8 +244,9 @@ export class EditPlans {
           scope: stage === 'image' ? 'images' : 'full',
           targets: [...from],
           causes: n.causes,
-          ...(n.cached ? { cached: true } : {}),
-          ...(n.price ? { price: n.price } : {}),
+          calls: quote.calls,
+          ...(quote.cached ? { cached: true } : {}),
+          ...(quote.price ? { price: quote.price } : {}),
           ...binding,
         })
         listed.add(n.nodeId)
@@ -224,10 +255,13 @@ export class EditPlans {
       for (const id of edits.keys()) {
         const el = doc.get(id)!
         if (listed.has(id) || !this.runs.isJobNode(el) || el.results?.length) continue
-        const { binding, input } = await bind(el)
+        const {
+          binding,
+          after: { input },
+          quote,
+        } = await bind(el)
         if (!input.model) continue
         const stage = stageOf(input.capability)
-        const price = this.runs.priceOf(input.model)
         const shot = shotOf(el)
         steps.push({
           nodeId: id,
@@ -237,10 +271,23 @@ export class EditPlans {
           scope: stage === 'image' ? 'images' : 'full',
           targets: [id],
           causes: [{ kind: 'unknown', label: '还没生成过' }],
-          ...(price ? { price } : {}),
+          calls: quote.calls,
+          ...(quote.price ? { price: quote.price } : {}),
           ...binding,
         })
         listed.add(id)
+      }
+      const changing = new Set(
+        steps
+          .map((st) => st.nodeId)
+          .filter((id) => {
+            const hit = inspected.get(id)?.quote.cached
+            return !hit || hit.resultId !== currentResult(sim.get(id)!)?.id
+          }),
+      )
+      for (const st of steps) {
+        const upstream = [...graph.ancestors(st.nodeId)].filter((id) => changing.has(id))
+        if (upstream.length) st.upstream = upstream
       }
       // 同一镜头里不受影响的节点：明确列为保留
       const shots = new Map<string, Set<string>>()
@@ -282,7 +329,13 @@ export class EditPlans {
         ...(revise ? { revised: revise.revised } : {}),
         createdAt: Date.now(),
       }
-      this.plans.set(plan.id, { plan, ownerId, edits, expires: Date.now() + PLAN_TTL_MS })
+      this.plans.set(plan.id, {
+        plan,
+        ownerId,
+        edits,
+        approvals,
+        expires: Date.now() + PLAN_TTL_MS,
+      })
       return plan
     } finally {
       sim.destroy()
@@ -341,7 +394,7 @@ export class EditPlans {
     if (!picked.length) throw new NodeRunError('invalid_input', '方案里没有这些目标')
     const steps = stepsFor(plan, req.scope, req.only, req.skip)
 
-    const checked = await this.changed(plan.canvasId, ownerId, [...picked, ...steps])
+    const checked = await this.changed(s, picked, steps)
     io.assertOpen?.()
     if (checked.ids.length) {
       s.plan = { ...plan, status: 'stale', changed: checked.ids }
@@ -369,6 +422,11 @@ export class EditPlans {
       io.assertOpen?.()
       const started = this.runs.runImpact(plan.canvasId, ownerId, {
         nodes: steps.map((st) => st.nodeId),
+        expect: selectedRuns(steps).map(({ node, maxCalls }) => ({
+          nodeId: node.nodeId,
+          approval: s.approvals.get(node.nodeId)!,
+          maxCalls,
+        })),
         force: false,
         candidateOnly: req.scope === 'images',
       })
@@ -389,33 +447,44 @@ export class EditPlans {
     return s.plan
   }
 
-  /** 和提出时比，参数或实际输入变了的对象 */
-  private async changed(
-    canvasId: string,
-    ownerId: string,
-    bound: Array<EditBinding & { nodeId: string }>,
-  ): Promise<{ ids: string[]; revision: string }> {
-    const lease = this.runs.rooms.acquire(canvasId)
+  /** 按批准范围重新模拟。改前输入相同，也不能保证新增引用或改后模型、报价和候选仍相同。 */
+  private async changed(s: Stored, picked: EditTarget[], steps: EditStep[]) {
+    const lease = this.runs.rooms.acquire(s.plan.canvasId)
     const doc = createDoc(lease.room.doc, { origin: SYSTEM_ORIGIN })
+    const copy = new Y.Doc()
+    let sim: PleinDoc | undefined
     try {
-      const signal = new AbortController().signal
-      const out: string[] = []
-      const initialRevision = canvasRevision(doc)
-      for (const b of bound) {
-        const el = doc.get(b.nodeId)
-        if (!el || paramsHash(el) !== b.version) {
-          out.push(b.nodeId)
-          continue
-        }
-        const now = await this.runs.inspect(doc, el, ownerId, signal)
-        if (canvasRevision(doc) !== initialRevision) {
-          out.push('canvas_changed')
-          continue
-        }
-        if ((now.input.inputHash ?? '') !== (b.inputHash ?? '')) out.push(b.nodeId)
+      const revision = canvasRevision(doc)
+      Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc.ydoc))
+      sim = createDoc(copy, { origin: SYSTEM_ORIGIN })
+      for (const t of picked) {
+        if (!sim.get(t.nodeId)) return { ids: [t.nodeId], revision }
+        setParams(sim, t.nodeId, s.edits.get(t.nodeId)!)
       }
-      return { ids: [...new Set(out)], revision: canvasRevision(doc) }
+      const signal = new AbortController().signal
+      const ids: string[] = []
+      const bound = new Map([...picked, ...steps].map((b) => [b.nodeId, b]))
+      const sources = sourceHashes(sim)
+      for (const [id, b] of bound) {
+        const el = doc.get(id)
+        const changed = sim.get(id)
+        if (!el || !changed || paramsHash(el) !== b.version) {
+          ids.push(id)
+          continue
+        }
+        const now = await this.runs.inspect(doc, el, s.ownerId, signal)
+        if (now.input.inputHash !== b.inputHash) {
+          ids.push(id)
+          continue
+        }
+        const after = await this.runs.inspect(sim, changed, s.ownerId, signal)
+        if (reviewedQuote(this.runs, changed, after, sources).approval !== s.approvals.get(id))
+          ids.push(id)
+      }
+      return { ids, revision }
     } finally {
+      sim?.destroy()
+      copy.destroy()
       doc.destroy()
       lease.release()
     }
@@ -429,7 +498,7 @@ export class EditPlans {
       const el = doc.get(id)
       if (el?.kind !== 'node' || !el.nodeType)
         throw new NodeRunError('not_found', `节点 ${id} 不存在`)
-      const def = this.host.registry.latestNode(el.nodeType)?.def
+      const def = this.host.registry.nodeForRun(el.nodeType, el.nodeVersion)?.def
       if (def) {
         const check = def.params.safeParse({ ...el.params, ...params })
         if (!check.success)
@@ -449,7 +518,10 @@ export class EditPlans {
   }
 
   private titleOf(el: CanvasElement) {
-    return (el.nodeType && this.host.registry.latestNode(el.nodeType)?.def.title) ?? '节点'
+    return (
+      (el.nodeType && this.host.registry.nodeForRun(el.nodeType, el.nodeVersion)?.def.title) ??
+      '节点'
+    )
   }
 
   private stored(id: string, ownerId: string) {

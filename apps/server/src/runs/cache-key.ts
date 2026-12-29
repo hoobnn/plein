@@ -1,11 +1,15 @@
-import { MOTION_TYPE, SEQUENCE_TYPE } from '@plein/nodes'
+import { ANIMATIC_TYPE, MOTION_TYPE, SEQUENCE_TYPE } from '@plein/nodes'
 import { videoTaskOverrides } from '@plein/plugin-sdk'
 import { canonicalHash } from '../hash'
 
 export const V2_KEY_PREFIX = 'v2:'
+/** 本地 MP4 合成的画面切点、音轨和字幕计划发生变化时升级，不影响生成素材与模型调用。 */
+export const COMPOSITION_REVISION = 2
 interface CacheContent {
   type?: string
   version?: number
+  compositionRevision?: number
+  executor?: { plugin: string; version: string }
   params: Record<string, unknown>
   inputs: Record<string, readonly unknown[]>
 }
@@ -26,14 +30,17 @@ export function runCache(
 ) {
   const { type, version, params, model } = source
   const inputs = contentInputs(source.inputs, type === SEQUENCE_TYPE)
+  const composed = type === SEQUENCE_TYPE || type === ANIMATIC_TYPE
   const material = (values: Record<string, unknown>, omit: string[], excluded = NOT_CONTENT) => ({
     type,
     version,
+    ...(composed ? { compositionRevision: COMPOSITION_REVISION } : {}),
+    ...(source.executor ? { executor: source.executor } : {}),
     inputs,
     params: cacheParams(values, omit, excluded),
   })
   const renderer = () =>
-    type === MOTION_TYPE || (type === SEQUENCE_TYPE && params.subtitleRender === 'animated')
+    type === MOTION_TYPE || (composed && params.subtitleRender === 'animated')
       ? source.renderer()
       : undefined
   const key = (omit: string[] = []) => {
@@ -48,10 +55,14 @@ export function runCache(
       if (stored === key(omit)) return true
       if (!model) return false
       // 老画布曾将自动选择的模型名称留空；旧版归档目标计入键且不套用视频覆盖值。
-      const auto = { ...params, model: '' }
+      const previous = material(params, omit, PREV_NOT_CONTENT)
+      if (stored === v2InputKey(previous, model, renderer())) return true
+      // 留空模型的旧键无法证明使用过当前设置的专属参数。先按实际模型筛选，
+      // 避免把 model 改空后又按空串提取 options，误用设置变更前的结果。
+      if (previous.params.options !== undefined) return false
+      const auto = { ...params, model: '', options: {} }
       return (
         stored === v2InputKey(material(auto, omit), model) ||
-        stored === v2InputKey(material(params, omit, PREV_NOT_CONTENT), model, renderer()) ||
         stored === v2InputKey(material(auto, omit, PREV_NOT_CONTENT), model)
       )
     },

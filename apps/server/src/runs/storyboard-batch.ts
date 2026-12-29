@@ -1,3 +1,4 @@
+import { quoteFor } from './quote'
 import { canonicalHash } from '../hash'
 import { randomUUID } from 'node:crypto'
 import {
@@ -14,6 +15,7 @@ import { STORYBOARD_TYPE } from '@plein/nodes'
 import {
   type BatchDependency,
   type GroupRunStarted,
+  type JobInfo,
   type PreparedInput,
   type StoryboardBatchPlan,
   type StoryboardBatchRequest,
@@ -22,29 +24,27 @@ import {
 import * as Y from 'yjs'
 
 import { NodeRunError } from '../plugins/provider-protocol'
-import { batchSourceKey, type JobExpect } from './batch'
-import { mentionEdges } from './mentions'
+import { batchSourceKey, indexBatchEdges, type JobExpect } from './batch'
+import { assertRunWritable as assertWritable } from './run-inputs'
 import type { NodeRuns } from './runs'
-import { runGraph, executionEdges } from './graph'
+import { executionEdges, runGraph } from './graph'
 
 const TTL = 10 * 60_000
 const sourceOf = (el: CanvasElement) => el.params?.source as ShotSource | undefined
-const assertWritable = (doc: PleinDoc) => {
-  if (doc.readOnly)
-    throw new NodeRunError('invalid_input', '文档版本高于当前客户端，只能只读打开，不能生成')
-}
-const revision = (doc: PleinDoc) =>
-  canonicalHash(
+const revision = (doc: PleinDoc) => {
+  const incoming = indexBatchEdges(doc)
+  return canonicalHash(
     [...doc.elements()]
       .map((el) => ({
         id: el.id,
-        source: batchSourceKey(doc, el),
+        source: batchSourceKey(doc, el, incoming),
         results: el.results?.map((r) => ({ id: r.id, port: r.port, value: r.value })),
         adopted: el.adopted,
         running: el.run?.status === 'queued' || el.run?.status === 'running',
       }))
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
   )
+}
 
 interface StoredPlan {
   ownerId: string
@@ -355,25 +355,20 @@ export class StoryboardBatches {
       // 图片批次保留既有资产准备行为，所有隐式准备项目先列出来。
       const hardGraph = new FlowGraph(executionEdges(doc))
       if (request.role === 'image') {
-        const mentions = new FlowGraph(mentionEdges(doc))
-        for (const id of direct) {
-          if (request.reuseExisting && currentResult(doc.get(id)!)) continue
-          for (const card of mentions.upstream(id))
-            for (const up of hardGraph.ancestors(card)) {
-              const node = doc.get(up)
-              if (node && this.runs.isJobNode(node)) add(node, undefined, true)
-            }
-        }
+        const pending = [...direct].filter(
+          (id) => !request.reuseExisting || !currentResult(doc.get(id)!),
+        )
+        for (const id of this.runs.previewBatchTargets(doc, pending))
+          if (!direct.has(id)) add(doc.get(id)!, undefined, true)
       }
       if (rows.length > 500) throw new NodeRunError('invalid_input', '清单超过 500 项，请分批执行')
-      const latest = new Map(
-        this.runs
-          .latestForNodes(
-            canvasId,
-            rows.flatMap((r) => (r.nodeId ? [r.nodeId] : [])),
-          )
-          .jobs.map((job) => [job.nodeId, job]),
-      )
+      // 清单含隐式准备节点，最多 500 项；最近任务接口每次最多查 100 个节点。
+      const nodeIds = [...new Set(rows.flatMap((row) => (row.nodeId ? [row.nodeId] : [])))]
+      const latest = new Map<string, JobInfo>()
+      for (let i = 0; i < nodeIds.length; i += 100) {
+        const { jobs } = this.runs.latestForNodes(canvasId, nodeIds.slice(i, i + 100))
+        for (const job of jobs) latest.set(job.nodeId, job)
+      }
       for (const row of rows) {
         if (!row.nodeId) continue
         const el = doc.get(row.nodeId)!
@@ -419,7 +414,7 @@ export class StoryboardBatches {
           row.reason = '资产准备结果有效，可直接沿用'
         }
       }
-      const graph = runGraph(doc)
+      const graph = this.runs.executionGraph(doc)
       const order = topoLayers(
         graph.dependencies(rows.flatMap((r) => (r.nodeId ? [r.nodeId] : []))),
       )
@@ -473,13 +468,7 @@ export class StoryboardBatches {
         row.reason = row.deferred
           ? '先准备所列资产，再复核最终输入并生成'
           : '按这份实际输入生成新候选'
-        const count = Number(doc.get(id)?.params?.count ?? 1)
-        row.calls =
-          doc.get(id)?.nodeType === 'plein/video' && Number.isInteger(count) && count > 0
-            ? count
-            : 1
-        const price = this.runs.priceOf(input.model)
-        if (price) row.price = { ...price, amount: price.amount * row.calls }
+        Object.assign(row, quoteFor(this.runs, input))
       }
       // 不为全部沿用或被阻塞的目标偷偷生成资产准备项。
       for (const row of rows) {
@@ -506,9 +495,12 @@ export class StoryboardBatches {
             .map((ref) => [JSON.stringify([ref.source, ref.port]), ref]),
         ).values(),
       ]
+      // 调度不生成无用的上游素材，但确认单仍要绑定引用卡片本身（如音色、档案图）。
+      const sources = runGraph(doc)
+      const incoming = indexBatchEdges(doc)
       const items = running.map((row) => {
         const el = doc.get(row.nodeId!)!
-        const upstream = [...graph.ancestors(el.id)]
+        const upstream = [...sources.ancestors(el.id)]
         const deps: BatchDependency[] = [el.id, ...upstream].flatMap((id) => {
           const node = doc.get(id)
           if (!node) return []
@@ -517,7 +509,7 @@ export class StoryboardBatches {
             {
               nodeId: id,
               ...(result ? { resultId: result.id } : {}),
-              sourceKey: batchSourceKey(doc, node),
+              sourceKey: batchSourceKey(doc, node, incoming),
             },
           ]
         })
@@ -526,7 +518,7 @@ export class StoryboardBatches {
         if (sequence && !deps.some((dep) => dep.nodeId === sequence.id))
           deps.push({
             nodeId: sequence.id,
-            sourceKey: batchSourceKey(doc, sequence),
+            sourceKey: batchSourceKey(doc, sequence, incoming),
             ...(currentResult(sequence) ? { resultId: currentResult(sequence)!.id } : {}),
           })
         const selected = [...selectedMappings.values()]
@@ -549,7 +541,7 @@ export class StoryboardBatches {
           input: row.input!,
           expect: {
             ...(!row.deferred && row.input?.inputHash ? { inputHash: row.input.inputHash } : {}),
-            planHash: this.runs.planKey(el),
+            planHash: this.runs.planKey(el, row.input!),
             deps,
             ...(sequenceScope ? { sequenceScope } : {}),
           },

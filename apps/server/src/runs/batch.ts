@@ -1,25 +1,28 @@
 import { canonicalHash } from '../hash'
-import { type CanvasElement, createDoc, currentResult, type PleinDoc } from '@plein/doc'
+import { type CanvasElement, createDoc, currentResult, type Edge, type PleinDoc } from '@plein/doc'
 import type {
   BatchDependency,
   BatchItem,
   BatchOutcome,
   BatchStage,
+  ImpactRunOptions,
   PreparedInput,
   StoryboardAudioSource,
 } from '@plein/protocol'
 import type { FlowGraph } from '@plein/flow'
 import * as Y from 'yjs'
 import { adoptionSnapshot } from './adoption'
-import { parseRecovery } from './recovery'
-import type { Inspection } from './runs'
+import { parseRecovery, reviewError } from './recovery'
+import { executionEdgeAllowed, runGraph } from './graph'
+import { reviewedQuote, quoteKey } from './quote'
+import type { Inspection, NodeRuns } from './runs'
 import type { BatchItemRow, JobRow, JobStore } from './store'
 
 /**
  * 批准的计划：执行前重新准备，与它对不上就不提交（付费节点），记为需要重新审查。
  * - inputHash：用户确认过的实际输入（单节点生成时的 expect，或批次启动时就能算出的输入）
  * - planHash + deps：上游也在本批次里还要重新生成时，输入要到提交前才定下来；
- *   只核对节点自身的参数与模型，以及上游的结果是不是本批次产生的（或启动时那个）
+ *   冻结所有已知来源和连线，只有本批次待生成的上游可以换成这次的产物
  */
 export interface JobExpect {
   /**
@@ -29,9 +32,15 @@ export interface JobExpect {
    * 旧任务没有这个字段：保持原来的自动采用。
    */
   candidateOnly?: boolean
+  /** 受理时没有可批准的实际输入，任务不能在排队期间变为可付费执行。 */
+  unprepared?: true
   inputHash?: string
   planHash?: string
   deps?: BatchDependency[]
+  /** 仍在等待上游时，冻结本节点以及全部上游来源。 */
+  sources?: { nodeId: string; hash: string }
+  /** 影响报告和修改方案明确批准的调用上限及报价。 */
+  budget?: { maxCalls: number; quoteKey: string; approval: string; inputHash?: string }
   sequenceScope?: {
     canvasId: string
     boardId: string
@@ -42,6 +51,13 @@ export interface JobExpect {
   }
 }
 
+type BatchReview = Pick<JobExpect, 'sources' | 'budget'>
+interface StoredBatchInput {
+  kind: 'plein-reviewed-batch-input'
+  version: 1
+  input: PreparedInput
+  review: BatchReview
+}
 interface StoredReviewedInput {
   kind: 'plein-reviewed-sequence-input'
   version: 1
@@ -57,11 +73,16 @@ export function storeReviewedInput(
     : input
   return JSON.stringify(stored)
 }
-function readReviewedInput(raw: string): {
+function readReviewedInput(raw: string): BatchReview & {
   input: PreparedInput
   sequenceScope?: JobExpect['sequenceScope']
 } {
-  const value = JSON.parse(raw) as PreparedInput | StoredReviewedInput
+  const value = JSON.parse(raw) as PreparedInput | StoredReviewedInput | StoredBatchInput
+  if ('kind' in value && value.kind === 'plein-reviewed-batch-input') {
+    if (value.version !== 1 || !value.input || !(value.review?.sources || value.review?.budget))
+      throw new Error('保存的批次确认信息损坏，请重新检查')
+    return { input: value.input, ...value.review }
+  }
   if ('kind' in value && value.kind === 'plein-reviewed-sequence-input') {
     if (
       value.version !== 1 ||
@@ -76,8 +97,28 @@ function readReviewedInput(raw: string): {
   return { input: value as PreparedInput }
 }
 
+/** 一次同步读取或同一份静态快照内复用，不能跨越对活动文档的编辑。 */
+export function indexBatchEdges(doc: PleinDoc) {
+  const incoming = new Map<string, Edge[]>()
+  for (const edge of doc.edges()) {
+    if (!executionEdgeAllowed(doc, edge)) continue
+    const id = edge.to[0]
+    const edges = incoming.get(id)
+    if (edges) edges.push(edge)
+    else incoming.set(id, [edge])
+  }
+  return incoming
+}
+
 /** 只冻结会改变输入的文档事实，排除布局、运行进度、审核及交付意见。 */
-export function batchSourceKey(doc: PleinDoc, el: CanvasElement): string {
+export function batchSourceKey(
+  doc: PleinDoc,
+  el: CanvasElement,
+  incoming?: ReadonlyMap<string, readonly Edge[]>,
+): string {
+  const edges = incoming
+    ? (incoming.get(el.id) ?? [])
+    : [...doc.edges()].filter((edge) => edge.to[0] === el.id && executionEdgeAllowed(doc, edge))
   return canonicalHash({
     name: el.name,
     kind: el.kind,
@@ -87,11 +128,35 @@ export function batchSourceKey(doc: PleinDoc, el: CanvasElement): string {
     assetId: el.assetId,
     text: el.text,
     ports: el.ports,
-    edges: [...doc.edges()]
-      .filter((edge) => edge.to[0] === el.id)
+    edges: edges
       .map(({ id, from, to, order }) => ({ id, from, to, order }))
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
   })
+}
+
+/**
+ * 同一份快照内按需建图。审核时绑定全部已知来源；入队后，只放宽本批次
+ * 待生成依赖的结果身份（另由 deps 核对），连线、@ 引用和间接上游仍然冻结。
+ */
+export function sourceHashes(doc: PleinDoc) {
+  let graph: FlowGraph | undefined
+  let edges: ReturnType<typeof indexBatchEdges> | undefined
+  const keys = new Map<string, string>()
+  return (nodeId: string, deps: BatchDependency[] = []) => {
+    graph ??= runGraph(doc)
+    edges ??= indexBatchEdges(doc)
+    const changing = new Set([nodeId, ...deps.map((d) => d.nodeId)])
+    const ids = [nodeId, ...[...graph.ancestors(nodeId)].sort()]
+    return canonicalHash(
+      ids.map((id) => {
+        const el = doc.get(id)
+        if (!el) return [id, null]
+        const key = keys.get(id) ?? batchSourceKey(doc, el, edges)
+        keys.set(id, key)
+        return [id, key, changing.has(id) ? null : (currentResult(el)?.id ?? null)]
+      }),
+    )
+  }
 }
 
 export function parseExpect(raw: string | null | undefined): JobExpect | undefined {
@@ -104,7 +169,7 @@ export function parseExpect(raw: string | null | undefined): JobExpect | undefin
 }
 
 /** 批次快照需要的运行能力（NodeRuns 提供） */
-export interface BatchHost {
+export interface BatchHost extends Pick<NodeRuns, 'cachedCandidate' | 'priceOf'> {
   readonly store: JobStore
   inspect(
     doc: PleinDoc,
@@ -113,7 +178,7 @@ export interface BatchHost {
     signal: AbortSignal,
   ): Promise<Inspection>
   resultMatches(el: CanvasElement, inspection: Inspection): boolean
-  planKey(el: CanvasElement): string
+  planKey(el: CanvasElement, input: PreparedInput): string
 }
 
 /**
@@ -130,6 +195,7 @@ export async function snapshotBatch(
   opts: {
     force?: boolean
     rerun: Set<string>
+    expect?: ImpactRunOptions['expect']
     /** 用户确认保留的过期结果也算沿用 */
     kept?: (el: CanvasElement, inspection: Inspection) => Promise<boolean>
   },
@@ -142,12 +208,32 @@ export async function snapshotBatch(
     Y.applyUpdate(snapshot, Y.encodeStateAsUpdate(source.ydoc))
     doc = createDoc(snapshot, { schedule: () => {} })
     const inBatch = new Set(targets)
+    const expected = new Map(opts.expect?.map((e) => [e.nodeId, e]))
+    if (opts.expect && expected.size !== inBatch.size) throw reviewError('确认过的节点已变化')
+    const budgets = new Map<string, NonNullable<JobExpect['budget']>>()
+    const sources = sourceHashes(doc)
     const inspections = new Map<string, Inspection>()
     const fresh = new Map<string, boolean>()
     for (const id of inBatch) {
       const el = doc.get(id)
-      if (!el) continue
+      if (!el) {
+        if (opts.expect) throw reviewError('确认过的节点已删除')
+        continue
+      }
       const inspection = await host.inspect(doc, el, g.owner_id, signal)
+      if (opts.expect) {
+        const approved = expected.get(id)
+        const quote = reviewedQuote(host, el, inspection, sources)
+        if (!approved || approved.approval !== quote.approval)
+          throw reviewError('输入、候选或费用与确认时不同')
+        // 记录本次比对的价格。检查其他节点期间，模型配置可能已经更新。
+        budgets.set(id, {
+          maxCalls: approved.maxCalls,
+          approval: approved.approval,
+          inputHash: inspection.input.inputHash,
+          quoteKey: quoteKey(quote),
+        })
+      }
       inspections.set(id, inspection)
       const reusable = !opts.force && !opts.rerun.has(id)
       fresh.set(
@@ -169,6 +255,18 @@ export async function snapshotBatch(
         deps.push(r ? { nodeId: u, resultId: r.id } : { nodeId: u })
       }
       const { input } = inspections.get(id)!
+      const review: BatchReview = {}
+      if (deps.length)
+        review.sources = {
+          nodeId: id,
+          hash: sources(id, deps),
+        }
+      const budget = budgets.get(id)
+      if (budget) review.budget = budget
+      const stored: PreparedInput | StoredBatchInput =
+        review.sources || review.budget
+          ? { kind: 'plein-reviewed-batch-input', version: 1, input, review }
+          : input
       let stage: BatchStage = 'run'
       let reason: string | undefined
       if (fresh.get(id) && !rerunUps.length) {
@@ -187,9 +285,9 @@ export async function snapshotBatch(
         input_hash: !deps.length && input.inputHash ? input.inputHash : null,
         // 批准时的采用身份：等待上游期间改选过候选，后续结果不能顶掉它
         adoption: adoptionSnapshot(doc, el, currentResult(el)?.id ?? null) ?? null,
-        plan_hash: host.planKey(el),
+        plan_hash: host.planKey(el, input),
         deps: JSON.stringify(deps),
-        input: JSON.stringify(input),
+        input: JSON.stringify(stored),
         frozen_hash: null,
         job_id: null,
         outcome: 'pending',
@@ -208,9 +306,15 @@ export async function snapshotBatch(
 export function expectOf(item: BatchItemRow): JobExpect {
   const deps = JSON.parse(item.deps) as BatchDependency[]
   const reviewed = item.input ? readReviewedInput(item.input) : undefined
-  const scope = reviewed?.sequenceScope ? { sequenceScope: reviewed.sequenceScope } : {}
+  const scope = {
+    ...(reviewed?.sequenceScope ? { sequenceScope: reviewed.sequenceScope } : {}),
+    ...(reviewed?.sources ? { sources: reviewed.sources } : {}),
+    ...(reviewed?.budget ? { budget: reviewed.budget } : {}),
+  }
   if (item.input_hash)
     return { inputHash: item.input_hash, ...(deps.length ? { deps } : {}), ...scope }
+  // 只有明确纳入批次的上游可以稍后提供输入。批外补齐结果或换线不能让阻断项自动获批。
+  if (!deps.length && item.stage === 'blocked') return { unprepared: true, ...scope }
   return { ...(item.plan_hash ? { planHash: item.plan_hash } : {}), deps, ...scope }
 }
 
@@ -223,14 +327,20 @@ export function planChange(
   now: { inputHash?: string; planHash: string },
   ctx: { doc: PleinDoc; groupId?: string | null; store: JobStore },
 ): string | undefined {
-  if (expect.inputHash !== undefined && now.inputHash !== expect.inputHash)
+  if (expect.unprepared || (expect.inputHash !== undefined && now.inputHash !== expect.inputHash))
     return '实际输入与确认时不同'
   if (expect.planHash && expect.planHash !== now.planHash) return '节点的参数或模型与确认时不同'
+  if (
+    expect.sources &&
+    sourceHashes(ctx.doc)(expect.sources.nodeId, expect.deps) !== expect.sources.hash
+  )
+    return '节点、已知来源或连线与确认时不同'
   for (const dep of expect.deps ?? []) {
     const up = ctx.doc.get(dep.nodeId)
     if (dep.sourceKey && (!up || batchSourceKey(ctx.doc, up) !== dep.sourceKey))
       return `「${up?.name ?? dep.nodeId}」的内容或连线与清单不同`
     const r = up && currentResult(up)
+    if (!r && dep.resultId && expect.sources) return '上游已确认的结果被删除'
     if (!r || r.id === dep.resultId) continue
     if (ctx.groupId) {
       if (ctx.store.batchItem(ctx.groupId, dep.nodeId)?.result_id === r.id) continue
@@ -239,6 +349,32 @@ export function planChange(
     return `上游「${up.name ?? dep.nodeId}」的结果换成了本批次以外的`
   }
   return undefined
+}
+
+/** 批准时命中的候选可能在等待期间消失；不能因此把零次调用升级为付费生成。 */
+export function budgetChange(
+  host: BatchHost,
+  el: CanvasElement,
+  inspection: Inspection,
+  expect: JobExpect,
+  submitting: boolean,
+  doc: PleinDoc,
+) {
+  const budget = expect.budget
+  if (!budget) return
+  const quote = reviewedQuote(host, el, inspection, sourceHashes(doc))
+  if (
+    (!expect.sources ||
+      (budget.maxCalls === 0 && quote.calls > 0) ||
+      budget.inputHash === inspection.input.inputHash) &&
+    quote.approval !== budget.approval
+  )
+    return '输入、候选或费用与确认时不同'
+  if (
+    quoteKey(quote) !== budget.quoteKey ||
+    ((submitting || !quote.cached) && quote.calls > budget.maxCalls)
+  )
+    return '平台调用次数或费用与确认时不同'
 }
 
 /** 任务结束后对应的批次结局 */

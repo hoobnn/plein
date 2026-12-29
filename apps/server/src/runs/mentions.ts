@@ -1,4 +1,10 @@
-import { currentResult, type CanvasElement, inputEdges, type PleinDoc } from '@plein/doc'
+import {
+  compareInputOrder,
+  currentResult,
+  type CanvasElement,
+  type Edge,
+  type PleinDoc,
+} from '@plein/doc'
 import {
   findBrokenMentions,
   findMentions,
@@ -25,6 +31,8 @@ import {
   type NodeDefinition,
   parseModelRef,
   type PortValue,
+  referenceBindings,
+  type ReferenceIdentity,
   referenceLabelStyle,
   referenceMediaNumbering,
   type ReferenceMediaKind,
@@ -32,6 +40,8 @@ import {
 import type { InputIssue, InputRef, InputRefKind } from '@plein/protocol'
 
 import { NodeRunError } from '../plugins/provider-protocol'
+import type { PluginHost } from '../plugins/host'
+import { modelEntry } from './models'
 import { type BriefFamily, bindingSuffix, bindingText, briefFamily } from './reference-brief'
 import { mergeBindingParams } from './reference-tokens'
 import { speechProviderTitle } from '../executors/audio'
@@ -88,27 +98,118 @@ export function mentionTargets(doc: PleinDoc): MentionElement[] {
   return out
 }
 
+function rolePicks(params: Record<string, unknown> | undefined, role: string) {
+  const picks = params?.referenceImagePicks
+  if (!picks || typeof picks !== 'object' || Array.isArray(picks)) return
+  const selected = (picks as Record<string, unknown>)[role]
+  return Array.isArray(selected)
+    ? [...new Set(selected.filter((v): v is string => typeof v === 'string'))]
+    : undefined
+}
+
+/** 预检和调度共用，只有实际收图的模式才需要准备 @ 卡片的图片。 */
+function mentionImageInput(
+  def: NodeDefinition,
+  params: Record<string, unknown> | undefined,
+  vision: boolean,
+) {
+  const video = def.capability === 'video.generate'
+  const chat =
+    def.capability === 'text.chat' &&
+    def.inputs.some((p) => p.id === 'images' && p.type === 'image')
+  const port = video || chat ? 'images' : 'references'
+  const send =
+    def.inputs.some((p) => p.id === port && p.type === 'image') &&
+    (!video || params?.mode === 'reference') &&
+    (!chat || vision)
+  return { port, send }
+}
+
+function needsCardMedia(
+  host: PluginHost,
+  el: CanvasElement,
+  card: CanvasElement,
+  mention: Mention,
+) {
+  if (card.kind !== 'node') return true
+  const def = el.nodeType ? host.registry.nodeForRun(el.nodeType, el.nodeVersion)?.def : undefined
+  if (!def?.capability) return false
+  const spec = modelEntry(host, el.params?.model)?.spec
+  if (card.nodeType === 'plein/effect')
+    return (
+      def.capability === 'video.generate' &&
+      el.params?.mode === 'reference' &&
+      (spec?.limits?.referenceMedia?.video ?? 0) > 0
+    )
+  if (
+    !mentionImageInput(def, el.params, spec?.features?.includes('vision') === true).send ||
+    spec?.limits?.references?.max === 0 ||
+    mention.sceneView
+  )
+    return false
+  if (card.nodeType !== 'plein/character') return true
+  const selected = rolePicks(el.params, card.id)
+  // 指定档案图时图片直接来自卡片参数；仅文字时连一张都不需要。
+  if (selected) {
+    if (!selected.length) return false
+    const profile = new Set(profileImages(profileOf(card.params?.profile)))
+    return selected.some((id) => !profile.has(id))
+  }
+  return !autoImages(mention.pick ?? {}, []).length
+}
+
+/** 普通素材绑定跟随该元素的当前资产，不能靠同名匹配补回已失效的来源。 */
+export function boundMedia(doc: PleinDoc, binding?: ReferenceIdentity) {
+  if (!binding?.source) return
+  const source = doc.get(binding.source)
+  if (!source?.assetId || source.kind !== binding.type) return
+  if (binding.sourcePort && binding.sourcePort !== source.kind) return
+  return source.id
+}
+
 /**
- * 提示词里的 @ 引用当作依赖边：被引用的卡片 → 引用它的节点。
- * 调度时据此先跑卡片上游（例如连进角色卡的定妆图），再跑 @ 它的镜头图；画布上不画这些边。
+ * @ 卡片 → 消费节点。默认保留完整语义依赖（如配音跟随角色音色）；
+ * 传入 host 时只保留需要调度卡片上游的媒体依赖。
  */
-export function mentionEdges(doc: PleinDoc) {
+export function mentionEdges(doc: PleinDoc, host?: PluginHost) {
   const targets = mentionTargets(doc)
   const edges: Array<{ from: [string, string]; to: [string, string] }> = []
-  if (targets.length === 0) return edges
+  if (host && targets.length === 0) return edges
+  // 只建一次 prompt 入边索引。按端口的稳定顺序读取，与实际取值一致。
+  const prompts = new Map<string, Edge[]>()
+  for (const edge of doc.edges()) {
+    if (edge.to[1] !== 'prompt') continue
+    const list = prompts.get(edge.to[0])
+    if (list) list.push(edge)
+    else prompts.set(edge.to[0], [edge])
+  }
   const seen = new Set<string>()
+  const record = (source: string, consumer: string, mention?: Mention) => {
+    const key = `${source}>${consumer}`
+    if (seen.has(key)) return
+    if (host && mention && !needsCardMedia(host, doc.get(consumer)!, doc.get(source)!, mention))
+      return
+    seen.add(key)
+    edges.push({ from: [source, '@'], to: [consumer, '@'] })
+  }
   const add = (value: unknown, consumerId: string, params: Record<string, unknown> = {}) => {
     if (typeof value !== 'string' || !value.includes('@')) return
     // 已持久绑定的 token 在 referenceMode 会被 runs.ts 用占位符遮蔽，实际准备不会按普通 @
     // 消费同名卡；这里不能再加隐式依赖，否则批次会为不用到的卡片跑付费的上游作业。
     const bound = boundReferenceTokens(value, params)
+    // 未连线的持久绑定也要随来源一起审核。素材没有待生成的上游，调度图不需要这条边。
+    if (!host && bound.length) {
+      const bindings = referenceBindings(params)
+      for (const token of bound) {
+        const id = boundMedia(doc, bindings[token.name])
+        if (id) record(id, consumerId)
+      }
+    }
+    if (!targets.length) return
     for (const m of findMentions(value, targets)) {
       if (!m.id || m.id === consumerId) continue
       if (bound.some((token) => token.start <= m.start && token.end > m.start)) continue
-      const key = `${m.id}>${consumerId}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      edges.push({ from: [m.id, '@'], to: [consumerId, '@'] })
+      record(m.id, consumerId, m)
     }
   }
   for (const el of doc.elements()) {
@@ -116,7 +217,7 @@ export function mentionEdges(doc: PleinDoc) {
     for (const value of Object.values(el.params ?? {})) add(value, el.id, el.params)
     // applyMentions 也会解析送进 prompt 端口的文本：Markdown 正文、上游节点当前采用的文本结果，
     // 以及纯文本节点就地计算的内容。依赖边要和实际消费一致，否则卡片的上游不会先跑。
-    for (const edge of inputEdges(doc, el.id, 'prompt')) {
+    for (const edge of prompts.get(el.id)?.sort(compareInputOrder) ?? []) {
       const src = doc.get(edge.from[0])
       if (!src) continue
       const params = src.params ? mergeBindingParams(src.params, el.params) : (el.params ?? {})
@@ -433,17 +534,8 @@ export async function applyMentions(
         elementId: target.id,
         message: `「${label(h)}」没有参考图，请补齐该视角图片`,
       })
-    const rawPicks = params.referenceImagePicks
-    const asked =
-      target.nodeType === 'plein/character' &&
-      rawPicks &&
-      typeof rawPicks === 'object' &&
-      !Array.isArray(rawPicks)
-        ? (rawPicks as Record<string, unknown>)[target.id]
-        : undefined
-    const selected = Array.isArray(asked)
-      ? [...new Set(asked.filter((v): v is string => typeof v === 'string'))]
-      : undefined
+    const selected =
+      target.nodeType === 'plein/character' ? rolePicks(params, target.id) : undefined
     const available = imageIds(candidates)
     // 同一角色在节点里可以多处引用（@叶舒 和 @叶舒/校服），选择按角色共用一份：
     // 只要图还在这张卡里就不阻断，某一处引用的可选图里没有它只是这一处不送。
@@ -497,13 +589,7 @@ export async function applyMentions(
   // 参考图并到哪个输入：图片节点等是 references；生成视频只有「多模态参考」模式才把图当参考主体；
   // 对话模型（LLM）的图片端口是 images：模型声明了 vision（支持看图）才并入
   const video = def.capability === 'video.generate'
-  const chat = def.capability === 'text.chat'
-  const chatImages = chat && def.inputs.some((p) => p.id === 'images' && p.type === 'image')
-  const port = video || chatImages ? 'images' : 'references'
-  const send =
-    def.inputs.some((p) => p.id === port && p.type === 'image') &&
-    (!video || params.mode === 'reference') &&
-    (!chatImages || opts?.acceptsImages === true)
+  const { port, send } = mentionImageInput(def, params, opts?.acceptsImages === true)
   if (!send && groups.some((g) => g.images.length)) {
     if (video) {
       const framed = new Set(imageIds(inputs[port] ?? []))
@@ -527,6 +613,11 @@ export async function applyMentions(
     for (const r of refList) r.assetIds = []
   }
 
+  // 选择与必需标记都按角色保存。只在某个档案项里命中的选图无需在其他位置重复送入。
+  // 实际名额仍由 pickRefs 检查，选中但未送进模型的必需参考不能因此放行。
+  const selectedRoles = new Set(
+    imageDetails.flatMap((d) => (d.selected && intended.get(d)?.length ? [d.elementId] : [])),
+  )
   for (const d of details) {
     if (!d.required) continue
     // 视频、音频、特效卡说「参考视频 / 参考音频」，别都说参考图
@@ -539,7 +630,16 @@ export async function applyMentions(
           ? `「${d.name}」是必需参考，当前模式不送${media}，请切到「多模态参考」或取消必需`
           : `「${d.name}」是必需参考，这个节点不收${media}`,
       })
-    else if (intended.get(d)?.length === 0 || d.available.length === 0)
+    else if (d.selected?.length === 0)
+      blocked.push({
+        code: 'required_no_image',
+        elementId: d.elementId,
+        message: `「${d.name}」是必需参考，但已选择仅文字，请选择参考图或取消必需`,
+      })
+    else if (
+      !selectedRoles.has(d.elementId) &&
+      (intended.get(d)?.length === 0 || d.available.length === 0)
+    )
       blocked.push(
         failedRefs.has(d.elementId)
           ? {
@@ -560,6 +660,11 @@ export async function applyMentions(
   for (const [i, d] of imageDetails.entries()) {
     d.sent = send ? refList[i]!.assetIds : []
     if (selectionMissing.has(d)) d.reason = 'selection_missing'
+    else if (
+      d.selected?.length === 0 ||
+      (selectedRoles.has(d.elementId) && !intended.get(d)?.length)
+    )
+      continue
     else if (d.available.length === 0)
       d.reason = failedRefs.has(d.elementId) ? 'failed' : 'no_image'
     else if (!send) d.reason = 'unsupported'

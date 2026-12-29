@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { readdir, rm, writeFile } from 'node:fs/promises'
+import { open, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { minimaxProvider, mockProvider } from '@plein/providers'
 import { ProviderError, type ProviderOutput } from '@plein/plugin-sdk'
 import { afterEach, expect, it, onTestFinished, vi } from 'vite-plus/test'
@@ -19,6 +20,55 @@ const fileOutput = (data: Uint8Array): ProviderOutput => ({
 })
 const callsOf = (server: Awaited<ReturnType<typeof bootServer>>['server'], run: string) =>
   JSON.parse(server.runs.store.get(run)!.calls) as Record<string, CallRecord>
+
+it('恢复重复文件时每份原件只读一次，纯引用流式校验，字节输出彼此独立', async () => {
+  const { server } = await bootServer()
+  const mime = 'application/octet-stream'
+  const put = async (data: Uint8Array) => {
+    const asset = await server.assets.ingest('local', Readable.from([data]), {
+      mime,
+      name: '输出.bin',
+    })
+    return { assetId: asset.id, kind: 'audio' as const }
+  }
+  const data = await put(new Uint8Array(2 * 1024 * 1024).fill(7))
+  const reference = await put(new Uint8Array([1, 2, 3, 4]))
+  const file = { type: 'file' as const, kind: 'audio' as const, mime }
+  const url = { ...file, url: 'https://example.invalid/output' }
+  const done: CallRecord = {
+    state: 'done',
+    dataAssets: { 0: data, 2: data },
+    result: { outputs: [file, url, file, url], assets: [data, reference, data, reference] },
+  }
+  const store: CallJournal = { get: () => done, set: vi.fn(), delete: vi.fn() }
+  const sample = await open(server.assets.originalPath(data.assetId))
+  const proto = Object.getPrototypeOf(sample) as typeof sample
+  await sample.close()
+  const read = vi.spyOn(proto, 'readFile')
+  const stream = vi.spyOn(proto, 'createReadStream')
+  const result = await server.plugins.call(
+    'video.generate',
+    'mock:video',
+    { prompt: '本地恢复' },
+    {
+      ownerId: 'local',
+      journal: { store, key: 'video' },
+    },
+  )
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(stream).toHaveBeenCalledTimes(1)
+  expect(result.outputs[1]).toEqual(url)
+  expect(result.outputs[3]).toEqual(url)
+  const [first, , second] = result.outputs
+  if (first?.type !== 'file' || !first.data || second?.type !== 'file' || !second.data)
+    throw new Error('文件字节丢失')
+  const bytes = (await read.mock.results[0]!.value) as Buffer
+  expect(first.data.buffer).toBe(bytes.buffer)
+  expect(createHash('sha256').update(first.data).digest('hex')).toBe(data.assetId)
+  first.data[0] = 0
+  expect(second.data[0]).toBe(7)
+  expect(store.set).not.toHaveBeenCalled()
+})
 
 it.each(['ingest-failed', 'ready-before-journal', 'first-owner-adopts'] as const)(
   '%s 后重启仅从持久字节取回；大字节不进done JSON、不再submit',

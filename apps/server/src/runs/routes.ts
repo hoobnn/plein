@@ -220,6 +220,19 @@ export function runRoutes(db: DB, runs: NodeRuns) {
         if (!ownsCanvas(db, c.var.principal.id, canvas)) return c.json(notFound, 404)
         return c.json((await runs.staleNodes(canvas, c.var.principal.id)) satisfies StaleNodes)
       })
+      .post('/api/canvases/:canvas/stale', async (c) => {
+        const canvas = c.req.param('canvas')
+        if (!ownsCanvas(db, c.var.principal.id, canvas)) return c.json(notFound, 404)
+        const body = await parseJsonBody(c.req, NodeInputOptions, 'invalid-json-or-null')
+        if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
+        try {
+          runs.assertSynced(canvas, body.data.expectSnapshot)
+          return c.json((await runs.staleNodes(canvas, c.var.principal.id)) satisfies StaleNodes)
+        } catch (err) {
+          if (!(err instanceof NodeRunError)) throw err
+          return c.json({ error: err.code, message: err.message }, STATUS[err.code] ?? 400)
+        }
+      })
       .get('/api/canvases/:canvas/impact', async (c) => {
         const canvas = c.req.param('canvas')
         if (!ownsCanvas(db, c.var.principal.id, canvas)) return c.json(notFound, 404)
@@ -275,7 +288,11 @@ export function runRoutes(db: DB, runs: NodeRuns) {
       .get('/api/canvases/:canvas/jobs', (c) => {
         const canvas = c.req.param('canvas')
         if (!ownsCanvas(db, c.var.principal.id, canvas)) return c.json(notFound, 404)
-        return c.json(runs.list(canvas) satisfies JobList)
+        return c.json(
+          runs.list(canvas, 100, {
+            includePending: c.req.query('includePending') === '1',
+          }) satisfies JobList,
+        )
       })
       .get('/api/canvases/:canvas/jobs/:job', (c) => {
         const { canvas, job } = c.req.param()
@@ -284,7 +301,7 @@ export function runRoutes(db: DB, runs: NodeRuns) {
         if (!ownsCanvas(db, owner, canvas)) return c.json(missing, 404)
         const row = runs.ownedJob(canvas, job, owner)
         if (!row) return c.json(missing, 404)
-        return c.json(runs.jobInfo(row) satisfies JobInfo)
+        return c.json(runs.jobDetail(row) satisfies JobInfo)
       })
       .post('/api/canvases/:canvas/jobs/latest', async (c) => {
         const canvas = c.req.param('canvas')

@@ -1,125 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import {
-  connect,
-  createElements,
-  elementPorts,
-  inputEdges,
-  removeEdges,
-  setParam,
-  updateElement,
-  type NewElement,
-  type PleinDoc,
-} from '@plein/doc'
+import { createElements, updateElement, type NewElement } from '@plein/doc'
 import type { ExternalContent, ExternalRow, ExternalTarget } from '@plein/protocol'
 import { sha256 } from '../hash'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
 import { importCard, localCard, writeNativeCard } from './elements'
-import { linkStore } from './store'
+import { adoptGeneratedFields, linkStore, nextLinkBaseline } from './store'
+import { connectReferences, referenceSnapshot, restoreNativeReferences } from './references'
+import { sequenceNode } from '@plein/nodes'
 import type { RemoteGroup, RemoteItem } from './provider'
-
-function connectReferences(
-  doc: PleinDoc,
-  items: RemoteItem[],
-  localByRemote: Map<string, string>,
-  imported: Set<string>,
-) {
-  for (const item of items) {
-    if (!item.references?.length || (!['image', 'video'].includes(item.kind) && !item.native))
-      continue
-    const targetId = localByRemote.get(item.id)
-    const target = targetId && doc.get(targetId)
-    if (!target || target.locked || !target.ports) continue
-    const freshTarget = imported.has(item.id)
-    // Frame slots use the order in the images port. Only wire them when every slot
-    // is resolved together and the target has no existing image connections.
-    const usesFrames = item.references.some(
-      (ref) => ref.usage === 'firstFrame' || ref.usage === 'lastFrame',
-    )
-    const refs = usesFrames
-      ? [...item.references].sort(
-          (a, b) => Number(a.usage === 'lastFrame') - Number(b.usage === 'lastFrame'),
-        )
-      : item.references
-    const links = refs.flatMap((ref) => {
-      if (
-        !ref.sourceId ||
-        (!ref.targetPort && !['firstFrame', 'lastFrame', 'reference'].includes(ref.usage))
-      )
-        return []
-      const originId = localByRemote.get(ref.sourceId)
-      const origin = originId && doc.get(originId)
-      if (!origin || origin.id === target.id) return []
-      const originPort = elementPorts(origin)?.outputs[0]
-      const targetPort =
-        originPort &&
-        target.ports?.inputs.find((port) =>
-          ref.targetPort ? port.id === ref.targetPort : port.type === originPort.type,
-        )
-      if (
-        !originPort ||
-        (ref.mediaType && ref.mediaType !== originPort.type) ||
-        !targetPort ||
-        (!ref.targetPort && !targetPort.multiple) ||
-        (usesFrames && originPort.type !== 'image')
-      )
-        return []
-      return [{ origin, originPort, targetPort, ref }]
-    })
-    if (item.native) {
-      const remoteByLocal = new Map(
-        [...localByRemote.entries()].map(([remoteId, localId]) => [localId, remoteId]),
-      )
-      const desired = new Set(
-        refs.flatMap((ref) => {
-          if (!ref.sourceId || !ref.targetPort) return []
-          const localId = localByRemote.get(ref.sourceId)
-          return localId ? [`${localId}|${ref.targetPort}`] : []
-        }),
-      )
-      const stale = inputEdges(doc, target.id).filter((edge) => {
-        const remoteId = remoteByLocal.get(edge.from[0])
-        return remoteId !== undefined && !desired.has(`${edge.from[0]}|${edge.to[1]}`)
-      })
-      if (stale.length)
-        removeEdges(
-          doc,
-          stale.map((edge) => edge.id),
-        )
-    }
-    if (usesFrames) {
-      const usages = links.map(({ ref }) => ref.usage).join('/')
-      const mode =
-        usages === 'firstFrame/lastFrame'
-          ? 'frames'
-          : usages === 'firstFrame'
-            ? 'image'
-            : usages === 'lastFrame'
-              ? 'lastFrame'
-              : undefined
-      if (
-        !mode ||
-        item.kind !== 'video' ||
-        links.length !== refs.length ||
-        new Set(links.map(({ origin }) => origin.id)).size !== links.length ||
-        inputEdges(doc, target.id, 'images').length ||
-        (!freshTarget &&
-          (target.params?.mode !== 'text' || !links.some(({ ref }) => imported.has(ref.sourceId!))))
-      )
-        continue
-      setParam(doc, target.id, 'mode', mode)
-    }
-    let connectedMedia = false
-    for (const { origin, originPort, targetPort, ref } of links) {
-      if (usesFrames || freshTarget || item.native || imported.has(ref.sourceId!)) {
-        const edge = connect(doc, [origin.id, originPort.id], [target.id, targetPort.id])
-        if (edge && originPort.type !== 'text') connectedMedia = true
-      }
-    }
-    if (connectedMedia && !usesFrames && item.kind === 'video' && target.params?.mode === 'text')
-      setParam(doc, target.id, 'mode', 'reference')
-  }
-}
 
 /** Revisions are checked before entering here. No asynchronous work between validation and the Yjs transaction. */
 export function pullRows(
@@ -133,6 +22,13 @@ export function pullRows(
 ) {
   const remoteItems = new Map(items.map((item) => [item.id, item]))
   const linked = linkStore(db, canvasId).list(ref)
+  const baselines = new Map(
+    linked.flatMap((link) =>
+      link.remoteId ? [[link.remoteId, { ...link.baseline }] as const] : [],
+    ),
+  )
+  const localByRemote = new Map<string, string>()
+  for (const link of linked) if (link.remoteId) localByRemote.set(link.remoteId, link.localId)
   const saved = rooms.withDoc(canvasId, (doc) => {
     const changes = rows.map((row) => {
       if (!row.remote || !row.remoteId) throw new Error('远端节点已移除，请刷新后核对')
@@ -140,11 +36,38 @@ export function pullRows(
       const current = doc.get(localId)
       if (current && (!localCard(current) || current.locked))
         throw new Error('Plein 节点已锁定或类型发生变化')
+      const item = remoteItems.get(row.remoteId)
+      const previous = current ? baselines.get(row.remoteId) : undefined
+      const changedText = row.local?.text !== row.remote.text
+      // The summary is the native structure's sync field. A title or position
+      // edit alone must not trigger any structural reconciliation.
+      const adoptNative =
+        !!item?.native && (!current || (changedText && row.remote.text === item.fields.text))
+      if (current && adoptNative) {
+        if (previous) restoreNativeReferences(doc, current, previous, item, localByRemote)
+        if (
+          item.referencesIncomplete ||
+          (!item.references && referenceSnapshot(previous)?.hasReferences)
+        )
+          throw new Error('平台只返回了部分引用，无法替换本地结构。请刷新后核对。')
+        if (current.nodeType === 'plein/sequence') sequenceNode.params.parse(current.params)
+      }
+      const writeText = item?.native ? adoptNative : changedText
+      // Validate native structure before reserving IDs or writing the title.
+      // Yjs transactions group updates but cannot roll back a thrown error.
+      const native = adoptNative
+        ? importCard(row.kind, row.remote, item.audioMode, item.native)
+        : undefined
+      const baseline = nextLinkBaseline({ ...(row.baseline ?? row.remote) }, previous)
+      baselines.set(row.remoteId, baseline)
+      localByRemote.set(row.remoteId, localId)
       return {
         localId,
         remoteId: row.remoteId,
-        fields: row.remote,
-        baseline: row.baseline ?? row.remote,
+        fields: adoptGeneratedFields(row.remote, previous),
+        adoptNative,
+        native,
+        writeText,
         kind: row.kind,
         current,
         isNew: !row.localId,
@@ -218,46 +141,61 @@ export function pullRows(
       }
       if (frames.length) createElements(doc, frames)
       let fallback = 0
-      const cards = changes.flatMap(({ localId, remoteId, fields, kind, current }) => {
-        if (current) {
-          updateElement(doc, localId, { name: fields.title, ...fields.position })
-          writeNativeCard(doc, current, fields, remoteItems.get(remoteId)?.native)
-          return []
-        }
-        const item = remoteItems.get(remoteId)
-        const parent = parents.get(remoteId)
-        const layout = item?.layout
-        const position =
-          fields.position ?? (layout && (parent || !grouped.has(remoteId)) ? layout : undefined)
-        const index = position ? 0 : fallback++
-        return [
-          {
-            ...importCard(kind, fields, item?.audioMode, item?.native),
-            id: localId,
-            parentId: position ? parent?.id : undefined,
-            x: position ? position.x - (parent?.offsetX ?? 0) : right + (index % 4) * 448,
-            y: position ? position.y - (parent?.offsetY ?? 0) : Math.floor(index / 4) * 400,
-            ...(layout?.width && { w: layout.width }),
-            ...(layout?.height && { h: layout.height }),
-            zIndex: layout?.zIndex ?? 0,
-          },
-        ]
-      })
+      const cards = changes.flatMap(
+        ({ localId, remoteId, fields, kind, current, writeText, native }) => {
+          if (current) {
+            updateElement(doc, localId, { name: fields.title, ...fields.position })
+            if (writeText) writeNativeCard(doc, current, fields, native)
+            return []
+          }
+          const item = remoteItems.get(remoteId)
+          const parent = parents.get(remoteId)
+          const layout = item?.layout
+          const position =
+            fields.position ?? (layout && (parent || !grouped.has(remoteId)) ? layout : undefined)
+          const index = position ? 0 : fallback++
+          return [
+            {
+              ...(native ?? importCard(kind, fields, item?.audioMode)),
+              id: localId,
+              parentId: position ? parent?.id : undefined,
+              x: position ? position.x - (parent?.offsetX ?? 0) : right + (index % 4) * 448,
+              y: position ? position.y - (parent?.offsetY ?? 0) : Math.floor(index / 4) * 400,
+              ...(layout?.width && { w: layout.width }),
+              ...(layout?.height && { h: layout.height }),
+              zIndex: layout?.zIndex ?? 0,
+            },
+          ]
+        },
+      )
       if (cards.length) {
         cards.sort((a, b) => a.zIndex - b.zIndex)
         createElements(doc, cards)
       }
-      const localByRemote = new Map<string, string>()
-      for (const link of linked) if (link.remoteId) localByRemote.set(link.remoteId, link.localId)
-      for (const change of changes) localByRemote.set(change.remoteId, change.localId)
-      if (cards.length || changes.some((change) => remoteItems.get(change.remoteId)?.native))
-        connectReferences(doc, items, localByRemote, fresh)
+      const adopted = new Set(
+        changes.filter((change) => change.adoptNative).map((change) => change.remoteId),
+      )
+      if (fresh.size || adopted.size)
+        connectReferences(doc, items, localByRemote, fresh, adopted, baselines)
     }, doc.origin)
     return changes
   })
   if (!rooms.get(canvasId).persistNow()) throw new Error('Plein 画布尚未写入数据库，请刷新后核对')
-  const store = linkStore(db, canvasId)
-  for (const { isNew, localId, baseline } of saved)
-    if (!isNew) store.updateBaseline(ref, localId, baseline)
+  db.transaction((tx) => {
+    const store = linkStore(tx, canvasId)
+    const selected = new Set(saved.map((change) => change.remoteId))
+    for (const { isNew, localId, remoteId } of saved) {
+      const baseline = baselines.get(remoteId)!
+      if (!isNew || referenceSnapshot(baseline)) store.updateBaseline(ref, localId, baseline)
+    }
+    // A newly imported source may complete previously accepted references.
+    // Keep that target's field baseline unchanged.
+    for (const link of linked) {
+      if (!link.remoteId || selected.has(link.remoteId)) continue
+      const baseline = baselines.get(link.remoteId)!
+      if (referenceSnapshot(baseline) !== referenceSnapshot(link.baseline))
+        store.updateBaseline(ref, link.localId, baseline)
+    }
+  })
   return saved.map(({ localId, remoteId }, i) => ({ rowId: rows[i]!.rowId, localId, remoteId }))
 }

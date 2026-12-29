@@ -10,6 +10,7 @@ import { externalMediaPath } from '@plein/protocol'
 import type { AuthEnv } from '../auth'
 import { bootServer, createCanvas } from '../testing'
 import { externalMediaRoutes } from './media-routes'
+import { ProjectQueue } from './project-queue'
 import type { ExternalMediaProvider } from './media-provider'
 import { linkStore } from './store'
 import { ffmpegBin } from '../assets/media'
@@ -46,7 +47,18 @@ async function setup(resolveTarget?: ExternalMediaProvider['resolveTarget']) {
       return { nodeId: 'node_published', assetId: op }
     },
   )
-  const canvasProvider: ExternalMediaProvider = { listMedia, download, publish, resolveTarget }
+  const upload = vi.fn<NonNullable<ExternalMediaProvider['upload']>>(
+    async (_target, _source, op) => op,
+  )
+  const canvasProvider: ExternalMediaProvider = {
+    listMedia,
+    download,
+    publish,
+    upload,
+    resolveTarget,
+  }
+  const novelProvider: ExternalMediaProvider = { listMedia, download, replace, resolveTarget }
+  const queue = new ProjectQueue()
   const app = new Hono<AuthEnv>()
   app.use('*', async (c, next) => {
     c.set('principal', { id: c.req.header('owner') ?? 'local', role: 'owner' })
@@ -54,18 +66,27 @@ async function setup(resolveTarget?: ExternalMediaProvider['resolveTarget']) {
   })
   app.route(
     '/',
-    externalMediaRoutes(server.db, server.rooms, server.assets, 1024 * 1024, {
-      'jimeng-novel': { listMedia, download, replace, resolveTarget },
-      'jimeng-canvas': canvasProvider,
-    }),
+    externalMediaRoutes(
+      server.db,
+      server.rooms,
+      server.assets,
+      1024 * 1024,
+      {
+        'jimeng-novel': novelProvider,
+        'jimeng-canvas': canvasProvider,
+      },
+      queue,
+    ),
   )
   const call = (
-    op: 'import' | 'import-batch' | 'list' | 'replace' | 'publish',
+    op: 'import' | 'import-batch' | 'list' | 'replace' | 'publish' | 'upload' | 'receipts',
     rest: Record<string, unknown> = {},
     owner = 'local',
+    signal?: AbortSignal,
   ) =>
     app.request(externalMediaPath(id, op), {
       method: 'POST',
+      signal,
       headers: { owner, 'content-type': 'application/json' },
       body: JSON.stringify({
         provider: 'jimeng-novel',
@@ -75,7 +96,20 @@ async function setup(resolveTarget?: ExternalMediaProvider['resolveTarget']) {
         ...rest,
       }),
     })
-  return { call, id, doc, media, download, replace, publish, listMedia, server }
+  return {
+    call,
+    id,
+    doc,
+    media,
+    download,
+    replace,
+    publish,
+    upload,
+    listMedia,
+    server,
+    queue,
+    novelProvider,
+  }
 }
 
 it('按确切版本导入原生素材，重试只保留一个元素，替换时读取已认证用户的原件', async () => {
@@ -162,7 +196,7 @@ it.each(['audio', 'legacy-audio', 'video'] as const)(
       '-i',
       kind === 'video' ? 'color=c=black:s=32x32:r=4:d=1' : 'sine=frequency=440:duration=1',
       ...(kind === 'video'
-        ? ['-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4']
+        ? ['-c:v', 'h264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4']
         : ['-f', 'wav']),
       'pipe:1',
     ])
@@ -290,7 +324,12 @@ it('上传后回执丢失时复用持久操作身份，再次导出只核验已�
     const res = await f.call('publish', input)
     expect(res.status, await res.clone().text()).toBe(200)
     expect(await res.json()).toEqual({ nodeId: 'node_published', assetId: op })
-    expect(f.publish.mock.calls.at(-1)?.slice(2)).toEqual([op, completed])
+    expect(f.publish.mock.calls.at(-1)?.slice(2)).toEqual([
+      op,
+      completed,
+      expect.any(AbortSignal),
+      expect.any(Function),
+    ])
   }
 })
 
@@ -310,4 +349,110 @@ it('发布素材时校验预览确认的解析目标，避免默认空间切换�
   const ok = await f.call('publish', { ...input, expectTarget: '7/' + canvasTarget })
   expect(ok.status).toBe(200)
   expect(f.publish.mock.calls.at(-1)?.[0]).toBe('7/' + canvasTarget)
+})
+
+const exportTarget = {
+  provider: 'jimeng-canvas' as const,
+  target: '5f2d3acb-ffbd-4b8d-afcd-158617e2da47',
+}
+
+it.each(['upload', 'publish'] as const)(
+  '排队中的 %s 取消后不调适配器，也不提前放行下一次写入',
+  async (action) => {
+    const f = await setup()
+    const { assetId } = (await (await f.call('import')).json()) as { assetId: string }
+    let release!: () => void
+    const blocker = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const active = f.queue.run(exportTarget, () => blocker)
+    const run = vi.spyOn(f.queue, 'run')
+    const cancel = new AbortController()
+    const response = f.call(
+      action,
+      { ...exportTarget, localAssetId: assetId },
+      'local',
+      cancel.signal,
+    )
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+    cancel.abort()
+    expect((await response).status).toBe(499)
+    const next = vi.fn(async () => {})
+    const following = f.queue.run(exportTarget, next)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(next).not.toHaveBeenCalled()
+    release()
+    await Promise.all([active, following])
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(f.upload).not.toHaveBeenCalled()
+    expect(f.publish).not.toHaveBeenCalled()
+    expect(await (await f.call('receipts', { localAssetId: assetId })).json()).toEqual([])
+  },
+)
+
+it('已收到上传身份时即使客户端取消也保留回执，重试仍沿用同一操作 ID', async () => {
+  const f = await setup()
+  const { assetId } = (await (await f.call('import')).json()) as { assetId: string }
+  const input = { ...exportTarget, localAssetId: assetId }
+  const cancel = new AbortController()
+  f.publish.mockImplementationOnce(
+    async (_target, _source, operation, _completed, signal, onUpload) => {
+      cancel.abort()
+      onUpload!(operation)
+      signal!.throwIfAborted()
+      throw new Error('未收到取消信号')
+    },
+  )
+  expect((await f.call('publish', input, 'local', cancel.signal)).status).toBe(499)
+  const op = f.publish.mock.calls[0]![2]
+  expect(await (await f.call('receipts', input)).json()).toMatchObject([{ resourceId: op }])
+  const after = new AbortController()
+  f.publish.mockImplementationOnce(async (_target, _source, operation) => {
+    after.abort()
+    return { nodeId: 'node_published', assetId: operation }
+  })
+  await f.call('publish', input, 'local', after.signal)
+  expect(await (await f.call('receipts', input)).json()).toMatchObject([
+    { resourceId: op, nodeId: 'node_published' },
+  ])
+  expect((await f.call('publish', input)).status).toBe(200)
+  expect(f.publish.mock.calls.map((call) => call.slice(2, 4))).toEqual([
+    [op, false],
+    [op, false],
+    [op, true],
+  ])
+})
+
+it('批次复用缓存仍定向二次复核版本，单个读取失败不影响其他已确认条目', async () => {
+  const f = await setup()
+  const other = { ...f.media, nodeId: '1002', assetId: '2002' }
+  const read = vi
+    .fn<NonNullable<ExternalMediaProvider['readImportMedia']>>()
+    .mockResolvedValue([f.media, other])
+  f.novelProvider.readImportMedia = read
+  const body = { items: [f.media, other] }
+  const batch = async () => (await f.call('import-batch', body)).json()
+  expect(await batch()).toEqual({ imported: 2, reused: 0, failures: [] })
+  expect(await batch()).toEqual({ imported: 0, reused: 2, failures: [] })
+  read
+    .mockResolvedValueOnce([f.media, other])
+    .mockResolvedValueOnce([{ ...f.media, assetId: 'changed' }, other])
+  expect(await batch()).toMatchObject({
+    imported: 0,
+    reused: 1,
+    failures: [{ nodeId: f.media.nodeId, assetId: f.media.assetId }],
+  })
+  read.mockImplementationOnce(async (_target, _ids, fail) => {
+    fail!(other.nodeId, new Error('所选节点不存在'))
+    return [f.media]
+  })
+  expect(await batch()).toMatchObject({
+    imported: 0,
+    reused: 1,
+    failures: [{ nodeId: other.nodeId, message: '所选节点不存在' }],
+  })
+  expect(f.listMedia).not.toHaveBeenCalled()
+  expect(f.download).toHaveBeenCalledTimes(2)
+  expect(read).toHaveBeenCalledTimes(8)
+  expect(read.mock.calls.at(-1)![1]).toEqual([f.media.nodeId])
 })

@@ -150,7 +150,7 @@ function projectedText(node: DraftNode, references: ReturnType<typeof projectedR
     const label = node.type === 'timeline' ? '即梦时间轴摘要' : '即梦主体素材摘要'
     return [
       label,
-      node.description,
+      node.description ?? (node.type === 'element' ? node.text : undefined),
       ...references.map((ref) => [ref.usage, ref.label, ref.sourceId].filter(Boolean).join(' · ')),
       node.timelineTracks?.clipsTruncated
         ? '即梦返回了部分片段，请在原画布查看完整轨道。'
@@ -212,12 +212,33 @@ function projectedNative(node: DraftNode, references: ReturnType<typeof projecte
   }
 }
 
+function incompleteBindings(node: DraftNode) {
+  const missing = (ref: z.infer<typeof readableRef>) =>
+    ref.kind === 'node' ? !nodeId.safeParse(ref.id).success : !resourceId.safeParse(ref.id).success
+  if (node.type === 'element' && node.subjectBindings) {
+    const { main, voice, auxiliaries } = node.subjectBindings
+    return (main && missing(main)) || (voice && missing(voice)) || auxiliaries?.some(missing)
+  }
+  return (
+    node.type === 'timeline' &&
+    (node.timelineTracks?.clipsTruncated ||
+      node.timelineTracks?.tracks.some((track) => track.clips.some((clip) => missing(clip.source))))
+  )
+}
+
 function projectNode(node: DraftNode, withPosition = false): RemoteItem {
   const references = projectedReferences(node)
   const mode = node.generation?.mode
   const native = projectedNative(node, references)
   return {
-    ...(references.length ? { references } : {}),
+    // An empty binding table confirms removal. Omitted tables and truncated
+    // tracks must never be interpreted as instructions to delete local edges.
+    ...(references.length ||
+    (node.type === 'element' && node.subjectBindings) ||
+    (node.type === 'timeline' && node.timelineTracks)
+      ? { references }
+      : {}),
+    ...(incompleteBindings(node) ? { referencesIncomplete: true } : {}),
     id: node.nodeId,
     kind: node.type,
     ...(node.type === 'audio' && (mode === 'tts' || mode === 'music') ? { audioMode: mode } : {}),

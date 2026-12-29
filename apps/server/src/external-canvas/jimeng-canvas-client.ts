@@ -77,6 +77,7 @@ export type DraftNode = z.infer<typeof nodeSchema>
 export const changed = () => new Error('即梦画布在读取期间发生变化，请刷新预览。')
 
 export async function call(args: string[], signal?: AbortSignal): Promise<unknown> {
+  signal?.throwIfAborted()
   const raw = await runCli(binary, [...args, '--non-interactive', '--format', 'json'], signal)
   return envelope.parse(JSON.parse(raw)).data
 }
@@ -173,27 +174,31 @@ async function readTogether<T>(reads: Promise<T>[]) {
   })
 }
 
-async function listNodeIndex(target: string) {
+async function listNodeIndex(target: string, signal?: AbortSignal) {
+  signal?.throwIfAborted()
   checkTarget(target)
   // Public 1.0.2 uses 'find', while 1.5.0 uses 'ls'. Discover the installed
   // verb locally, so a failed network or access check never triggers a fallback.
-  const help = await runCli(binary, ['node', '--help'])
+  const help = await runCli(binary, ['node', '--help'], signal)
   const verb = help.match(/^\s+(ls|find)\s+/m)?.[1]
   if (!verb) throw new Error('当前 dreamina-canvas 缺少节点列表命令，请升级官方 CLI。')
   const pageSize = 50
   const readPage = async (offset: number) => {
     if (offset > 1000) throw new Error('此画布超过即梦 CLI 可完整读取的分页范围。')
     const page = pageSchema.parse(
-      await call([
-        'node',
-        verb,
-        '--project-id',
-        target,
-        '--limit',
-        String(pageSize),
-        '--offset',
-        String(offset),
-      ]),
+      await call(
+        [
+          'node',
+          verb,
+          '--project-id',
+          target,
+          '--limit',
+          String(pageSize),
+          '--offset',
+          String(offset),
+        ],
+        signal,
+      ),
     )
     checkProject(page.projectId, target)
     if (page.offset !== offset) throw changed()
@@ -236,10 +241,10 @@ async function listNodeIndex(target: string) {
   return { ids, version }
 }
 
-export async function findNodeById(target: string, id: string) {
-  const { ids, version } = await listNodeIndex(target)
+export async function findNodeById(target: string, id: string, signal?: AbortSignal) {
+  const { ids, version } = await listNodeIndex(target, signal)
   if (!ids.has(id)) return undefined
-  return (await readNodes(target, [id], version))[0]
+  return (await readNodes(target, [id], version, false, signal))[0]
 }
 
 export async function listNodes(target: string): Promise<DraftNode[]> {

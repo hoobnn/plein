@@ -5,8 +5,21 @@ import { projectLockKey } from './targets'
 export class ProjectQueue {
   private readonly tails = new Map<string, { result: Promise<unknown>; barrier: symbol }>()
 
-  run<T>(ref: ExternalTarget, work: () => Promise<T>): Promise<T> {
-    return this.enqueue(projectLockKey(ref), Symbol(), work)
+  run<T>(ref: ExternalTarget, work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const key = projectLockKey(ref)
+    if (!signal) return this.enqueue(key, Symbol(), work)
+    if (signal.aborted) return Promise.reject(signal.reason)
+    // Release the caller immediately while queued, without letting the next
+    // writer overtake the running one. After dispatch we must await receipts.
+    return new Promise<T>((resolve, reject) => {
+      const cancel = () => reject(signal.reason)
+      signal.addEventListener('abort', cancel, { once: true })
+      this.enqueue(key, Symbol(), () => {
+        signal.removeEventListener('abort', cancel)
+        signal.throwIfAborted()
+        return work()
+      }).then(resolve, reject)
+    })
   }
 
   private enqueue<T>(key: string, barrier: symbol, work: () => Promise<T>): Promise<T> {

@@ -4,6 +4,7 @@ import {
   connect,
   createDoc,
   currentResult,
+  recordCreativeReview,
   removeEdges,
   setParams,
   type PleinDoc,
@@ -360,6 +361,47 @@ describe('批次输入快照', () => {
     expect(currentResult(doc.get(node)!)).toBeUndefined()
   })
 
+  it.each(['当前排队', '旧作业重启'])('无批内依赖的阻断项在换线后仍须复核（%s）', async (phase) => {
+    const env = { PLEIN_MAX_JOBS: '1' }
+    const first = await bootServer({ env })
+    const { server } = first
+    mockSettings(server, { latencyMs: 10 })
+    const { id, doc } = await createCanvas(server)
+    const busy = addNode(doc, 'plein/image', { params: { prompt: '占用队列' } })
+    const up = addNode(doc, 'plein/image', { params: { prompt: '未执行' } })
+    const text = addNode(doc, 'plein/text', { params: { text: '未经批准的文案' } })
+    const down = addNode(doc, 'plein/image', { params: { prompt: '原稿' } })
+    const edge = connect(doc, [up, 'images'], [down, 'references'])!
+    const submit = vi.spyOn(mockProvider, 'submit')
+    const poll = vi.spyOn(mockProvider, 'poll').mockResolvedValueOnce({
+      state: 'pending',
+      pollAfterMs: 60_000,
+    })
+    const active = server.runs.start(id, busy, 'local')
+    await until(() => poll.mock.calls.length > 0)
+    const { groupId } = server.runs.runFlow(id, down, 'local', {
+      scope: 'downstream',
+      force: false,
+    })
+    await until(() => doc.get(down)?.run?.status === 'queued')
+    const item = server.runs.store.batchItem(groupId, down)!
+    expect(item).toMatchObject({ stage: 'blocked', input_hash: null, deps: '[]' })
+    removeEdges(doc, [edge.id])
+    expect(connect(doc, [text, 'text'], [down, 'prompt'])).toBeTruthy()
+
+    let current = server
+    if (phase === '旧作业重启') {
+      server.runs.store.update(item.job_id!, {
+        expect: JSON.stringify({ planHash: item.plan_hash, deps: [] }),
+      })
+      await first.close()
+      current = (await bootServer({ dataDir: first.dataDir, env })).server
+    } else server.runs.cancel(id, busy, active)
+    expect((await done(current, groupId)).summary).toMatchObject({ review: 1, succeeded: 0 })
+    expect(current.runs.store.batchItem(groupId, down)?.outcome).toBe('review')
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
   it('已有未知提交的节点即使强制批量运行也不再次提交', async () => {
     const { server } = await bootServer()
     mockSettings(server, { latencyMs: 0 })
@@ -376,6 +418,13 @@ describe('批次输入快照', () => {
     const group = server.runs.runFlow(id, node, 'local', { scope: 'upstream', force: true })
     expect((await done(server, group.groupId)).summary).toMatchObject({ failed: 1, succeeded: 0 })
     expect(server.runs.list(id).jobs[0]?.recovery?.state).toBe('submit_unknown')
+    expect(server.runs.batchItems(group.groupId, 'local')).toEqual([
+      expect.objectContaining({
+        outcome: 'failed',
+        jobId: original,
+        reason: expect.stringContaining('原任务尚待核查或取回'),
+      }),
+    ])
     expect(server.runs.store.get(original)).toEqual(before)
     expect(submit).toHaveBeenCalledTimes(1)
   })
@@ -639,4 +688,193 @@ describe('批次批准时的采用基线', () => {
     expect(item.result_id).toBe('keep-b')
     expect(doc.get(node)?.adopted).toBe('keep-b')
   })
+})
+
+describe('批次作业恢复与共享', () => {
+  it.each(['单项', '整组'])('停止%s后立即重启，尚未完成异步收尾也不会重新提交', async (scope) => {
+    const first = await bootServer()
+    const { server } = first
+    mockSettings(server, {})
+    const { id, doc } = await createCanvas(server)
+    const node = addNode(doc, 'plein/image', { params: { prompt: '中止' } })
+    const enter = deferred()
+    const release = deferred()
+    const submit = vi.spyOn(mockProvider, 'submit')
+    const prepare = server.runs.inputs.prepare.bind(server.runs.inputs)
+    vi.spyOn(server.runs.inputs, 'prepare').mockImplementation(async (...args) => {
+      const result = await prepare(...args)
+      // 静态快照已经完成，服务仍在复查缓存或真正执行前准备输入。
+      if (args[0].ydoc === doc.ydoc) {
+        enter.resolve()
+        await release.promise
+      }
+      return result
+    })
+    const { groupId } = server.runs.runBatch(id, node, [node], 'local')
+    await enter.promise
+    if (scope === '单项') server.runs.cancel(id, node, doc.get(node)!.run!.id)
+    else server.runs.cancelGroup(groupId, 'local')
+    await first.close()
+    release.resolve()
+    const { server: reopened } = await bootServer({ dataDir: first.dataDir })
+    expect(await done(reopened, groupId)).toMatchObject({
+      status: scope === '单项' ? 'done' : 'canceled',
+      summary: { canceled: 1, succeeded: 0 },
+    })
+    expect(reopened.runs.list(id).jobs[0]).toMatchObject({ status: 'canceled', canceledBy: 'user' })
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it.each(['已结案', '明细待写入'])('重启两次仍保留用户取消的排队项（%s）', async (phase) => {
+    const first = await bootServer({ env: { PLEIN_MAX_JOBS: '1' } })
+    const { server } = first
+    mockSettings(server, { latencyMs: 500 })
+    const { id, doc } = await createCanvas(server)
+    const a = addNode(doc, 'plein/image', { params: { prompt: '已受理' } })
+    const b = addNode(doc, 'plein/image', { params: { prompt: '待取消' } })
+    const submit = vi.spyOn(mockProvider, 'submit')
+    const { groupId } = server.runs.runBatch(id, a, [a, b], 'local')
+    await until(
+      () =>
+        doc.get(b)?.run?.status === 'queued' &&
+        server.runs.store.get(doc.get(a)!.run!.id)?.calls.includes('pending'),
+    )
+    const original = doc.get(b)!.run!.id
+    server.runs.cancel(id, b, original)
+    await until(() => server.runs.store.batchItem(groupId, b)?.outcome === 'canceled')
+    if (phase === '明细待写入') {
+      // 模拟作业结案后、批次项单独落盘前发生中断。
+      server.runs.store.updateBatchItem(groupId, b, { outcome: 'pending', job_id: null })
+    }
+    await first.close()
+    const second = await bootServer({ dataDir: first.dataDir })
+    const state = await done(second.server, groupId)
+    expect(state.summary).toMatchObject({ succeeded: 1, canceled: 1 })
+    await second.close()
+    const third = await bootServer({ dataDir: first.dataDir })
+    expect(third.server.runs.store.countForNode(id, b)).toBe(1)
+    expect(
+      third.server.runs.batchItems(groupId, 'local')?.find((r) => r.nodeId === b),
+    ).toMatchObject({
+      outcome: 'canceled',
+      jobId: original,
+    })
+    expect(third.server.runs.list(id).jobs.find((row) => row.id === original)).toMatchObject({
+      status: 'canceled',
+      canceledBy: 'user',
+    })
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['一致', '旧输入', '中途改动', '只进候选', '取消等待'])(
+    '复用在途作业时核对输入和采用策略（%s）',
+    async (phase) => {
+      const { server } = await bootServer()
+      mockSettings(server, {})
+      const { id, doc } = await createCanvas(server)
+      const node = addNode(doc, 'plein/image', { params: { prompt: 'A' } })
+      if (phase === '只进候选') await firstResult(server, id, node)
+      const enter = deferred()
+      const release = deferred()
+      const real = mockProvider.submit
+      const submit = vi.spyOn(mockProvider, 'submit').mockImplementationOnce(async (req, ctx) => {
+        enter.resolve()
+        await release.promise
+        return real(req, ctx)
+      })
+      const original = server.runs.start(id, node, 'local')
+      await enter.promise
+      if (phase === '旧输入') setParams(doc, node, { prompt: 'B' })
+      const { groupId } = server.runs.runFlow(id, node, 'local', { scope: 'upstream', force: true })
+      try {
+        await until(() => server.runs.store.batchItem(groupId, node)?.job_id === original)
+        if (phase === '中途改动') setParams(doc, node, { prompt: 'C' })
+        if (phase === '取消等待') {
+          server.runs.cancelGroup(groupId, 'local')
+          expect((await done(server, groupId)).summary).toMatchObject({ canceled: 1 })
+          expect(server.runs.isRunning(id, node)).toBe(true)
+        }
+      } finally {
+        release.resolve()
+      }
+      expect(await server.runs.wait(original)).toBe('succeeded')
+      const state = await done(server, groupId)
+      const item = server.runs.store.batchItem(groupId, node)!
+      expect(item.job_id).toBe(original)
+      expect(submit).toHaveBeenCalledTimes(1)
+      if (phase === '一致') {
+        expect(state.summary).toMatchObject({ succeeded: 1 })
+        expect(item.result_id).toBe(currentResult(doc.get(node)!)!.id)
+      } else if (phase !== '取消等待') {
+        expect(state.summary).toMatchObject({ review: 1, succeeded: 0 })
+        expect(item).toMatchObject({ outcome: 'review', result_id: null })
+      }
+    },
+  )
+})
+
+describe('缓存检查中止与候选有效性', () => {
+  it.each(['缓存复核', '候选复核', '候选判废'])(
+    '异步复核结束前发生%s，停止采用且不追加生成',
+    async (phase) => {
+      const { server } = await bootServer()
+      mockSettings(server, {})
+      const { id, doc } = await createCanvas(server)
+      const node = addNode(doc, 'plein/image', { params: { prompt: '最初' } })
+      await firstResult(server, id, node)
+      const chosen = currentResult(doc.get(node)!)!
+      setParams(doc, node, { prompt: '修改' })
+      if (phase !== '缓存复核') await firstResult(server, id, node)
+      const candidate = doc.get(node)!.results![0]!
+      const enter = deferred()
+      const release = deferred()
+      const submit = vi.spyOn(mockProvider, 'submit')
+      if (phase === '缓存复核') {
+        const fresh = server.runs.isFresh.bind(server.runs)
+        vi.spyOn(server.runs, 'isFresh').mockImplementationOnce(async (...args) => {
+          enter.resolve()
+          await release.promise
+          return fresh(...args)
+        })
+      } else {
+        const inspect = server.runs.inspect.bind(server.runs)
+        vi.spyOn(server.runs, 'inspect').mockImplementation(async (...args) => {
+          const snapshot = await inspect(...args)
+          if (args[0].ydoc === doc.ydoc) {
+            enter.resolve()
+            await release.promise
+          }
+          return snapshot
+        })
+      }
+      const { groupId } =
+        phase === '缓存复核'
+          ? server.runs.runFlow(id, node, 'local', { scope: 'upstream', force: false })
+          : server.runs.runImpact(id, 'local', { nodes: [node], force: false })
+      try {
+        await enter.promise
+        if (phase === '候选判废') {
+          expect(candidate.id).not.toBe(chosen.id)
+          if (candidate.value.type !== 'image') throw new Error('缺少图片候选')
+          expect(
+            recordCreativeReview(doc, node, {
+              target: { kind: 'image', assetId: candidate.value.assetId, resultId: candidate.id },
+              status: 'rejected',
+            }),
+          ).toBe(true)
+        } else expect(server.runs.cancelGroup(groupId, 'local')).toBe(true)
+      } finally {
+        release.resolve()
+      }
+      const state = await done(server, groupId)
+      expect(state.summary).toMatchObject(phase === '候选判废' ? { review: 1 } : { canceled: 1 })
+      expect(submit).not.toHaveBeenCalled()
+      expect(currentResult(doc.get(node)!)?.id).toBe(chosen.id)
+      if (phase === '候选判废') {
+        const el = doc.get(node)!
+        const inspection = await server.runs.inspect(doc, el, 'local', new AbortController().signal)
+        expect(server.runs.cachedCandidate(el, inspection)).toBeUndefined()
+      }
+    },
+  )
 })

@@ -9,6 +9,7 @@ export function continuationInputs(
   el: CanvasElement,
   def: NodeDefinition,
   inputs: Record<string, PortValue[]>,
+  resultReads?: Set<string>,
 ): { inputs: Record<string, PortValue[]>; issue?: InputIssue } {
   const parsed = ContinuesFrom.safeParse(el.params?.continuesFrom)
   if (def.capability !== 'video.generate' || !parsed.success) return { inputs }
@@ -20,6 +21,7 @@ export function continuationInputs(
   })
   if (!port || el.params?.mode === 'text')
     return fail('续镜需要接续帧，请选择图生视频或多模态参考模式')
+  resultReads?.add(from.elementId)
   const parent = doc.get(from.elementId)
   const live = from.last && parent ? currentResult(parent, 'lastFrame')?.value : undefined
   const liveEdge = [...doc.edges()].some(

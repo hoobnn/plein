@@ -1,11 +1,11 @@
-import { createDoc, currentResult, SYSTEM_ORIGIN } from '@plein/doc'
+import { createDoc, SYSTEM_ORIGIN } from '@plein/doc'
 import { NodeRunError } from '../plugins/provider-protocol'
 import type { NodeRuns } from './runs'
-import { runGraph } from './graph'
+import { quoteFor } from './quote'
 
 export type EstimateScope = 'node' | 'upstream' | 'downstream' | 'frame'
-/** run：一定会调用平台；maybe：只在上游重做、输入真的变了才会调用；reused：沿用现有结果 */
-export type EstimateStatus = 'run' | 'maybe' | 'reused'
+/** run：一定会调用平台；maybe：只在上游重做、输入真的变了才会调用；local：本地执行；reused：沿用现有结果 */
+export type EstimateStatus = 'run' | 'maybe' | 'reused' | 'local'
 
 export interface CostEstimate {
   scope: EstimateScope
@@ -15,6 +15,7 @@ export interface CostEstimate {
     type: string
     model?: string
     will_run: EstimateStatus
+    calls: number
     price?: { amount: number; currency: string }
     note?: string
   }>
@@ -32,12 +33,14 @@ interface Cost {
   unknown: number
 }
 
-const sum = (items: Array<{ price?: { amount: number; currency: string } }>): Cost => {
+const sum = (
+  items: Array<{ calls: number; price?: { amount: number; currency: string } }>,
+): Cost => {
   const by = new Map<string, number>()
   let unknown = 0
   for (const i of items) {
     if (i.price) by.set(i.price.currency, (by.get(i.price.currency) ?? 0) + i.price.amount)
-    else unknown++
+    else unknown += i.calls
   }
   return {
     prices: [...by].map(([currency, amount]) => ({ currency, amount: Number(amount.toFixed(4)) })),
@@ -63,7 +66,7 @@ export async function estimateRun(
     if (req.scope === 'frame') {
       if (root?.kind !== 'frame') throw new NodeRunError('not_found', '分组框不存在')
     } else if (root?.kind !== 'node') throw new NodeRunError('not_found', '节点不存在')
-    const graph = runGraph(doc)
+    const graph = runs.executionGraph(doc)
     let targets: string[]
     if (req.scope === 'node') targets = runs.isJobNode(root) ? [req.id] : []
     else if (req.scope === 'frame') targets = runs.groupTargets(doc, req.id, req.video ?? false)
@@ -80,28 +83,27 @@ export async function estimateRun(
     for (const id of order) {
       const el = doc.get(id)!
       const inspection = await runs.inspect(doc, el, ownerId, signal, canvasId)
-      const fresh = await runs.isFresh(doc, el, ownerId, signal)
-      let status: EstimateStatus
-      if (req.scope === 'node' || (req.scope === 'downstream' && id === req.id)) status = 'run'
-      else if (!fresh) status = 'run'
-      else {
-        const dependsOnRerun = [...graph.ancestors(id)].some(
-          (up) => (decided.get(up) ?? 'reused') !== 'reused',
-        )
-        status = dependsOnRerun ? 'maybe' : 'reused'
-      }
-      // 下游里没有结果的节点：上游一重做就会跑
-      if (status === 'reused' && !currentResult(el)) status = 'run'
-      decided.set(id, status)
+      const forced = req.scope === 'node' || (req.scope === 'downstream' && id === req.id)
+      const reusable =
+        !forced &&
+        (runs.resultMatches(el, inspection) ||
+          (await runs.isKept(canvasId, doc, el, ownerId, signal, inspection)))
+      const dependsOnRerun = [...graph.ancestors(id)].some(
+        (up) => (decided.get(up) ?? 'reused') !== 'reused',
+      )
       const model = inspection.input.model
-      const price = runs.priceOf(model)
+      const { calls, price } = quoteFor(runs, inspection.input)
+      const status: EstimateStatus =
+        reusable && !dependsOnRerun ? 'reused' : !calls ? 'local' : reusable ? 'maybe' : 'run'
+      decided.set(id, status)
       nodes.push({
         id,
         name: el.name ?? el.nodeType ?? id,
         type: el.nodeType ?? '',
         ...(model ? { model: model.ref } : {}),
         will_run: status,
-        ...(price ? { price: { amount: price.amount, currency: price.currency } } : {}),
+        calls: status === 'reused' ? 0 : calls,
+        ...(price && status !== 'reused' ? { price } : {}),
         ...(inspection.input.status !== 'ready' && status !== 'reused'
           ? {
               note:
@@ -115,8 +117,8 @@ export async function estimateRun(
     return {
       scope: req.scope,
       nodes,
-      calls: sure.length,
-      maybe_calls: maybe.length,
+      calls: sure.reduce((n, row) => n + row.calls, 0),
+      maybe_calls: maybe.reduce((n, row) => n + row.calls, 0),
       cost: sum(sure),
       max_cost: sum([...sure, ...maybe]),
     }

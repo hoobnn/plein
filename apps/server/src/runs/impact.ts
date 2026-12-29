@@ -25,13 +25,15 @@ import type {
   PreparedInput,
   SequenceIssue,
 } from '@plein/protocol'
+import { estimateSteps } from '@plein/protocol'
 import { newId } from '../ids'
+import { reviewedQuote } from './quote'
+import { sourceHashes } from './batch'
 
 import { assetDuration } from '../assets/store'
 import { NodeRunError } from '../plugins/provider-protocol'
 import type { DB } from '../storage/db'
 import type { Inspection, NodeRuns } from './runs'
-import { runGraph } from './graph'
 import type { DecisionRow, JobRow } from './store'
 
 /**
@@ -158,13 +160,6 @@ const decisionOf = (row: DecisionRow): ImpactDecision => ({
   createdAt: row.created_at,
   ...(row.revoked_at ? { revokedAt: row.revoked_at } : {}),
 })
-
-/** 每个节点最近一条没撤销的保留决定 */
-function activeDecisions(rows: DecisionRow[]) {
-  const out = new Map<string, DecisionRow>()
-  for (const d of rows) if (!d.revoked_at && !out.has(d.node_id)) out.set(d.node_id, d)
-  return out
-}
 
 export class ImpactAnalyzer {
   constructor(
@@ -333,7 +328,7 @@ export class ImpactAnalyzer {
     }
 
     // 间接受影响：直接受影响节点的下游里已有结果的
-    const graph = runGraph(doc)
+    const graph = this.runs.executionGraph(doc)
     for (const id of [...nodes.keys()]) {
       for (const d of graph.descendants(id)) {
         if (nodes.has(d) || !states.has(d)) continue
@@ -355,22 +350,22 @@ export class ImpactAnalyzer {
       }
     }
 
-    const decisions = this.runs.store.decisions(canvasId)
-    const active = activeDecisions(decisions)
+    const decisions = this.runs.store.decisions(canvasId, 20)
+    const active = this.runs.store.activeDecisions(canvasId)
+    const sources = sourceHashes(doc)
     for (const n of nodes.values()) {
       const state = states.get(n.nodeId)
       n.suggest = suggestOf(n.impact, state?.el ?? doc.get(n.nodeId)!, state, n.causes)
       if (!state) continue
       n.inputHash = state.now.input.inputHash
-      if (n.impact === 'direct' && !state.fresh) {
-        const hit = this.runs.cachedCandidate(state.el, state.now)
-        if (hit) n.cached = { resultId: hit }
-      }
+      Object.assign(n, reviewedQuote(this.runs, state.el, state.now, sources))
+      const upstream = [...graph.ancestors(n.nodeId)].filter(
+        (id) => nodes.has(id) && !states.get(id)?.fresh,
+      )
+      if (upstream.length) n.upstream = upstream
       const d = active.get(n.nodeId)
       if (d && d.result_id === n.current?.resultId && d.input_hash === state.now.input.inputHash)
         n.kept = decisionOf(d)
-      const price = this.runs.priceOf(state.now.input.model)
-      if (price) n.price = price
     }
 
     const list = [...nodes.values()].sort(byShot)
@@ -379,7 +374,7 @@ export class ImpactAnalyzer {
       plan: plan.sort((a, b) => a.no - b.no),
       sequence: await this.sequenceIssues(doc, ownerId, states, nodes),
       summary: summarize(list),
-      decisions: decisions.slice(0, 20).map(decisionOf),
+      decisions: decisions.map(decisionOf),
     }
   }
 
@@ -406,8 +401,11 @@ export class ImpactAnalyzer {
       const before = new Map(
         (parseInput(s.job?.input)?.inputs.clips ?? []).map((v) => [v.source, v.assetId]),
       )
-      const lengths = arranged.map((c) => {
-        const d = duration(c.clip.assetId)
+      const sourceLengths = arranged.map((c) =>
+        assetDuration(this.db, ownerId, c.clip.assetId, params.instanceVersion === 2),
+      )
+      const lengths = arranged.map((c, i) => {
+        const d = sourceLengths[i]
         return d === undefined ? undefined : clipLength(c, d)
       })
       arranged.forEach((c, i) => {
@@ -427,7 +425,7 @@ export class ImpactAnalyzer {
             kind,
             message,
           })
-        const d = duration(c.clip.assetId)
+        const d = sourceLengths[i]
         const len = lengths[i]
         if (d !== undefined) {
           if (c.in >= d - 0.04)
@@ -487,21 +485,11 @@ function byShot(a: ImpactNode, b: ImpactNode) {
 
 /** 按建议重做时的数量与费用；已保留的不算待执行 */
 function summarize(nodes: ImpactNode[]): ImpactReport['summary'] {
-  const cost: ImpactReport['summary']['cost'] = { amount: 0, unknown: 0 }
-  let cached = 0
-  let pending = 0
-  for (const n of nodes) {
-    if (n.suggest !== 'rerun' || n.kept) continue
-    if (n.cached) {
-      cached++
-      continue
-    }
-    pending++
-    if (n.price && (!cost.currency || cost.currency === n.price.currency)) {
-      cost.amount += n.price.amount
-      cost.currency = n.price.currency
-    } else cost.unknown++
-  }
+  const {
+    cached,
+    calls: pending,
+    cost,
+  } = estimateSteps(nodes.filter((n) => n.suggest === 'rerun' && !n.kept))
   return {
     direct: nodes.filter((n) => n.impact === 'direct').length,
     indirect: nodes.filter((n) => n.impact === 'indirect').length,

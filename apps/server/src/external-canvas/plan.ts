@@ -76,12 +76,16 @@ export function makePlan(
   function add(element?: CanvasElement, item?: RemoteItem, link?: Link) {
     const position =
       !element?.parentId && (!!item?.fields.position || (!link && !item && canCreateAtPosition))
-    const card = element && localCard(element)
+    const card = element && localCard(element, link?.baseline)
+    const generated = link?.baseline.generatedLocal
     const local =
       element && card
         ? {
-            title: element.name ?? '',
-            text: card.text,
+            title:
+              generated?.title === (element.name ?? '')
+                ? link!.baseline.title
+                : (element.name ?? ''),
+            text: generated?.text === card.text ? link!.baseline.text : card.text,
             ...(position ? { position: { x: element.x, y: element.y } } : {}),
           }
         : null
@@ -164,6 +168,7 @@ export function makePlan(
         !local ? item?.groupId : undefined,
         !local ? item?.audioMode : undefined,
         item?.referenceRevision ?? item?.references,
+        item?.referencesIncomplete,
         card?.kind,
       ]),
     )

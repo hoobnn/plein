@@ -98,7 +98,7 @@ async function upload(
 
 export const jimengCanvasMedia: ExternalMediaProvider = {
   upload,
-  async publish(target, source, operationId, completed) {
+  async publish(target, source, operationId, completed, signal, onUpload) {
     checkTarget(target)
     const expected = { nodeId: jimengCreateNodeId(operationId), assetId: operationId }
     const verify = (node: DraftNode) => {
@@ -122,30 +122,34 @@ export const jimengCanvasMedia: ExternalMediaProvider = {
     }
     // All retries and remote acknowledgements share this saved operation identity.
     // A previously verified node which has since been deleted stays deleted.
-    const existing = await findNodeById(target, expected.nodeId)
+    const existing = await findNodeById(target, expected.nodeId, signal)
     if (existing) return verify(existing)
     if (completed) throw new Error('此前导出的即梦节点已移除，请核对目标画布。')
-    await upload(target, source, operationId)
+    const uploaded = await upload(target, source, operationId, signal)
+    onUpload?.(uploaded)
     const result = mutationSchema.parse(
-      await call([
-        'node',
-        'create',
-        source.kind,
-        '--project-id',
-        target,
-        '--node-id',
-        expected.nodeId,
-        '--resource-id',
-        expected.assetId,
-        '--submit-id',
-        operationUuid(operationId, 'import'),
-        '--update-id',
-        operationUuid(operationId, 'save'),
-        '--import-kind',
-        source.importKind ?? 'local_upload',
-        '--title',
-        source.title,
-      ]),
+      await call(
+        [
+          'node',
+          'create',
+          source.kind,
+          '--project-id',
+          target,
+          '--node-id',
+          expected.nodeId,
+          '--resource-id',
+          expected.assetId,
+          '--submit-id',
+          operationUuid(operationId, 'import'),
+          '--update-id',
+          operationUuid(operationId, 'save'),
+          '--import-kind',
+          source.importKind ?? 'local_upload',
+          '--title',
+          source.title,
+        ],
+        signal,
+      ),
     )
     return verify(result.node)
   },

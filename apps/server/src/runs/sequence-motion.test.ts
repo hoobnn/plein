@@ -3,6 +3,19 @@ import { Readable } from 'node:stream'
 import { MOCK_WEBM_BASE64 } from '@plein/providers/testing'
 import { connect, createElement, removeEdges, setParam } from '@plein/doc'
 import { addNode, bootServer, createCanvas } from '../testing'
+import { canonicalHash } from '../hash'
+import { runCache, v2InputKey } from './cache-key'
+
+it.each(['plein/sequence', 'plein/animatic', 'plein/video'])(
+  '合成器升级仅使旧序列和样片结果失效，保留上游 %s 素材缓存',
+  (type) => {
+    const source = { type, version: 2, params: {}, inputs: {} }
+    const cache = runCache({ ...source, video: false, model: null, renderer: () => 'motion' })
+    expect(cache.matches(cache.key(), [])).toBe(true)
+    expect(cache.matches(v2InputKey(source, null), [])).toBe(type === 'plein/video')
+    expect(cache.matches(canonicalHash(source), [])).toBe(type === 'plein/video')
+  },
+)
 
 it('动画字幕序列缓存包含渲染器身份；普通字幕不依赖 HyperFrames', async () => {
   const { server } = await bootServer()

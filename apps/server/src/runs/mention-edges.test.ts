@@ -1,9 +1,27 @@
 import { addResults, adoptResult, connect, createElement, setText } from '@plein/doc'
 import { openDoc } from '@plein/doc/testing'
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
+import { addNode, bootServer, createCanvas } from '../testing'
 import { mentionEdges } from './mentions'
 
 const edge = (from: string, to: string) => ({ from: [from, '@'], to: [to, '@'] })
+
+it('无过期根节点跳过建图，检查引用时只遍历一次全部边', async () => {
+  const { server } = await bootServer()
+  const { id, doc } = await createCanvas(server)
+  addNode(doc, 'plein/character', { name: '林夏' })
+  const text = addNode(doc, 'plein/text', { params: { text: '普通文案' } })
+  for (let i = 0; i < 50; i++) {
+    const image = addNode(doc, 'plein/image', { params: { prompt: '风景' } })
+    connect(doc, [text, 'text'], [image, 'prompt'])
+  }
+  const graph = vi.spyOn(server.runs, 'executionGraph')
+  expect(await server.runs.staleNodes(id, 'local')).toEqual({ stale: [], upstream: [], kept: [] })
+  expect(graph).not.toHaveBeenCalled()
+  const scan = vi.spyOn(doc, 'edges')
+  expect(mentionEdges(doc)).toEqual([])
+  expect(scan).toHaveBeenCalledTimes(1)
+})
 
 it('上游 Markdown 与当前文本结果里的 @ 引用也算消费节点的依赖', () => {
   const doc = openDoc()

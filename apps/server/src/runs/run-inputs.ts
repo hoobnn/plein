@@ -16,6 +16,7 @@ import {
   type NodeOutputs,
   parseModelRef,
   type PortValue,
+  ProviderError,
   resolveParams,
 } from '@plein/plugin-sdk'
 import {
@@ -41,8 +42,9 @@ import {
   PREPARED_INPUT_VERSION,
 } from '@plein/protocol'
 import { type PluginHost } from '../plugins/host'
+import { resolveCallModel } from '../plugins/call-model'
 import { NodeRunError } from '../plugins/provider-protocol'
-import { type AppliedMentions, applyMentions, mentionTargets } from './mentions'
+import { type AppliedMentions, applyMentions, boundMedia, mentionTargets } from './mentions'
 import {
   briefFamily,
   briefMaterials,
@@ -57,7 +59,7 @@ import {
   mergeBindingParams,
   resolveBoundReference,
 } from './reference-tokens'
-import { sequenceEdgeAllowed, toPortValue } from './graph'
+import { executionEdgeAllowed, toPortValue } from './graph'
 
 import { continuationInputs } from './continuation-inputs'
 import { includePresetImages } from './preset-images'
@@ -78,6 +80,12 @@ const PROMPT_PLATFORMS: Partial<
 }
 /** 就地计算纯上游节点的最大递归深度（防环） */
 const MAX_DEPTH = 8
+/** 同步检查，避免任务跨过协作端文档升级后继续提交。 */
+export function assertRunWritable(doc: PleinDoc) {
+  if (doc.readOnly)
+    throw new NodeRunError('invalid_input', '文档版本高于当前客户端，只能只读打开，不能生成')
+}
+
 /** 运行前准备好的输入；缓存键、实际输入预览和提交都由它算出 */
 export interface Prepared {
   def?: NodeDefinition
@@ -94,6 +102,12 @@ export interface Prepared {
 interface Origin {
   resultId: string
   runId: string
+}
+
+interface InputTrace {
+  origins: WeakMap<PortValue, Origin>
+  /** 写回前复核时，记下读过结果的节点，包括暂时还没有候选的软依赖。 */
+  resultReads?: Set<string>
 }
 
 /** 检查一个节点得到的东西：实际输入摘要、收集到的输入值与迁移后的参数 */
@@ -132,8 +146,32 @@ export class RunInputs {
       prepared = await this.prepare(doc, el, ownerId, signal, canvasId)
     } catch (err) {
       if (!(err instanceof NodeRunError)) throw err
-      const def = el.nodeType ? this.host.registry.latestNode(el.nodeType)?.def : undefined
-      const { inputHash: _, ...base } = this.summarize(el, { def, params: el.params, inputs: {} })
+      const def = el.nodeType
+        ? this.host.registry.nodeForRun(el.nodeType, el.nodeVersion)?.def
+        : undefined
+      let partial: Prepared = { def, params: el.params, inputs: {} }
+      // 配音的上游只提供台词。即使台词还没生成，角色音色和平台默认音色也已经可以确认。
+      if (def?.capability === 'audio.speech' && err.code === 'missing_input') {
+        try {
+          partial = await this.resolveInputs(
+            doc,
+            el,
+            ownerId,
+            signal,
+            canvasId,
+            {},
+            { origins: new WeakMap() },
+          )
+        } catch (issue) {
+          if (!(issue instanceof NodeRunError)) throw issue
+          partial.mentions = {
+            details: [],
+            notices: [],
+            blocked: [{ code: 'prepare_failed', message: issue.message }],
+          }
+        }
+      }
+      const { inputHash: _, ...base } = this.summarize(el, partial)
       const references = referencePreview({
         doc,
         el,
@@ -207,6 +245,20 @@ export class RunInputs {
     )
       shown.resolution = `${model.defaultResolution}（模型默认）`
     const blocked = dedupeIssues([...(p.mentions?.blocked ?? [])])
+    // 等待上游时也能确定这类错误，不能让清单为无法运行的目标先生成参考素材。
+    if (def?.capability && params.model === '') {
+      blocked.push({
+        code: 'prepare_failed',
+        message: `还没选「${def.title}」用的模型，请在节点上选择`,
+      })
+    } else if (def?.capability && model) {
+      try {
+        resolveCallModel(this.host.registry, def.capability, model.ref)
+      } catch (error) {
+        if (!(error instanceof ProviderError)) throw error
+        blocked.push({ code: 'prepare_failed', message: error.message })
+      }
+    }
     const promptLimit = model?.promptLimit
     if (promptLimit !== undefined && prompt && prompt.length > promptLimit) {
       blocked.push({
@@ -290,23 +342,37 @@ export class RunInputs {
     ownerId: string,
     signal: AbortSignal,
     canvasId?: string,
+    resultReads?: Set<string>,
   ): Promise<Prepared> {
-    const origins = new WeakMap<PortValue, Origin>()
+    const trace: InputTrace = { origins: new WeakMap(), resultReads }
     const collected = await this.collectInputs(
       doc,
       el.id,
       ownerId,
       signal,
       0,
-      origins,
+      trace,
       false,
       canvasId,
     )
-    const def = this.host.registry.latestNode(el.nodeType!)?.def
+    return this.resolveInputs(doc, el, ownerId, signal, canvasId, collected, trace)
+  }
+
+  private async resolveInputs(
+    doc: PleinDoc,
+    el: CanvasElement,
+    ownerId: string,
+    signal: AbortSignal,
+    canvasId: string | undefined,
+    collected: Record<string, PortValue[]>,
+    trace: InputTrace,
+  ): Promise<Prepared> {
+    const { origins } = trace
+    const def = this.host.registry.nodeForRun(el.nodeType!, el.nodeVersion)?.def
     if (!def) return { def, params: el.params, inputs: collected, origins }
     const spec = modelEntry(this.host, el.params?.model)?.spec
     const limits = spec?.limits
-    const continuation = continuationInputs(doc, el, def, collected)
+    const continuation = continuationInputs(doc, el, def, collected, trace.resultReads)
     // 标记用户写下的编号，避免把资产卡展开后由宿主生成的编号当成旧画布引用。
     let referencePrompt = String(el.params?.prompt ?? '')
     const referenceMode =
@@ -339,15 +405,8 @@ export class RunInputs {
     }
     const boundHits = new Map<number, { name: string; elementId: string }>()
     const standaloneHit = (name: string, params: Record<string, unknown>) => {
-      const binding = referenceBindings(params)[name]
-      if (!binding?.source) return undefined
-      const source = doc.get(binding.source)
-      if (!source?.assetId || connectedSources.has(source.id)) return undefined
-      if (source.kind !== 'image' && source.kind !== 'video' && source.kind !== 'audio')
-        return undefined
-      if (binding.type !== source.kind) return undefined
-      if (binding.sourcePort && binding.sourcePort !== source.kind) return undefined
-      return { name, elementId: source.id }
+      const elementId = boundMedia(doc, referenceBindings(params)[name])
+      if (elementId && !connectedSources.has(elementId)) return { name, elementId }
     }
     /**
      * 持久绑定 token 的占位：参考模式全部遮蔽后按输出口还原；普通文本/视觉能力只遮蔽
@@ -447,7 +506,7 @@ export class RunInputs {
       def,
       continuation.inputs,
       // @ 引用是软依赖：卡片的参考图节点还没结果（生成失败、被审核拦下）时仅保留引用名称，不追加文字设定
-      (id) => this.collectInputs(doc, id, ownerId, signal, 0, origins, true, canvasId),
+      (id) => this.collectInputs(doc, id, ownerId, signal, 0, trace, true, canvasId),
       limits?.references?.max,
       async (assetId) => {
         if (this.host.assetInfo(ownerId, assetId)?.kind !== 'image') return false
@@ -630,6 +689,29 @@ export class RunInputs {
     }
 
     applyCreativeInputs(params, el.params?.creative, def.capability, spec, notices)
+    // 角色卡和显式音色都已解析。继承平台设置时，在预览、冻结和计算缓存键之前确定最终音色。
+    if (def.capability === 'audio.speech' && !hasVoice(voiceOf(params))) {
+      const selected = modelEntry(this.host, params.model)
+      const platform = selected?.entry?.def
+      if (selected?.spec && platform?.defaultSpeechVoice) {
+        const settings = platform.settings.safeParse(
+          this.host.configs.get(selected.provider).settings,
+        )
+        if (settings.success) {
+          const voiceId = platform.defaultSpeechVoice(selected.spec, settings.data)
+          if (voiceId) params.voice = { provider: selected.provider, voiceId }
+          else if (voiceId === null)
+            blocked.push({
+              code: 'prepare_failed',
+              message: `${selected.spec.title} 没有可用的默认音色，请选择音色或填写音色 ID`,
+            })
+        } else
+          blocked.push({
+            code: 'prepare_failed',
+            message: `${platform.title} 平台设置不正确，请检查默认音色`,
+          })
+      }
+    }
     const effective = this.latestParams(el, { def, params, inputs }) ?? {}
     checkModelInputs({
       host: this.host,
@@ -681,6 +763,7 @@ export class RunInputs {
             details,
             style: referenceLabelStyle(def.capability, model?.provider, model?.model),
             uses: params.referenceUses,
+            connectedSources,
             presetImages: presetImages?.sent,
           }),
           userText: String(params.prompt ?? ''),
@@ -738,6 +821,7 @@ export class RunInputs {
     return runCache({
       type: el.nodeType,
       version: prepared.def?.version ?? el.nodeVersion,
+      executor: prepared.def ? this.host.registry.executorIdentity(prepared.def) : undefined,
       params,
       inputs: prepared.inputs,
       video: prepared.def?.capability === 'video.generate' || el.nodeType === 'plein/video',
@@ -772,8 +856,8 @@ export class RunInputs {
     nodeId: string,
     ownerId: string,
     signal: AbortSignal,
-    depth = 0,
-    origins?: WeakMap<PortValue, Origin>,
+    depth: number,
+    trace: InputTrace,
     /** 上游节点没有结果时当作没有值，而不是报错 */
     lenient = false,
     canvasId?: string,
@@ -786,11 +870,12 @@ export class RunInputs {
       target.params?.instanceVersion === 2
     if (exactSequence)
       await new SequenceMediaChecks(this.host, ownerId, signal).verifyFixedClips(doc, nodeId)
-    const edges = inputEdges(doc, nodeId).filter((edge) => sequenceEdgeAllowed(doc, edge))
+    const edges = inputEdges(doc, nodeId).filter((edge) => executionEdgeAllowed(doc, edge))
     const inputs: Record<string, PortValue[]> = {}
     for (const edge of edges) {
       const src = doc.get(edge.from[0])
       if (!src) continue
+      if (src.kind === 'node') trace.resultReads?.add(src.id)
       const values = await this.upstreamValues(
         doc,
         src,
@@ -798,6 +883,7 @@ export class RunInputs {
         ownerId,
         signal,
         depth,
+        trace,
         lenient,
         canvasId,
       )
@@ -818,7 +904,7 @@ export class RunInputs {
             }
           : {}),
       }))
-      if (r && origins) for (const v of tagged) origins.set(v, { resultId: r.id, runId: r.runId })
+      if (r) for (const v of tagged) trace.origins.set(v, { resultId: r.id, runId: r.runId })
       const port = (inputs[edge.to[1]] ??= [])
       for (const v of tagged) port.push(v)
     }
@@ -832,6 +918,7 @@ export class RunInputs {
     ownerId: string,
     signal: AbortSignal,
     depth: number,
+    trace: InputTrace,
     lenient = false,
     canvasId?: string,
   ): Promise<PortValue[]> {
@@ -859,11 +946,13 @@ export class RunInputs {
       case 'node': {
         const r = currentResult(src, port)
         if (r) return [toPortValue(r.value)]
-        const def = src.nodeType ? this.host.registry.latestNode(src.nodeType)?.def : undefined
+        const def = src.nodeType
+          ? this.host.registry.nodeForRun(src.nodeType, src.nodeVersion)?.def
+          : undefined
         if (def && executionOf(def) === 'inline') {
           const out: NodeOutputs = await this.host.runNode({
             type: src.nodeType!,
-            version: src.nodeVersion ?? 1,
+            version: src.nodeVersion ?? def.version,
             params: src.params,
             inputs: await this.collectInputs(
               doc,
@@ -871,7 +960,7 @@ export class RunInputs {
               ownerId,
               signal,
               depth + 1,
-              undefined,
+              trace,
               lenient,
               canvasId,
             ),

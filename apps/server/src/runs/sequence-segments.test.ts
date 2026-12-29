@@ -163,7 +163,7 @@ describe.skipIf(!available)('P11固定段与批准序列范围', () => {
       '-i',
       'sine=frequency=440:sample_rate=48000:duration=4',
       '-c:v',
-      'libx264',
+      'h264',
       '-threads',
       '1',
       '-c:a',
