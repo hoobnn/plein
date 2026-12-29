@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { MotionError } from './process'
 
-export const HYPERFRAMES_VERSION = '0.10.46'
+export const HYPERFRAMES_VERSION = '0.10.79'
 export const GSAP_VERSION = '3.15.1'
-export const FONT_VERSION = '5.3.2'
+export const FONT_VERSION = '6.0.0'
 export interface MotionRuntimeAssets {
   gsapPath: string
   /** CSS contains all Chinese unicode-range subsets, with project-relative font URLs. */
@@ -30,7 +30,7 @@ export async function motionRuntimeAssets(): Promise<MotionRuntimeAssets> {
       const css = sourceCss.replace(/src:\s*([^;]+);/g, (_match, sources: string) => {
         const woff2 = [
           ...sources.matchAll(
-            /url\((['"]?)(\.\/files\/[^)'"\s]+\.woff2)\1\)\s*format\((['"])woff2\3\)/g,
+            /url\((['"]?)(\.\/files\/[^)'"\s]+\.woff2)\1\)\s*format\((['"]?)woff2\3\)/g,
           ),
         ]
         if (woff2.length !== 1) throw new Error('Expected one local WOFF2 source per font face')

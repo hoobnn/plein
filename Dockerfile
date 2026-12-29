@@ -3,7 +3,7 @@
 
 FROM node:26-slim AS build
 # Node 25 起不再自带 corepack，pnpm 版本与 package.json 的 packageManager 保持一致
-RUN npm install -g pnpm@12.23.0
+RUN npm install -g pnpm@12.31.0
 WORKDIR /src
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY patches/ patches/

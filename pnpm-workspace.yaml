@@ -17,15 +17,15 @@ allowBuilds:
   puppeteer: false
 # Vite+：vite 由 vite-plus-core 提供，插件和 vitest 依赖的 vite 都指向这一份
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.4000
-  vite-plus: 1.11.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vite-plus: 1.12.0
   # 跨包共用的依赖固定单版本：yjs 多实例会破坏 instanceof 判断，zod 供协议与能力层共用
   yjs: ^13.6.33
   zod: 4.6.7
   "@playwright/test": 1.66.1
-  ws: ^8.23.3
-  "@hyperframes/player": 0.10.46
-  "@hyperframes/sdk": 0.10.46
+  ws: ^8.23.4
+  "@hyperframes/player": 0.10.79
+  "@hyperframes/sdk": 0.10.79
   "@types/node": ^26.6.12
   "@types/ws": ^8.18.2
   fflate: ^0.8.4
@@ -69,18 +69,13 @@ overrides:
   "plist@<5.0.1": 5.2.2
   # @hyperframes/studio-server 锁 parse5 8.0.x，低位代理项处理导致的 DoS 在 8.1.1 修复
   "parse5@>=7.0.0 <8.1.1": 8.1.1
-  # @hyperframes 系列锁 hono 4.13.22，Host 头未校验的修复在 4.13.26
-  "hono@<4.13.26": 4.13.28
+  # HyperFrames 固定的 linkedom 0.18.12 携带 css-what 6，和服务端对齐到使用 css-what 8 的版本
+  "linkedom@0.18.12": 0.18.15
   # linkedom 经 htmlparser2、css-select 引入的 domutils 有两项 high 级 DoS，修复只在 4.1.0 以上
   "domutils@<4.1.0": 4.1.2
 patchedDependencies:
   temp@0.9.4: patches/temp@0.9.4.patch
-  pixi.js@8.23.0: patches/pixi.js@8.23.0.patch
-peerDependencyRules:
-  allowAny:
-    - vite
-  allowedVersions:
-    vite: "*"
+  pixi.js@8.24.0: patches/pixi.js@8.24.0.patch
 permissions:
   pixi.js:
     build: true
