@@ -78,8 +78,8 @@
             "screenshot": "https://plein.ikuyu.com/og.png",
             "applicationCategory": "MultimediaApplication",
             "applicationSubCategory": "AI 短剧与视频创作",
-            "operatingSystem": "macOS 12+ (Apple silicon), Docker",
-            "softwareRequirements": "Apple 芯片的 Mac（macOS 12 及以上），或可运行 Docker 的电脑 / 服务器；需要自备模型平台密钥",
+            "operatingSystem": "macOS 13+ (Apple silicon), Docker",
+            "softwareRequirements": "Apple 芯片的 Mac（macOS 13 及以上），或可运行 Docker 的电脑 / 服务器。需要自备模型平台密钥。",
             "downloadUrl": "https://github.com/hoobnn/plein/releases/latest",
             "installUrl": "https://github.com/hoobnn/plein/releases/latest",
             "license": "https://www.gnu.org/licenses/agpl-3.0.html",
@@ -93,7 +93,7 @@
               "按角色绑定音色逐句配音，配乐与音效",
               "序列编辑器排镜头、对白和字幕，导出竖屏 MP4",
               "内置智能体小满，支持本机 Claude Code / Codex 与 MCP",
-              "接入火山方舟、豆包语音、阿里云百炼、MiniMax，可用插件扩展",
+              "接入火山方舟、豆包语音、阿里云百炼、MiniMax、OpenAI 和 DeepSeek，可用插件扩展",
               "本地运行：SQLite 数据库与素材目录在本机，密钥不进浏览器"
             ],
             "keywords": "AI 短剧, AI 短剧制作, AI 视频生成, 无限画布, AI 短剧无限画布, 分镜, AI 配音, 开源, 本地运行, Seedance, 万相, MiniMax",
@@ -147,7 +147,7 @@
                 "name": "Plein 支持哪些 AI 模型？",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "已接入四家平台：火山方舟（Doubao Seed 对话、Seedream 图片、Seedance 视频）、豆包语音（语音合成、Seed Audio 音乐音效）、阿里云百炼（千问、Qwen Image、万相图片与视频、Qwen TTS）和 MiniMax（M 系列对话、image-01、H3 视频、语音与音乐）。每种能力用哪个模型由你指定，新平台可以通过插件接入。"
+                  "text": "已接入火山方舟（Doubao Seed、Seedream、Seedance）、豆包语音（语音合成、识别和 Seed Audio 音乐音效）、阿里云百炼（千问、Qwen Image、万相）、MiniMax（M 系列对话、图片、H3 视频、配音和语音识别）、OpenAI（GPT、GPT Image）、DeepSeek（对话）。可以按任务选择模型，也可以通过插件接入其他平台。"
                 }
               },
               {
@@ -155,7 +155,7 @@
                 "name": "Plein 能在什么系统上使用？",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "macOS 12 及以上的 Apple 芯片 Mac 可以直接安装桌面版，安装包已签名并经 Apple 公证，自带 ffmpeg，会自动更新。其他系统可以用 Docker 在本机或服务器上自部署，浏览器打开 localhost:8787 使用。"
+                  "text": "桌面版适用于运行 macOS 13 或更高版本的 Apple 芯片 Mac。其他系统可以用 Docker 自部署。在运行 Docker 的电脑上打开 localhost:8787。若部署在另一台服务器上，需先配置远程访问，再使用服务器地址和端口。"
                 }
               },
               {
@@ -163,7 +163,7 @@
                 "name": "我的剧本和素材存在哪里？",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "都在你自己的电脑上：一个 SQLite 数据库和一个素材目录，可以直接备份或拷贝到另一台机器。Plein 没有云端账号，模型平台密钥只保存在本机服务端，不会进入浏览器。"
+                  "text": "剧本、素材和平台配置保存在运行 Plein 的电脑上。平台密钥只存于服务端。本机免登录模式可在「设置 → 数据与备份」中备份。手动迁移请先完全退出 Plein 或停止服务，再复制整个数据目录。运行中只复制 plein.db 可能遗漏最近的改动。"
                 }
               },
               {
@@ -516,7 +516,9 @@
           </div>
           <div style="--wire: var(--wire-audio)">
             <dt>数据在你自己电脑上</dt>
-            <dd>一个本地服务、一个 SQLite 文件、一个素材目录。平台密钥只存在本机，不进浏览器。</dd>
+            <dd>
+              SQLite 数据库和素材保存在运行 Plein 的电脑上。平台密钥只存在服务端，不进浏览器。
+            </dd>
           </div>
           <div style="--wire: var(--mascot)">
             <dt>由 AI 代为操作</dt>
@@ -527,9 +529,10 @@
           </div>
         </dl>
         <p class="platforms">
-          已接入
-          <strong>火山方舟</strong
-          >、<strong>豆包语音</strong>、<strong>阿里云百炼</strong>、<strong>MiniMax</strong>，节点参数按所选模型自动给出。
+          已接入<strong>火山方舟</strong>、<strong>豆包语音</strong>、<strong>阿里云百炼</strong>、<strong>MiniMax</strong>、<strong
+            >OpenAI</strong
+          >
+          和 <strong>DeepSeek</strong>，节点参数按所选模型自动给出。
         </p>
       </div>
     </section>
@@ -555,26 +558,27 @@
           <div>
             <h3>Plein 支持哪些 AI 模型？</h3>
             <p>
-              已接入四家平台：火山方舟（Doubao Seed 对话、Seedream 图片、Seedance
-              视频）、豆包语音（语音合成、Seed Audio 音乐音效）、阿里云百炼（千问、Qwen
-              Image、万相图片与视频、Qwen TTS）和 MiniMax（M 系列对话、image-01、H3
-              视频、语音与音乐）。每种能力用哪个模型由你指定，新平台可以通过插件接入。
+              已接入火山方舟（Doubao Seed、Seedream、Seedance）、豆包语音（语音合成、识别和 Seed
+              Audio 音乐音效）、阿里云百炼（千问、Qwen Image、万相）、MiniMax（M 系列对话、图片、H3
+              视频、配音和语音识别）、OpenAI（GPT、GPT
+              Image）、DeepSeek（对话）。可以按任务选择模型，也可以通过插件接入其他平台。
             </p>
           </div>
           <div>
             <h3>Plein 能在什么系统上使用？</h3>
             <p>
-              macOS 12 及以上的 Apple 芯片 Mac 可以直接安装桌面版，安装包已签名并经 Apple 公证，自带
-              ffmpeg，会自动更新。其他系统可以用 Docker 在本机或服务器上自部署，浏览器打开
-              localhost:8787 使用。
+              桌面版适用于运行 macOS 13 或更高版本的 Apple 芯片 Mac。其他系统可以用 Docker
+              自部署。在运行 Docker 的电脑上打开
+              localhost:8787。若部署在另一台服务器上，需先配置远程访问，再使用服务器地址和端口。
             </p>
           </div>
           <div>
             <h3>我的剧本和素材存在哪里？</h3>
             <p>
-              都在你自己的电脑上：一个 SQLite
-              数据库和一个素材目录，可以直接备份或拷贝到另一台机器。Plein
-              没有云端账号，模型平台密钥只保存在本机服务端，不会进入浏览器。
+              剧本、素材和平台配置保存在运行 Plein
+              的电脑上。平台密钥只存于服务端。本机免登录模式可在「设置 →
+              数据与备份」中备份。手动迁移请先完全退出 Plein
+              或停止服务，再复制整个数据目录。运行中只复制 plein.db 可能遗漏最近的改动。
             </p>
           </div>
           <div>
@@ -609,7 +613,12 @@
           </div>
           <div>
             <h3>Docker 自部署</h3>
-            <p>在自己的电脑或服务器上运行，打开 localhost:8787 使用。</p>
+            <p>
+              在运行 Docker 的电脑上打开 localhost:8787。部署到另一台服务器时，请先按<a
+                href="https://github.com/hoobnn/plein/blob/main/README.md#docker-自部署"
+                >远程访问说明</a
+              >配置，再用服务器地址和端口打开。
+            </p>
             <div class="cmd">
               <pre>
 git clone https://github.com/hoobnn/plein.git &amp;&amp; cd plein &amp;&amp; docker compose up -d</pre>

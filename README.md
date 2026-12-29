@@ -30,7 +30,7 @@ Plein 是一款开源（AGPL-3.0）的 AI 短剧创作工具：创意、剧本�
 - **全流程呈现在画布上**：剧本、角色卡、分镜、镜头图、视频、配音、序列都是画布上连好线的节点，没有黑盒。修改任意一步，下游哪些节点需要重新运行一目了然。
 - **改一处，只重做一处**：改了剧本、台词或角色设定，「查看影响」列出受影响的镜头和建议，只重做勾选的，其余结果原样保留；生成前可以看到实际送进模型的提示词和参考图。
 - **先审核，再付费生成**：插入模板只搭建骨架，不会自动调用模型。单节点生成前显示模型的配置费用估算，先审核分镜和镜头图，再分批生成视频和配音；任意镜头均可更换候选、重新生成或手动替换。
-- **数据由你掌控**：一个 Node 进程、一个 SQLite 文件、一个素材目录。密钥只存在本机服务端，不进画布、不进浏览器。
+- **数据由你掌控**：画布、SQLite 数据库和素材保存在运行 Plein 的电脑上。平台密钥只存在服务端，不进画布、不进浏览器。
 - **多平台开箱可选**：内置火山方舟、豆包语音、阿里云百炼、MiniMax、OpenAI 与 DeepSeek，节点按所选模型自动给出参数；新平台可通过插件接入。
 - **由 AI 代为操作**：内置智能体「小满」可以读取画布、创建节点、批量生成分镜、加工素材；也可以交给本机已登录的 Claude Code / Codex，或通过 MCP 让 Cursor、Claude Desktop 直接操作画布。
 
@@ -119,7 +119,11 @@ Plein 是一款开源（AGPL-3.0）的 AI 短剧创作工具：创意、剧本�
 
 ### 桌面端（macOS，推荐）
 
-从 [Releases](https://github.com/hoobnn/plein/releases/latest) 下载 `Plein-<版本>-macOS-arm64.dmg`（Apple 芯片），拖进「应用程序」即可。已签名并经 Apple 公证，自带 ffmpeg，启动后会自动检查更新，也可以从菜单「Plein → 检查更新…」手动检查。Intel Mac 和 Windows 暂未提供，可以从源码打包：`pnpm install && pnpm dist:desktop`。
+在运行 macOS 13 或更高版本的 Apple 芯片 Mac 上，从 [Releases](https://github.com/hoobnn/plein/releases/latest) 下载 `Plein-<版本>-macOS-arm64.dmg`，拖进「应用程序」即可。已签名并经 Apple 公证，自带 ffmpeg，启动后会自动检查更新，也可以从菜单「Plein → 检查更新…」手动检查。
+
+Windows 和 Intel Mac 用户请用下方的 [Docker 自部署](#docker-自部署)。
+
+`pnpm dist:desktop` 仅构建 macOS 安装包。在 Mac 上自行打包前，请先按[桌面端文档](docs/dev/desktop.md)准备构建工具和随包的 ffmpeg、ffprobe。
 
 ### Docker 自部署
 
@@ -128,9 +132,9 @@ git clone https://github.com/hoobnn/plein.git && cd plein
 docker compose up -d
 ```
 
-不提供预构建镜像，`compose` 会从源码构建。打开 <http://localhost:8787>，镜像内置 ffmpeg 和中文字体，画布、素材和数据库都在 `plein-data` 卷里，备份它即可。
+不提供预构建镜像，`compose` 会从源码构建。请在运行 Docker 的电脑上打开 <http://localhost:8787>。镜像内置 ffmpeg 和中文字体，画布、素材和数据库保存在 `plein-data` 卷中。手动复制整个卷前，请先用 `docker compose stop` 停止服务。
 
-默认只绑定本机且免登录。要让其他设备访问，按 `compose.yaml` 里的注释改端口并删掉 `PLEIN_AUTH`，首次访问会要求创建所有者账号。
+默认只允许本机访问且免登录。如果 Docker 运行在另一台服务器上，请按 [compose.yaml](compose.yaml) 的注释调整端口绑定并删除 `PLEIN_AUTH`，再运行 `docker compose up -d` 应用配置。用服务器地址和端口访问，首次打开时创建所有者账号。
 
 ### 从源码运行
 
@@ -172,7 +176,7 @@ pnpm install && pnpm build && pnpm start   # http://localhost:8787
 - 源码运行：仓库下的 `data/`，可用 `PLEIN_DATA_DIR` 覆盖
 - 桌面端：macOS `~/Library/Application Support/plein/data`，Windows `%APPDATA%\plein\data`，Linux `~/.config/plein/data`
 
-目录结构在三种方式下相同，可以互相拷贝。里面是 `plein.db`（SQLite）、`assets/`（按内容哈希存的素材）、`exports/` 和平台密钥文件（权限 600）。
+三种方式共用相同的目录结构，包含 `plein.db`（SQLite）、`assets/`（素材）、`exports/` 和平台配置等。免登录模式可用「设置 → 数据与备份」创建[一致快照](docs/guide/data-maintenance.md)。手动迁移时，先完全退出 Plein 或停止服务，再复制整个数据目录。运行中只复制 `plein.db` 会漏掉仍在 WAL 日志中的改动。
 
 </details>
 
@@ -184,9 +188,9 @@ pnpm install && pnpm build && pnpm start   # http://localhost:8787
 
 **支持哪些 AI 模型？** 火山方舟（Doubao Seed、Seedream、Seedance）、豆包语音、阿里云百炼（千问、Qwen Image、万相、Qwen Audio，以及可灵、Vidu、PixVerse）、MiniMax（M 系列、图片、H3 视频与配音）、OpenAI（GPT、GPT Image）和 DeepSeek，明细见[模型平台](#模型平台)。新平台可通过插件接入。
 
-**能在什么系统上用？** macOS 12 及以上的 Apple 芯片 Mac 直接装桌面版；其他系统用 Docker 自部署，浏览器访问 `localhost:8787`。Intel Mac 和 Windows 暂无预构建安装包。
+**能在什么系统上用？** 桌面版支持 macOS 13 及以上的 Apple 芯片 Mac。Windows、Intel Mac 和 Linux 用户可用 [Docker 自部署](#docker-自部署)。
 
-**数据和密钥存在哪？** 一个 SQLite 文件加一个素材目录，都在你自己的电脑上，可直接备份；没有云端账号，平台密钥只存在本机服务端，不进浏览器。
+**数据和密钥存在哪？** 数据保存在运行 Plein 的电脑上，密钥只保存在服务端。备份请参阅[本机数据维护](docs/guide/data-maintenance.md)。如需手动复制，请先停服，再复制整个数据目录。
 
 **能让 AI 智能体操作画布吗？** 可以：内置智能体「小满」、本机已登录的 Claude Code / Codex，或通过 MCP 让 Cursor、Claude Desktop 连入。外部 MCP 可按令牌限制读写、运行与删除。视频生成和删除会先请求确认，单次图片、文本或配音生成可直接产生费用。
 

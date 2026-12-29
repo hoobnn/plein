@@ -84,8 +84,8 @@
             "screenshot": "https://plein.ikuyu.com/og.png",
             "applicationCategory": "MultimediaApplication",
             "applicationSubCategory": "AI short drama and video creation",
-            "operatingSystem": "macOS 12+ (Apple silicon), Docker",
-            "softwareRequirements": "An Apple silicon Mac on macOS 12 or later, or any computer or server that runs Docker; bring your own model platform API keys",
+            "operatingSystem": "macOS 13+ (Apple silicon), Docker",
+            "softwareRequirements": "An Apple silicon Mac on macOS 13 or later, or any computer or server that runs Docker. Bring your own model platform API keys.",
             "downloadUrl": "https://github.com/hoobnn/plein/releases/latest",
             "installUrl": "https://github.com/hoobnn/plein/releases/latest",
             "license": "https://www.gnu.org/licenses/agpl-3.0.html",
@@ -99,7 +99,7 @@
               "Line-by-line voiceover with a voice bound to each character, plus music and sound effects",
               "Sequence editor for shots, dialogue and subtitles, exporting vertical MP4",
               "Built-in agent, local Claude Code / Codex, and MCP",
-              "Volcengine Ark, Doubao Speech, Alibaba Cloud Model Studio and MiniMax, extensible with plugins",
+              "Volcengine Ark, Doubao Speech, Alibaba Cloud Model Studio, MiniMax, OpenAI and DeepSeek, extensible with plugins",
               "Runs locally: SQLite database and asset folder on your machine, API keys never reach the browser"
             ],
             "keywords": "AI short drama, AI drama maker, AI video generation, infinite canvas, AI short drama infinite canvas, storyboard, AI voiceover, open source, self-hosted, Seedance, Wan, MiniMax",
@@ -153,7 +153,7 @@
                 "name": "Which AI models does Plein support?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Four platforms are built in: Volcengine Ark (Doubao Seed chat, Seedream images, Seedance video), Doubao Speech (text to speech, Seed Audio music and sound effects), Alibaba Cloud Model Studio (Qwen, Qwen Image, Wan image and video, Qwen TTS) and MiniMax (M-series chat, image-01, H3 video, speech and music). You choose the model for each capability, and new platforms can be added with plugins."
+                  "text": "Plein supports Volcengine Ark (Doubao Seed, Seedream, Seedance), Doubao Speech (speech synthesis, transcription and Seed Audio music and sound effects), Alibaba Cloud Model Studio (Qwen, Qwen Image, Wan), MiniMax (M-series chat, images, H3 video, speech synthesis and transcription), OpenAI (GPT, GPT Image), and DeepSeek (chat). Choose a model for each task or add other platforms with plugins."
                 }
               },
               {
@@ -161,7 +161,7 @@
                 "name": "What systems does Plein run on?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Apple silicon Macs on macOS 12 or later can install the desktop app, which is signed and notarized by Apple, ships with ffmpeg and updates itself. On other systems, self-host it with Docker on your computer or server and open localhost:8787 in a browser."
+                  "text": "The desktop app runs on Apple silicon Macs with macOS 13 or later. On other systems, use Docker. Open localhost:8787 on the machine running Docker. For a separate server, configure remote access first, then use the server address and port."
                 }
               },
               {
@@ -169,7 +169,7 @@
                 "name": "Where are my scripts and assets stored?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "On your own computer: one SQLite database and one asset folder, which you can back up or copy to another machine. Plein has no cloud account, and model platform API keys stay in the local server and never reach the browser."
+                  "text": "Scripts, assets and settings stay on the machine running Plein. Only the server stores API keys. In local mode without login, use Settings → Data and backups. To move data manually, quit Plein or stop the service before copying the entire data directory. Copying only plein.db while Plein is running can miss recent changes."
                 }
               },
               {
@@ -561,8 +561,8 @@
           <div style="--wire: var(--wire-audio)">
             <dt>Your data stays on your machine</dt>
             <dd>
-              One local server, one SQLite file, one asset folder. API keys stay on your machine and
-              never reach the browser.
+              SQLite and your assets live on the machine running Plein. API keys stay on the server
+              and never reach the browser.
             </dd>
           </div>
           <div style="--wire: var(--mascot)">
@@ -576,8 +576,9 @@
         </dl>
         <p class="platforms">
           Works with <strong>Volcengine Ark</strong>, <strong>Doubao Speech</strong>,
-          <strong>Alibaba Cloud Model Studio</strong> and <strong>MiniMax</strong>. Node parameters
-          adapt to the model you pick.
+          <strong>Alibaba Cloud Model Studio</strong>, <strong>MiniMax</strong>,
+          <strong>OpenAI</strong> and <strong>DeepSeek</strong>. Node parameters adapt to the model
+          you pick.
         </p>
       </div>
     </section>
@@ -607,28 +608,28 @@
           <div>
             <h3>Which AI models does Plein support?</h3>
             <p>
-              Four platforms are built in: Volcengine Ark (Doubao Seed chat, Seedream images,
-              Seedance video), Doubao Speech (text to speech, Seed Audio music and sound effects),
-              Alibaba Cloud Model Studio (Qwen, Qwen Image, Wan image and video, Qwen TTS) and
-              MiniMax (M-series chat, image-01, H3 video, speech and music). You choose the model
-              for each capability, and new platforms can be added with plugins.
+              Plein supports Volcengine Ark (Doubao Seed, Seedream, Seedance), Doubao Speech (speech
+              synthesis, transcription and Seed Audio music and sound effects), Alibaba Cloud Model
+              Studio (Qwen, Qwen Image, Wan), MiniMax (M-series chat, images, H3 video, speech
+              synthesis and transcription), OpenAI (GPT, GPT Image), and DeepSeek (chat). Choose a
+              model for each task or add other platforms with plugins.
             </p>
           </div>
           <div>
             <h3>What systems does Plein run on?</h3>
             <p>
-              Apple silicon Macs on macOS 12 or later can install the desktop app, which is signed
-              and notarized by Apple, ships with ffmpeg and updates itself. On other systems,
-              self-host it with Docker on your computer or server and open localhost:8787 in a
-              browser.
+              The desktop app runs on Apple silicon Macs with macOS 13 or later. On other systems,
+              use Docker. Open localhost:8787 on the machine running Docker. For a separate server,
+              configure remote access first, then use the server address and port.
             </p>
           </div>
           <div>
             <h3>Where are my scripts and assets stored?</h3>
             <p>
-              On your own computer: one SQLite database and one asset folder, which you can back up
-              or copy to another machine. Plein has no cloud account, and model platform API keys
-              stay in the local server and never reach the browser.
+              Scripts, assets and settings stay on the machine running Plein. Only the server stores
+              API keys. In local mode without login, use Settings → Data and backups. To move data
+              manually, quit Plein or stop the service before copying the entire data directory.
+              Copying only plein.db while Plein is running can miss recent changes.
             </p>
           </div>
           <div>
@@ -669,7 +670,13 @@
           </div>
           <div>
             <h3>Self-host with Docker</h3>
-            <p>Run it on your own computer or server, then open localhost:8787.</p>
+            <p>
+              Open localhost:8787 on the machine running Docker. For a separate server,
+              <a href="https://github.com/hoobnn/plein/blob/main/README.en.md#self-host-with-docker"
+                >configure remote access</a
+              >
+              and use its address and port.
+            </p>
             <div class="cmd">
               <pre>
 git clone https://github.com/hoobnn/plein.git &amp;&amp; cd plein &amp;&amp; docker compose up -d</pre>

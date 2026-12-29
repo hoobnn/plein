@@ -6,11 +6,11 @@ Key facts:
 
 - Website: https://plein.ikuyu.com/ (简体中文), https://plein.ikuyu.com/en/ (English); FAQ at #faq on both pages
 - Source code: https://github.com/hoobnn/plein
-- Download: https://github.com/hoobnn/plein/releases/latest (macOS 12+, Apple silicon; signed and notarized, ships with ffmpeg, auto-updates)
-- Self-host: `git clone https://github.com/hoobnn/plein.git && cd plein && docker compose up -d`, then open http://localhost:8787
+- Download: https://github.com/hoobnn/plein/releases/latest (Apple silicon, macOS 13 or later). The signed and notarized app includes ffmpeg and checks for updates automatically.
+- Self-host: `git clone https://github.com/hoobnn/plein.git && cd plein && docker compose up -d`. Open http://localhost:8787 on the machine running Docker. For a separate server, [configure remote access](https://github.com/hoobnn/plein/blob/main/README.en.md#self-host-with-docker) and use its address and port.
 - Price: Plein is free. Generation uses your own model platform accounts and is billed by those platforms; Plein reuses matching cached results when available. Choosing to regenerate sends a new request to the provider.
-- Model platforms: Volcengine Ark 火山方舟 (Doubao Seed, Seedream, Seedance), Doubao Speech 豆包语音 (TTS, Seed Audio), Alibaba Cloud Model Studio 阿里云百炼 (Qwen, Qwen Image, Wan 万相, Qwen TTS), MiniMax (M-series, image-01, H3 video, speech, music). More platforms via plugins.
-- Data: one SQLite database and one asset folder on your machine; no cloud account; API keys stay in the local server and never reach the browser.
+- Model platforms: Volcengine Ark 火山方舟 (Doubao Seed, Seedream, Seedance), Doubao Speech 豆包语音 (speech synthesis, transcription and Seed Audio music and sound effects), Alibaba Cloud Model Studio 阿里云百炼 (Qwen, Qwen Image, Wan), MiniMax (M-series chat, images, H3 video, speech synthesis and transcription), OpenAI (GPT, GPT Image), DeepSeek (chat). More platforms via plugins.
+- Data: scripts, assets and settings stay on the machine running Plein. Only the server stores API keys. In local mode without login, use the built-in backup. To migrate manually, stop the service before copying the entire data directory. Copying only plein.db while Plein is running can miss recent changes.
 - Workflow: short drama template → script → character / scene / prop cards → storyboard → shot images → video → line-by-line voiceover → sequence editor → vertical MP4. Templates build the skeleton without calling models, so you review before paying; after an edit, impact analysis lists affected shots and only the ticked ones are redone.
 - Agents: built-in agent 小满 (Xiaoman), local Claude Code / Codex, and an MCP server for Cursor or Claude Desktop. Agent change plans run only after approval.
 - Author: hoobnn (https://github.com/hoobnn)

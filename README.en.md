@@ -32,7 +32,7 @@ Plein is an open-source (AGPL-3.0) AI short-drama creation tool built around an 
 - **The pipeline is on the canvas**: script, character cards, storyboard, shot images, videos, voiceover and the sequence are all wired-up nodes on the canvas. No black boxes. Change one step and you can see exactly what downstream needs a re-run.
 - **Change one thing, redo only that**: after editing the script, a line or a character, "View impact" lists the affected shots with suggestions, redoes only what you tick and leaves everything else as is. Before generating you can see the exact prompt and reference images sent to the model.
 - **Review before you spend**: templates only lay out the structure without calling models. Each generator shows the selected model's configured cost estimate before a single-node run; review the storyboard and shot images first, then generate videos and voiceover in batches, swapping candidates, regenerating, or replacing any shot manually.
-- **Your data stays yours**: one Node process, one SQLite file, one asset folder. API keys live only on the local server, never in the canvas or the browser.
+- **Your data stays yours**: the SQLite database and assets live on the machine running Plein. API keys stay on the server and never enter the canvas or the browser.
 - **Multiple model platforms out of the box**: Volcengine Ark, Doubao Speech, Alibaba Cloud Model Studio (Bailian), MiniMax, OpenAI and DeepSeek are built in, and node parameters adapt to the selected model; more platforms can be added via plugins.
 - **Let AI operate the canvas**: the built-in agent "Xiaoman" reads the canvas, creates nodes, batch-generates the storyboard and processes media. You can also hand the work to a locally signed-in Claude Code / Codex, or let Cursor and Claude Desktop drive the canvas over MCP.
 
@@ -121,7 +121,11 @@ Parameter mapping and capability limits per platform are in [Model platforms](do
 
 ### Desktop app (macOS, recommended)
 
-Download `Plein-<version>-macOS-arm64.dmg` (Apple silicon) from [Releases](https://github.com/hoobnn/plein/releases/latest) and drag it into Applications. It is signed and notarized by Apple, ships with ffmpeg, checks for updates on launch, and can check manually from "Plein → Check for Updates…". Intel Macs and Windows have no prebuilt package yet; build from source with `pnpm install && pnpm dist:desktop`.
+On an Apple silicon Mac running macOS 13 or later, download `Plein-<version>-macOS-arm64.dmg` from [Releases](https://github.com/hoobnn/plein/releases/latest) and drag Plein into Applications. The app is signed and notarized by Apple, ships with ffmpeg and checks for updates on launch. You can also choose “Plein → Check for Updates…” in the menu.
+
+On Windows or Intel Macs, [self-host with Docker](#self-host-with-docker).
+
+The `pnpm dist:desktop` command builds macOS packages only. Before packaging on a Mac, prepare the build tools and bundled ffmpeg and ffprobe as described in the [desktop guide](docs/dev/desktop.md) (Chinese).
 
 ### Self-host with Docker
 
@@ -130,9 +134,9 @@ git clone https://github.com/hoobnn/plein.git && cd plein
 docker compose up -d
 ```
 
-There is no prebuilt image; `compose` builds from source. Open <http://localhost:8787>. The image includes ffmpeg and CJK fonts; canvases, assets and the database live in the `plein-data` volume, so back that up.
+Compose builds the image from source with ffmpeg and CJK fonts. Open <http://localhost:8787> on the machine running Docker. The `plein-data` volume holds canvases, assets and the database. Run `docker compose stop` before copying the entire volume.
 
-By default it binds to localhost only and needs no login. To allow other devices, change the port and remove `PLEIN_AUTH` as described in the comments of `compose.yaml`; the first visit will ask you to create the owner account.
+By default, Plein accepts local connections only and needs no login. If Docker runs on a separate server, follow the comments in [compose.yaml](compose.yaml) to change the port binding and remove `PLEIN_AUTH`, then run `docker compose up -d` to apply the changes. Open the server's address and port in your browser and create the owner account on first visit.
 
 ### Run from source
 
@@ -174,7 +178,7 @@ pnpm install && pnpm build && pnpm start   # http://localhost:8787
 - From source: `data/` in the repo, override with `PLEIN_DATA_DIR`
 - Desktop: macOS `~/Library/Application Support/plein/data`, Windows `%APPDATA%\plein\data`, Linux `~/.config/plein/data`
 
-The layout is identical across all three and can be copied between them: `plein.db` (SQLite), `assets/` (content-addressed media), `exports/` and the platform key file (mode 600).
+All three layouts include `plein.db` (SQLite), `assets/` (media), `exports/` and platform settings. In local mode without login, use Settings → Data and backups to make a [consistent snapshot](docs/guide/data-maintenance.md) (Chinese). To move data manually, quit Plein completely or stop the service before copying the entire data directory. Copying only `plein.db` while Plein is running can miss changes still in SQLite's write-ahead log (WAL).
 
 </details>
 
@@ -186,9 +190,9 @@ The layout is identical across all three and can be copied between them: `plein.
 
 **Which AI models does it support?** Volcengine Ark (Doubao Seed, Seedream, Seedance), Doubao Speech, Alibaba Cloud Model Studio (Qwen, Qwen Image, Wan, Qwen Audio, plus Kling, Vidu and PixVerse), MiniMax (M series, images, H3 video and speech), OpenAI (GPT, GPT Image) and DeepSeek. See [Model platforms](#model-platforms) for details. More platforms can be added as plugins.
 
-**What systems does it run on?** The desktop app needs an Apple silicon Mac on macOS 12 or later. Other systems can self-host with Docker and open `localhost:8787` in a browser. There is no prebuilt package for Intel Macs or Windows yet.
+**What systems does it run on?** The desktop app needs an Apple silicon Mac on macOS 13 or later. On Windows, Intel Macs or Linux, [self-host with Docker](#self-host-with-docker).
 
-**Where are my data and API keys stored?** In one SQLite file and one asset folder on your own machine, easy to back up. There is no cloud account; platform keys stay on the local server and never reach the browser.
+**Where are my data and API keys stored?** Data stays on the machine running Plein. Only the server stores API keys. See [Local data maintenance](docs/guide/data-maintenance.md) (Chinese) for backups. To copy data manually, stop the service first and copy the entire data directory.
 
 **Can an AI agent operate the canvas?** Yes: the built-in agent "Xiaoman", a locally signed-in Claude Code / Codex, or Cursor and Claude Desktop over MCP. External MCP tokens have separate read, edit, run and delete permissions. Video generation and deletion require confirmation. Individual image, text and voice generations may incur charges immediately.
 
