@@ -1,10 +1,16 @@
 import type { Engine } from '@plein/canvas-core'
-import { designOf, negativeField, visualText } from '@plein/nodes'
+import {
+  designOf,
+  negativeField,
+  normalizeDialogue,
+  reconcileDialogue,
+  visualText,
+} from '@plein/nodes'
 import { selectedModel } from '../../canvas/modelParams'
 import { findNode } from '../../canvas/nodes'
 import { useCatalog } from '../../stores/catalog'
 import { ShotDesign } from './ShotDesign'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { assetUrls } from '../../api/client'
 import { switchMode, useCanvas } from '../../stores/canvas'
 import { Button } from '../../ui/Button'
@@ -14,9 +20,10 @@ import { Popover } from '../../ui/Popover'
 import { Select } from '../../ui/Select'
 import { acceptShots } from './decide'
 import { ClipInputs } from './ClipInputs'
-import { chainShots, clipLimits, clipMode, neighbor, setClipMode } from './clip'
+import { chainShots, clipLimits, clipMode, setClipMode } from './clip'
 import { Cuts } from './Cuts'
-import { commonDirections, Directing } from './Directing'
+import { minimumDuration } from './cutDuration'
+import { Directing } from './Directing'
 import { Field } from './Field'
 import { byBoard } from './film'
 import { GenerateSettings } from './GenerateSettings'
@@ -41,12 +48,14 @@ import { VoiceLines } from './VoiceLines'
 export function BatchPanel({
   engine,
   shots,
+  total,
   stage,
   onClose,
 }: {
   engine: Engine
   stage: Stage
   shots: StudioShot[]
+  total: number
   onClose(): void
 }) {
   const [starting, setStarting] = useState(false)
@@ -62,9 +71,9 @@ export function BatchPanel({
     const values = new Set(shots.map(read))
     return values.size === 1 ? [...values][0] : undefined
   }
-  // 全片最后一镜没有下一镜可衔接，不影响这里显示的方式
-  const linkable = shots.filter((shot) => neighbor(engine, shot, 1))
-  const modes = new Set((linkable.length ? linkable : shots).map(clipMode))
+  // index 已按全片顺序从 1 编号，跨表时也只有最后一镜没有下一镜。
+  const linkable = stage === 'video' ? shots.filter((shot) => shot.index < total) : []
+  const modes = new Set((stage === 'video' && !linkable.length ? shots : linkable).map(clipMode))
   const clip = modes.size === 1 ? [...modes][0]! : ''
   const lack = idle.filter((shot) => !takesOf(shot[stage], stage).length)
   const seen = useReview((s) => s.seen)
@@ -124,7 +133,7 @@ export function BatchPanel({
                 },
               ]}
               onChange={(value) => {
-                if (value === 'frames') void chainShots(engine, shots)
+                if (value === 'frames') void chainShots(engine, linkable)
                 else for (const shot of shots) setClipMode(engine, shot, 'image')
               }}
             />
@@ -132,14 +141,14 @@ export function BatchPanel({
         )}
         <Directing
           stage={stage}
-          mixed
           readOnly={readOnly}
-          value={commonDirections(shots.map((item) => item.shot))}
+          value={shots.map((item) => item.shot)}
           onChange={(patch) => updateShots(engine, shots, patch)}
         />
         <ShotDesign engine={engine} shots={shots} />
         <DurationField
           value={same((shot) => shot.shot.duration)}
+          minimum={shots.reduce((min, shot) => Math.max(min, minimumDuration(shot.shot.cuts)), 1)}
           readOnly={readOnly}
           onCommit={(duration) => updateShots(engine, shots, { duration })}
         />
@@ -210,7 +219,7 @@ export function ShotPanel({
           segmented={stage === 'video' && (data.cuts?.length ?? 0) > 1}
           readOnly={readOnly}
           total={all.length}
-          onChange={save}
+          onChange={(patch) => save(typeof patch === 'function' ? patch(data) : patch)}
           onApplyAll={(patch) => updateShots(engine, all, patch)}
         />
         <ShotDesign engine={engine} shots={[shot]} />
@@ -331,25 +340,28 @@ export function ShotPanel({
           placeholder="角色：台词，每行一句"
           onCommit={(text) =>
             save({
-              dialogue: text
-                .split('\n')
-                .map((line) => line.trim())
-                .filter(Boolean)
-                .map((line, i) => {
-                  const match = /^([^：:]{1,40})[：:](.*)$/.exec(line)
-                  const character = match?.[1]?.trim() ?? ''
-                  const previous = data.dialogue[i]
-                  return {
-                    ...(previous?.character === character ? previous : {}),
-                    character,
-                    line: match ? match[2]!.trim() : line,
-                  }
-                }),
+              // 整段编辑没有逐行身份，按说话人和原文找回未改的台词及其配音。
+              dialogue: reconcileDialogue(
+                normalizeDialogue(data.id, data.dialogue),
+                text
+                  .split('\n')
+                  .map((line) => line.trim())
+                  .filter(Boolean)
+                  .map((line) => {
+                    const match = /^([^：:]{1,40})[：:](.*)$/.exec(line)
+                    const character = match?.[1]?.trim() ?? ''
+                    return {
+                      character,
+                      line: match ? match[2]!.trim() : line,
+                    }
+                  }),
+              ),
             })
           }
         />
         <DurationField
           value={data.duration}
+          minimum={minimumDuration(data.cuts)}
           range={stage === 'video' ? durationRange(shot) : undefined}
           readOnly={readOnly}
           onCommit={(duration) => save({ duration })}
@@ -412,11 +424,13 @@ function FullPrompt({ shot, stage }: { shot: StudioShot; stage: Stage }) {
 
 function DurationField({
   value,
+  minimum,
   range,
   readOnly,
   onCommit,
 }: {
   value?: number
+  minimum: number
   /** 所选视频模型支持的时长 */
   range?: { min?: number; max?: number }
   readOnly: boolean
@@ -424,12 +438,15 @@ function DurationField({
 }) {
   const [draft, setDraft] = useState<string | null>(null)
   const shown = value === undefined ? '' : seconds(value)
+  const id = useId()
   return (
-    <label className="block">
-      <span className="studio-label">
+    <div>
+      <label htmlFor={id} className="studio-label">
         时长（{range?.min && range.max ? `${range.min}–${range.max} ` : ''}秒）
-      </span>
+      </label>
       <input
+        id={id}
+        aria-describedby={minimum > 1 ? id + '-help' : undefined}
         className="ui-input w-full tabular-nums"
         inputMode="decimal"
         readOnly={readOnly}
@@ -439,7 +456,8 @@ function DurationField({
         onBlur={() => {
           const next = Number(draft)
           // 没真正改动时保留原来按帧算出的精确值
-          if (draft !== null && draft !== shown && next >= 1 && next <= 30) onCommit(next)
+          if (draft !== null && draft !== shown && next >= 1 && next <= 30)
+            onCommit(Math.max(minimum, next))
           setDraft(null)
         }}
         onKeyDown={(event) => {
@@ -447,6 +465,11 @@ function DurationField({
           if (event.key === 'Enter') event.currentTarget.blur()
         }}
       />
-    </label>
+      {minimum > 1 && (
+        <p id={id + '-help'} className="ui-help">
+          每段至少 0.5 秒，镜头时长最少 {minimum} 秒
+        </p>
+      )}
+    </div>
   )
 }

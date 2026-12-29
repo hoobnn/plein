@@ -194,6 +194,62 @@ it('失败成片可展开原始错误且说明已有交付被保留', async () =
   expect(screen.getByRole('button', { name: '重新导出' }).hasAttribute('disabled')).toBe(false)
 })
 
+it('叠加层的音轨长于画面时阻断超出实际视频结尾的窗口，合法变速恢复工程导出', async () => {
+  const f = fixture()
+  const assetId = f.asset + '-layer'
+  const source = f.add({ kind: 'video', assetId, name: '叠加层' })
+  connect(f.doc, [source, 'video'], [f.id, 'overlays'])
+  const layer = { id: 'one', source, duration: 1.2 }
+  f.patch({ overlays: [layer] })
+  mockFetch((request) => {
+    const path = new URL(request.url).pathname
+    if (path.endsWith('/meta'))
+      return Response.json(
+        path.includes(assetId) ? { ...meta(assetId, 1.2), videoDuration: 1 } : meta(f.asset),
+      )
+  })
+  renderApp(<SequenceEditor />)
+  expect((await screen.findAllByText(/超出源视频结尾/)).length).toBeGreaterThan(0)
+  const button = screen.getByRole('button', { name: '导出工程' })
+  expect(button.hasAttribute('disabled')).toBe(true)
+  act(() => {
+    f.patch({ overlays: [{ ...layer, speed: 2, duration: 0.5 }] })
+    f.refresh()
+  })
+  await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false))
+})
+
+it('视频音轨比画面长时，裁剪上限、预览总长、工程时间和字幕均按画面计时', async () => {
+  const f = fixture()
+  const [clip] = f.params().clips as Array<Record<string, unknown>>
+  setParams(f.doc, f.id, {
+    subtitles: true,
+    clips: ['甲', '乙'].map((subtitle, i) => ({ ...clip, clipInstanceId: 'use-' + i, subtitle })),
+  })
+  f.doc.flush()
+  const save = downloaded()
+  let spec: { clips: Array<{ out: number }>; subtitles: { cues: unknown[] } } | undefined
+  mockFetch(async (request) => {
+    const path = new URL(request.url).pathname
+    if (path.endsWith('/meta')) return Response.json({ ...meta(f.asset, 1.2), videoDuration: 1 })
+    if (path === '/api/media/sequence-export') {
+      spec = (await request.json()).spec
+      return Response.json({ url: '/api/media/sequence-export/video-duration' })
+    }
+    if (path === '/api/media/sequence-export/video-duration') return archive()
+  })
+  const { user } = renderApp(<SequenceEditor />)
+  expect(await screen.findByText('2 段 · 2.0 秒')).toBeTruthy()
+  expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: '入点（秒）' }).max).toBe('1')
+  await user.click(screen.getByRole('button', { name: '导出工程' }))
+  await waitFor(() => expect(save).toHaveBeenCalledOnce())
+  expect(spec?.clips.map((c) => c.out)).toEqual([1, 1])
+  expect(spec?.subtitles.cues).toMatchObject([
+    { start: 0, end: 1, text: '甲' },
+    { start: 1, end: 2, text: '乙' },
+  ])
+})
+
 it.each(['delayed', 'failed', 'missing-duration', 'cancel', 'close'] as const)(
   '工程对白时长 %s 等待完整数据，不提交不完整声音',
   async (mode) => {

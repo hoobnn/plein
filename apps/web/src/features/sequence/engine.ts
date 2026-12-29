@@ -2,6 +2,7 @@ import { type ComposeTransition, overlapping } from '@plein/plugin-sdk'
 import { ALL_FORMATS, CanvasSink, Input, UrlSource, type WrappedCanvas } from 'mediabunny'
 import { assetUrls } from '../../api/client'
 import type { ClockSource, Playhead } from './playhead'
+import { PreviewAudioBuffers } from './audioBuffers'
 
 /** 一段画面：在成片的 start 处出现，播放素材 in 起的 length 秒；没有素材（还没生成）时是黑场 */
 export interface SceneClip {
@@ -57,6 +58,8 @@ export interface Scene {
 const MAX_SIDE = 1280
 /** 下一段开始前多久预先把解码器起起来 */
 const PREROLL = 0.6
+/** 只排当前和即将播放的声音，留出读取和解码时间。 */
+const AUDIO_PREROLL = 4
 const FRAME = 1 / 30
 
 export function previewSize(width: number, height: number) {
@@ -418,7 +421,7 @@ class ElementFrames implements Frames {
 
 /**
  * 序列预览引擎：画面用 WebCodecs 逐帧解码画到一块画布上（叠化、经黑场都在这里合成），
- * 声音全部解码成 AudioBuffer 用 Web Audio 按成片时间排程，音频时钟就是播放头的时钟，
+ * 声音沿播放头滚动预取，用 Web Audio 按成片时间排程，音频时钟就是播放头的时钟，
  * 声画不会各走各的。WebCodecs 不可用时画面退回 video 元素，声音照旧。
  */
 export class PreviewEngine {
@@ -429,8 +432,11 @@ export class PreviewEngine {
   private nativeFrames = new Set<string>()
   private audio: AudioContext | null = null
   private master: GainNode | null = null
-  private buffers = new Map<string, Promise<AudioBuffer | null>>()
-  private audioRequests = new Map<string, AbortController>()
+  private buffers: PreviewAudioBuffers | null = null
+  private videoSources = new Set<string>()
+  private soundPlan: SceneSound[] = []
+  private soundCursor = 0
+  private windowSounds = new Set<SceneSound>()
   private playing = new Set<AudioBufferSourceNode>()
   private soundsKey = ''
   private gen = 0
@@ -450,6 +456,13 @@ export class PreviewEngine {
     if (typeof AudioContext !== 'undefined') {
       const ctx = new AudioContext({ latencyHint: 'interactive' })
       this.audio = ctx
+      this.buffers = new PreviewAudioBuffers(ctx, (id, failed) => {
+        if (failed) this.failedSounds.add(id)
+        else this.failedSounds.delete(id)
+        this.reportIssues()
+        if (failed) playhead.pause()
+      })
+      this.off.push(playhead.subscribe(this.advanceAudio))
       this.master = ctx.createGain()
       this.master.connect(ctx.destination)
       const clock: ClockSource = { now: () => ctx.currentTime }
@@ -459,6 +472,7 @@ export class PreviewEngine {
         playhead.setClock(ctx.state === 'running' ? clock : null)
         this.restartAudio()
       }
+      if (ctx.state === 'running') playhead.setClock(clock)
       ctx.addEventListener('statechange', sync)
       this.off.push(() => ctx.removeEventListener('statechange', sync))
     }
@@ -492,19 +506,16 @@ export class PreviewEngine {
     }
     for (const key of this.failedFrames) if (!keep.has(key)) this.failedFrames.delete(key)
     const sounds = new Set(scene.sounds.map((s) => s.assetId))
-    // 移出的来源释放缓存（包括失败和读取中的 Promise）；恢复后要重新读取，
-    // 旧请求的回调也不能把错误写进恢复后的同一素材。
-    for (const id of this.buffers.keys()) {
-      if (sounds.has(id)) continue
-      this.buffers.delete(id)
-      this.audioRequests.get(id)?.abort()
-      this.audioRequests.delete(id)
-    }
+    this.videoSources = new Set(
+      scene.clips.flatMap((clip) => (clip.assetId && clip.kind !== 'image' ? [clip.assetId] : [])),
+    )
+    this.buffers?.retain(sounds, true)
     for (const id of this.failedSounds) if (!sounds.has(id)) this.failedSounds.delete(id)
     this.reportIssues()
-    const soundsKey = JSON.stringify(scene.sounds)
+    const soundsKey = JSON.stringify([scene.total, scene.sounds])
     if (soundsKey !== this.soundsKey) {
       this.soundsKey = soundsKey
+      this.soundPlan = [...scene.sounds].sort((a, b) => a.start - b.start)
       this.restartAudio()
     }
     this.render()
@@ -514,9 +525,8 @@ export class PreviewEngine {
     this.disposed = true
     for (const off of this.off) off()
     this.stopAudio()
-    for (const request of this.audioRequests.values()) request.abort()
-    this.audioRequests.clear()
-    this.buffers.clear()
+    this.buffers?.retain(new Set(), true)
+    this.buffers = null
     for (const f of this.frames.values()) f.dispose()
     this.frames.clear()
     this.nativeFrames.clear()
@@ -544,11 +554,10 @@ export class PreviewEngine {
       this.frames.delete(key)
       this.nativeFrames.delete(key)
     }
-    for (const id of sounds) this.buffers.delete(id)
     this.reportIssues()
     for (const clip of [...this.scene.clips, ...(this.scene.overlays ?? [])])
       if (frames.has(clip.key)) this.framesFor(clip)?.update(clip.in, false, clip.speed)
-    for (const id of sounds) void this.buffer(id)
+    for (const id of sounds) void this.buffers?.read(id, this.videoSources.has(id))
     this.render()
   }
 
@@ -794,63 +803,53 @@ export class PreviewEngine {
 
   private restartAudio() {
     this.stopAudio()
-    const ctx = this.audio
-    if (!this.playhead.playing || !ctx || ctx.state !== 'running') return
-    const gen = this.gen
-    for (const s of this.scene.sounds) void this.schedule(s, gen)
+    this.soundCursor = 0
+    this.windowSounds.clear()
+    if (!this.buffers) return
+    const t = this.playhead.position()
+    // 暂停时只让当前位置正在读取的声音完成；跳转后不继续读取旧窗口。
+    const ahead = this.playhead.playing ? AUDIO_PREROLL : 0
+    this.buffers.retain(
+      new Set(
+        this.soundPlan
+          .filter(
+            (s) => s.start <= t + ahead && Math.min(s.start + s.duration, this.scene.total) > t,
+          )
+          .map((s) => s.assetId),
+      ),
+    )
+    this.advanceAudio()
   }
 
-  private buffer(assetId: string) {
-    let p = this.buffers.get(assetId)
-    if (!p) {
-      const ctx = this.audio!
-      const request = new AbortController()
-      this.audioRequests.set(assetId, request)
-      const current = () =>
-        !this.disposed &&
-        this.buffers.get(assetId) === p &&
-        this.scene.sounds.some((s) => s.assetId === assetId)
-      const fail = () => {
-        if (!current()) return
-        this.failedSounds.add(assetId)
-        this.reportIssues()
-        this.playhead.pause()
-      }
-      p = fetch(assetUrls.original(assetId), { signal: request.signal })
-        .then((r) => {
-          if (!r.ok) throw new Error(String(r.status))
-          return r.arrayBuffer()
-        })
-        .catch(() => {
-          fail()
-          return null
-        })
-        .then(async (b) => {
-          if (!b || !current()) return null
-          try {
-            const buffer = await ctx.decodeAudioData(b)
-            if (current()) {
-              this.failedSounds.delete(assetId)
-              this.reportIssues()
-            }
-            return buffer
-          } catch {
-            // 视频可以没有声轨；独立配音、音效与配乐解码失败需要提示。
-            if (!this.scene.clips.some((c) => c.assetId === assetId)) fail()
-            return null
-          }
-        })
-        .finally(() => {
-          if (this.audioRequests.get(assetId) === request) this.audioRequests.delete(assetId)
-        })
-      this.buffers.set(assetId, p)
+  /** 普通逐帧推进只排新进入窗口的声音，不重启已在播放的音源。 */
+  private advanceAudio = () => {
+    if (!this.playhead.playing || this.audio?.state !== 'running' || !this.buffers) return
+    const t = this.playhead.position()
+    let expired = false
+    for (const sound of this.windowSounds) {
+      if (sound.start + sound.duration > t) continue
+      this.windowSounds.delete(sound)
+      expired = true
     }
-    return p
+    while (this.soundCursor < this.soundPlan.length) {
+      const sound = this.soundPlan[this.soundCursor]!
+      if (sound.start > t + AUDIO_PREROLL) break
+      this.soundCursor++
+      if (
+        sound.duration <= 0 ||
+        sound.gain <= 0 ||
+        Math.min(sound.start + sound.duration, this.scene.total) <= t
+      )
+        continue
+      this.windowSounds.add(sound)
+      if (!this.failedSounds.has(sound.assetId)) void this.schedule(sound, this.gen)
+    }
+    if (expired) this.buffers.retain(new Set([...this.windowSounds].map((s) => s.assetId)))
   }
 
   /** 从播放头当前位置起排一段声音；还没解码完的解完再排，按那时的位置补上进度 */
   private async schedule(s: SceneSound, gen: number) {
-    const buf = await this.buffer(s.assetId)
+    const buf = await this.buffers?.read(s.assetId, this.videoSources.has(s.assetId))
     const ctx = this.audio
     if (!buf || !ctx || !this.master || gen !== this.gen) return
     const now = ctx.currentTime

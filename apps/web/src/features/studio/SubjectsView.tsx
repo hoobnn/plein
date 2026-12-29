@@ -11,6 +11,7 @@ import type { Asset } from '@plein/protocol'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { api, assetUrls } from '../../api/client'
+import { undoNotice } from '../../canvas/undoNotice'
 import { useCanvas } from '../../stores/canvas'
 import { Button } from '../../ui/Button'
 import { choiceDialog, confirmDialog, promptDialog } from '../../ui/Dialog'
@@ -95,14 +96,12 @@ export function SubjectsView({ engine, subjects }: { engine: Engine; subjects: S
       alternateLabel: '仅更正类型',
     })
     if (!answer || useCanvas.getState().engine !== engine) return
-    setSubjectKind(engine, misfiled)
     if (answer === 'alternate') {
-      useCanvas.getState().notify(`已更正 ${misfiled.length} 个主体的类型`, {
-        label: '撤销',
-        run: () => engine.undo(),
-      })
+      const undo = undoNotice(engine, () => setSubjectKind(engine, misfiled))
+      useCanvas.getState().notify(`已更正 ${misfiled.length} 个主体的类型`, undo)
       return
     }
+    setSubjectKind(engine, misfiled)
     setBusy(true)
     for (const { id } of misfiled) {
       if (useCanvas.getState().engine !== engine) break
@@ -455,10 +454,8 @@ function SubjectPanel({
     return () => window.removeEventListener('paste', on)
   }, [])
   const detach = (sourceId: string) => {
-    engine.doc.undo.stopCapturing()
-    detachReference(engine.doc, subject.id!, sourceId)
-    engine.doc.undo.stopCapturing()
-    useCanvas.getState().notify('已移除图片', { label: '撤销', run: () => engine.undo() })
+    const undo = undoNotice(engine, () => detachReference(engine.doc, subject.id!, sourceId))
+    useCanvas.getState().notify('已移除图片', undo)
   }
   const closeMenu = () => {
     setAdding(null)

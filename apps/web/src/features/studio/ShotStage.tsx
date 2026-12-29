@@ -1,6 +1,5 @@
 import { type Engine, isEditableTarget } from '@plein/canvas-core'
 import { composingKey } from '@plein/canvas-core/keyboard'
-import { currentResult } from '@plein/doc'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { api, assetUrls } from '../../api/client'
@@ -17,7 +16,7 @@ import { skipsPicture } from './clip'
 import { acceptShots, redoShot } from './decide'
 import { aspectOf } from './film'
 import { overlayOpen, plainKey } from './keys'
-import { failureText, isBusy, studioBoards, type StudioShot, takesOf } from './model'
+import { failureText, isBusy, studioBoards, shotResult, type StudioShot, takesOf } from './model'
 import { markSeen, outdatedVideo } from './review'
 import { RetakeTools } from './RetakeTools'
 import { ShotMediaMenu } from './ShotMediaMenu'
@@ -49,6 +48,7 @@ export function ShotStage({
 }) {
   const catalog = useCatalog((s) => s.catalog)
   const details = useStudio((s) => s.details)
+  const preview = useRef<HTMLElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -59,7 +59,7 @@ export function ShotStage({
   const node = shot[stage]
   const revising = stage === 'image' ? shot.revision : undefined
   const takes = takesOf(node, stage)
-  const adopted = node && currentResult(node)?.id
+  const adopted = shotResult(node, stage)?.id
   const newest = takes[0]?.id
   const [viewed, setViewed] = useState<string | undefined>()
   // 新的一版出来就直接看它；正在翻看更早的版本时不打断
@@ -132,8 +132,8 @@ export function ShotStage({
     (event) => {
       if (!keys || event.repeat) return
       const mod = event.metaKey || event.ctrlKey
+      const target = event.target instanceof Element ? event.target : null
       if (mod && event.key === 'Enter') {
-        const target = event.target instanceof Element ? event.target : null
         if (event.defaultPrevented || composingKey(event) || overlayOpen()) return
         if (isEditableTarget(target) && !target?.closest('.studio-shot-panel, .studio-decide'))
           return
@@ -144,19 +144,25 @@ export function ShotStage({
         return
       }
       if (mod || event.altKey || event.shiftKey || !plainKey(event)) return
-      // 焦点停在普通按钮上时，空格和回车仍归按钮
-      const button =
-        event.target instanceof Element &&
-        event.target.closest('button') &&
-        !event.target.closest('.studio-shot-row, .studio-take')
+      // 回车和空格只激活当前控件。用快捷键翻看或对比版本后，焦点移到预览区，回车可直接采用。
+      const button = target?.closest('button, a[href], [role="button"]')
+      const focusPreview = () => {
+        if (button?.matches('.studio-shot-row, .studio-take'))
+          preview.current?.focus({ preventScroll: true })
+      }
       const key = event.key.toLowerCase()
       if (key === 'arrowleft' || key === 'arrowright') {
         // 版本条从新到旧，往右就是更早的一版
         const at = takes.findIndex((take) => take.id === shown?.id)
         const next = takes[at + (key === 'arrowleft' ? -1 : 1)]
-        if (next) setViewed(next.id)
-      } else if (key === 'c' && (comparable || comparing)) setComparing(!comparing)
-      else if (key === 'e' && !readOnly && shown) input.current?.focus()
+        if (next) {
+          setViewed(next.id)
+          focusPreview()
+        }
+      } else if (key === 'c' && (comparable || comparing)) {
+        setComparing(!comparing)
+        focusPreview()
+      } else if (key === 'e' && !readOnly && shown) input.current?.focus()
       else if (key === 'r' && shown) void redo()
       else if (key === 'enter' && !button && (comparable || waiting)) accept()
       else if (key === ' ' && !button && video.current) {
@@ -178,7 +184,7 @@ export function ShotStage({
     return () => window.removeEventListener('paste', on)
   }, [])
   return (
-    <section className="studio-stage" aria-label={`镜头${what}`}>
+    <section ref={preview} tabIndex={-1} className="studio-stage" aria-label={`镜头${what}`}>
       <header className="flex items-center gap-2">
         <Button
           variant="quiet"

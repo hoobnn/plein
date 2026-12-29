@@ -1,7 +1,7 @@
 import type { Engine } from '@plein/canvas-core'
-import { adoptResultManually, currentResult } from '@plein/doc'
+import { adoptResultManually } from '@plein/doc'
 import { generateShots } from './actions'
-import { type StudioShot, takesOf, updateShot } from './model'
+import { shotResult, type StudioShot, takesOf, updateShot } from './model'
 import { markSeen, newestOf, pendingStage, useReview } from './review'
 import { localRevision, reviseShotImage } from './shots'
 import type { Stage } from './store'
@@ -22,7 +22,8 @@ export function acceptShots(
     if (!take && pendingStage(shot, seen) !== stage) continue
     const node = shot[stage]
     const id = take ?? newestOf(shot, stage)?.id
-    if (node && id && currentResult(node)?.id !== id) adoptResultManually(engine.doc, node.id, id)
+    if (node && id && shotResult(node, stage)?.id !== id)
+      adoptResultManually(engine.doc, node.id, id)
   }
   markSeen(shots, stage)
 }
@@ -50,7 +51,7 @@ export async function redoShot(
   let ok: boolean
   if (text && stage === 'image' && node && take) {
     // 改的是眼前这张，不是别的版本
-    if (currentResult(node)?.id !== take) adoptResultManually(engine.doc, node.id, take)
+    if (shotResult(node, stage)?.id !== take) adoptResultManually(engine.doc, node.id, take)
     ok = await reviseShotImage(engine, shot, instruction ?? localRevision(text), lighting)
   } else {
     if (text) {

@@ -3,6 +3,7 @@ import {
   creativeReviewTarget,
   getCreativeReview,
   recordCreativeReview,
+  rejectedCandidateReview,
   type CanvasElement,
   type CreativeReview,
   type CreativeReviewStatus,
@@ -43,6 +44,7 @@ export function CreativeReviewForm({
   stale = false,
   defaultOpen = false,
   port,
+  rejectedResultId,
   isCurrent,
 }: {
   doc: PleinDoc
@@ -51,6 +53,8 @@ export function CreativeReviewForm({
   defaultOpen?: boolean
   /** 审片器按正在查看的输出端口记录；其他入口默认核对主输出。 */
   port?: string
+  /** 审片器明确打开某个判废候选，允许更正它的现存记录。 */
+  rejectedResultId?: string
   isCurrent?(): boolean
 }) {
   const element = useSyncExternalStore(
@@ -61,7 +65,9 @@ export function CreativeReviewForm({
   if (binding.doc !== doc || binding.element !== element)
     setBinding({ doc, element, revision: binding.revision + 1 })
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
-  const target = creativeReviewTarget(node, port)
+  const target = rejectedResultId
+    ? rejectedCandidateReview(node, rejectedResultId)?.target
+    : creativeReviewTarget(node, port)
   if (!target) return <p className="text-xs text-ink-subtle">有产物后可记录创作验收</p>
   const review = getCreativeReview(node, target)
   const targetKey = creativeReviewKey(target)
@@ -139,7 +145,16 @@ function ReviewDraft({
       setError('来源节点已变化，请重新核对素材后记录验收')
       return
     }
-    if (!recordCreativeReview(doc, node.id, { target, status: next, tags, note }))
+    const correcting = target.resultId && review?.status === 'rejected' && next !== 'rejected'
+    if (
+      !recordCreativeReview(doc, node.id, {
+        target,
+        status: next,
+        tags,
+        note,
+        ...(correcting ? { expectedRejectedAt: review.at } : {}),
+      })
+    )
       setError('采用候选已改变，请重新打开此候选再记录验收')
   }
   return (
@@ -158,7 +173,9 @@ function ReviewDraft({
       <div className="mt-2 flex flex-col gap-2">
         <p className="text-ink-subtle">
           {target.resultId ? `候选 ${target.resultId.slice(-8)}` : '当前素材'} ·
-          此结论只针对这份产物，不改变采用项
+          {status === 'rejected' && target.resultId
+            ? '更正结论后可另行采用此候选'
+            : '仅针对这份产物，判废会撤下当前采用'}
         </p>
         {stale && (
           <p className="text-warning">输入已变化；以下结论只针对旧候选，请先核对产物与新要求。</p>

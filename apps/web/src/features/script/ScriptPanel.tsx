@@ -83,9 +83,9 @@ export default function ScriptPanel(props: NodeEditorPanelProps) {
   const showOutline = outline ?? wide
   const el = doc.get(id)
   const source = el?.text ?? ''
-  if (!el || !isScriptDocument(el)) return null
   const deferred = useDeferredValue(source)
   const script = useMemo(() => parseScript(deferred), [deferred])
+  if (!el || !isScriptDocument(el)) return null
   const name = el?.name || script.title || '未命名剧本'
   const board = connectedBoard(doc, id)
   const active = script.headings.findLast((h) => h.line <= writer.line)?.line

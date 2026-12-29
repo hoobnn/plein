@@ -11,6 +11,7 @@ import { usePresets } from '../presets/catalog'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Select } from '../../ui/Select'
+import { MIN_CUT_SECONDS, minimumDuration, resizeCuts } from './cutDuration'
 import { Field } from './Field'
 import { seconds } from './model'
 
@@ -33,37 +34,44 @@ export function Cuts({
   // 时长改过以后按现在的秒数编辑，不用回头换算比例
   const cuts = times.map(({ cut, from, to }) => ({ ...cut, seconds: round(to - from) }))
   const rows = cuts.map((cut, i) => ({ cut, i, key: `cut-${i}` }))
-  const save = (next: ShotCut[]) =>
-    onChange({
-      cuts: next,
-      duration: Math.max(1, Math.min(30, round(next.reduce((sum, cut) => sum + cut.seconds, 0)))),
-    })
-  const patch = (at: number, change: Partial<ShotCut>) =>
-    save(cuts.map((cut, i) => (i === at ? { ...cut, ...change } : cut)))
-  const split = () => {
-    const half = round(shot.duration / 2)
-    onChange({
-      cuts: [
-        {
-          seconds: half,
-          shotSize: shot.shotSize,
-          cameraMotion: shot.cameraMotion,
-          motionImages: shot.directionImages?.cameraMotion,
-          text: '',
-        },
-        { seconds: Math.max(0.5, round(shot.duration - half)), text: '' },
-      ],
-    })
+  const full = cuts.length >= MAX
+  const tooShort = shot.duration < (cuts.length + 1) * MIN_CUT_SECONDS
+  const save = (next: ShotCut[], total = shot.duration) => {
+    const duration = Math.max(minimumDuration(next), Math.min(30, total))
+    onChange({ cuts: resizeCuts(next, duration), duration })
   }
-  // 新的一段从最后一段里分出一半，总时长不变
-  const add = () => {
-    const last = cuts.at(-1)!
-    const half = Math.max(0.5, round(last.seconds / 2))
+  const patch = (at: number, change: Partial<ShotCut>) => {
+    // 改文字、景别或运镜时不把显示用的舍入时长写回去。
+    if (change.seconds === undefined) {
+      onChange({ cuts: shot.cuts!.map((cut, i) => (i === at ? { ...cut, ...change } : cut)) })
+      return
+    }
+    const others = cuts.reduce((sum, cut, i) => (i === at ? sum : sum + cut.seconds), 0)
+    const value = Math.min(change.seconds, round(30 - others))
+    save(
+      cuts.map((cut, i) => (i === at ? { ...cut, seconds: value } : cut)),
+      round(others + value),
+    )
+  }
+  const split = () => {
+    const half = shot.duration / 2
     save([
-      ...cuts.slice(0, -1),
-      { ...last, seconds: Math.max(0.5, round(last.seconds - half)) },
+      {
+        seconds: half,
+        shotSize: shot.shotSize,
+        cameraMotion: shot.cameraMotion,
+        motionImages: shot.directionImages?.cameraMotion,
+        text: '',
+      },
       { seconds: half, text: '' },
     ])
+  }
+  // 尽量平分末段，末段不够时向前挪切点，保持镜头总时长。
+  const add = () => {
+    if (full || tooShort) return
+    const last = cuts.at(-1)!
+    const half = last.seconds / 2
+    save([...cuts.slice(0, -1), { ...last, seconds: half }, { seconds: half, text: '' }])
   }
   const remove = (at: number) => {
     // 时长并入相邻的一段；只剩一段时恢复为连续镜头，写过的内容并回描述
@@ -92,11 +100,15 @@ export function Cuts({
           <Button
             variant="quiet"
             size="sm"
-            disabled={cuts.length >= MAX}
+            disabled={full || tooShort}
             title={
-              cuts.length
-                ? '从最后一段中再分出一段'
-                : '在一段视频内切换多个分镜，各自设置时长、景别和运镜'
+              full
+                ? '最多可添加 12 个分段'
+                : tooShort
+                  ? '每段至少 0.5 秒，请先增加镜头时长'
+                  : cuts.length
+                    ? '在镜头末尾添加分段，总时长不变'
+                    : '在一段视频内切换多个分镜，各自设置时长、景别和运镜'
             }
             onClick={cuts.length ? add : split}
           >
@@ -227,7 +239,8 @@ function SecondsInput({
       onChange={(event) => setDraft(event.target.value.replace(/[^\d.]/g, ''))}
       onBlur={() => {
         const next = Number(draft)
-        if (draft !== null && next >= 0.5 && next <= 30 && next !== value) onCommit(round(next))
+        if (draft !== null && next >= MIN_CUT_SECONDS && next <= 30 && next !== value)
+          onCommit(round(next))
         setDraft(null)
       }}
       onKeyDown={(event) => {

@@ -8,13 +8,15 @@ import {
   type StageCamera,
   type StageFigure,
   type StageScene,
+  stageDuration,
   stageSceneOf,
+  stageSnapshotsOf,
   recordStageKeyframe,
   sampleStageScene,
   stageTime,
   STAGE_KEYFRAME_LIMIT,
 } from '@plein/nodes'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { assetUrls } from '../../api/client'
 import type { NodeEditorPanelProps } from '../../canvas/NodeEditorHost'
 import { useDocVersion } from '../../canvas/hooks'
@@ -57,9 +59,12 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
   const el = engine.doc.get(id)
   const readOnly = engine.doc.readOnly || !!el?.locked
   const locked = readOnly || closing || playing
-  const baseScene = stageSceneOf(el?.params)
+  // 文档按节点缓存快照；播放头变化只采样当前场景，不重新解析历史截图。
+  const baseScene = useMemo(() => stageSceneOf(el?.params), [el])
   const scene = sampleStageScene(baseScene, time)
-  const records = stageRecordsOf(el)
+  const snapshots = el?.params?.snapshots
+  const historyShots = useMemo(() => stageSnapshotsOf({ snapshots }), [snapshots])
+  const records = useMemo(() => stageRecordsOf(el, historyShots), [el, historyShots])
   const [selected, setSelected] = useState<string | null>(scene.figures[0]?.id ?? null)
   const selectedRef = useRef(selected)
   selectedRef.current = selected
@@ -362,7 +367,7 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
     onClose()
   }
   const importBlenderRender = async (file: File | undefined) => {
-    if (!file || !canWrite() || blenderImport.current) return
+    if (!file || !canWrite() || capturing.current || blenderImport.current) return
     if (
       !/^(image|video)\//.test(file.type) &&
       !/\.(png|jpe?g|webp|gif|mp4|mov|webm)$/i.test(file.name)
@@ -374,6 +379,13 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
     if (!rect) return
     const controller = new AbortController()
     blenderImport.current = controller
+    // 解锁后可立即重试。旧导入结束时不能清掉新任务的状态。
+    const finish = () => {
+      if (blenderImport.current !== controller) return
+      blenderImport.current = null
+      if (isCurrent()) setBusy(false)
+    }
+    controller.signal.addEventListener('abort', finish, { once: true })
     setBusy(true)
     try {
       const result = await importFiles(
@@ -397,13 +409,13 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
     } catch (error) {
       if (!controller.signal.aborted) notify(`导入失败：${(error as Error).message}`)
     } finally {
-      if (blenderImport.current === controller) blenderImport.current = null
-      if (!controller.signal.aborted) setBusy(false)
+      controller.signal.removeEventListener('abort', finish)
+      finish()
     }
   }
   const shoot = async () => {
     const v = view.current
-    if (!v || capturing.current || !canWrite()) return
+    if (!v || capturing.current || blenderImport.current || !canWrite()) return
     capturing.current = true
     setBusy(true)
     const report = (message: string) => {
@@ -596,7 +608,7 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
                         !record.available
                           ? '候选不可用，仅能恢复场景'
                           : record.snapshot
-                            ? `第 ${record.snapshot.rev} 版 · ${sampleStageScene(record.snapshot.scene, record.snapshot.time ?? 0).camera.focal}mm · ${record.snapshot.scene.aspect}，点一下让下游用这张`
+                            ? `第 ${record.snapshot.rev} 版 · ${record.focal}mm · ${record.snapshot.scene.aspect}，点一下让下游用这张`
                             : '采用此截图（缺少构图来源，不能恢复场景）'
                       }
                       onClick={() => {
@@ -804,17 +816,14 @@ export function StagePanel({ engine, id, onClose, isCurrent }: NodeEditorPanelPr
                   value={duration}
                   disabled={locked}
                   onChange={(event) => {
-                    const value = event.currentTarget.valueAsNumber
-                    if (!Number.isFinite(value) || value < 1 || value > 60) return
-                    if (baseScene.motion!.keyframes.some((frame) => frame.time > value))
-                      return notify('请先移除超过新时长的关键帧')
-                    commit(
-                      (current) => ({
-                        ...current,
-                        motion: { ...current.motion!, duration: value },
-                      }),
-                      'motion:duration',
-                    )
+                    const value = stageDuration(event.currentTarget.valueAsNumber)
+                    if (value === undefined) return
+                    commit((current) => {
+                      if (!current.motion) throw new Error('动态预演已关闭')
+                      if (current.motion.keyframes.some((frame) => frame.time > value))
+                        throw new Error('请先移除超过新时长的关键帧')
+                      return { ...current, motion: { ...current.motion, duration: value } }
+                    }, 'motion:duration')
                   }}
                 />
               </label>

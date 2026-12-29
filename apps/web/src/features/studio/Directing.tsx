@@ -2,6 +2,7 @@ import {
   CAMERA_PARTS,
   cameraLabel,
   type CameraPart,
+  type CameraPicks,
   type DirectionImages,
   samePresetImages,
   composeCamera,
@@ -88,32 +89,46 @@ const FIELDS: DirectionField[] = [
 ]
 
 /** 多选时，文字和对应图片都一致才显示为同一个选项。 */
-export function commonDirections(shots: readonly Shot[]): Directions {
+export function commonDirections(shots: readonly Shot[], parts: CameraParts = CAMERA_PARTS) {
   const first = shots[0]
-  if (!first) return {}
   const directionImages: DirectionImages = {}
-  const value: Directions = { directionImages }
+  const mixedParts = new Set<CameraPart>()
+  const value: Directions & { mixedParts: Set<CameraPart> } = { directionImages, mixedParts }
+  if (!first) return value
   for (const { key } of FIELDS) {
+    if (key === 'camera') continue
     if (!shots.every((shot) => (shot[key] ?? '') === (first[key] ?? ''))) continue
     if (key === 'shotSize') {
       value.shotSize = first.shotSize
       continue
     }
-    const parts = key === 'camera' ? CAMERA_PARTS.map((p) => p.key) : [key]
-    if (
-      !parts.every((part) =>
-        shots.every((shot) =>
-          samePresetImages(shot.directionImages?.[part], first.directionImages?.[part]),
-        ),
-      )
-    )
-      continue
+    const ids = first.directionImages?.[key]
+    if (!shots.every((shot) => samePresetImages(shot.directionImages?.[key], ids))) continue
     value[key] = first[key] ?? ''
-    for (const part of parts) {
-      const ids = first.directionImages?.[part]
-      if (ids?.length) directionImages[part] = ids
-    }
+    if (ids?.length) directionImages[key] = ids
   }
+  // 摄影机用同一句文字保存四个独立选项，不能因其中一项不同隐藏其他共同值。
+  const cameras = shots.map((shot) => parseCamera(shot.camera ?? '', parts))
+  const common = cameras[0]!
+  const picks: CameraPicks = {}
+  for (const { key } of parts) {
+    const ids = first.directionImages?.[key]
+    if (
+      !cameras.every(
+        (item, i) =>
+          item.picks[key] === common.picks[key] &&
+          samePresetImages(shots[i]!.directionImages?.[key], ids),
+      )
+    ) {
+      mixedParts.add(key)
+      continue
+    }
+    picks[key] = common.picks[key]
+    if (ids?.length) directionImages[key] = ids
+  }
+  const sameRest = cameras.every((item) => item.rest === common.rest)
+  const text = composeCamera(picks, sameRest ? common.rest : '', parts)
+  if (text || (!mixedParts.size && sameRest)) value.camera = text
   return value
 }
 
@@ -184,8 +199,7 @@ export function shotLine(
  */
 export function Directing({
   stage,
-  value,
-  mixed = false,
+  value: selection,
   segmented = false,
   readOnly,
   total = 0,
@@ -194,15 +208,14 @@ export function Directing({
 }: {
   /** 画面是静止的，不谈运镜 */
   stage: Stage
-  value: Directions
-  /** 几镜一起改：空着表示各不相同 */
-  mixed?: boolean
+  /** 多选时只展示共同设置，改动逐镜合并。 */
+  value: Shot | Shot[]
   /** 已拆成分段：景别和运镜在各分段里设 */
   segmented?: boolean
   readOnly: boolean
   /** 全片镜头数，用在「应用到全部」上 */
   total?: number
-  onChange(patch: Directions): void
+  onChange(patch: Directions | ((shot: Shot) => Directions)): void
   /** 把这一项用到全片 */
   onApplyAll?(patch: Directions): void
 }) {
@@ -214,6 +227,11 @@ export function Directing({
       parts: cameraParts(presets),
     }),
     [presets],
+  )
+  const mixed = Array.isArray(selection)
+  const value = useMemo(
+    () => (Array.isArray(selection) ? commonDirections(selection, parts) : selection),
+    [selection, parts],
   )
   const fields = options.filter((field) =>
     segmented
@@ -306,7 +324,8 @@ export function Directing({
                 value={value.camera ?? ''}
                 hint={field.hint}
                 images={value.directionImages}
-                onChange={(camera, directionImages) => onChange({ camera, directionImages })}
+                mixedParts={'mixedParts' in value ? value.mixedParts : undefined}
+                onChange={onChange}
               />
             ) : (
               <>
@@ -396,6 +415,7 @@ export function Directing({
 function CameraPicker({
   parts,
   images,
+  mixedParts,
   value,
   hint,
   onChange,
@@ -404,11 +424,18 @@ function CameraPicker({
   images?: DirectionImages
   value: string
   hint: string
-  onChange(value: string, images: DirectionImages): void
+  mixedParts?: ReadonlySet<CameraPart>
+  onChange(edit: (shot: Shot) => Directions): void
 }) {
   const { picks, rest } = parseCamera(value, parts)
   const pick = (part: CameraPart, id: string | undefined, refs?: string[]) =>
-    onChange(composeCamera({ ...picks, [part]: id }, rest, parts), { ...images, [part]: refs })
+    onChange((shot) => {
+      const current = parseCamera(shot.camera ?? '', parts)
+      return {
+        camera: composeCamera({ ...current.picks, [part]: id }, current.rest, parts),
+        directionImages: { ...shot.directionImages, [part]: refs },
+      }
+    })
   return (
     <>
       <div className="studio-camera-stage">
@@ -417,7 +444,10 @@ function CameraPicker({
       <div className="studio-camera-parts">
         {parts.map((part) => (
           <div key={part.key} role="radiogroup" aria-label={part.label}>
-            <span className="studio-label">{part.label}</span>
+            <span className="studio-label">
+              {part.label}
+              {mixedParts?.has(part.key) && ' · 多个值'}
+            </span>
             {[
               { id: undefined, label: '自动', value: undefined, images: undefined },
               ...part.options,
@@ -427,6 +457,7 @@ function CameraPicker({
                 type="button"
                 role="radio"
                 aria-checked={
+                  !mixedParts?.has(part.key) &&
                   picks[part.key] === option.id &&
                   samePresetImages(images?.[part.key], option.images)
                 }
@@ -449,7 +480,12 @@ function CameraPicker({
         label="自定义摄影机"
         hint={hint}
         value={rest}
-        onChange={(text) => onChange(composeCamera(picks, text, parts), images ?? {})}
+        onChange={(text) =>
+          onChange((shot) => ({
+            camera: composeCamera(parseCamera(shot.camera ?? '', parts).picks, text, parts),
+            directionImages: shot.directionImages,
+          }))
+        }
       />
     </>
   )

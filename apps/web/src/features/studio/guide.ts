@@ -28,6 +28,7 @@ import {
   needsLook,
   scriptsOf,
   sequencesOf,
+  shotResult,
   type StudioBoard,
   type StudioSubject,
 } from './model'
@@ -245,7 +246,7 @@ export function progressOf(
     }
   const newest = Math.max(
     0,
-    ...moving.map((shot) => (shot.video && currentResult(shot.video)?.at) || 0),
+    ...moving.map((shot) => shotResult(shot.video, 'video')?.at || 0),
     // 重配过的台词也要进片子
     ...moving
       .flatMap((shot) => shot.voices)
@@ -441,7 +442,7 @@ async function perform(
     )
     return true
   }
-  const sequence = syncFilm(engine, boards)
+  const sequence = syncFilm(engine, boards, { readyOnly: step === 'film' })
   if (!sequence) return false
   if (step === 'music') {
     const seconds = shots.reduce((sum, shot) => sum + shot.shot.duration, 0)

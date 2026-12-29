@@ -26,7 +26,7 @@ export const pickSettings = (params: StageParams | undefined): StageParams =>
     KEYS.flatMap((key) => (params?.[key] === undefined ? [] : [[key, params[key]]])),
   )
 
-/** 新镜头沿用已有镜头的设置；一个镜头都没有时用开始创作前选的 */
+/** 新镜头优先沿用同一分镜表的设置，其次用本剧本明确选过的参数。 */
 export function inheritedSettings(
   engine: Engine,
   stage: Stage,
@@ -34,15 +34,27 @@ export function inheritedSettings(
   boardId?: string,
 ) {
   let sibling: CanvasElement | undefined
+  let legacy: CanvasElement | undefined
+  let fallback: CanvasElement | undefined
   for (const el of engine.doc.elements()) {
     const source = el.params?.source as ShotSource | undefined
-    if (source?.role === stage && !source.detached && !except.has(el.id)) sibling = el
+    if (source?.role !== stage || source.detached || except.has(el.id)) continue
+    if (!boardId || source.storyboard === boardId) sibling = el
+    else if (!source.storyboard) legacy = el
+    else fallback = el
   }
   const script = boardId && inputEdges(engine.doc, boardId, 'script')[0]?.from[0]
   const local = script
     ? (engine.doc.get(script)?.params?.[FILM_SETTINGS] as FilmSettings | undefined)?.[stage]
     : undefined
-  const settings = pickSettings(sibling ? sibling.params : (local ?? filmSettings(engine)[stage]))
+  // 只选了数量、原声等部分参数时仍可沿用原模型。指定了模型则不混入另一表的模型选项。
+  const settings =
+    sibling || legacy
+      ? pickSettings((sibling ?? legacy)?.params)
+      : {
+          ...(!local?.model && pickSettings(fallback?.params ?? filmSettings(engine)[stage])),
+          ...pickSettings(local),
+        }
   // 数量影响生成费用，只跟随当前剧本明确选用的组合，不沿用单镜修改，也不传给主体图或续集。
   return typeof local?.count === 'number' ? { ...settings, count: local.count } : settings
 }

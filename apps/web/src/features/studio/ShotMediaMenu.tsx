@@ -4,6 +4,7 @@ import type { Asset } from '@plein/protocol'
 import { useState } from 'react'
 import { downloadAll } from '../../canvas/grid'
 import { loadAssetMeta } from '../../stores/assetMeta'
+import { undoNotice } from '../../canvas/undoNotice'
 import { useCanvas } from '../../stores/canvas'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
@@ -42,13 +43,10 @@ export function ShotMediaMenu({
     try {
       const asset = await loadAssetMeta(shown!)
       if (useCanvas.getState().engine !== engine || engine.doc.readOnly) return
-      engine.doc.undo.stopCapturing()
-      attachSubjectImage(engine.doc, id, { ...asset, name: `${label} · 镜头 ${shot.index}` })
-      engine.doc.undo.stopCapturing()
-      notify(`已设为「${label}」的主图，之后生成的画面以此为参考`, {
-        label: '撤销',
-        run: () => engine.undo(),
-      })
+      const undo = undoNotice(engine, () =>
+        attachSubjectImage(engine.doc, id, { ...asset, name: `${label} · 镜头 ${shot.index}` }),
+      )
+      notify(`已设为「${label}」的主图，之后生成的画面以此为参考`, undo)
     } catch (error) {
       notify((error as Error).message)
     }

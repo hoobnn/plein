@@ -1,5 +1,5 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
-import { SequenceOverlay } from '@plein/nodes'
+import { SequenceOverlay, sequenceOverlayAnchor } from '@plein/nodes'
 import { useEffect, useState } from 'react'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
@@ -23,7 +23,7 @@ export function OverlayEditor({
 }: {
   overlays: SequenceOverlay[]
   sources: OverlayOption[]
-  clips: OverlayOption[]
+  clips: Array<{ source: string; clipInstanceId?: string; label: string }>
   selected?: string
   onSelect(id: string): void
   onChange(update: (latest: SequenceOverlay[]) => SequenceOverlay[]): void
@@ -32,6 +32,12 @@ export function OverlayEditor({
   readOnly?: boolean
 }) {
   const current = overlays.find((item) => item.id === selected) ?? overlays[0]
+  const anchor = current ? sequenceOverlayAnchor(current, clips) : {}
+  const options = clips.map((clip) => ({
+    value: clip.clipInstanceId ? `instance:${clip.clipInstanceId}` : `source:${clip.source}`,
+    label: clip.label,
+    clip,
+  }))
   const patch = (value: Partial<SequenceOverlay>) => {
     if (current)
       onChange((latest) =>
@@ -120,15 +126,27 @@ export function OverlayEditor({
             <Select
               aria-label="叠加时间绑定"
               className="w-full"
-              value={current.clip ?? ''}
+              value={
+                anchor.problem
+                  ? 'missing'
+                  : anchor.index === undefined
+                    ? ''
+                    : options[anchor.index]!.value
+              }
               options={[
                 { value: '', label: '整部成片（固定时间）' },
-                ...clips,
-                ...(current.clip && !clips.some((clip) => clip.value === current.clip)
-                  ? [{ value: current.clip, label: '跟随的镜头已移除' }]
+                ...options,
+                ...(anchor.problem
+                  ? [{ value: 'missing', label: '镜头绑定失效，请重新选择', disabled: true }]
                   : []),
               ]}
-              onChange={(clip) => patch({ clip: clip || undefined })}
+              onChange={(value) => {
+                const clip = options.find((option) => option.value === value)?.clip
+                patch({
+                  clip: clip?.clipInstanceId ? undefined : clip?.source,
+                  clipInstanceId: clip?.clipInstanceId,
+                })
+              }}
             />
           </div>
           <div className="grid grid-cols-2 gap-2">

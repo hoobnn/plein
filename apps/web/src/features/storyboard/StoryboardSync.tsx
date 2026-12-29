@@ -1,7 +1,14 @@
 import type { Engine } from '@plein/canvas-core'
 import { useDocVersion } from '../../canvas/hooks'
 import { planDiffs, shotsOf, syncExpanded } from './model'
-import { PlanImages, presetImagesOf, type ShotRole, type SyncMode, voiceOf } from '@plein/nodes'
+import {
+  PLAN_IMAGE_KEYS,
+  PlanImages,
+  presetImagesOf,
+  type ShotRole,
+  type SyncMode,
+  voiceOf,
+} from '@plein/nodes'
 import { useState } from 'react'
 import { useCanvas } from '../../stores/canvas'
 import { Button } from '../../ui/Button'
@@ -19,7 +26,11 @@ const ROLE_LABEL: Record<ShotRole, string> = {
   speech: '配音',
   sfx: '音效',
 }
+const IMAGE_LABEL = { ...LABELS, cameraAngle: '角度', cameraMotion: '运镜', lighting: '光影' }
 const PARAM_LABEL: Record<string, string> = {
+  ...Object.fromEntries(
+    PLAN_IMAGE_KEYS.map((key) => ['planImages.' + key, IMAGE_LABEL[key] + '参考图']),
+  ),
   prompt: '提示词',
   planImages: '预设参考图',
   ...Object.fromEntries(Object.entries(LABELS).map(([key, label]) => ['creative.' + key, label])),
@@ -229,10 +240,10 @@ export function StoryboardSync({
                             </div>
                             <dl className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
                               {f.overridden && !f.legacy && (
-                                <DiffValue label="展开时" value={f.expanded} wide />
+                                <DiffValue label="展开时" field={f.key} value={f.expanded} wide />
                               )}
-                              <DiffValue label="当前节点" value={f.actual} />
-                              <DiffValue label="分镜计划" value={f.wanted} />
+                              <DiffValue label="当前节点" field={f.key} value={f.actual} />
+                              <DiffValue label="分镜计划" field={f.key} value={f.wanted} />
                             </dl>
                           </li>
                         ))}
@@ -251,14 +262,18 @@ export function StoryboardSync({
 
 function DiffValue({
   label,
+  field,
   value,
   wide = false,
 }: {
   label: string
+  field: string
   value: unknown
   wide?: boolean
 }) {
-  const groups = PlanImages.safeParse(value).data
+  const groups = PlanImages.safeParse(
+    field.startsWith('planImages.') ? { [field.slice('planImages.'.length)]: value } : value,
+  ).data
   const choice =
     value && typeof value === 'object' && 'images' in value
       ? presetImagesOf(value.images)

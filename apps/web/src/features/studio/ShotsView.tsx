@@ -38,7 +38,8 @@ export function ShotsView({
   const [selecting, setSelecting] = useState(false)
   /** 连选的起点 */
   const anchor = useRef<string | undefined>(undefined)
-  const targets = all.filter((shot) => picked.includes(shot.key))
+  const pickedKeys = new Set(picked)
+  const targets = all.filter((shot) => pickedKeys.has(shot.key))
   const many = targets.length > 0
   const pending = all.filter((shot) => pendingStage(shot, seen) === stage)
   const clear = () => {
@@ -201,7 +202,13 @@ export function ShotsView({
         </>
       )}
       {many ? (
-        <BatchPanel engine={engine} shots={targets} stage={stage} onClose={clear} />
+        <BatchPanel
+          engine={engine}
+          shots={targets}
+          total={all.length}
+          stage={stage}
+          onClose={clear}
+        />
       ) : (
         !wide &&
         details && (

@@ -1,7 +1,6 @@
-import { currentResult } from '@plein/doc'
 import { create } from 'zustand'
 import { useCanvas } from '../../stores/canvas'
-import { isBusy, type StudioShot, takesOf } from './model'
+import { isBusy, shotResult, type StudioShot, takesOf } from './model'
 import type { Stage } from './store'
 
 /**
@@ -66,8 +65,8 @@ export function pendingStage(
 
 /** 画面后来换过，视频还是用旧画面做的 */
 export function outdatedVideo(shot: StudioShot) {
-  const image = shot.image && currentResult(shot.image)
-  const video = shot.video && currentResult(shot.video)
+  const image = shotResult(shot.image, 'image')
+  const video = shotResult(shot.video, 'video')
   return !!image && !!video && !isBusy(shot.video) && image.at > video.at
 }
 

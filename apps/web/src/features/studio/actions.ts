@@ -12,6 +12,7 @@ import type { Engine } from '@plein/canvas-core'
 import {
   adoptResultManually,
   type CanvasElement,
+  currentResult,
   deleteElements,
   elementPorts,
   findFreeSpot,
@@ -33,18 +34,21 @@ import {
   samePresetImages,
   PlanImages,
 } from '@plein/nodes'
-import type { Catalog, LibraryItem, StoryboardBatchPlan } from '@plein/protocol'
+import type { Catalog, LibraryItem, StoryboardBatchPlan, StoryboardBatchRow } from '@plein/protocol'
 import { api } from '../../api/client'
 import { isSyncPending, syncPendingRetryDelay } from '../../api/syncPending'
 import { applyCast, castLibrary } from '../../canvas/cast'
 import { adaptToModel, selectedModel } from '../../canvas/modelParams'
 import { findNode, nodeElement, nodeFactory, placeElement } from '../../canvas/nodes'
+import { undoNotice } from '../../canvas/undoNotice'
+import { saveElementName } from '../../canvas/rename'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { choiceDialog, confirmDialog } from '../../ui/Dialog'
 import { coverOf, placeInputOf, placeLibraryItem } from '../library/canvas'
 import { useLibrary } from '../library/store'
 import { connectedBoard } from '../script/storyboard'
+import { nodeRunRequest } from '../runs/nodeRunRequest'
 import {
   expandedNodes,
   expandShots,
@@ -222,14 +226,21 @@ function fitDurations(engine: Engine, requests: readonly GenerateRequest[]): Fit
 }
 
 /** 这批用什么模型、什么分辨率、共多少秒，确认前写清楚 */
-function describeRun(engine: Engine, role: Stage, nodeIds: readonly string[]) {
+function describeRun(engine: Engine, role: Stage, rows: readonly StoryboardBatchRow[]) {
   const catalog = useCatalog.getState().catalog
   const info = findNode(catalog, role === 'image' ? 'plein/image' : 'plein/video')
   if (!info) return ''
-  const nodes = nodeIds.flatMap((id) => engine.doc.get(id) ?? [])
+  let seconds = 0
+  let total = 0
   const lines = new Set(
-    nodes.map((el) => {
-      const params = { ...info.defaults, ...el.params }
+    rows.map((row) => {
+      const el = row.nodeId ? engine.doc.get(row.nodeId) : undefined
+      const params = { ...info.defaults, ...el?.params }
+      if (role === 'video') {
+        const duration = Number(row.input?.params.duration ?? params.duration) || 0
+        seconds += duration
+        total += duration * row.calls
+      }
       const model = selectedModel(catalog, info, params)?.info
       const resolution = params.resolution || model?.limits?.defaultResolution
       const own = optionRecord(optionRecord(params.options)[String(params.model ?? '')])
@@ -246,17 +257,20 @@ function describeRun(engine: Engine, role: Stage, nodeIds: readonly string[]) {
         .join(' · ')
     }),
   )
-  const total =
-    role === 'video' ? nodes.reduce((sum, el) => sum + (Number(el.params?.duration) || 0), 0) : 0
-  return [...lines].join('；') + (total ? `，合计 ${total} 秒` : '')
+  const shots = total > seconds ? `，${rows.length} 个镜头共 ${seconds} 秒` : ''
+  return [...lines].join('；') + shots + (total ? `，合计生成 ${total} 秒` : '')
 }
 
-const money = (plan: StoryboardBatchPlan) => {
-  const { prices, unknownCalls } = plan.summary
-  const known = prices.map((price) =>
-    price.currency === 'CNY'
-      ? `约 ¥${price.amount.toFixed(2)}`
-      : `约 ${price.amount.toFixed(2)} ${price.currency}`,
+function batchPrice(plans: readonly StoryboardBatchPlan[]) {
+  const totals = new Map<string, number>()
+  let unknownCalls = 0
+  for (const { summary } of plans) {
+    unknownCalls += summary.unknownCalls
+    for (const { currency, amount } of summary.prices)
+      totals.set(currency, (totals.get(currency) ?? 0) + amount)
+  }
+  const known = [...totals].map(([currency, amount]) =>
+    currency === 'CNY' ? `约 ¥${amount.toFixed(2)}` : `约 ${amount.toFixed(2)} ${currency}`,
   )
   if (unknownCalls)
     known.push(known.length ? `另有 ${unknownCalls} 次暂无价格信息` : '暂无价格信息')
@@ -329,27 +343,27 @@ export async function generateShots(
       )
       return cancel()
     }
-    const main = run.filter((row) => !row.prerequisite).length
-    const extra = run.length - main
+    const targets = run.filter((row) => !row.prerequisite)
+    const extra = run.length - targets.length
+    // 视频每条候选分别调用，图片的一次调用可以生成多张。
+    const main = targets.reduce(
+      (n, row) => n + (role === 'video' ? row.calls : Number(row.input?.params.count) || 1),
+      0,
+    )
     const adjusted = fitted.length
       ? `已按模型支持的范围调整时长：${fitted
           .map((item) => `镜头 ${item.no}（${Math.round(item.from)} → ${item.to} 秒）`)
           .join('、')}。`
       : ''
-    const using = describeRun(
-      engine,
-      role,
-      run.flatMap((row) => (!row.prerequisite && row.nodeId ? [row.nodeId] : [])),
-    )
+    const using = describeRun(engine, role, targets)
+    const price = batchPrice(plans.map(({ plan }) => plan))
     const calls = plans.reduce((n, { plan }) => n + plan.summary.calls, 0)
     // 审稿时一镜一镜重做视频：问过一次，用户说不用再问就不再打断
     const single = again && calls === 1
     if (single && role === 'video' && freeRedo !== ctx.canvasId) {
       const answer = await choiceDialog({
         title: '重新生成视频',
-        message: [`${using}。`, `调用模型 1 次，${money(plans[0]!.plan)}。`, adjusted]
-          .filter(Boolean)
-          .join('\n'),
+        message: [`${using}。`, `调用模型 1 次，${price}。`, adjusted].filter(Boolean).join('\n'),
         confirmLabel: '重新生成',
         alternateLabel: '重新生成，本次不再提示',
       })
@@ -362,10 +376,7 @@ export async function generateShots(
         message: [
           using && `${using}。`,
           extra ? `将先生成 ${extra} 张主体图（缺少图片，或设定已更改）。` : '',
-          `共调用模型 ${calls} 次，${plans
-            .map(({ plan }) => money(plan))
-            .filter((v, i, all) => all.indexOf(v) === i)
-            .join('；')}。`,
+          `共调用模型 ${calls} 次，${price}。`,
           adjusted,
           ...blocked.map(
             (row) =>
@@ -574,8 +585,7 @@ export async function recastShots(
     if (next.some((item) => !item)) throw new Error('镜头描述未能更新，请手动修改')
     if (useCanvas.getState().engine !== engine || doc.readOnly) return
     const changed = new Set<string>()
-    doc.undo.stopCapturing()
-    doc.ydoc.transact(() => {
+    const updateDescriptions = () => {
       for (const boardId of new Set(parts.map((part) => part.boardId))) {
         const ids: string[] = []
         const shots = shotsOf(doc.get(boardId)).map((shot) => {
@@ -606,14 +616,11 @@ export async function recastShots(
         writeStoryboardShots(doc, boardId, shots)
         syncExpanded(engine, boardId, ids, 'unmodified')
       }
-    }, doc.origin)
+    }
+    const undo = undoNotice(engine, () => doc.ydoc.transact(updateDescriptions, doc.origin))
     doc.flush()
-    doc.undo.stopCapturing()
     if (changed.size)
-      useCanvas.getState().notify(`已按新形象更新 ${changed.size} 个镜头的描述`, {
-        label: '撤销',
-        run: () => engine.undo(),
-      })
+      useCanvas.getState().notify(`已按新形象更新 ${changed.size} 个镜头的描述`, undo)
   } catch (error) {
     notify(`镜头描述未更新：${(error as Error).message}`)
   } finally {
@@ -741,7 +748,7 @@ export function updateSubject(
   }
   doc.undo.stopCapturing()
   doc.ydoc.transact(() => {
-    if (patch.name !== undefined) updateElement(doc, cardId, { name: patch.name })
+    if (patch.name !== undefined && !saveElementName(engine, cardId, patch.name)) return
     if (patch.description !== undefined) setParams(doc, cardId, { description: patch.description })
     if (follows) setParams(doc, node.id, { prompt: subjectImagePrompt(next, style) })
   }, doc.origin)
@@ -880,8 +887,7 @@ export function removeSubjects(engine: Engine, subjects: readonly StudioSubject[
   if (doc.readOnly || !subjects.length) return
   const cards = new Set(subjects.flatMap((subject) => subject.id ?? []))
   const names = new Set(subjects.map((subject) => subject.name))
-  doc.undo.stopCapturing()
-  doc.ydoc.transact(() => {
+  const removeCards = () => {
     for (const board of [...doc.elements()].filter((el) => el.nodeType === STORYBOARD_TYPE)) {
       const changed: string[] = []
       const shots = shotsOf(board).map((shot) => {
@@ -905,14 +911,14 @@ export function removeSubjects(engine: Engine, subjects: readonly StudioSubject[
       syncExpanded(engine, board.id, changed, 'unmodified')
     }
     deleteElements(doc, subjectElements(doc, cards))
-  }, doc.origin)
+  }
+  const undo = undoNotice(engine, () => doc.ydoc.transact(removeCards, doc.origin))
   doc.flush()
-  doc.undo.stopCapturing()
   useCanvas
     .getState()
     .notify(
       subjects.length > 1 ? `已删除 ${subjects.length} 个主体` : `已删除「${subjects[0]!.name}」`,
-      { label: '撤销', run: () => engine.undo() },
+      undo,
     )
 }
 
@@ -973,49 +979,93 @@ export async function generateSubjectImage(engine: Engine, cardId: string) {
   await runAndAdopt(engine, node)
 }
 
-/** 重新生成的结果默认只进候选；用户点了重新生成就是要换掉旧图，做好后在这里换上。 */
-async function runAndAdopt(engine: Engine, nodeId: string) {
+/** 重新生成主体图和配音时，只有这次任务因常规重跑而保留的候选才自动换上。 */
+export async function runAndAdopt(engine: Engine, nodeId: string) {
   const { doc } = engine
-  const { results, run: last } = doc.get(nodeId) ?? {}
-  const before = results?.[0]?.id
-  if (!(await runById(engine, nodeId))) return
-  // 还没出过图的，第一张自动就是当前图
-  if (!before) return
-  let queued = false
-  const settle = () => {
-    queued = false
-    if (useCanvas.getState().engine !== engine) return stop()
-    const el = doc.get(nodeId)
-    const newest = el?.results?.[0]?.id
-    if (newest && newest !== before) {
-      stop()
-      if (el.adopted !== newest) adoptResultManually(doc, nodeId, newest)
-    } else if (
-      !el ||
-      (el.run?.id !== last?.id && ['failed', 'canceled'].includes(el.run?.status ?? ''))
+  const before = doc.get(nodeId)
+  const target = doc.elementMaps.get(nodeId)
+  const started = await startRun(engine, nodeId)
+  // 第一次生成由服务端决定是否采用。
+  if (!started?.runId || !before?.results?.length) return
+  const { canvasId, runId } = started
+  const previous = currentResult(before)?.id
+  const unchanged = (el: CanvasElement | undefined): el is CanvasElement => {
+    const canvas = useCanvas.getState()
+    return (
+      !!el &&
+      !doc.readOnly &&
+      !el.locked &&
+      canvas.engine === engine &&
+      canvas.canvasId === canvasId &&
+      doc.elementMaps.get(nodeId) === target &&
+      el.adoptionRevision === before.adoptionRevision &&
+      currentResult(el)?.id === previous
     )
-      stop()
   }
-  // 文档回调里不直接写文档，放到下一个任务
-  const schedule = () => {
-    if (queued) return
-    queued = true
-    setTimeout(settle)
+  const adopt = async (resultId: string) => {
+    // 运行成功也可能是输入已改、运行被取代等情形；按本次运行的入库原因核对。
+    const job = await api.canvasJob(canvasId, runId).catch(() => undefined)
+    const now = doc.get(nodeId)
+    if (
+      !unchanged(now) ||
+      now.run?.id !== runId ||
+      now.run.status !== 'succeeded' ||
+      now.results?.[0]?.id !== resultId ||
+      now.results[0].runId !== runId
+    )
+      return
+    if (!job) {
+      notify('无法核对本次生成结果，已保留原选择，可在候选中手动采用')
+      return
+    }
+    if (
+      job.id === runId &&
+      job.nodeId === nodeId &&
+      job.status === 'succeeded' &&
+      job.recovery?.state === 'stored' &&
+      job.recovery.held === 'candidate_only' &&
+      job.recovery.resultIds?.includes(resultId)
+    )
+      adoptResultManually(doc, nodeId, resultId)
   }
-  const stop = doc.subscribe(schedule)
-  schedule()
+  const settle = () => {
+    const el = doc.get(nodeId)
+    if (!unchanged(el)) return stop()
+    if (el.run?.id === before.run?.id) return // 本次运行尚未同步到本地
+    if (el.run?.id !== runId) return stop()
+    if (el.run.status === 'queued' || el.run.status === 'running') return
+    stop()
+    const result = el.results?.[0]
+    if (el.run.status === 'succeeded' && result?.runId === runId && result.id !== previous)
+      void adopt(result.id)
+  }
+  const unsubscribe = doc.subscribe((change) => {
+    if (change.elements.has(nodeId)) settle()
+  })
+  const leave = useCanvas.subscribe((state) => {
+    if (state.engine !== engine || state.canvasId !== canvasId) stop()
+  })
+  const stop = () => {
+    unsubscribe()
+    leave()
+  }
+  // 任务可能在启动请求返回前就已完成。
+  settle()
+}
+
+async function startRun(engine: Engine, nodeId: string) {
+  const ctx = context(engine)
+  if (!ctx) return
+  try {
+    const started = await whenSynced(nodeRunRequest(engine, ctx.canvasId, nodeId))
+    return { canvasId: ctx.canvasId, runId: started.runId }
+  } catch (error) {
+    notify((error as Error).message)
+  }
 }
 
 export async function runById(engine: Engine, nodeId: string) {
-  const ctx = context(engine)
-  if (!ctx) return false
-  try {
-    await whenSynced(() => api.runNode(ctx.canvasId, nodeId))
-    return true
-  } catch (error) {
-    notify((error as Error).message)
-    return false
-  }
+  return !!(await startRun(engine, nodeId))
 }
 
 /** 从剧本拆镜头：没有分镜表时在后台建好并接上。 */
@@ -1087,16 +1137,14 @@ export function applyBoardBundle(
   )
   if (!shots.length) return
   writeStoryboardShots(doc, boardId, shots)
-  syncExpanded(
-    engine,
-    boardId,
-    shots.map((s) => s.id),
-    'unmodified',
-  )
-  for (const nodes of expandedNodes(engine, boardId).values()) {
-    for (const node of nodes) {
-      const role = (node.params?.source as ShotSource | undefined)?.role
-      if (role !== 'image' && role !== 'video') continue
+  const ids = shots.map((s) => s.id)
+  syncExpanded(engine, boardId, ids, 'unmodified')
+  const groups = expandedNodes(engine, boardId)
+  for (const id of ids) {
+    for (const node of groups.get(id) ?? []) {
+      const source = node.params?.source as ShotSource | undefined
+      const role = source?.role
+      if (source?.detached || (role !== 'image' && role !== 'video')) continue
       const settings: Record<string, unknown> = { ...bundle[role] }
       delete settings.duration
       if (bundle.aspectRatio) settings.aspectRatio = bundle.aspectRatio

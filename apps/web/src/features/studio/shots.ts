@@ -19,10 +19,11 @@ import type { Asset } from '@plein/protocol'
 import { api } from '../../api/client'
 import { adaptToModel, selectedModel } from '../../canvas/modelParams'
 import { aspectKey, findNode, nodeElement, placeElement } from '../../canvas/nodes'
+import { undoNotice } from '../../canvas/undoNotice'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { expandedNodes, shotsOf, type ShotSource, syncExpanded } from '../storyboard/model'
-import { ensureExpanded, runById } from './actions'
+import { ensureExpanded, runAndAdopt, runById } from './actions'
 import { byBoard } from './film'
 import { patchShot, REVISION_KEY, sequencesOf, type StudioShot, takesOf } from './model'
 import { refitSize } from './settings'
@@ -89,7 +90,7 @@ export function removeShots(engine: Engine, targets: readonly StudioShot[]) {
   if (engine.doc.readOnly || !first) return
   const { doc } = engine
   let next: string | null = null
-  step(engine, () => {
+  const remove = () => {
     for (const boardId of new Set(targets.map((target) => target.boardId))) {
       const gone = new Set(targets.flatMap((t) => (t.boardId === boardId ? [t.shot.id] : [])))
       const shots = shotsOf(doc.get(boardId))
@@ -101,38 +102,42 @@ export function removeShots(engine: Engine, targets: readonly StudioShot[]) {
       const near = rest[Math.min(at, rest.length - 1)]
       next = near ? `${boardId}/${near.id}` : null
     }
-  })
+  }
+  const undo = undoNotice(
+    engine,
+    () => step(engine, remove),
+    () => useStudio.getState().selectShot(first.key),
+  )
   useStudio.getState().selectShot(next)
   useCanvas
     .getState()
-    .notify(targets.length > 1 ? `已删除 ${targets.length} 个镜头` : `已删除镜头 ${first.index}`, {
-      label: '撤销',
-      run: () => {
-        engine.undo()
-        useStudio.getState().selectShot(first.key)
-      },
-    })
+    .notify(
+      targets.length > 1 ? `已删除 ${targets.length} 个镜头` : `已删除镜头 ${first.index}`,
+      undo,
+    )
 }
 
-/** 几镜一起改同样的内容，合成一步撤销。 */
+type ShotPatch = Partial<
+  Pick<
+    Shot,
+    | 'shotSize'
+    | 'duration'
+    | 'cameraMotion'
+    | 'cameraAngle'
+    | 'camera'
+    | 'lighting'
+    | 'palette'
+    | 'emotion'
+    | 'directionImages'
+    | 'creative'
+  >
+>
+
+/** 多选同时更新。需要保留各镜头其他设置时，基于当前镜头逐一生成补丁。 */
 export function updateShots(
   engine: Engine,
   targets: readonly StudioShot[],
-  patch: Partial<
-    Pick<
-      Shot,
-      | 'shotSize'
-      | 'duration'
-      | 'cameraMotion'
-      | 'cameraAngle'
-      | 'camera'
-      | 'lighting'
-      | 'palette'
-      | 'emotion'
-      | 'directionImages'
-      | 'creative'
-    >
-  >,
+  patch: ShotPatch | ((shot: Shot) => ShotPatch),
 ) {
   if (engine.doc.readOnly) return
   step(engine, () => {
@@ -142,7 +147,9 @@ export function updateShots(
         engine.doc,
         boardId,
         shotsOf(engine.doc.get(boardId)).map((shot) =>
-          picked.has(shot.id) ? patchShot(shot, patch) : shot,
+          picked.has(shot.id)
+            ? patchShot(shot, typeof patch === 'function' ? patch(shot) : patch)
+            : shot,
         ),
       )
       syncExpanded(engine, boardId, shotIds, 'unmodified')
@@ -160,7 +167,7 @@ export function setShotParams(
   const catalog = useCatalog.getState().catalog
   const info = findNode(catalog, stage === 'image' ? 'plein/image' : 'plein/video')
   if (!info || engine.doc.readOnly) return
-  const both = Object.keys(value).some((key) => key === aspectKey(info))
+  const aspect = aspectKey(info)
   const boards = [...new Set(targets.map((target) => target.boardId))]
   for (const id of boards) ensureExpanded(engine, id)
   const nodes = boards.flatMap((boardId) => {
@@ -169,17 +176,30 @@ export function setShotParams(
   })
   step(engine, () => {
     for (const el of nodes) {
-      const role = (el.params?.source as ShotSource | undefined)?.role
-      if (role !== stage && !(both && (role === 'image' || role === 'video'))) continue
+      const source = el.params?.source as ShotSource | undefined
+      const role = source?.role
+      if (source?.detached || (role !== 'image' && role !== 'video')) continue
       const target = findNode(catalog, el.nodeType)
       if (!target) continue
-      const next = { ...target.defaults, ...el.params, ...value }
+      const targetAspect = aspectKey(target)
+      // 画面、视频共用画幅，其余参数只能写入所选阶段。
+      let change = value
+      if (role !== stage) {
+        if (!targetAspect || !aspect || !Object.hasOwn(value, aspect)) continue
+        change = { [targetAspect]: value[aspect] }
+      }
+      const next = { ...target.defaults, ...el.params, ...change }
       const model = selectedModel(catalog, target, next)?.info
+      if (role !== stage && !model) {
+        // 另一阶段暂时不可用时，不能假定它不支持原有分辨率。
+        setParams(engine.doc, el.id, change)
+        continue
+      }
       const { patch } = adaptToModel(target, next, model, 0)
-      const ratio = String(next[aspectKey(target) ?? ''] ?? '')
+      const ratio = String(patch[targetAspect ?? ''] ?? next[targetAspect ?? ''] ?? '')
       const { options } = refitSize(next, model, ratio)
       setParams(engine.doc, el.id, {
-        ...value,
+        ...change,
         ...patch,
         ...(role === 'image' && options !== next.options ? { options } : {}),
       })
@@ -217,6 +237,15 @@ export function moveShots(engine: Engine, targets: readonly StudioShot[], gap: n
     for (const sequence of sequencesOf(engine)) {
       const rows = sequenceInstancesOf(sequence)
       const rank = (row: (typeof rows)[number]) => {
+        if (row.segment) {
+          const scope = row.narrative
+          return scope &&
+            !scope.historical &&
+            scope.canvasId === useCanvas.getState().canvasId &&
+            scope.boardId === boardId
+            ? order.get(scope.shotId)
+            : undefined
+        }
         const source = doc.get(row.source)?.params?.source as ShotSource | undefined
         return source?.storyboard === boardId ? order.get(source.shot) : undefined
       }
@@ -249,7 +278,8 @@ export function addShotTake(
   stage: Stage,
   asset: Pick<Asset, 'id' | 'mime'>,
 ) {
-  if (useCanvas.getState().engine !== engine || engine.doc.readOnly) return
+  const canvas = useCanvas.getState()
+  if (canvas.engine !== engine || !canvas.canvasId || engine.doc.readOnly) return
   ensureExpanded(engine, target.boardId)
   const node = [...engine.doc.elements()].find((el) => {
     const source = el.params?.source as ShotSource | undefined
@@ -269,15 +299,20 @@ export function addShotTake(
     return
   }
   const id = `upload_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
-  addResults(engine.doc, node.id, [
-    {
-      id,
-      port: stage === 'image' ? 'images' : 'video',
-      runId: id,
-      at: Date.now(),
-      value: { type: stage, assetId: asset.id, mime: asset.mime },
-    },
-  ])
+  addResults(
+    engine.doc,
+    node.id,
+    [
+      {
+        id,
+        port: stage === 'image' ? 'images' : 'video',
+        runId: id,
+        at: Date.now(),
+        value: { type: stage, assetId: asset.id, mime: asset.mime },
+      },
+    ],
+    { canvasId: canvas.canvasId },
+  )
   adoptResultManually(engine.doc, node.id, id)
   engine.doc.flush()
 }
@@ -367,21 +402,5 @@ export function watchRevisions(engine: Engine) {
   return doc.subscribe(schedule)
 }
 
-/** 重配一句台词；有旧配音时新结果默认只进候选，做好后在这里换上。 */
-export async function redoVoice(engine: Engine, nodeId: string) {
-  const { doc } = engine
-  const before = doc.get(nodeId)?.results?.[0]?.id
-  if (!(await runById(engine, nodeId))) return
-  const stop = doc.subscribe(() => {
-    const el = doc.get(nodeId)
-    const newest = el?.results?.[0]?.id
-    if (el && newest === before && el.run?.status !== 'failed' && el.run?.status !== 'canceled')
-      return
-    stop()
-    // 文档回调里不直接写文档
-    if (newest && newest !== before)
-      setTimeout(() => {
-        if (!doc.readOnly) adoptResultManually(doc, nodeId, newest)
-      })
-  })
-}
+/** 重配时与主体图使用同样的运行与采用校验。 */
+export const redoVoice = runAndAdopt

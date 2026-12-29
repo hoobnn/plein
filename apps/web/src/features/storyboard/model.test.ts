@@ -153,7 +153,7 @@ describe('展开时记下计划版本', () => {
       planDiffs(engine, board)
         .get(s.id)
         ?.map((x) => x.diffs.map((f) => f.key)),
-    ).toEqual([['planImages'], ['planImages']])
+    ).toEqual([['planImages.style'], ['planImages.style']])
     syncExpanded(engine, board, [s.id], 'unmodified')
     expect(doc.get(image.id)?.params?.planImages).toEqual({ style: [d], lighting: [b] })
     setParam(doc, image.id, 'planImages', { style: [a] })

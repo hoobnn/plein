@@ -12,7 +12,7 @@ import {
 } from '@plein/doc'
 import { expect, it } from 'vite-plus/test'
 import { commonDirections } from './Directing'
-import { setLook, setSubjectKind } from './actions'
+import { setLook, setSubjectKind, updateSubject } from './actions'
 import { FILM_SETTINGS, inheritedSettings } from './settings'
 import { needsLook, studioBoards, studioSubjects, patchShot } from './model'
 
@@ -193,4 +193,42 @@ it('用户写过外观的主体不提示改类型', () => {
   createElement(doc, node('plein/character', '餐盒', { description: '会说话的蓝色餐盒，圆眼睛' }))
   const found = studioSubjects(engine, studioBoards(engine)).find((item) => item.name === '餐盒')
   expect(found?.likely).toBeUndefined()
+})
+
+it('主体改名同步出场、对白、手写引用和自动提示词，一次撤销全部恢复', () => {
+  const { engine, doc } = setup()
+  const card = createElement(doc, node('plein/character', '阿峥', { description: '板寸' }))
+  const before = subjectImagePrompt(doc.get(card)!)
+  const image = createElement(doc, node('plein/image', '定妆图', { prompt: before }))
+  connect(doc, [image, 'images'], [card, 'references'])
+  const manual = createElement(doc, node('plein/image', '手写', { prompt: '@阿峥 到站了' }))
+  const shot = () => studioBoards(engine)[0]!.shots[0]!.shot
+  const cast = () => studioSubjects(engine, studioBoards(engine))
+  updateSubject(engine, card, { name: '夏至', description: '短发' })
+  expect(cast().find((s) => s.id === card)).toMatchObject({ name: '夏至', shots: 1 })
+  expect(cast().some((s) => s.name === '阿峥')).toBe(false)
+  expect(shot().characters).toEqual(['夏至', '餐盒', '雨夜巷口', '小狗'])
+  expect(shot().dialogue[0]).toMatchObject({ character: '夏至', line: '谁在那儿？' })
+  expect(doc.get(manual)?.params?.prompt).toBe('@夏至 到站了')
+  expect(doc.get(card)?.params?.description).toBe('短发')
+  expect(doc.get(image)?.params?.prompt).toBe(subjectImagePrompt(doc.get(card)!))
+  doc.undo.undo()
+  expect(cast().find((s) => s.id === card)).toMatchObject({ name: '阿峥', shots: 1 })
+  expect(shot().dialogue[0]?.character).toBe('阿峥')
+  expect(shot().characters[0]).toBe('阿峥')
+  expect(doc.get(manual)?.params?.prompt).toBe('@阿峥 到站了')
+  expect(doc.get(image)?.params?.prompt).toBe(before)
+  expect(doc.get(card)?.params?.description).toBe('板寸')
+})
+
+it('主体改名冲突时保留原名称和外观，手写定妆图提示词不会被模板覆盖', () => {
+  const { engine, doc } = setup()
+  const card = createElement(doc, node('plein/character', '阿峥', { description: '板寸' }))
+  const image = createElement(doc, node('plein/image', '定妆图', { prompt: '只用剪影' }))
+  connect(doc, [image, 'images'], [card, 'references'])
+  updateSubject(engine, card, { name: '餐盒', description: '短发' })
+  expect(doc.get(card)).toMatchObject({ name: '阿峥', params: { description: '板寸' } })
+  updateSubject(engine, card, { name: '夏至' })
+  expect(doc.get(card)?.name).toBe('夏至')
+  expect(doc.get(image)?.params?.prompt).toBe('只用剪影')
 })

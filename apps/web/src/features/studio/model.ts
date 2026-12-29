@@ -14,7 +14,7 @@ import {
   matchLines,
   mentionName,
   SEQUENCE_TYPE,
-  type Shot,
+  Shot,
   type ShotSubject,
   STORYBOARD_TYPE,
 } from '@plein/nodes'
@@ -25,6 +25,7 @@ import { writeStoryboardShots } from '@plein/capabilities'
 import { findNode, targetImages } from '../../canvas/nodes'
 import { expandedNodes, shotsOf, type ShotSource, syncExpanded } from '../storyboard/model'
 import { reviewNodesForShot } from '../storyboard/reviewModel'
+import { minimumDuration, resizeCuts } from './cutDuration'
 import { introducedInStory, kindByName } from './subjectKind'
 
 /**
@@ -129,8 +130,13 @@ export function shotTitle(shot: Pick<Shot, 'description'> & Partial<Pick<Shot, '
   return short
 }
 
+// 视频节点可采用同组尾帧。镜头始终读取这一组的视频，不能把尾帧当作主画面。
+export function shotResult(el: CanvasElement | undefined, type: 'image' | 'video') {
+  return el && currentResult(el, type === 'video' ? 'video' : undefined)
+}
+
 const mediaOf = (el: CanvasElement | undefined, type: 'image' | 'video') => {
-  const value = el && currentResult(el)?.value
+  const value = shotResult(el, type)?.value
   return value?.type === type ? value.assetId : undefined
 }
 
@@ -390,6 +396,10 @@ export function shotSubjects(engine: Engine, shot: Shot) {
 /** 改镜头内容：写回分镜表，并让已展开的节点跟上；用户在画布上手改过的字段不覆盖。 */
 export function patchShot(shot: Shot, patch: Partial<Shot>): Shot {
   const next = { ...shot, ...patch, edited: true }
+  if (patch.duration !== undefined && next.cuts && next.cuts.length > 1) {
+    next.duration = Math.max(minimumDuration(next.cuts), next.duration)
+    if (!patch.cuts) next.cuts = resizeCuts(next.cuts, next.duration)
+  }
   if (patch.creative) {
     const design = mergeDesign(shot.creative ?? {}, patch.creative)
     if (design) next.creative = design
@@ -407,26 +417,30 @@ export function patchShot(shot: Shot, patch: Partial<Shot>): Shot {
   }
   if (Object.keys(images).length) next.directionImages = images
   else delete next.directionImages
-  return next
+  // 不把后续读取会过滤掉的镜头写入分镜表。
+  return Shot.safeParse(next).success ? next : shot
 }
 
 export function updateShot(engine: Engine, boardId: string, shotId: string, patch: Partial<Shot>) {
   const { doc } = engine
   const shots = shotsOf(doc.get(boardId))
-  if (doc.readOnly || !shots.some((shot) => shot.id === shotId)) return
+  const current = shots.find((shot) => shot.id === shotId)
+  if (doc.readOnly || !current) return
   // 说话的人就是出场的人，不用再添加一次
   const speakers = (patch.dialogue ?? [])
     .map((line) => line.character.trim())
     .filter((name) => !isNarration(name))
   if (speakers.length) {
-    const now = patch.characters ?? shots.find((shot) => shot.id === shotId)!.characters
+    const now = patch.characters ?? current.characters
     patch = { ...patch, characters: [...new Set([...now, ...speakers])] }
   }
+  const next = patchShot(current, patch)
+  if (next === current) return
   doc.undo.stopCapturing()
   writeStoryboardShots(
     doc,
     boardId,
-    shots.map((shot) => (shot.id === shotId ? patchShot(shot, patch) : shot)),
+    shots.map((shot) => (shot === current ? next : shot)),
   )
   syncExpanded(engine, boardId, [shotId], 'unmodified')
   doc.flush()

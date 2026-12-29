@@ -22,6 +22,21 @@ function setup() {
   return { ...f, ...app, nodes, image, snapshot }
 }
 
+it('按来源展示参考图差异，并在同步后移除已接受的差异', async () => {
+  const f = setup()
+  act(() => {
+    f.write([{ ...f.read()[0]!, directionImages: { lighting: ['a'.repeat(64)] } }])
+    f.flush()
+  })
+  const rows = screen.getAllByLabelText('光影参考图差异')
+  expect(rows).toHaveLength(2)
+  for (const row of rows) expect(row.querySelector('[aria-label="1 张参考图"]')).toBeTruthy()
+  await f.user.click(screen.getByRole('button', { name: '同步计划改动' }))
+  act(f.flush)
+  expect(screen.queryByLabelText('光影参考图差异')).toBeNull()
+  expect(f.doc.get(f.image)?.params?.planImages).toEqual({ lighting: ['a'.repeat(64)] })
+})
+
 for (const label of ['同步计划改动', '不同步，按节点现状']) {
   it.each(['plan', 'actual', 'readonly', 'node-delete', 'shot-delete'] as const)(
     `${label} 前同帧 %s 拒绝过期操作，核对后可重试`,

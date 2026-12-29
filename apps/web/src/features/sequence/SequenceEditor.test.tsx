@@ -1,11 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { connect, deleteElements, setParam, updateElement, setResults } from '@plein/doc'
+import { createSubtitleTrack, subtitleTrackStale } from '@plein/nodes'
+import { api } from '../../api/client'
+import { assetMetaNow } from '../../stores/assetMeta'
 import { useCanvas } from '../../stores/canvas'
 import { mockFetch } from '../../testing/fetch'
 import { mockResizeObserver } from '../../testing/browser'
-import { act, fireEvent, renderApp, screen, waitFor } from '../../testing/render'
+import { act, fireEvent, renderApp, screen, waitFor, within } from '../../testing/render'
 import { SequenceEditor } from './SequenceEditor'
+import { readSequence } from './sequenceRead'
 import { Transport } from './Transport'
 import { sequenceFixture } from './testing'
 
@@ -66,6 +70,48 @@ async function videoSetup() {
 const field = (name: string) => screen.getByRole<HTMLInputElement>('spinbutton', { name })
 const clip = (f: ReturnType<typeof setup>) =>
   (f.params().clips as Array<Record<string, unknown>>)[0]!
+
+it('缺浏览器仅阻止烧录实际动画字幕，保留工程、预览、无字幕和静态字幕导出', async () => {
+  const caps = vi.spyOn(api, 'mediaCaps').mockResolvedValue({
+    ffmpeg: true,
+    subtitles: true,
+    rubberband: false,
+    motionRenderer: {
+      ready: false,
+      missing: 'chrome',
+      message: '请设置 PLEIN_HYPERFRAMES_CHROME_PATH',
+    },
+  })
+  const f = await videoSetup()
+  const video = () => screen.getByRole<HTMLButtonElement>('button', { name: '导出 MP4' })
+  expect(video().disabled).toBe(false)
+  expect(caps).not.toHaveBeenCalled()
+  act(() => f.patch({ subtitleRender: 'animated' }))
+  await screen.findByText(/PLEIN_HYPERFRAMES_CHROME_PATH/)
+  expect(video().disabled).toBe(true)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '导出工程' }).disabled).toBe(false)
+  expect(screen.getByTestId('preview')).toBeTruthy()
+  for (const params of [
+    { subtitles: false },
+    { subtitles: true, subtitleRender: 'static' },
+    { subtitleRender: 'none' },
+  ]) {
+    act(() => f.patch(params))
+    expect(video().disabled).toBe(false)
+  }
+  act(() => f.patch({ subtitleRender: 'animated', clips: [{ ...clip(f), subtitle: '' }] }))
+  expect(video().disabled).toBe(false)
+  expect(caps).toHaveBeenCalledTimes(1)
+  caps.mockResolvedValue({
+    ffmpeg: true,
+    subtitles: true,
+    rubberband: false,
+    motionRenderer: { ready: true },
+  })
+  act(() => f.patch({ clips: [{ ...clip(f), subtitle: '恢复字幕' }] }))
+  await waitFor(() => expect(video().disabled).toBe(false))
+  expect(caps).toHaveBeenCalledTimes(2)
+})
 
 it('异常参数仅显式恢复无效字段，撤销重做保留镜头和其他设置', async () => {
   const f = setup({
@@ -279,6 +325,70 @@ it('打开唯一关联成片之前同步增加歧义时不使用旧按钮导航'
   expect(screen.getByRole('alert').textContent).toContain('关联成片已变化')
   expect(f.doc.has(target)).toBe(true)
 })
+
+it.each([1, 4])(
+  '后移镜头后按实际画面时长核对 %s 秒配音的字幕，过期时保留原轨并阻止导出',
+  async (length) => {
+    mockResizeObserver()
+    const hash = () => crypto.randomUUID().replaceAll('-', '').repeat(2)
+    const videos = [hash(), hash(), hash()]
+    const first = hash()
+    const last = hash()
+    mockFetch((request) => {
+      const path = new URL(request.url).pathname
+      if (path.endsWith('/meta')) {
+        const id = path.split('/').at(-2)!
+        return Response.json(
+          videos.includes(id)
+            ? { id, kind: 'video', duration: 5, videoDuration: 2 }
+            : { id, kind: 'audio', duration: id === first ? length : 2 },
+        )
+      }
+    })
+    const f = sequenceFixture({
+      videos,
+      params: { subtitles: true, asrTiming: true, model: 'plein/mock:audio' },
+    })
+    documents.push(f.doc)
+    const voices = [first, last].map((assetId) => {
+      const voice = f.add({ kind: 'audio', assetId })
+      connect(f.doc, [voice, 'audio'], [f.id, 'dialogue'])
+      return voice
+    })
+    f.patch({
+      clips: (f.params().clips as Record<string, unknown>[]).map((row, i) => ({
+        ...row,
+        sound: i === 1 ? 'native' : 'voice',
+        dialogue: [voices[0], '', voices[1]][i],
+      })),
+    })
+    const read = () => readSequence(f.engine, f.id)
+    const { params, rows } = read()
+    const subtitleTrack = createSubtitleTrack(
+      params,
+      rows,
+      { clips: [2, 2, 2], dialogue: [length, undefined, 2] },
+      {
+        [first]: [{ start: 0, end: length, text: '第一镜' }],
+        [last]: [{ start: 0, end: 2, text: '第三镜' }],
+      },
+    )
+    f.patch({ subtitleTrack })
+    const { user } = renderApp(<SequenceEditor />)
+    await waitFor(() => expect([...videos, first, last].every((id) => assetMetaNow(id))).toBe(true))
+    const exportButton = () => screen.getByRole<HTMLButtonElement>('button', { name: '导出 MP4' })
+    expect(exportButton().disabled).toBe(false)
+    await user.click(screen.getByRole('button', { name: '后移' }))
+    const moved = read()
+    expect(moved.rows.map((row) => row.source)).toEqual([f.sources[1], f.sources[0], f.sources[2]])
+    expect(subtitleTrackStale(moved.params, moved.rows)).toBe(length > 2)
+    expect(moved.params.subtitleTrack?.cues).toEqual(subtitleTrack.cues)
+    expect(exportButton().disabled).toBe(length > 2)
+    act(() => f.engine.undo())
+    expect(read().params.subtitleTrack).toEqual(subtitleTrack)
+    expect(exportButton().disabled).toBe(false)
+  },
+)
 
 async function subtitleSetup(recovery: boolean | 'credential' | 'credential-unknown' = false) {
   const asset = crypto.randomUUID().replaceAll('-', '').repeat(2)
@@ -787,6 +897,29 @@ it('时间线全局 Space 播放暂停，Home 和 End 定位且不修改剪辑',
   expect(f.params()).toEqual(original)
 })
 
+it('设置范围的方向键和首尾键移动选项焦点，不移动播放头', async () => {
+  vi.useFakeTimers()
+  const f = setup()
+  const timeline = screen.getByRole('region', { name: '时间线' })
+  const time = screen.getByTestId('preview').querySelector('.seq-time')!
+  act(() => timeline.focus())
+  await f.user.keyboard('{Shift>}{ArrowRight}{/Shift}')
+  expect(time.textContent).toBe('0:01.0 / 0:03.0')
+  const clip = screen.getByRole('button', { name: '镜头' })
+  const film = screen.getByRole('button', { name: '成片' })
+  const subtitles = screen.getByRole('button', { name: '字幕' })
+  act(() => clip.focus())
+  await f.user.keyboard('{ArrowRight}{Enter}')
+  expect(document.activeElement).toBe(film)
+  expect(screen.getByRole('switch', { name: '开启字幕' })).toBeTruthy()
+  await f.user.keyboard('{End}{Enter}')
+  expect(document.activeElement).toBe(subtitles)
+  expect(screen.getByRole('button', { name: '按当前台词创建字幕' })).toBeTruthy()
+  await f.user.keyboard('{Home}')
+  expect(document.activeElement).toBe(clip)
+  expect(time.textContent).toBe('0:01.0 / 0:03.0')
+})
+
 it('文本框 Space 保留文本输入，缩放 range 的 Arrow Home End 不控制全局播放头', async () => {
   vi.useFakeTimers()
   const f = await videoSetup()
@@ -816,6 +949,27 @@ it('文本框 Space 保留文本输入，缩放 range 的 Arrow Home End 不控�
   }
   expect(document.activeElement).toBe(zoom)
 })
+
+it.each([false, true])(
+  '分割后移除片段，撤销提示只还原移除动作（后续有编辑 %s）',
+  async (edited) => {
+    const f = await videoSetup()
+    act(() => screen.getByRole('region', { name: '时间线' }).focus())
+    await f.user.keyboard('{Shift>}{ArrowRight}{/Shift}')
+    await f.user.click(screen.getByRole('button', { name: '分割' }))
+    expect(f.params().clips).toHaveLength(2)
+    await f.user.click(screen.getByRole('button', { name: '移除' }))
+    expect(f.params().clips).toHaveLength(1)
+    const message = screen
+      .getByText('已从成片中移除片段，原镜头保留')
+      .closest<HTMLElement>('[role="status"]')!
+    const button = within(message).getByRole('button', { name: '撤销' })
+    if (edited) act(() => f.patch({ clipVolume: 0.25 }))
+    await f.user.click(button)
+    expect(f.params().clips).toHaveLength(edited ? 1 : 2)
+    if (edited) expect(f.params().clipVolume).toBe(0.25)
+  },
+)
 
 it('工具条可设入点和撤销，提示显示在编辑器里，撤销到头后快捷键仍有效', async () => {
   const f = await videoSetup()

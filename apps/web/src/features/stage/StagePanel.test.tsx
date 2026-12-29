@@ -8,7 +8,13 @@ import {
   setResults,
   updateElement,
 } from '@plein/doc'
-import { defaultStageScene, recordStageKeyframe, stageSceneOf, STAGE_TYPE } from '@plein/nodes'
+import {
+  defaultStageScene,
+  recordStageKeyframe,
+  stageSceneOf,
+  StageSnapshot,
+  STAGE_TYPE,
+} from '@plein/nodes'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { useCanvas } from '../../stores/canvas'
 import * as canvasImport from '../../canvas/import'
@@ -16,6 +22,7 @@ import { mockFetch } from '../../testing/fetch'
 import { act, fireEvent, renderApp, screen, waitFor, within } from '../../testing/render'
 import { Modal } from '../../ui/Modal'
 import { watchStageHistory } from './history'
+import * as records from './records'
 import { StageEditor } from './StageEditor'
 import { StagePanel } from './StagePanel'
 import type { StageViewEvents } from './view'
@@ -159,6 +166,49 @@ it('关闭构图时中止尚未完成的 Blender 渲染导入', async () => {
   expect(signal?.aborted).toBe(true)
   await act(async () => finish({ created: [], skipped: [] }))
   expect(reveal).not.toHaveBeenCalled()
+})
+
+it('锁定会中止 Blender 导入，解锁可立即重试，旧任务结算不会干扰新任务', async () => {
+  const { user, doc, id, change, button, onClose } = setup()
+  const requests: { signal?: AbortSignal; resolve(): void }[] = []
+  vi.spyOn(canvasImport, 'importFiles').mockImplementation(
+    (_engine, _files, _at, _progress, options) =>
+      new Promise((resolve) => {
+        requests.push({
+          signal: options?.signal,
+          resolve: () => resolve({ created: ['render'], skipped: [] }),
+        })
+      }),
+  )
+  const reveal = vi.spyOn(canvasImport, 'revealImports').mockImplementation(() => {})
+  const input = document.querySelector<HTMLInputElement>(
+    'input[aria-label="选择 Blender 渲染文件"]',
+  )!
+  const load = () =>
+    fireEvent.change(input, {
+      target: { files: [new File(['png'], 'render.png', { type: 'image/png' })] },
+    })
+  load()
+  expect(button('截图').getAttribute('aria-busy')).toBe('true')
+  change(() => updateElement(doc, id, { locked: true }))
+  expect(requests[0]!.signal?.aborted).toBe(true)
+  change(() => updateElement(doc, id, { locked: false }))
+  expect(button('截图').getAttribute('aria-busy')).toBe('false')
+  expect(button('截图').disabled).toBe(false)
+  await user.click(button('Blender'))
+  const retry = await screen.findByRole('menuitem', { name: '导入 Blender 渲染' })
+  expect(retry.getAttribute('aria-disabled')).not.toBe('true')
+  await user.click(retry)
+  load()
+  expect(requests).toHaveLength(2)
+  await act(async () => requests[0]!.resolve())
+  expect(button('截图').getAttribute('aria-busy')).toBe('true')
+  expect(onClose).not.toHaveBeenCalled()
+  expect(reveal).not.toHaveBeenCalled()
+  await act(async () => requests[1]!.resolve())
+  expect(button('截图').getAttribute('aria-busy')).toBe('false')
+  expect(onClose).toHaveBeenCalledOnce()
+  expect(reveal).toHaveBeenCalledOnce()
 })
 
 it('坐标负数草稿、空白、取消和越界提交不会误移动对象', async () => {
@@ -415,6 +465,58 @@ it('动态关键帧在当前时刻插值，播放与拖动不写文档，恢复�
   expect(button('截图').disabled).toBe(true)
   await user.click(button('暂停预演'))
   expect(read().motion).toEqual(captured.motion)
+})
+
+it('手输预演时长按毫秒保存，继续编辑和重开仍有完整轨迹', async () => {
+  const scene = recordStageKeyframe(recordStageKeyframe(defaultStageScene(), 0), 4)
+  const { user, id, button, read } = setup({ scene, editor: true })
+  const input = await screen.findByRole('spinbutton', { name: '预演时长' })
+  fireEvent.change(input, { target: { value: '5.1234' } })
+  const motion = { ...scene.motion, duration: 5.123 }
+  expect(read().motion).toEqual(motion)
+  await user.click(button('添加人物'))
+  expect(read().figures).toHaveLength(2)
+  expect(read().motion).toEqual(motion)
+  await user.click(button('关闭'))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  act(() => useCanvas.getState().openStage(id))
+  const reopened = await screen.findByRole<HTMLInputElement>('spinbutton', { name: '预演时长' })
+  expect(reopened.value).toBe('5.123')
+  expect(read().motion).toEqual(motion)
+})
+
+it('推进预演时间时只采样当前场景，新增和采用截图会刷新记录', async () => {
+  const scene = recordStageKeyframe(defaultStageScene(), 0)
+  const build = vi.spyOn(records, 'stageRecordsOf')
+  const parse = vi.spyOn(StageSnapshot, 'safeParse')
+  const { user, button } = setup({ scene })
+  uploads()
+  await user.click(button('截图'))
+  await screen.findByRole('img', { name: /截图/ })
+  const time = screen.getByRole('slider', { name: '预演时间' })
+  parse.mockClear()
+  await user.click(button('坐'))
+  expect(parse.mock.calls).toHaveLength(0)
+  build.mockClear()
+  for (const value of [1, 2, 3]) fireEvent.change(time, { target: { value } })
+  expect((time as HTMLInputElement).value).toBe('3')
+  await user.click(button('播放预演'))
+  await user.click(button('暂停预演'))
+  expect(build.mock.calls).toHaveLength(0)
+  expect(parse.mock.calls).toHaveLength(0)
+  await user.click(button('截图'))
+  await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(2))
+  expect(parse).toHaveBeenCalled()
+  parse.mockClear()
+  build.mockClear()
+  const oldest = screen.getAllByRole('img').at(-1)!.closest('figure')!
+  const adopt = within(oldest).getAllByRole('button')[0]!
+  expect(adopt.title).toContain('35mm')
+  expect(adopt.getAttribute('aria-pressed')).toBe('false')
+  await user.click(adopt)
+  expect(adopt.getAttribute('aria-pressed')).toBe('true')
+  expect(build).toHaveBeenCalled()
+  expect(parse.mock.calls).toHaveLength(0)
 })
 
 it('锁定动态构图允许拖动播放头，不允许记录和截图', async () => {

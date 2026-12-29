@@ -42,6 +42,7 @@ import { Modal, ModalHeader } from '../../ui/Modal'
 import { useOverlayClosing } from '../../ui/motion'
 import { Select } from '../../ui/Select'
 import { cancelNode, runNode } from '../runs/run'
+import { useMotionRendererProblem } from './useMotionRenderer'
 import { runRequestKey, useRunRequests } from '../runs/runRequests'
 import { cancelRequestKey, useCancelRequests } from '../runs/cancelRequests'
 import { useStale } from '../runs/stale'
@@ -139,6 +140,7 @@ function Editor({
   const mounted = useRef(true)
   const mutations = useRef(new Map<string, number>())
   const canvasId = useCanvas((s) => s.canvasId)
+  const renderProblem = useMotionRendererProblem(!!canvasId && !readOnly && !closing)
   const submitting = useRunRequests((s) => s.pending.has(runRequestKey(canvasId, id)))
   const stale = useStale((s) => s.nodes.get(id))
   const el = engine.doc.get(id)!
@@ -416,15 +418,24 @@ function Editor({
         ) : (
           <Button
             variant="primary"
-            disabled={controlsLocked || submitting || !!missingInput || !canvasId}
+            disabled={
+              controlsLocked || submitting || !!missingInput || !canvasId || !!renderProblem
+            }
+            title={renderProblem}
             onClick={() => {
-              if (canWrite() && !activeRunId(engine.doc.get(id)?.run)) void runNode(id)
+              if (!renderProblem && canWrite() && !activeRunId(engine.doc.get(id)?.run))
+                void runNode(id)
             }}
           >
             {submitting ? '正在提交…' : '渲染为候选'}
           </Button>
         )}
       </ModalHeader>
+      {renderProblem && !runId && (
+        <p className="motion-error" role="status" aria-label="动态合成渲染环境">
+          {renderProblem} 仍可编辑和预览。
+        </p>
+      )}
       {error && (
         <p className="motion-error" role="alert">
           {error}

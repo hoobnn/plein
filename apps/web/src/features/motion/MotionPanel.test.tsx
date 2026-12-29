@@ -2,7 +2,7 @@
 import type { Engine } from '@plein/canvas-core'
 import { addResults, createDoc, createElement, removeResults, setParam, writeRun } from '@plein/doc'
 import { MotionParams } from '@plein/nodes'
-import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { api } from '../../api/client'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
@@ -23,6 +23,14 @@ import * as sdk from './sdk'
 // 此文件验证编辑与写入；隔离播放器协议由 MotionPreview.test.tsx 独立验证。
 vi.mock('./MotionPreview', () => ({ MotionPreview: () => <div aria-label="预览边界" /> }))
 resetStoreAfterEach(useCatalog)
+beforeEach(() => {
+  vi.spyOn(api, 'mediaCaps').mockResolvedValue({
+    ffmpeg: true,
+    subtitles: true,
+    rubberband: false,
+    motionRenderer: { ready: true },
+  })
+})
 const cleanup: Array<() => void> = []
 afterEach(() => cleanup.splice(0).forEach((dispose) => dispose()))
 function fixture(nodeId?: string, canvasId = 'canvas') {
@@ -63,6 +71,33 @@ function setup(output?: string) {
   useCanvas.getState().openMotion(f.id)
   return { ...f, ...renderApp(<MotionEditor />) }
 }
+
+it('服务器缺少浏览器时禁用候选渲染并提示配置方式，保留编辑和预览，重开后可恢复', async () => {
+  vi.mocked(api.mediaCaps).mockResolvedValueOnce({
+    ffmpeg: true,
+    subtitles: true,
+    rubberband: false,
+    motionRenderer: {
+      ready: false,
+      missing: 'chrome',
+      message: '请检查 PLEIN_HYPERFRAMES_CHROME_PATH',
+    },
+  })
+  const f = setup()
+  const button = () => screen.getByRole<HTMLButtonElement>('button', { name: '渲染为候选' })
+  // 第一次打开会异步加载编辑器和 SDK，等面板挂载后再检查渲染服务的响应。
+  await screen.findByRole('dialog', { name: '动态合成' }, { timeout: 4_000 })
+  await screen.findByText(/PLEIN_HYPERFRAMES_CHROME_PATH/)
+  expect(button().disabled).toBe(true)
+  expect(screen.getByLabelText('预览边界')).toBeTruthy()
+  const title = await screen.findByRole<HTMLInputElement>('textbox', { name: '标题文案' })
+  await waitFor(() => expect(title.disabled).toBe(false))
+  await f.user.click(screen.getByRole('button', { name: '关闭' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  act(() => useCanvas.getState().openMotion(f.id))
+  await waitFor(() => expect(button().disabled).toBe(false))
+  expect(screen.queryByText(/PLEIN_HYPERFRAMES_CHROME_PATH/)).toBeNull()
+})
 
 it('构图和动态合成关闭时不订阅文档，打开后再关闭会释放所有监听', async () => {
   const { doc, id } = fixture()

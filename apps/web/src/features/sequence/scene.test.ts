@@ -1,3 +1,4 @@
+import { createDoc, createElement, splitSequenceInstance } from '@plein/doc'
 import type { PortValue } from '@plein/plugin-sdk'
 import { arrangeSequence, sequenceNode, sequenceTimeline } from '@plein/nodes'
 import { describe, expect, it } from 'vite-plus/test'
@@ -97,6 +98,45 @@ describe('stable sequence instances', () => {
     out: 2,
     sound,
     ...extra,
+  })
+  it.each(['voice', 'mix'] as const)('切分固定 %s 实例后试听的配音跨切点连续播放', (sound) => {
+    const doc = createDoc()
+    const id = createElement(doc, {
+      kind: 'node',
+      nodeType: 'plein/sequence',
+      nodeVersion: 2,
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 100,
+      params: {
+        instanceVersion: 2,
+        clips: [instance('original', sound, { out: 4, volume: 0.4, more: ['line'] })],
+      },
+    })
+    expect(splitSequenceInstance(doc, id, 'original', 2)).toBeTruthy()
+    const params = sequenceNode.params.parse(doc.get(id)!.params)
+    doc.destroy()
+    const rows = arrangeSequence(params, { dialogue: [audio('line')] })
+    const timeline = sequenceTimeline(params, rows, {
+      clips: [8, 8],
+      dialogue: [],
+      more: [[3], []],
+    })
+    const result = previewScene(rows, timeline, params)
+    expect(result.sounds.filter((s) => s.assetId === 'line')).toMatchObject([
+      { start: 0, duration: 3 },
+    ])
+    expect(
+      result.sounds.filter((s) => s.assetId === sharedFile).map((s) => [s.offset, s.gain]),
+    ).toEqual(
+      sound === 'mix'
+        ? [
+            [0, 0.4],
+            [2, 0.4],
+          ]
+        : [],
+    )
   })
   it('keeps per-instance decoders through reorder, and replaces a decoder when that instance changes file', () => {
     const params = sequenceNode.params.parse({

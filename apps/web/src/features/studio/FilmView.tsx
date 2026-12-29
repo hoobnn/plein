@@ -25,12 +25,12 @@ import { cancelNode } from '../runs/run'
 import {
   applyFilmDesign,
   exportFilm,
-  filmClips,
+  filmPreview,
   filmDefaults,
   filmDesign,
+  filmScope,
   generateMusic,
   generateVoices,
-  missingVoices,
   musicOf,
   offerVideos,
   placeMusic,
@@ -47,13 +47,12 @@ const clock = (value: number) =>
 /** 按镜头顺序连着看：有视频放视频，没有就用画面顶上，节奏从第一天就能感觉到。 */
 export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoard[] }) {
   const all = useMemo(() => boards.flatMap((board) => board.shots), [boards])
-  const metas = useAssetMetas(
-    all.flatMap((shot) => [
-      ...(shot.videoId ? [shot.videoId] : []),
-      ...shot.voices.flatMap((voice) => (voice.assetId ? [voice.assetId] : [])),
-    ]),
-  )
-  const clips = filmClips(engine, all, metas.get)
+  const plan = useMemo(() => filmPreview(engine, all), [engine, all])
+  const metas = useAssetMetas(plan.assetIds)
+  const clips = useMemo(() => plan.clips(metas.get), [plan, metas])
+  const lines = useMemo(() => clips.flatMap((item) => item.lines), [clips])
+  const cues = useMemo(() => clips.flatMap((item) => item.cues), [clips])
+  const { shots, voiceBoards, silent } = useMemo(() => filmScope(boards, clips), [boards, clips])
   const last = clips.at(-1)
   const total = last ? last.start + last.length : 0
   const sequence = sequencesOf(engine)[0]
@@ -62,6 +61,7 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
   useExportNotice(sequence, '成片')
   const volume = Number(sequence?.params?.musicVolume ?? 0.35)
   const original = Number(sequence?.params?.clipVolume ?? 1)
+  const dialogueVolume = Number(sequence?.params?.dialogueVolume ?? 1)
   const captions = sequence?.params?.subtitles !== false
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -124,50 +124,45 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
     const el = video.current
     if (!el || !clip) return
     el.playbackRate = clip.speed
-    el.volume = Math.min(1, original)
+    el.volume = Math.min(1, original * clip.volume)
     const at = clip.from + (now.current - clip.start) * clip.speed
     if (Math.abs(el.currentTime - at) > (playing ? 0.3 : 0.03)) el.currentTime = Math.max(0, at)
     if (playing) void el.play().catch(() => {})
     else el.pause()
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- 只在换镜头、定位、播放和暂停时对齐，不逐帧校正
-  }, [playing, shot?.key, shot?.videoId, clip?.start, clip?.speed, sought, original])
+  }, [
+    playing,
+    shot?.key,
+    shot?.videoId,
+    clip?.start,
+    clip?.speed,
+    clip?.volume,
+    clip?.from,
+    sought,
+    original,
+  ])
   // 镜头多时，正在播放的那一段始终留在胶片条可见范围内
   useEffect(() => {
     reel.current
       ?.querySelector('[aria-current]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [index])
-  // 配音一句接一句
-  // 剪开的后半段接着念；单独挪到别处时不从头再念一遍
-  const repeated = !!clip?.silent && clips[index - 1]?.shot !== shot
-  const lineKey = (repeated ? [] : (shot?.voices ?? []))
-    .flatMap((item) => (item.needed && item.assetId ? [item.assetId] : []))
-    .join()
+  // 配音按成片时间定位。跨镜头或分割点时，同一句继续播放。
+  const spoken = lines.findLast((line) => line.start <= time && time < line.start + line.duration)
+  const voiceAsset = spoken?.assetId
+  const voiceStart = spoken?.start
+  useEffect(() => {
+    if (voice.current) voice.current.volume = Math.min(1, dialogueVolume)
+  }, [dialogueVolume, shot?.key])
   useEffect(() => {
     const el = voice.current
-    if (!el || !playing || !lineKey) return
-    const queue = lineKey.split(',')
-    let i = 0
-    const play = () => {
-      const id = queue[i++]
-      if (!id) return
-      el.src = assetUrls.original(id)
-      void el.play().catch(() => {})
-    }
-    let timer: number | undefined
-    const schedule = (seconds: number) => {
-      if (seconds > 0) timer = window.setTimeout(play, seconds * 1000)
-      else play()
-    }
-    const nextLine = () => schedule(clip?.lineGap ?? 0)
-    el.addEventListener('ended', nextLine)
-    schedule(clip?.lineDelay ?? 0)
-    return () => {
-      el.removeEventListener('ended', nextLine)
-      window.clearTimeout(timer)
-      el.pause()
-    }
-  }, [playing, lineKey, shot?.key, clip?.lineGap, clip?.lineDelay])
+    if (!el || !playing || !voiceAsset || voiceStart === undefined) return
+    const src = assetUrls.original(voiceAsset)
+    if (el.getAttribute('src') !== src) el.src = src
+    el.currentTime = Math.max(0, now.current - voiceStart)
+    void el.play().catch(() => {})
+    return () => el.pause()
+  }, [playing, voiceAsset, voiceStart, sought])
   useWindowKeyDown(
     (event) => {
       if (event.defaultPrevented || !clip || !plainKey(event)) return
@@ -203,11 +198,10 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
       />
     )
   const readOnly = engine.doc.readOnly
-  const videos = all.filter((item) => !item.videoId)
-  const silent = missingVoices(all.filter((item) => item.imageId || item.videoId)).length
-  const at = time - clip.start + 0.001
+  const videos = shots.filter((item) => !item.videoId)
+  const at = time + 0.001
   const line = captions
-    ? clip.cues.findLast((cue) => cue.start <= at && at <= cue.end + 0.002)
+    ? cues.findLast((cue) => cue.start <= at && at <= cue.end + 0.002)
     : undefined
   const film = sequence && currentResult(sequence)?.value
   const filmId = film?.type === 'video' ? film.assetId : undefined
@@ -224,7 +218,7 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
     }
   }
   const openEditor = () => {
-    if (videos.length === all.length) return offerVideos(engine, boards, '精剪')
+    if (videos.length === shots.length) return offerVideos(engine, shots, '精剪')
     const id = syncFilm(engine, boards)
     if (!id) return
     setPlaying(false)
@@ -306,7 +300,7 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
             {silent > 0 && (
               <Button
                 variant="quiet"
-                onClick={() => void run(() => generateVoices(engine, boards))}
+                onClick={() => void run(() => generateVoices(engine, voiceBoards))}
               >
                 生成 {silent} 句配音
               </Button>
@@ -427,16 +421,16 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
       <div ref={reel} className="studio-reel ui-scrollbar" role="group" aria-label="全片镜头">
         {clips.map((item, i) => (
           <button
-            key={`${item.shot.key}:${item.from}`}
+            key={item.clipInstanceId ?? item.shot.key}
             type="button"
             className="studio-reel-item"
             style={{ width: Math.max(56, item.length * 14) }}
             aria-label={`跳到第 ${item.shot.index} 镜 ${item.shot.title}`}
             aria-current={i === index ? 'true' : undefined}
-            title={`${item.shot.index} · ${item.shot.title} · ${seconds(item.length)} 秒\n双击编辑镜头`}
+            title={`${item.shot.index} · ${item.shot.title} · ${seconds(item.length)} 秒${item.shot.boardId ? '\n双击编辑镜头' : ''}`}
             onClick={() => seek(item.start)}
             onDoubleClick={() => {
-              focusShot(item.shot.key, item.shot.videoId ? 'video' : 'image')
+              if (item.shot.boardId) focusShot(item.shot.key, item.shot.videoId ? 'video' : 'image')
             }}
           >
             {item.shot.imageId || item.shot.videoId ? (

@@ -35,8 +35,13 @@ import {
   retainInstanceSubtitleTrack,
   subtitleExportProblem,
   subtitleInputKey,
+  subtitleTrackStale,
 } from '@plein/nodes'
-import type { RecoverJobOptions, SubtitleRecognitionInfo } from '@plein/protocol'
+import type {
+  RecoverJobOptions,
+  SubtitleRecognitionInfo,
+  SubtitleRecognizeResult,
+} from '@plein/protocol'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ApiError, api } from '../../api/client'
@@ -44,8 +49,10 @@ import { AssetDownloadButton } from '../../shell/AssetDownloadButton'
 import { useDocVersion, useEngineVersion } from '../../canvas/hooks'
 import { desktop } from '../../desktop'
 import { cancelNode, runNode } from '../runs/run'
+import { useMotionRendererProblem } from '../motion/useMotionRenderer'
 import { cancelRequestKey, useCancelRequests } from '../runs/cancelRequests'
 import { loadAssetMeta, useAssetMetas } from '../../stores/assetMeta'
+import { undoNotice } from '../../canvas/undoNotice'
 import { closeSequenceEditor, useCanvas } from '../../stores/canvas'
 import { useSession } from '../../stores/session'
 import { useCatalog } from '../../stores/catalog'
@@ -181,6 +188,15 @@ const FRAME = 1 / 30
 
 const rowKey = sequenceRowKey
 
+/** v2 与 MP4 执行器都按画面计时。音频和未升级的旧序列沿用原有时长。 */
+function mediaLength(
+  asset: { videoDuration?: number; duration?: number } | undefined,
+  video: boolean,
+) {
+  const value = (video ? asset?.videoDuration : undefined) ?? asset?.duration
+  return value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
 /** 焦点在输入框里时，空格、方向键留给输入框 */
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
@@ -271,11 +287,11 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
     setPreviewRevision((revision) => revision + 1)
   }
   // metadata.get 已经是稳定引用，所以 duration 稳定：可以拿它做 memo 的依赖。
-  const duration = useCallback((assetId: string | undefined) => meta(assetId)?.duration, [meta])
-  const videoDuration = (assetId: string) => {
-    const value = duration(assetId)
-    return value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined
-  }
+  const duration = useCallback(
+    (assetId: string | undefined) => mediaLength(meta(assetId), params.instanceVersion === 2),
+    [meta, params.instanceVersion],
+  )
+  const overlayDuration = (assetId: string | undefined) => mediaLength(meta(assetId), true)
   // 手势身份要对全部行做一次序列化：序列没变、素材时长没读到新值时不必重算。
   // metadata.revision 一变就说明已知素材集合变了，时长要跟着重算。
   const interactionKey = useMemo(
@@ -371,24 +387,33 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
         ? (r.out ?? 0)
         : r.pending
           ? PENDING_LENGTH
-          : (videoDuration(r.clip.assetId) ?? PENDING_LENGTH),
+          : (duration(r.clip.assetId) ?? PENDING_LENGTH),
     ),
     dialogue: rows.map((r) => (r.dialogue ? duration(r.dialogue.assetId) : undefined)),
     more: rows.map((r) => r.more.map((m) => duration(m.assetId))),
   })
   const overlayProblem =
     sequenceOverlayProblem(params, rows, read.overlays, timeline) ??
-    overlayMediaProblem(params, rows, read.overlays, timeline, (assetId) => meta(assetId)?.duration)
+    overlayMediaProblem(params, rows, read.overlays, timeline, overlayDuration)
   const resolvedOverlays = overlayProblem
     ? []
     : sequenceOverlays(params, rows, read.overlays, timeline)
   const inputProblem = upstreamProblem ?? overlayProblem ?? null
+  // 与 sequenceSpec 和服务端合成分支一致：只有实际烧录动画字幕才需要浏览器。
+  const renderProblem = useMotionRendererProblem(
+    !closing &&
+      !readonly &&
+      !animatic &&
+      params.subtitles &&
+      params.subtitleRender === 'animated' &&
+      timeline.clips.some((clip) => clip.cues.length > 0),
+  )
   const selectOverlay = (overlay: string) => {
     setSelectedOverlay(overlay)
     setTab('overlays')
   }
   const known =
-    !!animatic || rows.every((r) => !r.pending && videoDuration(r.clip.assetId) !== undefined)
+    !!animatic || rows.every((r) => !r.pending && duration(r.clip.assetId) !== undefined)
   const subtitleKnown =
     known && rows.every((r) => clipLines(r).every((l) => duration(l.assetId) !== undefined))
   const total = known ? timeline.total : undefined
@@ -480,8 +505,8 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
       }
       return
     }
-    // 输入框里的按键照常交给输入框（回车提交、Esc 由面板关闭）；画布的快捷键本来就不管输入框
-    if (typing(e.target)) return
+    // 输入框自己处理按键，分段控件用方向键、Home 和 End 移动选项焦点。
+    if (typing(e.target) || target?.closest('.ui-seg')) return
     // 镜头卡片负责自己的回车激活，避免捕获阶段挡住目标处理器。
     if (e.key === 'Enter' && target?.closest('.seq-clip')) return
     if (e.key === ' ' && target?.closest('button, a[href], [role="button"]')) return
@@ -598,9 +623,9 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
       const raw = sequenceInstancesOf(engine.doc.get(id)!)
       const clips = next.flatMap((r) => raw.filter((c) => c.clipInstanceId === r.clipInstanceId))
       const afterParams = sequenceNode.params.parse({ ...latest.params, clips })
-      let track = latest.params.subtitleTrack
+      let track: SequenceSubtitleTrack | undefined
       try {
-        track = retainInstanceSubtitleTrack(latest.params, latest.rows, afterParams, next)
+        track = retainInstanceSubtitleTrack(latest.params, latest.rows, afterParams, next, duration)
       } catch (error) {
         setSubtitleError((error as Error).message)
       }
@@ -687,7 +712,10 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
       setSubtitleError((error as Error).message)
     }
   }
-  const recognizeSubtitles = async () => {
+  const recognizeSubtitles = async (
+    operation?: RecoverJobOptions,
+    confirmedNotAccepted = false,
+  ) => {
     if (!writable() || subtitleRequest.current || !subtitleKnown) return
     if (!params.model) {
       setSubtitleError('请先选择识别模型')
@@ -698,76 +726,118 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
       setSubtitleError('没有连入对白，可按当前台词创建字幕后手动编辑')
       return
     }
+    const target = operation ? subtitleRecovery : null
+    if (
+      operation &&
+      (!target || target.model !== params.model || !assetIds.includes(target.assetId))
+    ) {
+      setSubtitleError('识别记录与当前素材不符，请重新检查字幕')
+      return
+    }
     const snapshot = { ...params, asrTiming: true }
     const inputKey = subtitleInputKey(snapshot, read.rows)
     const originalTrack = JSON.stringify(params.subtitleTrack)
     const editRevision = subtitleEditRevision.current
     const request = beginSubtitleRequest()
     if (!request) return
+    const unchanged = () => {
+      if (!request.current()) return false
+      const latest = readSequence(engine, id)
+      return (
+        latest.params.asrTiming === params.asrTiming &&
+        subtitleInputKey({ ...latest.params, asrTiming: true }, latest.rows) === inputKey &&
+        JSON.stringify(latest.params.subtitleTrack) === originalTrack &&
+        subtitleEditRevision.current === editRevision
+      )
+    }
     subtitleStateRevision.current++
-    setSubtitleRecovery(null)
+    if (!operation) setSubtitleRecovery(null)
     setSubtitleError(null)
     try {
-      const { transcripts } = await api.subtitleRecognize({ model: params.model, assetIds })
+      let transcripts: SubtitleRecognizeResult['transcripts']
+      if (operation && target) {
+        const { model, assetId, expected } = target
+        const result = await api.subtitleRecover({
+          model,
+          assetId,
+          expected,
+          operation,
+          confirmedNotAccepted,
+          ...(operation.action !== 'dismiss' && {
+            cachedAssetIds: assetIds.filter((id) => id !== assetId),
+          }),
+        })
+        if (!request.current()) return
+        setSubtitleRecovery(null)
+        if (operation.action === 'dismiss') return
+        transcripts = result.transcripts ?? {}
+        if (operation.action === 'resubmit') {
+          if (!unchanged()) {
+            setSubtitleError('恢复期间素材或字幕已修改，未重新提交识别')
+            return
+          }
+          // 用户只确认了当前记录，不能一并提交其他尚未识别的配音。
+          const submitted = await api.subtitleRecognize({ model, assetIds: [assetId] })
+          transcripts = { ...transcripts, ...submitted.transcripts }
+        }
+        if (!transcripts[assetId]?.length) {
+          if (request.current())
+            setSubtitleError('恢复记录已保存，尚未取得对应识别结果，请重新检查字幕')
+          return
+        }
+      } else {
+        transcripts = (await api.subtitleRecognize({ model: params.model, assetIds })).transcripts
+      }
       if (!request.current()) return
-      const latest = readSequence(engine, id)
-      if (
-        !engine.doc.get(id) ||
-        !writable() ||
-        latest.params.asrTiming !== params.asrTiming ||
-        subtitleInputKey({ ...latest.params, asrTiming: true }, latest.rows) !== inputKey ||
-        JSON.stringify(latest.params.subtitleTrack) !== originalTrack ||
-        // 等待期间用户动过字幕：结果留着，但不能把用户刚输入的内容顶掉
-        subtitleEditRevision.current !== editRevision
-      ) {
+      if (!unchanged()) {
         setSubtitleError(
           '识别期间素材或字幕已修改，本次结果已缓存，未覆盖编辑；请按当前内容重新识别（相同音频不重复提交）',
         )
         return
       }
       const track = createSubtitleTrack(snapshot, read.rows, subtitleDurations(), transcripts)
+      if (target && params.subtitleTrack) {
+        if (subtitleTrackStale(params, read.rows)) {
+          setSubtitleError('识别结果已缓存。原字幕已过期，请检查后再重建字幕')
+          return
+        }
+        // 恢复一条任务时保留无关镜头和手工改过的字幕，避免把恢复当成全量重建。
+        const replace = new Set(
+          read.rows.flatMap((row, index) =>
+            clipLines(row).some((line) => line.assetId === target.assetId)
+              ? [sequenceRowKey(row, index)]
+              : [],
+          ),
+        )
+        const old = params.subtitleTrack.cues
+        for (const cue of old)
+          if (cue.hidden || cue.origin === 'manual' || cue.origin === 'legacy')
+            replace.delete(cue.source)
+        if (!replace.size) {
+          notify('识别结果已缓存，保留当前手工字幕')
+          return
+        }
+        track.cues = read.rows.flatMap((row, index) => {
+          const source = sequenceRowKey(row, index)
+          return (replace.has(source) ? track.cues : old).filter((cue) => cue.source === source)
+        })
+      }
       setParams(engine.doc, id, { asrTiming: true, subtitleTrack: track })
       engine.doc.flush()
+      if (target && assetIds.some((assetId) => !transcripts[assetId]))
+        notify('已取回识别结果，其他未识别的对白未提交')
     } catch (error) {
       if (!request.current()) return
       setSubtitleError((error as Error).message)
-      if (error instanceof ApiError)
+      if (
+        error instanceof ApiError &&
+        error.body &&
+        typeof error.body === 'object' &&
+        'recovery' in error.body
+      )
         setSubtitleRecovery(
-          (error.body as { recovery?: SubtitleRecognitionInfo | null })?.recovery ?? null,
+          (error.body as { recovery?: SubtitleRecognitionInfo | null }).recovery ?? null,
         )
-    } finally {
-      request.finish()
-    }
-  }
-  const recoverSubtitles = async (operation: RecoverJobOptions, confirmedNotAccepted = false) => {
-    if (!writable() || !subtitleRecovery || subtitleRequest.current) return
-    const inputKey = subtitleInputKey(params, read.rows)
-    const request = beginSubtitleRequest()
-    if (!request) return
-    subtitleStateRevision.current++
-    try {
-      await api.subtitleRecover({
-        model: subtitleRecovery.model,
-        assetId: subtitleRecovery.assetId,
-        expected: subtitleRecovery.expected,
-        operation,
-        confirmedNotAccepted,
-      })
-      if (!request.current()) return
-      setSubtitleRecovery(null)
-      if (operation.action === 'dismiss') {
-        setSubtitleError(null)
-        return
-      }
-      const latest = readSequence(engine, id)
-      if (subtitleInputKey(latest.params, latest.rows) !== inputKey) {
-        setSubtitleError('素材在恢复期间已变化，恢复记录已保存，请重新检查字幕后再识别')
-        return
-      }
-      request.finish()
-      await recognizeSubtitles()
-    } catch (error) {
-      if (request.current()) setSubtitleError((error as Error).message)
     } finally {
       request.finish()
     }
@@ -786,7 +856,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
     const r = rows[at]
     const place = timeline.clips[at]
     if (!r?.clipInstanceId || !place || r.pending || animatic) return
-    if (videoDuration(r.clip.assetId) === undefined) return
+    if (duration(r.clip.assetId) === undefined) return
     const local = Math.min(place.length, Math.max(0, playhead.t - place.start))
     return { row: r, id: r.clipInstanceId, place, local, source: r.in + local * r.speed }
   }
@@ -844,15 +914,12 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
     if (!r?.clipInstanceId) return
     if (rows.length === 1) return notify('成片至少需要保留一个片段')
     const next = rows[current + 1] ?? rows[current - 1]
-    const alone = rows.filter((item) => item.source === r.source).length === 1
     playhead.pause()
-    cutStep(() => {
-      if (alone && r.source)
-        setParam(engine.doc, id, CUT_CLIPS, [...new Set([...cutClips(el), r.source])])
-      removeSequenceInstance(engine.doc, id, r.clipInstanceId!)
-    })
+    const undo = undoNotice(engine, () =>
+      cutStep(() => removeSequenceInstance(engine.doc, id, r.clipInstanceId!)),
+    )
     select(next?.clipInstanceId)
-    notify('已从成片中移除片段，原镜头保留', { label: '撤销', run: () => engine.undo() })
+    notify('已从成片中移除片段，原镜头保留', undo)
   }
   /** 手动去掉、但视频还在的镜头 */
   const dropped = animatic ? [] : cutClips(el).filter((source) => engine.doc.has(source))
@@ -965,11 +1032,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
         void Promise.all(
           required.map(async (assetId) => {
             const asset = await loadAssetMeta(assetId)
-            if (
-              asset.duration === undefined ||
-              !Number.isFinite(asset.duration) ||
-              asset.duration <= 0
-            )
+            if (mediaLength(asset, params.instanceVersion === 2) === undefined)
               throw new Error(`素材“${asset.name || assetId}”缺少有效时长，无法导出工程`)
           }),
         )
@@ -1017,7 +1080,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
   const exportVideo = () => {
     if (canceling || !writable()) return
     if (running) void cancelNode(id, el?.run?.id)
-    else if (writable() && !inputProblem) void runNode(id)
+    else if (writable() && !inputProblem && !renderProblem) void runNode(id)
   }
   const progress = el?.run?.status === 'running' ? el.run.progress : undefined
   const film = el && currentResult(el)?.value
@@ -1029,8 +1092,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
     const t = timeline.clips[i]!
     const m = meta(r.clip.assetId)
     const own = clipLines(r)
-    timingReady =
-      timingReady && (!!animatic || r.pending || videoDuration(r.clip.assetId) !== undefined)
+    timingReady = timingReady && (!!animatic || r.pending || duration(r.clip.assetId) !== undefined)
     return {
       key: rowKey(r, i),
       timingReady,
@@ -1043,7 +1105,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
       length: t.length,
       in: r.in,
       out: r.out,
-      full: m?.duration,
+      full: duration(r.clip.assetId),
       aspect: m?.width && m.height ? m.width / m.height : 9 / 16,
       speed: r.speed,
       transition: t.transition,
@@ -1169,6 +1231,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
             (!running &&
               (readonly ||
                 !!inputProblem ||
+                !!renderProblem ||
                 rows.length === 0 ||
                 (!animatic && pending > 0) ||
                 !!subtitleProblem))
@@ -1179,6 +1242,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
             running
               ? '停止当前导出任务'
               : (inputProblem ??
+                renderProblem ??
                 (animatic
                   ? (subtitleProblem ?? '在本机合成，不调用平台')
                   : pending
@@ -1202,6 +1266,11 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
           )}
         </Button>
       </ModalHeader>
+      {renderProblem && !running && (
+        <p role="status" aria-label="动画字幕渲染环境" className="px-4 py-2 text-sm text-ink-muted">
+          {renderProblem} 仍可预览或导出剪辑工程，导出 MP4 可在“成片”中改用静态字幕。
+        </p>
+      )}
       {readonly && (
         <p role="status" className="px-4 py-2 text-sm text-ink-muted">
           当前画布为只读，可以预览和导出工程，不能修改或导出成片。
@@ -1356,7 +1425,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                       readOnly={readonly}
                       sources={read.overlaySources.map((source) => ({
                         ...source,
-                        duration: duration(
+                        duration: overlayDuration(
                           (
                             read.overlays.find((value) => value.source === source.value) as
                               | { assetId?: string }
@@ -1366,7 +1435,13 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                       }))}
                       clips={rows.flatMap((row, index) =>
                         row.source
-                          ? [{ value: row.source, label: clipName(engine, row.el, index) }]
+                          ? [
+                              {
+                                source: row.source,
+                                clipInstanceId: row.clipInstanceId,
+                                label: `${index + 1}. ${clipName(engine, row.el, index)}`,
+                              },
+                            ]
                           : [],
                       )}
                       selected={selectedOverlay}
@@ -1391,7 +1466,7 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                       onModelChange={(model) => set('model', model)}
                       recovery={subtitleRecovery}
                       onRecover={(operation, confirmed) =>
-                        void recoverSubtitles(operation, confirmed)
+                        void recognizeSubtitles(operation, confirmed)
                       }
                     />
                   ) : tab === 'film' ? (

@@ -1,19 +1,22 @@
 import { type CanvasElement, currentResult } from '@plein/doc'
-import { type StageSnapshot, stageSnapshotsOf } from '@plein/nodes'
+import { sampleStageScene, type StageSnapshot, stageSnapshotsOf } from '@plein/nodes'
 
 export interface StageRecord {
   key: string
   resultId: string
   assetId: string
   snapshot?: StageSnapshot
+  focal?: number
   available: boolean
   adopted: boolean
   issue?: 'missing' | 'removed' | 'mismatch'
 }
 
 /** 图片候选和可恢复场景分别核对，缺失来源不能补成默认场景，也不能采用已移除候选。 */
-export function stageRecordsOf(el: CanvasElement | undefined) {
-  const snapshots = stageSnapshotsOf(el?.params)
+export function stageRecordsOf(
+  el: CanvasElement | undefined,
+  snapshots = stageSnapshotsOf(el?.params),
+) {
   const sources = new Map(snapshots.map((s) => [s.resultId, s]))
   const adopted = el && currentResult(el, 'image')?.id
   const records: StageRecord[] = []
@@ -37,6 +40,9 @@ export function stageRecordsOf(el: CanvasElement | undefined) {
       resultId: result.id,
       assetId: result.value.assetId,
       snapshot,
+      focal: snapshot
+        ? sampleStageScene(snapshot.scene, snapshot.time ?? 0).camera.focal
+        : undefined,
       available: true,
       adopted: result.id === adopted,
       issue: snapshot ? undefined : 'missing',

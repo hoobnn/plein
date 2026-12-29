@@ -15,6 +15,24 @@ import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { sequenceInputValue, sequenceSourceIdentity } from './instanceModel'
 import type { Row } from './types'
+
+/** 精剪与成片预览都按同一组实际连线解析音画素材。 */
+export function sequenceInputs(
+  engine: Engine,
+  id: string,
+  catalog = useCatalog.getState().catalog,
+) {
+  const canvasId = useCanvas.getState().canvasId
+  const ups = upstreams(engine, id, catalog)
+  const edges = new Map(inputEdges(engine.doc, id).map((edge) => [edge.id, edge]))
+  const values = (port: string): PortValue[] =>
+    (ups.get(port) ?? []).flatMap((u) => {
+      const edge = edges.get(u.edgeId)
+      return edge ? [sequenceInputValue(u.source, edge, u.value, canvasId)] : []
+    })
+  return { canvasId, ups, values }
+}
+
 /** 从画布连线读出各端口的值，交给与服务端相同的 arrangeSequence 排序；没结果的上游先占位 */
 export function readSequence(engine: Engine, id: string, catalog = useCatalog.getState().catalog) {
   const el = engine.doc.get(id)
@@ -39,14 +57,7 @@ export function readSequence(engine: Engine, id: string, catalog = useCatalog.ge
     }
   }
   const params = sequenceNode.params.parse(el?.params ?? {}) as SequenceParams
-  const canvasId = useCanvas.getState().canvasId
-  const ups = upstreams(engine, id, catalog)
-  const edges = new Map(inputEdges(engine.doc, id).map((edge) => [edge.id, edge]))
-  const values = (port: string): PortValue[] =>
-    (ups.get(port) ?? []).flatMap((u) => {
-      const edge = edges.get(u.edgeId)
-      return edge ? [sequenceInputValue(u.source, edge, u.value, canvasId)] : []
-    })
+  const { canvasId, ups, values } = sequenceInputs(engine, id, catalog)
   const inputs = { clips: values('clips'), dialogue: values('dialogue'), sfx: values('sfx') }
   const named = new Map<string, CanvasElement>()
   for (const list of ups.values()) for (const u of list) named.set(u.source.id, u.source)
