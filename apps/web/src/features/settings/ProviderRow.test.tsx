@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { ProviderConfigView, ProviderInfo, ProviderTestResult } from '@plein/protocol'
 import { useState } from 'react'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { mockFetch } from '../../testing/fetch'
 import { act, fireEvent, renderApp, screen, waitFor, within } from '../../testing/render'
 import { ProviderRow } from './ProviderSettings'
@@ -123,6 +123,7 @@ interface Handlers {
   get?(request: Request): Response | Promise<Response>
   put?(request: Request): Response | Promise<Response>
   test?(request: Request): Response | Promise<Response>
+  refresh?(): Response
 }
 
 /** 平台行：展开后读配置、保存与检查都走真实 api client */
@@ -151,6 +152,7 @@ function renderRow(
         ? (handlers.get?.(request) ?? Response.json(current()))
         : (handlers.put?.(request) ?? Response.json(current()))
     if (path === testPath) return handlers.test?.(request) ?? Response.json(testOk)
+    if (path === '/api/providers/' + row.id + '/remote-models/refresh') return handlers.refresh?.()
     return undefined
   })
   function Harness() {
@@ -198,6 +200,65 @@ const card = (id: string) => {
 }
 
 describe('平台配置读取', () => {
+  it('后台轮询超时后可以手动刷新，成功后清除超时提示并展示新结果', async () => {
+    vi.useFakeTimers()
+    let pending = true
+    const { user } = renderRow(
+      {
+        get: () =>
+          Response.json({
+            ...mockView(),
+            remoteModelsPending: pending,
+            unmatchedModels: pending ? [] : ['手动刷新结果'],
+          }),
+        refresh: () => {
+          pending = false
+          return Response.json({ fetchedAt: Date.now(), status: 'fresh' })
+        },
+      },
+      { row: { ...configuredProvider, supportsRemoteModels: true } },
+    )
+    const button = await screen.findByRole<HTMLButtonElement>('button', { name: '刷新模型列表' })
+    expect(button.disabled).toBe(true)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120000)
+    })
+    expect(screen.getByRole('alert').textContent).toContain('请手动刷新')
+    expect(button.disabled).toBe(false)
+    await user.click(button)
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(document.querySelector('details li')?.textContent).toBe('手动刷新结果')
+  })
+
+  it('重新打开时首个视图仍在拉取，轮询完成后更新目录并恢复手动刷新', async () => {
+    let reads = 0
+    let reloads = 0
+    const { user } = renderRow(
+      {
+        get: () =>
+          Response.json({
+            ...mockView(),
+            remoteModelsPending: ++reads === 1,
+            unmatchedModels: reads === 1 ? [] : ['最新模型'],
+          }),
+      },
+      {
+        row: { ...configuredProvider, supportsRemoteModels: true },
+        onSaved: () => {
+          reloads++
+        },
+      },
+    )
+    const refresh = await screen.findByRole<HTMLButtonElement>('button', { name: '刷新模型列表' })
+    expect(refresh.disabled).toBe(true)
+    await user.click(toggle())
+    await user.click(toggle())
+    await waitFor(() => expect(refresh.disabled).toBe(false), { timeout: 4000 })
+    expect(document.querySelector('details li')?.textContent).toBe('最新模型')
+    expect(reads).toBe(2)
+    expect(reloads).toBe(1)
+  })
+
   it('读取失败可在展开行内重试，成功后显示真实配置', async () => {
     let failing = true
     const { user } = renderRow({
@@ -252,6 +313,36 @@ describe('平台配置读取', () => {
 })
 
 describe('平台保存与检查', () => {
+  it('预读配置期间锁定表单，同帧连点只发一次保存', async () => {
+    let reads = 0
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { user, fetch } = renderRow({
+      get: async () => {
+        if (++reads > 1) await gate
+        return Response.json(mockView())
+      },
+    })
+    const input = await screen.findByLabelText<HTMLInputElement>(/API Key/)
+    await user.type(input, 'placeholder')
+    const save = screen.getByRole('button', { name: '仅保存' })
+    act(() => {
+      fireEvent.click(save)
+      fireEvent.click(save)
+    })
+    await waitFor(() => expect(reads).toBe(2))
+    expect(input.closest('fieldset')?.disabled).toBe(true)
+    await user.type(input, '-new')
+    expect(input.value).toBe('placeholder')
+    expect(writes(fetch)).toHaveLength(0)
+    release()
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('已保存'))
+    expect(writes(fetch)).toHaveLength(1)
+    expect(secret().closest('fieldset')?.disabled).toBe(false)
+  })
+
   it('检查成功后保存失败仍显示错误，重试保存真实写入', async () => {
     let failing = true
     const { user, fetch } = renderRow(
@@ -513,6 +604,62 @@ describe('密钥组', () => {
   /** 两组已保存的密钥：个人（当前使用）和团队 */
   const twoGroups = () =>
     credView([credential('cred-1', '个人', true), credential('cred-2', '团队', true)], 'cred-1')
+
+  it('其他窗口改过参数后，连续改标签不会提交旧参数，表单也不残留脏标记', async () => {
+    let remote = twoGroups()
+    const { user, fetch } = renderRow(
+      {
+        get: () => Response.json(remote),
+        put: async (request) => {
+          const body = await request.json()
+          remote = {
+            ...remote,
+            settings: body.settings ?? remote.settings,
+            credentials: [
+              credential('cred-1', body.credentials.update[0].label, true),
+              remote.credentials[1]!,
+            ],
+          }
+          return Response.json(remote)
+        },
+      },
+      { row: configuredProvider },
+    )
+    await screen.findByLabelText('「个人」的标签')
+    remote = { ...remote, settings: { ...remote.settings, latencyMs: 1200 } }
+    for (const [before, after] of [
+      ['个人', '甲'],
+      ['甲', '乙'],
+    ] as const) {
+      await user.type(screen.getByLabelText('「' + before + '」的标签'), after)
+      await user.click(screen.getByRole('button', { name: '保存' }))
+      await screen.findByLabelText('「' + after + '」的标签')
+      expect(latency().value).toBe('1200')
+      expect(screen.queryByText(/修改尚未保存/)).toBeNull()
+    }
+    expect(writes(fetch)).toHaveLength(2)
+    for (const [, init] of writes(fetch))
+      expect(JSON.parse(String(init?.body))).not.toHaveProperty('settings')
+    expect(remote.settings.latencyMs).toBe(1200)
+  })
+
+  it('真正改设置时也保留预读时发现的其他窗口改动', async () => {
+    let remote = twoGroups()
+    const { user, fetch } = renderRow(
+      { get: () => Response.json(remote) },
+      { row: configuredProvider },
+    )
+    await screen.findByLabelText('「个人」的标签')
+    fireEvent.change(latency(), { target: { value: '222' } })
+    fireEvent.focusOut(latency())
+    remote = { ...remote, settings: { ...remote.settings, queueMs: 1234 } }
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(writes(fetch)).toHaveLength(1))
+    expect(JSON.parse(String(writes(fetch)[0]![1]?.body)).settings).toMatchObject({
+      latencyMs: 222,
+      queueMs: 1234,
+    })
+  })
 
   it('只有一组时不显示切换控件，标签留空表示不修改', async () => {
     const { user, fetch } = renderRow(
@@ -862,7 +1009,7 @@ describe('密钥组', () => {
     expect(saved).toBe(3)
   })
 
-  it('后台拉取的轮询读取失败时静默放弃，不覆盖视图也不冒泡', async () => {
+  it('后台轮询失败时保留视图，提示手动刷新且不冒泡', async () => {
     const row: ProviderInfo = {
       ...provider,
       id: 'acme/provider',
@@ -918,11 +1065,13 @@ describe('密钥组', () => {
       expect(screen.getByText('正在后台拉取模型列表，完成后自动更新')).toBeTruthy(),
     )
 
-    // 跨过第一次轮询：读取 503 后本次放弃——核对结果保持原值、目录不重载、pending 提示保留
-    await new Promise((ok) => setTimeout(ok, 1800))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('请手动刷新'), {
+      timeout: 4000,
+    })
     expect(document.querySelector('details li')?.textContent).toBe('gpt-initial')
     expect(saved).toBe(1)
-    expect(screen.getByText('正在后台拉取模型列表，完成后自动更新')).toBeTruthy()
+    expect(screen.queryByText('正在后台拉取模型列表，完成后自动更新')).toBeNull()
+    expect(screen.getByRole('button', { name: '刷新模型列表' })).toHaveProperty('disabled', false)
   })
 
   it('删除当前组触发后台拉取时轮询等待，完成后刷新核对结果并解除禁用', async () => {

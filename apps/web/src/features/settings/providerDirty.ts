@@ -36,6 +36,26 @@ export function sameSettings(
   return sameValue(a ?? {}, b ?? {})
 }
 
+type Settings = Record<string, unknown>
+const isObject = (value: unknown): value is Settings =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** 平台设置以整份替换。重读后只把用户实际编辑（含清空）的字段叠到最新值上。 */
+export function mergeSettingEdits(base: Settings, draft: Settings, latest: Settings): Settings {
+  const result = { ...latest }
+  for (const key of new Set([...Object.keys(base), ...Object.keys(draft)])) {
+    const old = base[key]
+    const value = draft[key]
+    const remote = latest[key]
+    if (sameValue(old, value)) continue
+    if (!Object.hasOwn(draft, key)) delete result[key]
+    else if (isObject(old) && isObject(value) && isObject(remote))
+      result[key] = mergeSettingEdits(old, value, remote)
+    else result[key] = value
+  }
+  return result
+}
+
 /** 是否有未保存的改动：密钥卡有草稿、设置值与已保存的不同，或正在编辑数字 */
 export function providerDirty(
   settings: Record<string, unknown>,

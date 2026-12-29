@@ -9,6 +9,7 @@ import {
   type EditTarget,
   estimateSteps,
   pickedTargets,
+  selectedRuns,
   stepsFor,
 } from '@plein/protocol'
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -38,7 +39,7 @@ function costText(e: EditEstimate) {
   const price = e.cost.currency
     ? `约 ${Number(e.cost.amount.toFixed(2))} ${e.cost.currency}${e.cost.unknown ? `，${e.cost.unknown} 次价格未知` : ''}`
     : '价格未知'
-  return `调用平台 ${e.calls} 次 · ${price}${reuse}`
+  return `最多调用平台 ${e.calls} 次 · ${price}${reuse}`
 }
 
 const show = (v: unknown) =>
@@ -123,6 +124,11 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
   const skipped = plan.steps.filter((s) => skip.has(s.nodeId)).map((s) => s.nodeId)
   const chosen = new Set(pickedTargets(plan, only).map((t) => t.nodeId))
   const est = (scope: EditScope) => estimateSteps(stepsFor(plan, scope, only, skipped))
+  const conditional = new Set(
+    selectedRuns(stepsFor(plan, 'full', only, skipped))
+      .filter((r) => r.conditional)
+      .map((r) => r.node.nodeId),
+  )
   const imageSteps = stepsFor(plan, 'images', only, skipped)
   const changeCount = plan.targets.reduce((n, t) => n + t.changes.length, 0)
 
@@ -405,7 +411,13 @@ export function EditPlanRow({ item }: { item: Extract<AgentItem, { type: 'edit_p
                     </span>
                     <span className="flex-none text-ink-subtle">
                       {STAGE_LABELS[s.stage]}
-                      {s.cached ? ' · 沿用已有候选' : s.scope === 'full' ? ' · 完整方案' : ''}
+                      {conditional.has(s.nodeId)
+                        ? ' · 上游变化后可能重新生成'
+                        : s.cached
+                          ? ' · 沿用已有候选'
+                          : s.scope === 'full'
+                            ? ' · 完整方案'
+                            : ''}
                     </span>
                   </label>
                 </li>

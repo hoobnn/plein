@@ -386,6 +386,43 @@ it('从多选工具条处理选区聚焦输入，全部目标逐个移除后不�
   fixture.doc.destroy()
 })
 
+it('技能要求目标时，最后一个目标移除后暂停发送，重新选择可继续使用原草稿', async () => {
+  prime()
+  const fixture = engineFixture(['甲', '乙'])
+  fixture.select([fixture.ids[0]!])
+  useAgent.setState({
+    drafts: { [canvasId]: { text: '改镜头' } },
+    selectedSkills: {
+      [canvasId]: {
+        id: 'plein:shot-revise',
+        name: 'shot-revise',
+        title: '优化选中镜头',
+        source: 'plein',
+        selection: 'required',
+      },
+    },
+  })
+  mockFetch((request) => {
+    if (new URL(request.url).pathname === '/api/agent/models/builtin')
+      return Response.json({ models: [] })
+  })
+  const { user } = renderDock()
+  const panel = await openPanel(user)
+  const send = within(panel).getByRole<HTMLButtonElement>('button', { name: '发送' })
+  expect(send.disabled).toBe(false)
+  await user.click(within(panel).getByRole('button', { name: '不带选中元素' }))
+  expect(send.disabled).toBe(true)
+  expect(within(panel).getByText(/请重新选择画布目标/)).toBeTruthy()
+  const input = within(panel).getByPlaceholderText<HTMLTextAreaElement>('让小满帮你做点什么…')
+  await user.click(input)
+  await user.keyboard('{Enter}')
+  expect(input.value).toBe('改镜头')
+  act(() => fixture.select([fixture.ids[1]!]))
+  expect(send.disabled).toBe(false)
+  expect(within(panel).queryByText(/请重新选择画布目标/)).toBeNull()
+  fixture.doc.destroy()
+})
+
 it('选区顺序变化保留整体排除，换目标后发送剩余真实 ID', async () => {
   prime()
   const fixture = engineFixture(['甲', '乙', '丙'])

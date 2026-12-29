@@ -13,6 +13,7 @@ import { Icon } from '../../ui/icons'
 import { Modal, ModalHeader } from '../../ui/Modal'
 import { AnimatePresence } from '../../ui/motion'
 import { checkpointApi, saveSynchronizedCheckpoint } from './client'
+import { LocalDrafts } from './LocalDrafts'
 import { CheckpointPreview } from './CheckpointPreview'
 import { mergeCheckpointPage } from './pagination'
 import { useCheckpoints } from './store'
@@ -275,6 +276,7 @@ function Panel({ projectId, canvasId }: { projectId: string; canvasId?: string }
           刷新
         </Button>
       </ModalHeader>
+      {canvasId && <LocalDrafts canvasId={canvasId} />}
       {canSave && (
         <form
           className="flex flex-wrap items-end gap-2 border-b border-line px-5 py-3"

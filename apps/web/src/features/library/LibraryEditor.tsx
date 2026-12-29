@@ -11,6 +11,7 @@ import type { CharacterImageSlot, LibraryItem } from '@plein/protocol'
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { api } from '../../api/client'
+import { ApiError } from '../../api/http'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { confirmDialog } from '../../ui/Dialog'
@@ -24,7 +25,7 @@ import { useCompositionSourcePicker } from '../media-library/CompositionSourcePi
 import { coverAssetOf, type CanvasMedia, placeInputOf, type PlaceInput } from './canvas'
 import { CharacterAssets } from './CharacterAssets'
 import { CHARACTER_STARTERS } from './CharacterProduction'
-import { draftOf, type Draft } from './editorDraft'
+import { acknowledgedItem, draftOf, patchOf, type Draft } from './editorDraft'
 import { Hero } from './Hero'
 import { SlotField, thumb, VideoField } from './LibraryFields'
 import { ReferenceThumbnail } from './LibraryMedia'
@@ -88,6 +89,7 @@ export function Editor({
   const videoSourcePicker = useCompositionSourcePicker(kind.id, true)
   const readOnly = !!official
   const character = kind.id === 'character'
+  const [baseline, setBaseline] = useState(item)
   const [draft, setDraft] = useState(() => draftOf(kind, item, official, projectId, seed))
   const editor = useRef<HTMLDivElement>(null)
   const nameField = useRef<HTMLInputElement>(null)
@@ -136,10 +138,10 @@ export function Editor({
   const [preview, setPreview] = useState<{ id: string | null; caption?: string } | null>(null)
   const [pin, setPin] = useState<{ id: string | null; caption?: string }>({ id: null })
   const initial = useMemo(
-    () => JSON.stringify(draftOf(kind, item, official, projectId)),
-    [kind, item, official, projectId],
+    () => draftOf(kind, baseline, official, projectId),
+    [kind, baseline, official, projectId],
   )
-  const dirty = !readOnly && JSON.stringify(draft) !== initial
+  const dirty = !readOnly && JSON.stringify(draft) !== JSON.stringify(initial)
   // 新建时以打开时的预填内容为准：什么都没填就离开不用问
   const opened = useRef(JSON.stringify(draft))
   // 正在保存的就是当前内容时也不用问：请求已经发出，离开不会丢
@@ -154,14 +156,14 @@ export function Editor({
   }, [unsaved, onUnsavedChange])
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }))
 
-  const body = () => ({
+  const body = (draft: Draft) => ({
     name: draft.name.trim() || kind.title,
     description: draft.description.trim(),
     tags: Object.fromEntries(Object.entries(draft.tags).filter(([, v]) => v)),
     voice: kind.voice && draft.voice.voiceId.trim() ? draft.voice : null,
     images: draft.images,
     // 普通编辑保留独立封面；归档响应由 store 按 ID 合并，不用旧条目回写。
-    coverAssetId: item?.coverAssetId ?? null,
+    coverAssetId: baseline?.coverAssetId ?? null,
     video: kind.video ? draft.video : null,
     videoCompositionSource: kind.video && draft.video ? draft.videoCompositionSource : null,
     models: kind.video
@@ -215,17 +217,16 @@ export function Editor({
     const submitted = draft
     setSubmitting(JSON.stringify(submitted))
     try {
-      const payload = body()
-      let resolvedSource = false
+      const payload = body(submitted)
       if (payload.video && !payload.videoCompositionSource) {
         const source = await videoSourcePicker.resolve(await loadAssetMeta(payload.video))
         if (!current(session)) return null
         payload.videoCompositionSource = source ?? null
-        resolvedSource = !!source
       }
+      const changes = baseline && patchOf(baseline, body(initial), payload)
       const saved = item
-        ? dirty || resolvedSource
-          ? await lib.update(item.id, payload)
+        ? changes
+          ? await lib.update(item.id, changes)
           : item
         : await lib.create({ kind: kind.id, ...payload })
       if (!current(session)) return null
@@ -234,6 +235,9 @@ export function Editor({
       setDraft((current) => settleSavedDraft(submitted, current, normalized, false).draft)
       // 等待期间又改了内容时要说清楚：这次存的是提交时的内容，最新的还没存。
       const changed = JSON.stringify(latestDraft.current) !== JSON.stringify(submitted)
+      setBaseline(
+        changed && baseline && changes ? acknowledgedItem(baseline, saved, changes) : saved,
+      )
       setSaveNotice(
         outcome.notice ??
           (!placingAfterSave && changed ? '已保存提交时的内容，仍有新修改，请再次保存。' : null),
@@ -242,7 +246,11 @@ export function Editor({
       return outcome.continuePlacement ? saved : null
     } catch (err) {
       if (current(session) && (err as Error).name !== 'AbortError')
-        setError(`保存失败：${(err as Error).message}。请稍后重试。`)
+        setError(
+          err instanceof ApiError && err.code === 'library_conflict'
+            ? err.message
+            : `保存失败：${(err as Error).message}。请稍后重试。`,
+        )
       return null
     } finally {
       if (session.active) setSubmitting(null)
@@ -281,6 +289,7 @@ export function Editor({
       useLibrary.setState((state) => ({
         items: state.items.map((entry) => (entry.id === latest.id ? latest : entry)),
       }))
+      setBaseline(latest)
       setDraft(normalized)
       const sourceAssetId = latest.images.find((image) => image.slot === 'panorama')?.assetId
       if (!sourceAssetId) {
@@ -300,6 +309,7 @@ export function Editor({
     useLibrary.setState((state) => ({
       items: state.items.map((entry) => (entry.id === saved.id ? saved : entry)),
     }))
+    setBaseline(saved)
     setDraft(draftOf(kind, saved, undefined, projectId))
     setPanorama(null)
     setSaveNotice('已保存命名视角。画布上的场景卡仍可通过“查看画布中的版本”选择同步。')

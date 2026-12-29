@@ -9,7 +9,7 @@ import {
   slotImages,
 } from '@plein/nodes'
 import type { CompositionSourceRef } from '@plein/plugin-sdk'
-import type { LibraryImage, LibraryItem } from '@plein/protocol'
+import type { LibraryImage, LibraryItem, UpdateLibraryItem } from '@plein/protocol'
 import type { LibrarySeed } from './store'
 
 export type Editing =
@@ -59,6 +59,42 @@ export function draftOf(
     inProject: item ? item.projectId !== null : !!projectId && !kind.video && kind.id !== 'style',
     projectTarget: item?.projectId ?? null,
   }
+}
+
+type Changes = NonNullable<UpdateLibraryItem['expected']>
+
+/** 比较归一后的草稿，服务端则以打开时的实际字段值检查冲突。 */
+export function patchOf(
+  opened: LibraryItem,
+  initial: Changes,
+  submitted: Changes,
+): UpdateLibraryItem | null {
+  const keys = (Object.keys(submitted) as (keyof Changes)[]).filter(
+    (key) => JSON.stringify(initial[key]) !== JSON.stringify(submitted[key]),
+  )
+  if (!keys.length) return null
+  const expected = new Set(keys)
+  // 更换图片可能清除独立封面；视频与可编辑来源必须成对保存。
+  if (expected.has('images')) expected.add('coverAssetId')
+  if (expected.has('video') || expected.has('videoCompositionSource')) {
+    expected.add('video')
+    expected.add('videoCompositionSource')
+    if (!keys.includes('videoCompositionSource')) keys.push('videoCompositionSource')
+  }
+  return {
+    ...Object.fromEntries(keys.map((key) => [key, submitted[key]])),
+    expected: Object.fromEntries([...expected].map((key) => [key, opened[key] ?? null])),
+  }
+}
+
+/** 等待保存时继续输入会保留整份草稿。此时只移动已确认字段的基线，避免下次保存覆盖其他窗口的更新。 */
+export function acknowledgedItem(
+  opened: LibraryItem,
+  saved: LibraryItem,
+  patch: UpdateLibraryItem,
+) {
+  const keys = Object.keys(patch.expected ?? {}) as (keyof Changes)[]
+  return { ...opened, ...Object.fromEntries(keys.map((key) => [key, saved[key]])) }
 }
 
 /** 创建成功只接手服务端 ID，保留原编辑实例。 */

@@ -3,10 +3,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
 
 export const ASSET_META_CACHE_LIMIT = 512
+export const ASSET_META_CONCURRENCY = 6
+
+interface Read {
+  id: string
+  promise: Promise<Asset>
+  resolve(asset: Asset): void
+  reject(error: unknown): void
+  readers: number
+  controller?: AbortController
+}
 
 /** 请求中去重；不可变元信息按最近使用淘汰，活跃组件自持结果。 */
 export class AssetMetaCache {
-  private pending = new Map<string, Promise<Asset>>()
+  private pending = new Map<string, Read>()
+  private queued = new Set<Read>()
+  private active = 0
   private loaded = new Map<string, Asset>()
 
   constructor(private readonly limit = ASSET_META_CACHE_LIMIT) {}
@@ -25,25 +37,72 @@ export class AssetMetaCache {
   }
 
   load(id: string): Promise<Asset> {
+    // 命令式调用要等结果，即使同 ID 的 UI 已卸载也继续读取。
+    return this.subscribe(id).promise
+  }
+
+  /** 列表和单项共用同一队列。最后一个订阅者离开时才撤销。 */
+  subscribe(id: string) {
     const asset = this.get(id)
-    if (asset) return Promise.resolve(asset)
+    if (asset) return { promise: Promise.resolve(asset), release() {} }
     let request = this.pending.get(id)
     if (!request) {
-      request = api.assetMeta(id).then(
-        (asset) => {
-          this.pending.delete(id)
-          this.loaded.set(id, asset)
-          while (this.loaded.size > this.limit) this.loaded.delete(this.loaded.keys().next().value!)
-          return asset
-        },
-        (error) => {
-          this.pending.delete(id)
-          throw error
-        },
-      )
+      let resolve!: Read['resolve']
+      let reject!: Read['reject']
+      const promise = new Promise<Asset>((done, fail) => {
+        resolve = done
+        reject = fail
+      })
+      request = { id, promise, resolve, reject, readers: 0 }
       this.pending.set(id, request)
+      this.queued.add(request)
+      this.pump()
     }
-    return request
+    const read = request
+    read.readers++
+    let released = false
+    return {
+      promise: read.promise,
+      release: () => {
+        if (released) return
+        released = true
+        if (--read.readers || this.pending.get(id) !== read) return
+        // StrictMode 重挂载、更新列表时，仍在使用的 ID 可在同一轮重新订阅。
+        queueMicrotask(() => {
+          if (read.readers || this.pending.get(id) !== read) return
+          this.pending.delete(id)
+          this.queued.delete(read)
+          read.controller?.abort()
+          read.reject(new DOMException('已取消素材读取', 'AbortError'))
+        })
+      },
+    }
+  }
+
+  private pump() {
+    while (this.active < ASSET_META_CONCURRENCY && this.queued.size) {
+      const read = this.queued.values().next().value!
+      this.queued.delete(read)
+      void this.fetch(read)
+    }
+  }
+
+  private async fetch(read: Read) {
+    this.active++
+    read.controller = new AbortController()
+    try {
+      const asset = await api.assetMeta(read.id, read.controller.signal)
+      if (this.pending.get(read.id) !== read) return
+      this.loaded.set(read.id, asset)
+      while (this.loaded.size > this.limit) this.loaded.delete(this.loaded.keys().next().value!)
+      read.resolve(asset)
+    } catch (error) {
+      read.reject(error)
+    } finally {
+      if (this.pending.get(read.id) === read) this.pending.delete(read.id)
+      this.active--
+      this.pump()
+    }
   }
 }
 
@@ -60,12 +119,14 @@ export function useAssetMeta(id: string | undefined): Asset | null {
     setMeta((id && assetMetaNow(id)) || null)
     if (!id) return
     let live = true
-    loadAssetMeta(id).then(
+    const read = assetMetaCache.subscribe(id)
+    read.promise.then(
       (m) => live && setMeta(m),
       () => {},
     )
     return () => {
       live = false
+      read.release()
     }
   }, [id])
   return meta
@@ -94,11 +155,14 @@ export function useAssetMetas(ids: string[], reload = 0) {
       if (asset) assets.set(id, asset)
     }
     retained.current = { key, assets }
+    const releases: Array<() => void> = []
     // revision 单调递增：已知素材集合一变就 +1，调用方据此判断时长等信息是否更新。
     setState((s) => ({ key, revision: s.revision + 1, errors: {} }))
     for (const id of current) {
       if (assets.has(id)) continue
-      loadAssetMeta(id).then(
+      const read = assetMetaCache.subscribe(id)
+      releases.push(read.release)
+      read.promise.then(
         (asset) => {
           if (live) {
             assets.set(id, asset)
@@ -120,6 +184,7 @@ export function useAssetMetas(ids: string[], reload = 0) {
     }
     return () => {
       live = false
+      for (const release of releases) release()
     }
   }, [key, reload])
   // 首个 effect 跑完之前还没有这一份快照，用一个稳定的空表占位。

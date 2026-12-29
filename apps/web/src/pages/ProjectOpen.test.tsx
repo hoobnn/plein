@@ -32,7 +32,12 @@ it('打开空项目期间显示加载状态，只创建一张画布', async () =
   release(Response.json(project()))
   await waitFor(() => expect(location.hash).toBe('#/c/canvas-1'))
   // 打开用 replace：返回键不应落回跳转页
-  expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+  const writes = fetch.mock.calls.filter(([, init]) => init?.method === 'POST')
+  expect(writes).toHaveLength(1)
+  expect(JSON.parse(String(writes[0]![1]?.body))).toMatchObject({
+    projectId: 'p-1',
+    whenEmpty: true,
+  })
 })
 
 it('项目读取失败可原地重试，等待期间不重复读取', async () => {
@@ -123,10 +128,13 @@ it('创建等待期间离开再回来，复用同一次创建', async () => {
     release = resolve
   })
   let writes = 0
+  let reads = 0
   mockFetch((request) => {
     const url = new URL(request.url)
-    if (request.method === 'GET' && url.pathname === '/api/projects/p-1')
+    if (request.method === 'GET' && url.pathname === '/api/projects/p-1') {
+      reads++
       return Response.json(project())
+    }
     if (request.method === 'POST' && url.pathname === '/api/canvases') {
       writes++
       return held
@@ -140,5 +148,6 @@ it('创建等待期间离开再回来，复用同一次创建', async () => {
   expect(writes).toBe(1)
   await act(async () => release(Response.json(canvas)))
   await waitFor(() => expect(location.hash).toBe('#/c/canvas-1'))
+  expect(reads).toBe(1)
   expect(writes).toBe(1)
 })

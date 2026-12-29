@@ -334,36 +334,38 @@ export interface CanvasMedia {
 
 /** 这些元素（含 Frame 里的）展示的图片和视频，按资产去重 */
 export function mediaIn(engine: Engine, ids: readonly string[]): CanvasMedia[] {
+  return mediaOfElements(engine.doc.withDescendants(ids))
+}
+
+/** 已展开的选区供下载、批量工具和素材库共用，只在素材库按资产和构图来源去重。 */
+export function mediaOfElements(elements: readonly CanvasElement[]): CanvasMedia[] {
   const seen = new Set<string>()
   const out: CanvasMedia[] = []
-  for (const id of ids)
-    for (const el of [engine.doc.get(id), ...engine.doc.descendants(id)]) {
-      const m = el && mediaOf(el)
-      if (!el || !m) continue
-      const value = el.kind === 'node' ? primaryResult(el)?.value : undefined
-      const raw =
-        value && 'compositionSource' in value
-          ? value.compositionSource
-          : el.params?.compositionSource
-      const source = CompositionSourceRef.safeParse(raw)
-      const identity = JSON.stringify([
-        m.assetId,
-        source.success ? source.data.manifestAssetId : null,
-        raw !== undefined && !source.success,
-      ])
-      if (seen.has(identity)) continue
-      seen.add(identity)
-      out.push({
-        elId: el.id,
-        ...m,
-        name: el.name ?? '',
-        ...(source.success
-          ? { compositionSource: source.data }
-          : raw !== undefined
-            ? { compositionSourceInvalid: true }
-            : {}),
-      })
-    }
+  for (const el of elements) {
+    const m = mediaOf(el)
+    if (!m) continue
+    const value = el.kind === 'node' ? primaryResult(el)?.value : undefined
+    const raw =
+      value && 'compositionSource' in value ? value.compositionSource : el.params?.compositionSource
+    const source = raw === undefined ? undefined : CompositionSourceRef.safeParse(raw)
+    const identity = JSON.stringify([
+      m.assetId,
+      source?.success ? source.data.manifestAssetId : null,
+      raw !== undefined && !source?.success,
+    ])
+    if (seen.has(identity)) continue
+    seen.add(identity)
+    out.push({
+      elId: el.id,
+      ...m,
+      name: el.name ?? '',
+      ...(source?.success
+        ? { compositionSource: source.data }
+        : raw !== undefined
+          ? { compositionSourceInvalid: true }
+          : {}),
+    })
+  }
   return out
 }
 

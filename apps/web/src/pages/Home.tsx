@@ -161,7 +161,7 @@ export function Home({ onOpenSettings }: { onOpenSettings(): void }) {
     // 先记下画布，删完把它们的本机缓存一起清掉
     const canvases = await api.projectCanvases(p.id)
     await api.deleteProject(p.id)
-    for (const c of canvases) forgetLocalCache(c.id)
+    for (const c of canvases) forgetLocalCache(c.id, info?.syncEpoch)
     queryClient.setQueryData<Project[]>(queryKeys.projects, (items) =>
       items?.filter((item) => item.id !== p.id),
     )

@@ -1,11 +1,16 @@
 // @vitest-environment happy-dom
 import type { Canvas, Project } from '@plein/protocol'
-import { expect, it } from 'vite-plus/test'
+import type { Engine } from '@plein/canvas-core'
+import { createDoc, createElement, deleteElements } from '@plein/doc'
+import { expect, it, onTestFinished } from 'vite-plus/test'
+import { snapshotCredential } from '../../canvas/syncBarrier'
 import { navigate } from '../../router'
+import { confirmCanvasDeletion } from '../../canvas/deletion'
 import { useCanvas } from '../../stores/canvas'
 import { mockFetch } from '../../testing/fetch'
 import { act, fireEvent, renderApp, screen, waitFor, within } from '../../testing/render'
 import { ProjectSwitcher } from './ProjectSwitcher'
+import { canvasTitleSuffixes } from './canvasTitles'
 
 const canvas: Canvas = {
   id: 'canvas-1',
@@ -192,6 +197,24 @@ it('刷新失败保留已有选项，重试不改选也不动文档', async () =
   await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('切换画布'))
 })
 
+it('大清单只扫描一轮标题，相同创建时间以 ID 排序，不影响原列表顺序', () => {
+  let reads = 0
+  const list = Array.from({ length: 2000 }, (_, index) => ({
+    ...canvas,
+    id: String(3000 - index),
+    get title() {
+      reads++
+      return '同名'
+    },
+  }))
+  const labels = canvasTitleSuffixes([...list, { ...canvas, title: '唯一' }])
+  expect(labels.size).toBe(2000)
+  expect(labels.get('3000')).toBe('第 2000 张')
+  expect(labels.get('1001')).toBe('第 1 张')
+  expect(reads).toBe(list.length)
+  expect(list[0]?.id).toBe('3000')
+})
+
 it('同名画布按创建先后编号，当前标记按真实身份区分', async () => {
   const sameTitle = '同名画布 · 一'
   const a: Canvas = { ...canvas, title: sameTitle, createdAt: 1 }
@@ -253,6 +276,43 @@ it('新建画布迟到应答：关闭窗口或切走后不接管导航，列表�
   // 迟到的创建不导航，但项目画布清单已失效重拉
   await waitFor(() => expect(reads()).toBeGreaterThan(1))
   expect(location.hash).toBe(`#/c/${secondCanvas.id}`)
+})
+
+it.each([204, 503])('同步先确认删除，迟到的 HTTP %i 不重复导航或报错', async (status) => {
+  let release!: (response: Response) => void
+  const pending = new Promise<Response>((resolve) => {
+    release = resolve
+  })
+  let deleting = false
+  const f = await openMenu([canvas, secondCanvas], {
+    ['DELETE /api/canvases/' + canvas.id]: () => {
+      deleting = true
+      return pending
+    },
+  })
+  await f.user.click(within(f.menu).getByRole('button', { name: '删除当前画布' }))
+  await f.user.click(await screen.findByRole('button', { name: '删除' }))
+  await waitFor(() => expect(deleting).toBe(true))
+  await act(async () => {
+    expect(confirmCanvasDeletion(canvas.id)).toBe(true)
+  })
+  await waitFor(() => expect(location.hash).toBe('#/c/canvas-2'))
+  await act(async () => release(new Response(null, { status })))
+  expect(location.hash).toBe('#/c/canvas-2')
+  expect(useCanvas.getState().notice).toBeNull()
+  expect(confirmCanvasDeletion(canvas.id)).toBe(false)
+})
+
+it('删除失败且没有同步删除通知时留在原画布，恢复正常的远端通知处理', async () => {
+  const f = await openMenu([canvas, secondCanvas], {
+    ['DELETE /api/canvases/' + canvas.id]: () =>
+      Response.json({ message: '删除暂不可用' }, { status: 503 }),
+  })
+  await f.user.click(within(f.menu).getByRole('button', { name: '删除当前画布' }))
+  await f.user.click(await screen.findByRole('button', { name: '删除' }))
+  await waitFor(() => expect(useCanvas.getState().notice).toBe('删除暂不可用'))
+  expect(location.hash).toBe('#/c/canvas-1')
+  expect(confirmCanvasDeletion(canvas.id)).toBe(false)
 })
 
 it('删除当前画布后按最新清单切到新出现的画布，而不是过期清单里的', async () => {
@@ -379,18 +439,50 @@ it('删除最后一张画布成功后回首页', async () => {
 
 // ── 复制与移动 ──
 
-it('复制当前画布：请求复制接口并打开新画布', async () => {
+function attachForCopy(sync: 'connected' | 'disconnected') {
+  const doc = createDoc()
+  const id = createElement(doc, { kind: 'markdown', text: '旧稿', x: 0, y: 0, w: 100, h: 100 })
+  deleteElements(doc, [id])
+  useCanvas.setState({ engine: { doc } as Engine, sync })
+  onTestFinished(() => doc.destroy())
+  return doc
+}
+
+it('复制当前画布：冻结含删除集的快照，服务端追平后才打开新画布', async () => {
   const copy: Canvas = { ...canvas, id: 'canvas-copy', title: '第一张画布 副本' }
-  let body: unknown
+  const bodies: unknown[] = []
   const f = await openMenu([canvas], {
     'POST /api/canvases/canvas-1/duplicate': async (request) => {
-      body = await request.json()
+      bodies.push(await request.json())
+      if (bodies.length === 1) return Response.json({ error: 'sync_pending' }, { status: 409 })
       return Response.json(copy, { status: 201 })
     },
   })
+  const doc = attachForCopy('connected')
+  const expectedSnapshot = snapshotCredential(doc.ydoc)
   await f.user.click(within(f.menu).getByRole('button', { name: '复制当前画布' }))
+  await screen.findByRole('button', { name: '取消等待' })
+  createElement(doc, { kind: 'markdown', text: '后续编辑', x: 0, y: 0, w: 100, h: 100 })
   await waitFor(() => expect(location.hash).toBe('#/c/canvas-copy'))
-  expect(body).toEqual({})
+  expect(bodies).toEqual([{ expectedSnapshot }, { expectedSnapshot }])
+})
+
+it.each(['取消', '切换画布'])('复制时离线等待，%s 后不再向服务器创建副本', async (op) => {
+  let copies = 0
+  const f = await openMenu([canvas], {
+    'POST /api/canvases/canvas-1/duplicate': () => {
+      copies++
+      return Response.json(canvas)
+    },
+  })
+  attachForCopy('disconnected')
+  await f.user.click(within(f.menu).getByRole('button', { name: '复制当前画布' }))
+  const cancel = await screen.findByRole('button', { name: '取消等待' })
+  if (op === '取消') await f.user.click(cancel)
+  else act(() => useCanvas.setState({ canvasId: secondCanvas.id }))
+  act(() => useCanvas.setState({ sync: 'connected' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: '取消等待' })).toBeNull())
+  expect(copies).toBe(0)
 })
 
 it('移动到…：选目标项目后发 PATCH projectId，当前项目不在候选里', async () => {

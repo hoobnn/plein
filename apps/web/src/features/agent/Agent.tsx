@@ -785,7 +785,7 @@ function Item({ item }: { item: AgentItem }) {
         {item.text}
         {item.queued && (
           <span role="status" className="mt-1 block text-xs text-ink-subtle">
-            已排队 · 小满处理完当前这一步后会看到
+            已排队 · 选区变化时会另起一轮
           </span>
         )}
         {item.skill && (
@@ -1199,11 +1199,19 @@ function Composer({ canvasId, running }: { canvasId: string; running: boolean })
     el.style.height = `${el.scrollHeight}px`
   }, [text])
 
+  // 内置智能体运行中可以排队，CLI 驱动要等这一轮结束。
+  const missingTarget = skill?.selection === 'required' && !selectedIds.length
+  const cannotSend =
+    !text.trim() ||
+    (running && local) ||
+    sending ||
+    selecting ||
+    configuring ||
+    historyBlocked ||
+    missingTarget
   const submit = () => {
-    const t = text.trim()
-    // 内置智能体运行中也能发：消息排队，下一步交给模型；CLI 驱动要等这一轮结束
-    if (!t || (running && local) || sending || selecting || configuring || historyBlocked) return
-    void useAgent.getState().send(t, selectedIds.length ? selectedIds : undefined)
+    if (cannotSend) return
+    void useAgent.getState().send(text.trim(), selectedIds.length ? selectedIds : undefined)
   }
 
   return (
@@ -1230,6 +1238,11 @@ function Composer({ canvasId, running }: { canvasId: string; running: boolean })
             </button>
           </span>
         </div>
+      )}
+      {missingTarget && (
+        <p role="status" className="mb-2 text-xs text-ink-subtle">
+          请重新选择画布目标，或移除本轮技能。
+        </p>
       )}
       {selected > 0 && withSelection && selectedIds.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-1">
@@ -1297,11 +1310,11 @@ function Composer({ canvasId, running }: { canvasId: string; running: boolean })
         {(!running || !local) && (
           <Button
             aria-label="发送"
-            title={running ? '发送（排队，下一步交给小满）' : '发送（Enter）'}
+            title={running ? '发送并排队' : '发送（Enter）'}
             variant="primary"
             size="lg"
             iconOnly
-            disabled={!text.trim() || sending || selecting || configuring || historyBlocked}
+            disabled={cannotSend}
             aria-busy={sending}
             onClick={submit}
           >

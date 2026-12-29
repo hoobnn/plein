@@ -1,5 +1,7 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
-import type { ClipboardData, NewElement } from '@plein/doc'
+import type { NewElement } from '@plein/doc'
+import { prepareSavedTemplate } from '@plein/capabilities'
+import { TemplateData } from '@plein/protocol'
 import type { Engine, PortRef } from '@plein/canvas-core'
 import { m } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -245,7 +247,16 @@ export function AddMenu({
           hint: `${t.data.elements.length} 个元素`,
           icon: 'layers',
           section: '我的模板',
-          run: (p) => placeTemplate(engine, t.data as unknown as ClipboardData, p),
+          run: (p) => {
+            try {
+              const parsed = TemplateData.safeParse(t.data)
+              if (!parsed.success)
+                throw new Error(parsed.error.issues[0]?.message ?? '模板内容不完整')
+              placeTemplate(engine, prepareSavedTemplate(parsed.data, canvasId ?? undefined), p)
+            } catch (error) {
+              useCanvas.getState().notify(`模板未插入：${(error as Error).message}`)
+            }
+          },
           remove: () => void removeTemplate(t.id, t.title),
         })
       for (const template of catalog?.templates ?? []) {
@@ -310,7 +321,7 @@ export function AddMenu({
             return score(a.title) - score(b.title)
           })
       : list
-  }, [nodes, catalog, templates, engine, from, query, canImport, insertPluginTemplate])
+  }, [nodes, catalog, templates, engine, canvasId, from, query, canImport, insertPluginTemplate])
 
   useEffect(() => {
     listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })

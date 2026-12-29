@@ -250,6 +250,32 @@ describe('画布技能与本轮目标', () => {
     expect(useAgent.getState().selectedSkills.c1).toBeUndefined()
     expect(useAgent.getState().drafts.c1).toBeUndefined()
   })
+  it('技能要求的选区被移除时保留草稿并提示，重新带上目标后可以发送', async () => {
+    useAgent.setState({ canvasId: 'c1', agent: 'builtin' })
+    const selected = { ...skill('plein:shot-revise'), selection: 'required' } as const
+    const { chooseSkill, setDraft, excludeTarget, send, ask } = useAgent.getState()
+    chooseSkill('c1', selected, 'builtin')
+    setDraft('c1', '优化镜头')
+    excludeTarget('c1', '["a"]', 'a')
+    await send('优化镜头', ['a'])
+    expect(useAgent.getState().error).toContain('请先选择')
+    expect(useAgent.getState().drafts.c1?.text).toBe('优化镜头')
+    expect(useAgent.getState().selectedSkills.c1?.id).toBe(selected.id)
+    expect(api.createAgentSession).not.toHaveBeenCalled()
+    expect(api.sendAgentMessage).not.toHaveBeenCalled()
+    ask()
+    vi.mocked(api.createAgentSession).mockResolvedValue(session('s1'))
+    vi.mocked(api.agentSessions).mockResolvedValue([])
+    vi.mocked(api.sendAgentMessage).mockResolvedValue()
+    await send('优化镜头', ['a'])
+    expect(api.sendAgentMessage).toHaveBeenCalledWith(
+      's1',
+      '优化镜头',
+      ['a'],
+      expect.objectContaining({ skill: selected.id }),
+    )
+    expect(useAgent.getState().drafts.c1).toBeUndefined()
+  })
   it('逐个排除与整体排除均作用于实际消息，主动处理重新带上目标', async () => {
     useAgent.setState({ canvasId: 'c1', session: { ...session('s1'), agent: 'builtin' } })
     vi.mocked(api.sendAgentMessage).mockResolvedValue()
@@ -289,7 +315,9 @@ describe('画布技能与本轮目标', () => {
     expect(useAgent.getState().selectedSkills).toEqual({})
     useAgent.setState({
       session: { ...session('s1'), status: 'idle', agent: 'builtin' },
-      selectedSkills: { c1: { id: 'codex:x', name: 'x', title: 'x', source: 'codex' } },
+      selectedSkills: {
+        c1: { id: 'codex:x', name: 'x', title: 'x', source: 'codex', selection: 'optional' },
+      },
     })
     await useAgent.getState().send('目标')
     expect(api.sendAgentMessage).not.toHaveBeenCalled()
@@ -892,5 +920,65 @@ describe('智能体会话', () => {
     await useAgent.getState().remove('s2')
     expect(useAgent.getState().session?.id).toBe('s1')
     expect(useAgent.getState().sessions).toEqual([summary('s1')])
+  })
+})
+
+describe('会话事件流', () => {
+  async function open() {
+    useAgent.setState({ canvasId: 'c1', sessions: [summary('a'), summary('b')] })
+    vi.mocked(api.agentSession).mockResolvedValue(session('a'))
+    await useAgent.getState().select('a')
+    return FakeEventSource.all.at(-1)!
+  }
+
+  it('按 UTF-16 偏移追加文字，缺口重连后用新快照替换，迟到的旧消息无效', async () => {
+    const es = await open()
+    expect(es.url).toContain('?text=delta')
+    const item = { id: 't', type: 'text' as const, text: '画🙂', at: 1 }
+    es.emit({ type: 'item', item })
+    es.emit({ type: 'text_delta', id: 't', offset: 3, text: '布', at: 2 })
+    expect(useAgent.getState().session?.items).toEqual([{ ...item, text: '画🙂布', at: 2 }])
+    es.emit({ type: 'text_delta', id: 't', offset: 3, text: '重复', at: 3 })
+    const fresh = FakeEventSource.all.at(-1)!
+    expect(es.closed).toBe(true)
+    expect(fresh).not.toBe(es)
+    expect(useAgent.getState().reconnecting).toBe(true)
+    fresh.emit({
+      type: 'session',
+      session: { ...session('a'), items: [{ ...item, text: '恢复' }] },
+    })
+    fresh.emit({ type: 'text_delta', id: 't', offset: 2, text: '中', at: 4 })
+    expect(useAgent.getState().session?.items).toEqual([{ ...item, text: '恢复中', at: 4 }])
+    fresh.emit({ type: 'item', item: { ...item, text: '最终内容' } })
+    es.emit({ type: 'deleted', id: 'a' })
+    expect(useAgent.getState().session?.items).toEqual([{ ...item, text: '最终内容' }])
+  })
+
+  it('另一窗口删除时终止连接并刷新列表，旧列表和旧事件不能恢复已删会话', async () => {
+    const es = await open()
+    vi.mocked(api.agentSessions).mockResolvedValue([summary('a'), summary('b'), summary('c')])
+    es.emit({ type: 'deleted', id: 'a' })
+    es.emit({ type: 'session', session: session('a') })
+    await Promise.resolve()
+    expect(es.closed).toBe(true)
+    expect(FakeEventSource.all).toHaveLength(1)
+    expect(api.agentSessions).toHaveBeenCalledWith('c1')
+    expect(useAgent.getState().session).toBeNull()
+    expect(useAgent.getState().sessions.map((s) => s.id)).toEqual(['b', 'c'])
+    expect(useAgent.getState().connectionError).toBeNull()
+  })
+
+  it('旧会话被删时，另一项尚在加载的选择继续生效', async () => {
+    const es = await open()
+    const incoming = deferred<AgentSession>()
+    vi.mocked(api.agentSession).mockReturnValue(incoming.promise)
+    vi.mocked(api.agentSessions).mockResolvedValue([summary('b')])
+    const selecting = useAgent.getState().select('b')
+    es.emit({ type: 'deleted', id: 'a' })
+    expect(useAgent.getState().selecting).toBe('b')
+    incoming.resolve(session('b'))
+    await selecting
+    expect(useAgent.getState().session?.id).toBe('b')
+    expect(FakeEventSource.all.at(-1)?.closed).toBe(false)
   })
 })

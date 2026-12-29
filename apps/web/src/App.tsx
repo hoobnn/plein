@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { desktop } from './desktop'
 import { useAgent } from './features/agent/store'
 import { DesktopEvents } from './shell/DesktopEvents'
+import { InterruptedDrafts } from './shell/InterruptedDrafts'
 import { useUpdate } from './shell/desktopUpdateState'
 import type { PresetTarget } from './features/presets/catalog'
 import type { Section } from './features/settings/Settings'
@@ -18,7 +19,6 @@ import { useRoute } from './router'
 import { useSession } from './stores/session'
 import { watchPresetChanges } from './stores/catalog'
 import { Mascot } from './ui/Mascot'
-import { LoadingPanel } from './ui/LoadingPanel'
 import { useMediaLibrary } from './features/media-library/store'
 import { useCheckpoints } from './features/checkpoints/store'
 import { EditorLoader as Editor } from './pages/EditorLoader'
@@ -27,21 +27,6 @@ const Home = lazy(() => import('./pages/Home').then((m) => ({ default: m.Home })
 const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })))
 const ProjectOpen = lazy(() =>
   import('./pages/ProjectOpen').then((m) => ({ default: m.ProjectOpen })),
-)
-const WelcomeReopenHost = lazy(() =>
-  import('./features/onboarding/WelcomeReopenHost').then((m) => ({ default: m.WelcomeReopenHost })),
-)
-const AgentDock = lazy(() =>
-  import('./features/agent/Agent').then((m) => ({ default: m.AgentDock })),
-)
-const LibraryPanel = lazy(() =>
-  import('./features/library/Library').then((m) => ({ default: m.LibraryPanel })),
-)
-const MediaLibraryPanel = lazy(() =>
-  import('./features/media-library/MediaLibrary').then((m) => ({ default: m.MediaLibraryPanel })),
-)
-const CheckpointsPanel = lazy(() =>
-  import('./features/checkpoints/Checkpoints').then((m) => ({ default: m.CheckpointsPanel })),
 )
 
 const isEditableTarget = (target: Element | null) =>
@@ -65,7 +50,7 @@ export function App() {
   const checkpointsOpen = useCheckpoints((s) => !!s.open)
   const ready = useSession((s) => s.status === 'ready' && !!s.info?.principal)
   useEffect(() => (ready ? watchPresetChanges() : undefined), [ready])
-  const welcomeOpen = useWelcomeReopen((s) => s.used)
+  const welcomeOpen = useWelcomeReopen((s) => s.open)
   const unauthenticated = useSession(
     (s) => s.status === 'ready' && !!s.info?.authRequired && !s.info.principal,
   )
@@ -141,32 +126,62 @@ export function App() {
       >
         <AppContent onOpenSettings={() => setSettings({})} />
       </Suspense>
-      <Suspense fallback={null}>
-        {ready && (route.name === 'canvas' || agentOpen) ? (
-          <AgentDock />
-        ) : ready && route.name !== 'demo' && route.name !== 'home' ? (
-          <button
-            type="button"
-            aria-label="打开助手"
-            className="plein-mascot-btn pointer-events-auto fixed right-3 bottom-2 z-30 rounded-full"
-            onClick={() => useAgent.getState().toggle(true)}
-          >
-            <Mascot mood="idle" />
-          </button>
-        ) : null}
-      </Suspense>
-      <Suspense fallback={<LoadingPanel label="正在打开新手引导…" />}>
-        {ready && welcomeOpen && <WelcomeReopenHost />}
-      </Suspense>
-      <Suspense fallback={<LoadingPanel label="正在打开资产库…" />}>
-        {ready && libraryOpen && <LibraryPanel />}
-      </Suspense>
-      <Suspense fallback={<LoadingPanel label="正在打开素材…" />}>
-        {ready && mediaOpen && <MediaLibraryPanel />}
-      </Suspense>
-      <Suspense fallback={<LoadingPanel label="正在打开检查点…" />}>
-        {ready && checkpointsOpen && <CheckpointsPanel />}
-      </Suspense>
+      {ready && (route.name === 'canvas' || agentOpen) ? (
+        <DeferredPanel
+          active
+          load={() => import('./features/agent/Agent').then((m) => m.AgentDock)}
+          props={{}}
+          panel={
+            agentOpen
+              ? { name: '助手', onClose: () => useAgent.getState().toggle(false) }
+              : undefined
+          }
+        />
+      ) : ready && route.name !== 'demo' && route.name !== 'home' ? (
+        <button
+          type="button"
+          aria-label="打开助手"
+          className="plein-mascot-btn pointer-events-auto fixed right-3 bottom-2 z-30 rounded-full"
+          onClick={() => useAgent.getState().toggle(true)}
+        >
+          <Mascot mood="idle" />
+        </button>
+      ) : null}
+      {ready && (
+        <>
+          <InterruptedDrafts />
+          <DeferredPanel
+            active={welcomeOpen}
+            panel={{ name: '新手引导', onClose: () => useWelcomeReopen.getState().dismiss() }}
+            load={() =>
+              import('./features/onboarding/WelcomeReopenHost').then((m) => m.WelcomeReopenHost)
+            }
+            props={{}}
+          />
+          <DeferredPanel
+            active={!!libraryOpen}
+            panel={{ name: '资产库', onClose: () => useLibrary.getState().show(null) }}
+            load={() => import('./features/library/Library').then((m) => m.LibraryPanel)}
+            props={{}}
+          />
+          <DeferredPanel
+            active={mediaOpen}
+            panel={{ name: '素材', onClose: () => useMediaLibrary.getState().locate(null) }}
+            load={() =>
+              import('./features/media-library/MediaLibrary').then((m) => m.MediaLibraryPanel)
+            }
+            props={{}}
+          />
+          <DeferredPanel
+            active={checkpointsOpen}
+            panel={{ name: '检查点', onClose: () => useCheckpoints.getState().close() }}
+            load={() =>
+              import('./features/checkpoints/Checkpoints').then((m) => m.CheckpointsPanel)
+            }
+            props={{}}
+          />
+        </>
+      )}
       <DeferredPanel
         active={settingsOpen}
         panel={{ name: '设置', onClose: () => setSettings(false) }}

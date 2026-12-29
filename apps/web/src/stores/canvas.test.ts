@@ -46,3 +46,21 @@ test('应用级导航提示保留到画布退出后，并按原提示时限自�
   expect(useCanvas.getState().notice).toBeNull()
   expect(useCanvas.getState().noticeAction).toBeNull()
 })
+
+test('新编辑使撤销提示过期时移除操作按钮', () => {
+  const current = engine()
+  let emit!: () => void
+  current.onStateChange = (fn) => {
+    emit = fn
+    return () => {}
+  }
+  const detach = useCanvas.getState().attach(current)
+  let expired = false
+  useCanvas.getState().notify('已删除', { label: '撤销', run: vi.fn(), stale: () => expired })
+  emit()
+  expect(useCanvas.getState().noticeAction?.label).toBe('撤销')
+  expired = true
+  emit()
+  expect(useCanvas.getState().noticeAction).toBeNull()
+  detach()
+})

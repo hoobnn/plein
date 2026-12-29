@@ -113,6 +113,8 @@ export function MediaTools({
   }
   const [loadedMeta, setMeta] = useState<{ assetId: string; asset: Asset } | null>(null)
   const [values, setValues] = useState<Record<string, string>>({})
+  // 编辑前直接用播放头的原始秒数，不把回显的时间码重新解析为请求时间。
+  const [frameAt, setFrameAt] = useState(0)
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
 
   const list = Array.isArray(target) ? target : [target]
@@ -297,7 +299,7 @@ export function MediaTools({
       return
     }
     if (form === 'frame') {
-      const at = parseTimecode(values.at ?? '0')
+      const at = values.at === undefined ? frameAt : parseTimecode(values.at)
       if (at === null) return invalid('at', '时间格式无效，示例：12.5 或 1:02')
       // 批量目标各有时长，不拿首项的边界拦下其他可成功的素材。
       if (formTargets.length === 1 && meta?.duration !== undefined && at >= meta.duration)
@@ -555,7 +557,7 @@ export function MediaTools({
                     />
                   </>
                 )}
-                {form === 'frame' && field('at', '第几秒', '0:00')}
+                {form === 'frame' && field('at', '第几秒', '0:00', formatTimecode(frameAt, 3))}
                 <div className="flex gap-2 pt-3">
                   <Button
                     size="sm"
@@ -723,7 +725,8 @@ export function MediaTools({
                       onClick={() => {
                         // 正在画布上播放时，默认取当前画面
                         const time = list.length === 1 ? playheadOf(first.elId) : null
-                        setValues({ at: formatTimecode(time ?? 0) })
+                        setFrameAt(time ?? 0)
+                        setValues({})
                         setForm('frame')
                       }}
                     >

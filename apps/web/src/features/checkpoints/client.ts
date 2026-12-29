@@ -5,7 +5,8 @@ import type {
   CheckpointRestored,
   CreateCheckpoint,
 } from '@plein/protocol'
-import { ApiError, json, request } from '../../api/http'
+import { json, request } from '../../api/http'
+import { submitAfterSync } from '../../canvas/submitAfterSync'
 import { mediaQuery } from '../media-library/client'
 
 export const checkpointApi = {
@@ -25,22 +26,6 @@ export const checkpointApi = {
   remove: (id: string) => request<void>(`/api/checkpoints/${id}`, { method: 'DELETE' }),
 }
 
-function pause(signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    if (signal.aborted) return reject(signal.reason)
-    const done = () => {
-      signal.removeEventListener('abort', abort)
-      resolve()
-    }
-    const timer = setTimeout(done, 400)
-    const abort = () => {
-      clearTimeout(timer)
-      reject(signal.reason)
-    }
-    signal.addEventListener('abort', abort, { once: true })
-  })
-}
-
 /** 只重试明确未保存的 sync_pending；网络结果未知时不盲目再创建一份。 */
 export async function saveSynchronizedCheckpoint(options: {
   canvasId: string
@@ -51,21 +36,9 @@ export async function saveSynchronizedCheckpoint(options: {
   onWaiting(): void
   submit?: typeof checkpointApi.create
 }) {
-  const { signal } = options
-  for (;;) {
-    if (signal.aborted) throw signal.reason
-    if (!options.current()) throw new Error('画布已切换，请在目标画布重新保存检查点')
-    if (!options.connected()) {
-      options.onWaiting()
-      await pause(signal)
-      continue
-    }
-    try {
-      return await (options.submit ?? checkpointApi.create)(options.canvasId, options.body, signal)
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.code !== 'sync_pending') throw error
-      options.onWaiting()
-      await pause(signal)
-    }
-  }
+  return submitAfterSync({
+    ...options,
+    submit: () =>
+      (options.submit ?? checkpointApi.create)(options.canvasId, options.body, options.signal),
+  })
 }

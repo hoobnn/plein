@@ -244,7 +244,7 @@ export function ResultActions({
   // 构图截图是空间参考，不应把灰模当作普通成图去重绘、切宫格或直接生成视频
   const { reference: stage } = resultOf(el)
   const editNode = media.kind === 'image' && !stage ? regionEditNode(catalog) : undefined
-  const [at, setAt] = useState('')
+  const [at, setAt] = useState<number | string>('')
   const { notify } = useCanvas.getState()
   const imageNode = nodeFor(catalog, 'image.generate')
   const videoNode = nodeFor(catalog, 'video.generate')
@@ -257,8 +257,7 @@ export function ResultActions({
   const toggle =
     (kind: 'presets' | 'grid' | 'continue') => (e: React.MouseEvent<HTMLButtonElement>) => {
       if (kind === 'continue' && open?.kind !== kind) {
-        const t = playheadOf(el.id)
-        setAt(t ? formatTimecode(t) : '')
+        setAt(playheadOf(el.id) ?? '')
       }
       setOpen(open?.kind === kind ? null : { kind, anchor: e.currentTarget })
     }
@@ -497,7 +496,7 @@ export function ResultActions({
               className="flex items-end gap-2 px-2 pt-1 pb-1"
               onSubmit={(e) => {
                 e.preventDefault()
-                const t = parseTimecode(at)
+                const t = typeof at === 'number' ? at : parseTimecode(at)
                 if (t === null) return notify('时间格式无效，示例：3.5 或 0:03.5')
                 void runContinue({ at: t })
               }}
@@ -505,12 +504,12 @@ export function ResultActions({
               <label className="ui-field min-w-0 flex-1">
                 <span className="ui-label">从第几秒续</span>
                 <Input
-                  value={at}
+                  value={typeof at === 'number' ? formatTimecode(at, 3) : at}
                   placeholder="播放到想要的画面再点续镜"
                   onChange={(e) => setAt(e.target.value)}
                 />
               </label>
-              <Button type="submit" size="sm" disabled={!at.trim()}>
+              <Button type="submit" size="sm" disabled={typeof at === 'string' && !at.trim()}>
                 续
               </Button>
             </form>

@@ -1,13 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 export interface ActiveTitle {
   element: HTMLElement
   text: string
 }
 
-const TooltipBubble = lazy(() =>
-  import('./TooltipBubble').then((module) => ({ default: module.TooltipBubble })),
-)
+type Bubble = typeof import('./TooltipBubble').TooltipBubble
 
 function pointerEvent(type: string, relatedTarget?: EventTarget | null) {
   return new PointerEvent(type, {
@@ -32,6 +30,7 @@ function mouseEvent(type: string, relatedTarget?: EventTarget | null) {
 export function TooltipHost() {
   const [current, setCurrent] = useState<ActiveTitle | null>(null)
   const [requested, setRequested] = useState(false)
+  const [TooltipBubble, setBubble] = useState<Bubble | null>(null)
   const [bubbleReady, setBubbleReady] = useState(0)
   const currentRef = useRef(current)
   currentRef.current = current
@@ -44,6 +43,25 @@ export function TooltipHost() {
   }, [])
   const close = useCallback(() => setCurrent(null), [])
   const ready = useCallback(() => setBubbleReady((version) => version + 1), [])
+
+  // 可选的气泡分包下载失败时还原原生 title，下次移入时重新尝试。
+  useEffect(() => {
+    if (!requested || TooltipBubble) return
+    let live = true
+    import('./TooltipBubble').then(
+      (module) => {
+        if (live) setBubble(() => module.TooltipBubble)
+      },
+      () => {
+        if (!live) return
+        hide()
+        setRequested(false)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [requested, TooltipBubble, hide])
 
   const overTrigger = useCallback((relatedTarget?: EventTarget | null) => {
     const element = trigger.current
@@ -176,15 +194,13 @@ export function TooltipHost() {
     }
   }, [hide, outTrigger, overTrigger])
 
-  return requested ? (
-    <Suspense fallback={null}>
-      <TooltipBubble
-        current={current}
-        trigger={trigger}
-        closeRef={closeRef}
-        onReady={ready}
-        onClose={close}
-      />
-    </Suspense>
+  return TooltipBubble ? (
+    <TooltipBubble
+      current={current}
+      trigger={trigger}
+      closeRef={closeRef}
+      onReady={ready}
+      onClose={close}
+    />
   ) : null
 }

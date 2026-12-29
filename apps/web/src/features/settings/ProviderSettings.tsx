@@ -1,7 +1,7 @@
 import { capabilityLabel } from '@plein/nodes'
 import type { Capability } from '@plein/plugin-sdk'
 import type { Catalog, ProviderConfigView, ProviderInfo, ProviderTestResult } from '@plein/protocol'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import { Button } from '../../ui/Button'
 import { ProviderIcon } from '../../ui/ProviderIcon'
@@ -16,6 +16,7 @@ import { removalImpact } from './credentialUsage'
 import {
   credentialCardDirty,
   credentialLabelChanged,
+  mergeSettingEdits,
   providerDirty,
   sameSettings,
   type CredentialCardDraft,
@@ -80,8 +81,18 @@ export function ProviderRow({
   disabled?: boolean
   active?: boolean
 }) {
-  const [config, setConfig] = useState<ProviderConfigView | null>(null)
-  const [settings, setSettings] = useState<Record<string, unknown>>({})
+  const [{ config, settings }, setForm] = useState<{
+    config: ProviderConfigView | null
+    settings: Record<string, unknown>
+  }>({ config: null, settings: {} })
+  const setConfig = useCallback((next: ProviderConfigView) => {
+    setForm((current) => ({
+      config: next,
+      settings: current.config
+        ? mergeSettingEdits(current.config.settings, current.settings, next.settings)
+        : next.settings,
+    }))
+  }, [])
   // 已保存组的草稿（键为组 id）：标签留空表示不修改，密钥留空表示不修改
   const [labels, setLabels] = useState<Record<string, string>>({})
   const [groupSecrets, setGroupSecrets] = useState<Record<string, Record<string, string>>>({})
@@ -96,6 +107,7 @@ export function ProviderRow({
   // 反馈区最近一次校验的组；别的组的历史结果留在 checks 里
   const [shownCheck, setShownCheck] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const saving = useRef(false)
   // 收起就地输入的信号：global 用于保存成功，cards 只复位被迁移的组
   const [credentialReset, setCredentialReset] = useState<{
     global: number
@@ -136,7 +148,6 @@ export function ProviderRow({
       (c) => {
         if (cancelled) return
         setConfig(c)
-        setSettings(c.settings)
       },
       (err) => {
         if (!cancelled) setConfigError(`读取配置失败：${(err as Error).message}`)
@@ -145,7 +156,7 @@ export function ProviderRow({
     return () => {
       cancelled = true
     }
-  }, [active, open, config, provider.id, loadAttempt])
+  }, [active, open, config, provider.id, loadAttempt, setConfig])
 
   // 新平台还没有任何组：预填一张「默认」卡，填完保存即创建第一组（服务端自动设为使用）
   useEffect(() => {
@@ -258,39 +269,31 @@ export function ProviderRow({
     })
   }
 
-  /** 保存成功返回最新配置：未配置平台的主操作要用新配置里实际生效的组去校验 */
-  /**
-   * 保存触发了后台拉取时等它结束（轮询 config 视图，有上限），
-   * 结束后更新本地视图并重载目录：展示当前密钥对应的对比结果。
-   * 超时就到此为止，后台仍在拉，之后手动刷新或重新进入设置可见
-   */
-  // 组件卸载时中止仍在进行的等待，避免对已卸载行继续轮询与刷新
-  const remotePullAbort = useRef<AbortController | null>(null)
-  useEffect(() => () => remotePullAbort.current?.abort(), [])
-  /**
-   * 保存/切换/删除触发了后台拉取：不在当前操作里等它（否则 busy 最长挂住 45 秒），
-   * 立即结束 busy，由 RemoteModels 的「正在后台拉取…」提示承担状态；
-   * 轮询在后台进行，结束时写回视图并重载目录。新一轮开始时丢弃上一次未完成的
-   * 等待（被中止的轮询结果直接丢弃，避免旧结果覆盖新视图）；卸载时同样中止
-   */
-  const settleRemotePull = (view: ProviderConfigView | null) => {
-    if (!view?.remoteModelsPending) return
-    remotePullAbort.current?.abort()
+  // 首次读取和保存回执都可能带 pending。配置被替换、开始新操作或离开时，不再使用旧轮询结果。
+  const [pollFailed, setPollFailed] = useState(false)
+  useEffect(() => {
+    if (!active || !open || busy || !config?.remoteModelsPending) return
+    setPollFailed(false)
     const controller = new AbortController()
-    remotePullAbort.current = controller
     void awaitRemoteModelsSettled(provider.id, { signal: controller.signal })
       .then(async (latest) => {
-        if (controller.signal.aborted || !latest) return
+        if (controller.signal.aborted) return
+        if (!latest || latest.remoteModelsPending) {
+          setPollFailed(true)
+          return
+        }
         setConfig(latest)
         await onSaved()
       })
       .catch(() => {
-        // 轮询读取失败（网络抖动等）或目录重载失败：本次放弃，静默结束，
-        // 不覆盖当前视图也不冒泡成未处理的 rejection；之后可手动刷新
+        if (!controller.signal.aborted) setPollFailed(true)
       })
-  }
+    return () => controller.abort()
+  }, [active, open, busy, config, provider.id, setConfig, onSaved])
 
+  /** 未配置平台的主操作要用保存后实际生效的组去校验。 */
   const save = async (): Promise<ProviderConfigView | null> => {
+    if (!config || locked || saving.current) return null
     // 必填标签或数字没填好时先聚焦问题输入，不发出请求
     const invalid = formFields.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
     if (invalid) {
@@ -303,64 +306,66 @@ export function ProviderRow({
       }
       return null
     }
-    // 只提交改过的标签与非空密钥，与脏检查共用同一判断；新卡作为 credentials.add 创建（改动过的预填卡也算）
-    const update = savedCards.flatMap((card) => {
-      const labelChanged = credentialLabelChanged(card)
-      const secrets = typedSecrets(card.secrets)
-      return labelChanged || Object.keys(secrets).length
-        ? [
-            {
-              id: card.key,
-              ...(labelChanged ? { label: card.label.trim() } : {}),
-              ...(Object.keys(secrets).length ? { secrets } : {}),
-            },
-          ]
-        : []
-    })
-    const add = drafts
-      .filter((d) => d.baseline === undefined || credentialCardDirty(d))
-      .map((d) => ({ label: d.label.trim(), secrets: typedSecrets(d.secrets) }))
-    // 已保存组填了新密钥且名下还有任务或音色：替换前先确认；usage 取最新，缓存可能是展开时的旧值
-    const view = (await refreshConfig()) ?? config
-    const replacing = savedCards.filter(
-      (card) =>
-        Object.values(card.secrets).some((v) => v !== '') &&
-        credentialUsed(
-          view?.credentials?.find((c) => c.id === card.key)?.usage ?? { tasks: 0, voices: 0 },
-        ),
-    )
-    if (replacing.length > 0) {
-      const groups = replacing.map((card) => {
-        const saved = view?.credentials?.find((c) => c.id === card.key)
-        return { label: saved?.label ?? card.key, usage: saved?.usage ?? { tasks: 0, voices: 0 } }
-      })
-      const choice = await choiceDialog({
-        title: '替换仍在使用的密钥？',
-        message: replaceWarning(groups),
-        confirmLabel: '仍然替换',
-        alternateLabel: '改为添加新组',
-        initialFocus: 'alternate',
-      })
-      if (!choice) return null
-      // 改为添加新组：刚输入的密钥移到新草稿卡，原组保持不变，本次不保存
-      if (choice === 'alternate') {
-        clearStatus()
-        moveToDraft(replacing)
-        return null
-      }
-    }
+    // 预读和用户确认也属于本次保存，不能在等待期间再次提交或修改草稿。
+    saving.current = true
     setBusy(true)
-    clearStatus()
     try {
-      // settings 与已保存一致时不带：服务端整体替换，带上旧值会把别的窗口刚保存的设置冲掉
-      const settingsChanged = !sameSettings(settings, config?.settings)
+      // 只提交改过的标签与非空密钥，与脏检查共用同一判断；新卡作为 credentials.add 创建（改动过的预填卡也算）
+      const update = savedCards.flatMap((card) => {
+        const labelChanged = credentialLabelChanged(card)
+        const secrets = typedSecrets(card.secrets)
+        return labelChanged || Object.keys(secrets).length
+          ? [
+              {
+                id: card.key,
+                ...(labelChanged ? { label: card.label.trim() } : {}),
+                ...(Object.keys(secrets).length ? { secrets } : {}),
+              },
+            ]
+          : []
+      })
+      const add = drafts
+        .filter((d) => d.baseline === undefined || credentialCardDirty(d))
+        .map((d) => ({ label: d.label.trim(), secrets: typedSecrets(d.secrets) }))
+      // 已保存组填了新密钥且名下还有任务或音色：替换前先确认；usage 取最新，缓存可能是展开时的旧值
+      const view = (await refreshConfig()) ?? config
+      const replacing = savedCards.filter(
+        (card) =>
+          Object.values(card.secrets).some((v) => v !== '') &&
+          credentialUsed(
+            view?.credentials?.find((c) => c.id === card.key)?.usage ?? { tasks: 0, voices: 0 },
+          ),
+      )
+      if (replacing.length > 0) {
+        const groups = replacing.map((card) => {
+          const saved = view?.credentials?.find((c) => c.id === card.key)
+          return { label: saved?.label ?? card.key, usage: saved?.usage ?? { tasks: 0, voices: 0 } }
+        })
+        const choice = await choiceDialog({
+          title: '替换仍在使用的密钥？',
+          message: replaceWarning(groups),
+          confirmLabel: '仍然替换',
+          alternateLabel: '改为添加新组',
+          initialFocus: 'alternate',
+        })
+        if (!choice) return null
+        // 改为添加新组：刚输入的密钥移到新草稿卡，原组保持不变，本次不保存
+        if (choice === 'alternate') {
+          clearStatus()
+          moveToDraft(replacing)
+          return null
+        }
+      }
+      clearStatus()
+      const merged = mergeSettingEdits(config.settings, settings, view.settings)
+      const settingsChanged = !sameSettings(merged, view.settings)
       const next = await api.updateProviderConfig(provider.id, {
         // 第一次填好密钥就启用：填密钥就是为了用，不再要求回头找开关
         ...(enableOnSave ||
         (!provider.configured && !provider.enabled && [...update, ...add].some(hasSecrets))
           ? { enabled: true }
           : {}),
-        ...(settingsChanged ? { settings } : {}),
+        ...(settingsChanged ? { settings: merged } : {}),
         ...(update.length || add.length
           ? {
               credentials: {
@@ -370,7 +375,7 @@ export function ProviderRow({
             }
           : {}),
       })
-      setConfig(next)
+      setForm({ config: next, settings: next.settings })
       setLabels({})
       setGroupSecrets({})
       setDrafts([])
@@ -391,13 +396,12 @@ export function ProviderRow({
       })
       setStatus({ message: '已保存' })
       await onSaved()
-      // 刚改的密钥或设置触发了后台拉取：不在保存里等它，状态交给「正在后台拉取」提示
-      settleRemotePull(next)
       return next
     } catch (err) {
       setStatus({ message: `保存失败：${(err as Error).message}`, error: true })
       return null
     } finally {
+      saving.current = false
       setBusy(false)
     }
   }
@@ -424,8 +428,6 @@ export function ProviderRow({
       const next = await api.updateProviderConfig(provider.id, { activeCredential: key })
       setConfig(next)
       await onSaved()
-      // 切换密钥组也会触发后台拉取，同样不阻塞本次操作
-      settleRemotePull(next)
     } catch (err) {
       setStatus({ message: `保存失败：${(err as Error).message}`, error: true })
     } finally {
@@ -471,8 +473,6 @@ export function ProviderRow({
       setChecks((current) => keep(current))
       setShownCheck((current) => (current === key ? null : current))
       await onSaved()
-      // 删除组（服务端含删当前组后自动切换）同样会触发后台拉取，不阻塞本次操作
-      settleRemotePull(next)
     } catch (err) {
       setStatus({ message: `保存失败：${(err as Error).message}`, error: true })
     } finally {
@@ -596,7 +596,7 @@ export function ProviderRow({
       onChange={(next) => {
         clearStatus()
         setNumberEditing(false)
-        setSettings(next)
+        setForm((current) => ({ ...current, settings: next }))
       }}
     />
   )
@@ -766,10 +766,15 @@ export function ProviderRow({
                 unmatched={config.unmatchedModels}
                 onConfigReload={() => refreshConfig()}
                 provider={provider}
-                pending={config?.remoteModelsPending}
+                pending={config.remoteModelsPending && !pollFailed}
                 onRefreshed={onSaved}
-                disabled={disabled}
+                disabled={locked}
               />
+              {config.remoteModelsPending && pollFailed && (
+                <p role="alert" className="text-xs text-danger">
+                  暂时无法确认模型列表是否更新，请手动刷新。
+                </p>
+              )}
               <fieldset
                 ref={formFields}
                 disabled={locked}

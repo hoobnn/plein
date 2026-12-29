@@ -1,4 +1,5 @@
-import type { CanvasElement } from '@plein/doc'
+import { type CanvasElement, continuityAssets, sequenceSegmentAssets } from '@plein/doc'
+import { resultAssetReferences } from '@plein/capabilities'
 import type { MediaSource } from '@plein/protocol'
 
 /**
@@ -14,8 +15,12 @@ export function referencesAsset(node: CanvasElement, assetId: string) {
         : !!value && typeof value === 'object' && Object.values(value).some(contains)
   return (
     node.assetId === assetId ||
-    node.results?.some((result) => 'assetId' in result.value && result.value.assetId === assetId) ||
+    node.results?.some((result) =>
+      resultAssetReferences(node.nodeType, result).some((ref) => ref.assetId === assetId),
+    ) ||
     node.deliveries?.some((delivery) => delivery.assetId === assetId) ||
+    sequenceSegmentAssets(node).includes(assetId) ||
+    continuityAssets(node.production?.continuity).includes(assetId) ||
     contains(node.params)
   )
 }

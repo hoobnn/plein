@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { expect, it } from 'vite-plus/test'
 import { api } from '../../api/client'
 import { queryKeys } from '../../api/query'
+import { useLeaveGuard } from '../../shell/useLeaveGuard'
 import { useCanvas } from '../../stores/canvas'
 import { mockFetch } from '../../testing/fetch'
 import { act, fireEvent, renderApp, screen, waitFor, within } from '../../testing/render'
@@ -26,6 +27,10 @@ const project: Project = {
 }
 
 function CurrentCanvas() {
+  useLeaveGuard(
+    useCanvas((s) => s.localEdits),
+    canvas.title,
+  )
   const query = useQuery({
     queryKey: queryKeys.canvas(canvas.id),
     queryFn: () => api.canvas(canvas.id),
@@ -188,6 +193,62 @@ it.each(['create', 'rename'] as const)('%s 关闭后的迟到失败不污染新�
   expect(screen.getByRole('dialog', { name: '新建画布' })).toBe(next.dialog)
   expect(within(next.dialog).queryByRole('alert')).toBeNull()
   expect(screen.queryByText('旧请求失败')).toBeNull()
+})
+
+it('关闭改名窗口后再次改名，按提交顺序写入并保持标题和列表一致', async () => {
+  let release!: () => void
+  const firstResponse = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const submitted: string[] = []
+  const f = setup(async (request) => {
+    const { title } = (await request.json()) as { title: string }
+    submitted.push(title)
+    if (title === '第一版') await firstResponse
+    return Response.json({ ...canvas, title })
+  })
+  const first = await f.open('rename')
+  await f.user.clear(first.input)
+  await f.user.type(first.input, '第一版')
+  await f.user.click(first.submit)
+  await waitFor(() => expect(submitted).toEqual(['第一版']))
+  await f.user.click(within(first.dialog).getByRole('button', { name: '关闭' }))
+  const second = await f.open('rename')
+  await f.user.clear(second.input)
+  await f.user.type(second.input, '第二版')
+  await f.user.click(second.submit)
+  expect(second.submit.disabled).toBe(true)
+  expect(submitted).toEqual(['第一版'])
+  await act(async () => release())
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(submitted).toEqual(['第一版', '第二版'])
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '切换画布' }).textContent).toBe('第二版'),
+  )
+  expect(
+    f.queryClient.getQueryData<Canvas[]>(queryKeys.projectCanvases(project.id))?.[0]?.title,
+  ).toBe('第二版')
+})
+
+it.each([true, false])('未保存时新建成功后才询问是否离开，选择留下=%s', async (stay) => {
+  const f = setup(() => Response.json({ ...canvas, id: 'new-canvas', title: '新画布' }))
+  act(() => useCanvas.setState({ localEdits: true }))
+  const dialog = await f.open('create')
+  await f.user.click(dialog.submit)
+  const guard = await screen.findByRole('dialog', { name: '还有改动没有保存' })
+  expect(location.hash).toBe('#/c/canvas-1')
+  await f.user.click(
+    within(guard).getByRole('button', { name: stay ? '留在编辑' : '丢弃改动并离开' }),
+  )
+  if (stay) {
+    await waitFor(() => expect(useCanvas.getState().notice).toContain('已创建画布「新画布」'))
+    expect(location.hash).toBe('#/c/canvas-1')
+    expect(useCanvas.getState().noticeAction?.label).toBe('打开')
+    act(() => useCanvas.setState({ localEdits: false }))
+    act(() => useCanvas.getState().noticeAction?.run())
+  }
+  await waitFor(() => expect(location.hash).toBe('#/c/new-canvas'))
+  expect(f.writes).toHaveLength(1)
 })
 
 it('画布改名的空白、原名称、取消均不提交，组字 Escape 保留草稿', async () => {

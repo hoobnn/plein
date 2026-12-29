@@ -100,7 +100,7 @@ function Bar({
           size="sm"
           disabled={readOnly}
           onClick={() => {
-            arranged.revert()
+            if (!arranged.revert()) useCanvas.getState().notify('内容已改变，无法还原这次整理')
             onDone()
           }}
         >

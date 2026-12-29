@@ -143,6 +143,12 @@ export function DataMaintenance() {
           最近维护失败：{status.data.lastError}
         </p>
       )}
+      {!!status.data.unreadableBackups?.length && (
+        <p role="alert" className="ui-note break-all text-ink-muted">
+          以下备份的清单无法读取，原目录已保留。其他备份仍可使用。
+          {status.data.unreadableBackups.join('、')}
+        </p>
+      )}
       {!!status.data.unreadableDirs?.length && (
         <p role="alert" className="ui-note break-all text-ink-muted">
           无法读取这些目录，已跳过统计。{status.data.unreadableDirs.join('、')}
@@ -271,7 +277,7 @@ export function DataMaintenance() {
                         return `已将 ${result.assets} 个素材移入回收站`
                       },
                       // 清理的令牌用过即废：失败后必须重新预检，不能拿旧结果再试。
-                      { dropsPreview: true },
+                      { dropsPreview: true, refreshOnError: true },
                     )
                   }
                 >
@@ -302,18 +308,27 @@ export function DataMaintenance() {
             >
               <span>
                 {trash.assets} 个素材 · {bytes(trash.bytes)}
-                <span className="mt-1 block text-ink-subtle">
-                  到期：{stampTime(trash.expiresAt)}
-                </span>
+                {trash.recoveryError ? (
+                  <span role="alert" className="mt-1 block break-all text-danger">
+                    恢复未完成，已暂停清除。请修复后重试。{trash.recoveryError}
+                  </span>
+                ) : (
+                  <span className="mt-1 block text-ink-subtle">
+                    到期：{stampTime(trash.expiresAt)}
+                  </span>
+                )}
               </span>
               <Button
                 variant="secondary"
                 disabled={locked}
                 onClick={() =>
-                  void perform(async () => {
-                    const result = await maintenanceApi.restoreTrash(trash.id)
-                    return `已恢复 ${result.assets} 个素材`
-                  })
+                  void perform(
+                    async () => {
+                      const result = await maintenanceApi.restoreTrash(trash.id)
+                      return `已恢复 ${result.assets} 个素材`
+                    },
+                    { refreshOnError: true },
+                  )
                 }
               >
                 恢复素材

@@ -511,7 +511,7 @@ it('同伴删除正在改名的元素：焦点移交给相邻行或搜索框，�
   })
   // 空筛选时被删：焦点交回搜索框
   act(() => f.doc.undo.stopCapturing())
-  act(() => deleteElements(f.doc, [f.ids.a]))
+  await act(() => deleteElements(f.doc, [f.ids.a]))
   await waitFor(() => expect(rows()).toHaveLength(0))
   await waitFor(() => expect(document.activeElement).toBe(query))
   // 撤销恢复元素后还能继续改名
@@ -534,7 +534,7 @@ it('非搜索状态删除当前行后，相邻行承接焦点', async () => {
   const f = setupLayers()
   const row = tree().getByRole('treeitem', { name: /海边文本/ })
   row.focus()
-  act(() => deleteElements(f.doc, [f.ids.a]))
+  await act(() => deleteElements(f.doc, [f.ids.a]))
   await waitFor(() => expect(rows()).toHaveLength(2))
   await waitFor(() =>
     expect(document.activeElement).toBe(tree().getByRole('treeitem', { name: /山林文本/ })),

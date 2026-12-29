@@ -1,4 +1,6 @@
 import { type SyncStatus, useCanvas } from '../stores/canvas'
+import { reviewRestoredDraft } from '../canvas/restoredDraft'
+import { Button } from '../ui/Button'
 
 const SYNC_LABELS: Record<SyncStatus, string> = {
   local: '本地演示',
@@ -7,6 +9,7 @@ const SYNC_LABELS: Record<SyncStatus, string> = {
   syncing: '同步中…',
   connected: '已同步',
   disconnected: '离线 · 改动先存在本机',
+  restored: '已恢复备份 · 查看旧稿',
 }
 /** 悬停时的完整说明 */
 const SYNC_HINTS: Record<SyncStatus, string> = {
@@ -15,6 +18,7 @@ const SYNC_HINTS: Record<SyncStatus, string> = {
   cached: '先显示上次打开时存在本机的画布，连上服务后补齐差异',
   syncing: '已连上服务，正在交换差异',
   connected: '已同步，改动实时保存到本机服务',
+  restored: '本页的改动不会自动同步，可以下载旧稿或打开恢复后的画布',
   disconnected: '离线：改动先存在浏览器里，恢复连接后自动同步；没加载过的素材暂时显示不了',
 }
 /** 没有本机缓存（隐私模式等）时断线：改动只在这个页面里 */
@@ -27,6 +31,23 @@ const VOLATILE = {
 export function SyncDot({ sync, showLabel = false }: { sync: SyncStatus; showLabel?: boolean }) {
   const localCache = useCanvas((s) => s.localCache)
   const cacheSaved = useCanvas((s) => s.cacheSaved)
+  if (sync === 'restored') {
+    return (
+      <Button
+        className="text-warning"
+        size="sm"
+        data-testid={showLabel ? undefined : 'sync-status'}
+        data-sync={sync}
+        title={SYNC_HINTS.restored}
+        onClick={() => {
+          const { canvasId, engine } = useCanvas.getState()
+          if (canvasId) void reviewRestoredDraft(canvasId, engine?.doc.ydoc)
+        }}
+      >
+        {SYNC_LABELS.restored}
+      </Button>
+    )
+  }
   const volatile = sync === 'disconnected' && !localCache
   const pending = sync === 'disconnected' && localCache && !cacheSaved
   const label = volatile ? VOLATILE.label : pending ? '离线 · 正在保存到本机' : SYNC_LABELS[sync]

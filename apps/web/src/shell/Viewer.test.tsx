@@ -12,9 +12,10 @@ import {
   setResults,
 } from '@plein/doc'
 import { openDoc } from '@plein/doc/testing'
-import type { JobInfo, PreparedInput } from '@plein/protocol'
-import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { LOCAL_PRINCIPAL, type JobInfo, type PreparedInput } from '@plein/protocol'
+import { afterEach, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import { useCanvas } from '../stores/canvas'
+import { useSession } from '../stores/session'
 import { mockFetch } from '../testing/fetch'
 import { act, fireEvent, renderApp, screen, waitFor } from '../testing/render'
 import { Viewer } from './Viewer'
@@ -390,6 +391,38 @@ function setupReview() {
   const rendered = renderApp(<Viewer />)
   return { ...rendered, doc, id, original }
 }
+it('审片器能更正判废结论，更正后仍需主动采用', async () => {
+  const { info } = useSession.getState()
+  onTestFinished(() => useSession.setState({ info }))
+  useSession.setState({
+    info: { principal: LOCAL_PRINCIPAL, authRequired: false, needsSetup: false },
+  })
+  const f = setupReview()
+  await f.user.click(screen.getByText('创作验收：待审'))
+  await f.user.click(screen.getByRole('button', { name: '保存为不通过' }))
+  act(() => f.doc.flush())
+  expect(f.doc.get(f.id)?.adopted).toBeNull()
+  expect(screen.getByText('创作验收：不通过')).toBeTruthy()
+  await f.user.click(screen.getByRole('button', { name: '保存为可用' }))
+  act(() => f.doc.flush())
+  expect(f.doc.get(f.id)?.reviews?.[0]?.status).toBe('usable')
+  expect(f.doc.get(f.id)?.adopted).toBeNull()
+  act(() => {
+    f.doc.undo.undo()
+    f.doc.flush()
+  })
+  expect(f.doc.get(f.id)?.reviews?.[0]?.status).toBe('rejected')
+  expect(f.doc.get(f.id)?.adopted).toBeNull()
+  act(() => {
+    f.doc.undo.redo()
+    f.doc.flush()
+  })
+  expect(f.doc.get(f.id)?.reviews?.[0]?.status).toBe('usable')
+  expect(f.doc.get(f.id)?.adopted).toBeNull()
+  await f.user.click(screen.getByRole('button', { name: '采用此候选' }))
+  expect(f.doc.get(f.id)?.adopted).toBe(f.original)
+})
+
 it('浏览及对比不采用，明确采用更新文档且可撤销', async () => {
   const f = setupReview()
   await f.user.click(screen.getByRole('button', { name: '预览下一个候选' }))

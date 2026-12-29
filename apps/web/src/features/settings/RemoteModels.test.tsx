@@ -36,6 +36,25 @@ function serve(refresh?: () => Response, config?: unknown) {
 }
 
 describe('远端模型列表区域', () => {
+  it('默认轮询只取轻量状态，超时时必须带回完整视图', async () => {
+    const queries: string[] = []
+    const view = {
+      remoteModelsPending: true,
+      enabled: true,
+      settings: { region: 'cn' },
+      credentials: [],
+      secrets: {},
+      activeCredential: null,
+    }
+    mockFetch((request) => {
+      const query = new URL(request.url).search
+      queries.push(query)
+      return Response.json(query ? { remoteModelsPending: true } : view)
+    })
+    expect(await awaitRemoteModelsSettled('acme/x', { attempts: 3, delayMs: 0 })).toEqual(view)
+    expect(queries).toEqual(['?poll=remote-models', '?poll=remote-models', ''])
+  })
+
   it('平台不支持拉取时不渲染任何内容', () => {
     serve()
     const { container } = renderApp(

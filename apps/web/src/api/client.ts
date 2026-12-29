@@ -20,6 +20,7 @@ import {
   type Catalog,
   type CreateLibraryItem,
   type DefaultModelUpdate,
+  type DuplicateCanvas,
   type JobList,
   type LatestNodeJobs,
   type JobInfo,
@@ -52,6 +53,7 @@ import {
   type SubtitleRecognizeResult,
   type SubtitleRecognitionInfo,
   type SubtitleRecoverRequest,
+  type SubtitleRecoverResult,
   type NodeRunOptions,
   type NodeCancelOptions,
   type NodeRunStarted,
@@ -183,10 +185,12 @@ export const api = {
   canvases: () => request<Canvas[]>(API.canvases),
   createCanvas: (projectId: string, title?: string) =>
     request<Canvas>(API.canvases, json('POST', { projectId, ...(title ? { title } : {}) })),
+  ensureFirstCanvas: (projectId: string) =>
+    request<Canvas>(API.canvases, json('POST', { projectId, title: '画布 1', whenEmpty: true })),
   canvas: (id: string) => request<Canvas>(API.canvas(id)),
   renameCanvas: (id: string, title: string) =>
     request<Canvas>(API.canvas(id), json('PATCH', { title })),
-  duplicateCanvas: (id: string, body: { title?: string; projectId?: string } = {}) =>
+  duplicateCanvas: (id: string, body: DuplicateCanvas = {}) =>
     request<Canvas>(API.canvasDuplicate(id), json('POST', body)),
   moveCanvas: (id: string, projectId: string) =>
     request<Canvas>(API.canvas(id), json('PATCH', { projectId })),
@@ -238,7 +242,8 @@ export const api = {
       headers: { 'content-type': file.type || 'application/octet-stream' },
     }),
   /** 画布最近的运行记录（任务面板） */
-  canvasJobs: (id: string) => request<JobList>(API.canvasJobs(id)),
+  /** 任务面板还要能处理最近 100 条以外阻止节点再次运行的任务。 */
+  canvasJobs: (id: string) => request<JobList>(`${API.canvasJobs(id)}?includePending=1`),
   /** 按精确 ID 读取该画布历史作业，不从最近任务列表推断。 */
   canvasJob: (canvasId: string, jobId: string): Promise<JobInfo> =>
     request<JobInfo>(API.canvasJob(canvasId, jobId)),
@@ -256,6 +261,11 @@ export const api = {
     return { jobs }
   },
   providerConfig: (id: string) => request<ProviderConfigView>(API.providerConfig(id)),
+  pollProviderConfig: (id: string, signal?: AbortSignal) =>
+    request<ProviderConfigView | { remoteModelsPending: true }>(
+      `${API.providerConfig(id)}?poll=remote-models`,
+      { signal },
+    ),
   updateProviderConfig: (id: string, body: ProviderConfigUpdate) =>
     request<ProviderConfigView>(API.providerConfig(id), json('PUT', body)),
   setDefaultModel: (body: DefaultModelUpdate) =>
@@ -376,7 +386,8 @@ export const api = {
   /** 任务恢复：重新获取、填任务 ID 续查、核查后重新提交、标记已处理 */
   recoverJob: (canvasId: string, jobId: string, body: RecoverJobOptions) =>
     request<JobInfo>(API.jobRecover(canvasId, jobId), json('POST', body)),
-  canvasStale: (canvasId: string) => request<StaleNodes>(API.canvasStale(canvasId)),
+  canvasStale: (canvasId: string, signal?: AbortSignal) =>
+    synced<StaleNodes>(canvasId, API.canvasStale(canvasId), {}, signal),
   /** 修改的影响（只读，不调用付费平台） */
   canvasImpact: (canvasId: string) => request<ImpactReport>(API.canvasImpact(canvasId)),
   /** 保留过期结果；输入在查看后又变了时服务端返回 409 input_changed */
@@ -422,10 +433,10 @@ export const api = {
       `${API.subtitleRecognition}?${new URLSearchParams({ model, assetId })}`,
     ),
   subtitleRecover: (body: SubtitleRecoverRequest) =>
-    request<{ ok: true }>(API.subtitleRecover, json('POST', body)),
-  mediaCaps: () => request<MediaCapsInfo>(API.mediaCaps),
+    request<SubtitleRecoverResult>(API.subtitleRecover, json('POST', body)),
+  mediaCaps: (signal?: AbortSignal) => request<MediaCapsInfo>(API.mediaCaps, { signal }),
 
-  assetMeta: (id: string) => request<Asset>(API.assetMeta(id)),
+  assetMeta: (id: string, signal?: AbortSignal) => request<Asset>(API.assetMeta(id), { signal }),
   /** 资产原文件 */
   assetBlob: async (id: string, signal?: AbortSignal) =>
     (await send(API.asset(id), { signal })).blob(),
@@ -447,7 +458,9 @@ export const assetUrls = {
 }
 
 /** 同步地址：与页面同源（开发时经 Vite 代理） */
-export function syncUrl() {
+export function syncUrl(epoch = '') {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${proto}//${location.host}${API.sync}`
+  // y-websocket 用 serverUrl + room 作为跨标签页广播频道，不能只把代号放进查询参数。
+  const base = `${proto}//${location.host}${API.sync}`
+  return epoch ? `${base}/${encodeURIComponent(epoch)}` : base
 }

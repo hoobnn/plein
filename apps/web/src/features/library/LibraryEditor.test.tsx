@@ -91,6 +91,43 @@ const bodyOf = async (request: Request) =>
     .catch(() => undefined)) as { name?: string } | undefined
 
 describe('资产库条目编辑', () => {
+  it('只发送相对打开时的修改，重复编辑使用上次保存值，冲突时保留草稿', async () => {
+    const target = item({ id: 'lib_1', name: '旧名称' })
+    const patches: unknown[] = []
+    const { user } = await openEditor([target], {
+      handler: async (request) => {
+        if (request.method !== 'PATCH') return
+        patches.push(await request.clone().json())
+        if (patches.length === 1)
+          return json({
+            ...target,
+            name: '新名称',
+            images: [{ slot: 'main', assetId: 'a'.repeat(64) }],
+          })
+        return json(
+          {
+            error: 'library_conflict',
+            message: '其他窗口已修改同一项内容。请保留本地修改，重新打开条目后核对。',
+          },
+          409,
+        )
+      },
+    })
+    const card = (await screen.findAllByRole('listitem'))[0]!
+    await user.click(within(card).getAllByRole('button')[0]!)
+    const name = (await screen.findByRole('textbox', { name: '名称' })) as HTMLInputElement
+    await user.clear(name)
+    await user.type(name, '新名称')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await screen.findByRole('button', { name: '已保存' })
+    expect(patches).toEqual([{ name: '新名称', expected: { name: '旧名称' } }])
+    await user.type(name, '二')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('其他窗口已修改')
+    expect(patches[1]).toEqual({ name: '新名称二', expected: { name: '新名称' } })
+    expect(name.value).toBe('新名称二')
+  })
+
   it('参考图达到上限时提示先移除部分图片', async () => {
     const images = Array.from({ length: 24 }, (_, index) => ({
       slot: 'main' as const,

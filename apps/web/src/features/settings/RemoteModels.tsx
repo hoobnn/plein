@@ -87,7 +87,7 @@ export const REMOTE_MODELS_POLL_ATTEMPTS =
   Math.ceil((REMOTE_MODELS_PULL_TIMEOUT_MS * 1.25) / POLL_INTERVAL_MS) + 1
 
 /**
- * 等待保存触发的后台拉取结束：轮询 config 视图直到 pending 消失。
+ * 等待保存触发的后台拉取结束：等待中只轮询状态，结束或最后一次再读完整视图。
  * 超时也返回最后一次读到的视图（可能仍 pending），由调用方刷新目录——
  * 目录重载时后台若已完成，结果随之可见。组件卸载通过 signal 中止，返回 null
  */
@@ -104,15 +104,20 @@ export async function awaitRemoteModelsSettled<
 ): Promise<V | null> {
   const attempts = opts.attempts ?? REMOTE_MODELS_POLL_ATTEMPTS
   const delay = opts.delayMs ?? POLL_INTERVAL_MS
-  // 默认读真实 config 视图；测试注入更窄的视图形状
-  const getConfig: (id: string) => Promise<V | undefined> =
-    opts.getConfig ?? ((pid) => api.providerConfig(pid) as unknown as Promise<V>)
   let last: V | undefined
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (opts.signal?.aborted) return null
     await new Promise((ok) => setTimeout(ok, delay))
     if (opts.signal?.aborted) return null
-    const view = await getConfig(id)
+    // 最后一次即使仍在拉取也要读全量，避免用轻量 pending 状态覆盖设置页。
+    if (!opts.getConfig && attempt < attempts - 1) {
+      const response = await api.pollProviderConfig(id, opts.signal)
+      if (response.remoteModelsPending) continue
+      return response as unknown as V
+    }
+    const view = opts.getConfig
+      ? await opts.getConfig(id)
+      : ((await api.providerConfig(id)) as unknown as V)
     // 字段缺省即表示拉取已结束；结束后由调用方重载目录与核对结果
     if (view && !view.remoteModelsPending) return view
     last = view ?? last

@@ -1,8 +1,9 @@
 import { type Engine, union } from '@plein/canvas-core'
 import { elementMedia } from '@plein/doc'
+import { useMemo } from 'react'
 import { useBatchDownload } from './useBatchDownload'
-import { mediaIn } from '../features/library/canvas'
-import { useEngineVersion, useFollow } from '../canvas/hooks'
+import { mediaOfElements } from '../features/library/canvas'
+import { useDocVersion, useFollow, useSelectionVersion } from '../canvas/hooks'
 import { fitCanvasToolbar } from '../canvas/floatingPanel'
 import { LibraryAdd } from '../features/library/LibraryAdd'
 import { type MediaTarget, MediaBatchTools } from './MediaTools'
@@ -26,14 +27,34 @@ export function SelectionBar({ remote }: { remote: boolean }) {
 /** 提示条从 --chrome-top（60px）开始，单行带操作时高 40px，下方留 12px。 */
 const TOAST_CLEAR = 112
 
+function selectionMedia(engine: Engine, remote: boolean) {
+  const ids = engine.selection.values()
+  const multi = ids.length >= 2 && !engine.doc.readOnly
+  const elements = multi ? engine.doc.withDescendants(ids) : []
+  const assets: Array<{ assetId: string; name: string }> = []
+  const media: MediaTarget[] = []
+  for (const el of elements) {
+    const m = elementMedia(el)
+    if (!m) continue
+    assets.push({ assetId: m.assetId, name: el.name ?? `${el.kind}-${assets.length + 1}` })
+    media.push({ elId: el.id, ...m })
+  }
+  return { ids, multi, assets, media, library: remote ? mediaOfElements(elements) : [] }
+}
+
 function SelectionBarHost({ engine, remote }: { engine: Engine; remote: boolean }) {
-  useEngineVersion(engine)
+  const docVersion = useDocVersion(engine.doc)
+  const selectionVersion = useSelectionVersion(engine)
+  const { ids, multi, assets, media, library } = useMemo(
+    () => selectionMedia(engine, remote),
+    // 相机缩放由 useFollow 重新定位，不需要重新展开选中分组和计算素材。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [engine, remote, docVersion, selectionVersion],
+  )
   const notify = useCanvas((s) => s.notify)
   // 顶栏下方的提示条显示期间，多选条不压到它下面
   const toastShown = useCanvas((s) => !!s.notice)
   const downloads = useBatchDownload(engine)
-  const ids = engine.selection.values()
-  const multi = ids.length >= 2 && !engine.doc.readOnly
   const hasDownloads = downloads.running || downloads.remaining.length > 0
   const downloadControls = (
     <>
@@ -107,21 +128,6 @@ function SelectionBarHost({ engine, remote }: { engine: Engine; remote: boolean 
       </div>
     ) : null
 
-  // 选中的 Frame 里的素材也算
-  const seen = new Set<string>()
-  const assets: Array<{ assetId: string; name: string }> = []
-  const media: MediaTarget[] = []
-  for (const id of ids) {
-    for (const el of [engine.doc.get(id), ...engine.doc.descendants(id)]) {
-      if (!el || seen.has(el.id)) continue
-      seen.add(el.id)
-      const m = elementMedia(el)
-      if (!m) continue
-      assets.push({ assetId: m.assetId, name: el.name ?? `${el.kind}-${assets.length + 1}` })
-      media.push({ elId: el.id, ...m })
-    }
-  }
-
   const arrange = () => {
     if (!engine.arrange(ids)) notify('所选元素已经很整齐了')
   }
@@ -187,7 +193,7 @@ function SelectionBarHost({ engine, remote }: { engine: Engine; remote: boolean 
         </Button>
       )}
       {remote && downloadControls}
-      {remote && <LibraryAdd media={mediaIn(engine, ids)} variant="bar" />}
+      {remote && <LibraryAdd media={library} variant="bar" />}
       {remote && (
         <Button variant="toolbar" title="打成一组并存为模板" onClick={() => void save()}>
           <Icon name="layers" size={14} />

@@ -33,6 +33,7 @@ export const queryKeys = {
   canvasJobs: (canvasId: string) => ['canvases', canvasId, 'jobs'] as const,
   groupItems: (groupId: string) => ['groups', groupId, 'items'] as const,
   capabilities: ['capabilities'] as const,
+  mediaCaps: ['media', 'caps'] as const,
   mcpExternal: ['mcp', 'external'] as const,
   localPlugins: ['plugins', 'local'] as const,
   localClis: ['agent', 'clis'] as const,

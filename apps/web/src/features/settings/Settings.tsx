@@ -1,3 +1,4 @@
+import { LocalDrafts } from '../checkpoints/LocalDrafts'
 import { PresetManager } from '../presets/PresetManager'
 import type { PresetTarget } from '../presets/catalog'
 import { DataMaintenance } from './DataMaintenance'
@@ -258,6 +259,7 @@ export function SettingsDialog({
             {current.id === 'data' && (
               <>
                 {desktop && <DataDirectorySettings desktop={desktop} />}
+                <LocalDrafts />
                 <DataMaintenance />
               </>
             )}

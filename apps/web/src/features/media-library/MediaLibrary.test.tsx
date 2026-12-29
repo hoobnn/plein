@@ -137,6 +137,66 @@ it('删除素材后在面板内提示并可撤销', async () => {
 })
 
 describe('素材面板的搜索与筛选', () => {
+  it('切换已删除范围清空多选，跨页恢复时只撤销服务端确认变更的素材', async () => {
+    const changes: unknown[] = []
+    const { user } = await openPanel({
+      handler: async (request) => {
+        const { pathname, searchParams } = new URL(request.url)
+        if (pathname === '/api/assets/removal') {
+          changes.push(await request.json())
+          return json({ ids: ['b'] })
+        }
+        if (pathname !== '/api/assets') return
+        const removed = searchParams.has('removed')
+        const id = !removed ? 'a' : searchParams.has('cursor') ? 'c' : 'b'
+        return json({ items: [asset({ id, name: id })], nextCursor: id === 'b' ? 'next' : null })
+      },
+    })
+    const scope = async (name: string) => {
+      await user.click(screen.getByRole('combobox', { name: '显示范围' }))
+      await user.click(await screen.findByRole('option', { name }))
+    }
+    const select = async (id: string) =>
+      user.click(await screen.findByRole('button', { name: '选择素材 ' + id }))
+    await user.click(screen.getByRole('button', { name: '多选' }))
+    await select('a')
+    await scope('已删除')
+    expect(screen.getByText('点击素材进行选择')).toBeTruthy()
+    await select('b')
+    await scope('全部版本')
+    expect(screen.getByText('点击素材进行选择')).toBeTruthy()
+    await scope('已删除')
+    await select('b')
+    await user.click(screen.getByRole('button', { name: '加载更多素材' }))
+    await select('c')
+    await user.click(screen.getByRole('button', { name: '恢复所选' }))
+    expect(await screen.findByText('已恢复 1 个素材')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '撤销' }))
+    await waitFor(() =>
+      expect(changes).toMatchObject([
+        { ids: ['b', 'c'], removed: false },
+        { ids: ['b'], removed: true },
+      ]),
+    )
+  })
+
+  it('清空搜索和筛选离开已删除时不保留待恢复的选择', async () => {
+    const { user } = await openPanel({
+      handler: (request) => {
+        const url = new URL(request.url)
+        if (url.pathname === '/api/assets' && !url.searchParams.get('q'))
+          return json({ items: [asset({ id: 'x', name: '已移除图' })], nextCursor: null })
+      },
+    })
+    await user.click(screen.getByRole('combobox', { name: '显示范围' }))
+    await user.click(await screen.findByRole('option', { name: '已删除' }))
+    await user.click(screen.getByRole('button', { name: '多选' }))
+    await user.click(await screen.findByRole('button', { name: '选择素材 已移除图' }))
+    await user.type(screen.getByRole('searchbox', { name: '搜索素材' }), 'x')
+    await user.click(await screen.findByRole('button', { name: '清空搜索和筛选' }))
+    expect(screen.getByText('点击素材进行选择')).toBeTruthy()
+  })
+
   it('搜索按内容过滤卡片，超长时保留输入并说明上限，不再发请求', async () => {
     const { user, lists } = await openPanel({
       page: {

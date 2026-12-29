@@ -192,13 +192,13 @@ const reportedHostMissing = new WeakSet<Variants>()
 /**
  * 打开处漏了 AnimatePresence / LazyMotion 时，m 组件拿不到渲染器，animate 永远不会执行，
  * 只能把初始变体的 opacity 0 留在面板上：浮层看不见，却仍在挡点击。
- * Modal 用这个判断降级成直接可见，并在开发期报错，提示去打开处补宿主。
+ * Modal 用这个判断降级成直接可见，并在开发期和 e2e 回归中报错，提示去打开处补宿主。
  */
 export function useMissingMotionHost(variants: Variants) {
   const host = useContext(MotionHost)
   if (!host && !reportedHostMissing.has(variants)) {
     reportedHostMissing.add(variants)
-    if (import.meta.env.DEV)
+    if (import.meta.env.DEV || import.meta.env.MODE === 'e2e')
       console.error(
         '[plein] 浮层缺少 Motion 宿主：在打开处包一层 <AnimatePresence> 或 <LazyMotion>，否则 m 组件会停在初始帧（opacity 0）。',
       )

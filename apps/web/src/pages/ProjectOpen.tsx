@@ -4,11 +4,11 @@ import { navigate } from '../router'
 import { Button } from '../ui/Button'
 
 // 离开再返回时，复用已发出的创建请求，避免空项目出现多张首画布。
-const creating = new Map<string, ReturnType<typeof api.createCanvas>>()
+const creating = new Map<string, ReturnType<typeof api.ensureFirstCanvas>>()
 function firstCanvas(projectId: string) {
   let pending = creating.get(projectId)
   if (!pending) {
-    pending = api.createCanvas(projectId, '画布 1').finally(() => creating.delete(projectId))
+    pending = api.ensureFirstCanvas(projectId).finally(() => creating.delete(projectId))
     creating.set(projectId, pending)
   }
   return pending
@@ -22,9 +22,11 @@ export function ProjectOpen({ id }: { id: string }) {
     let alive = true
     setError(null)
     ;(async () => {
-      const p = await api.project(id)
+      // 重新进入时先接回已经发出的写入，避免晚到的空项目快照触发第二次创建。
+      const pending = creating.get(id)
+      const p = pending ? null : await api.project(id)
       if (!alive) return
-      const canvasId = p.lastCanvasId ?? (await firstCanvas(p.id)).id
+      const canvasId = p?.lastCanvasId ?? (await (pending ?? firstCanvas(id))).id
       if (alive) navigate({ name: 'canvas', id: canvasId }, { replace: true })
     })().catch(
       (err: Error) =>

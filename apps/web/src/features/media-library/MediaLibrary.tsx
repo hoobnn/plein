@@ -115,6 +115,11 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
   // 多选：挑选素材时用，也用于批量下载
   const [marking, setMarking] = useState(!!pick)
   const [marked, setMarked] = useState<readonly MediaLibraryItem[]>([])
+  const [removing, setRemoving] = useState(false)
+  const changeScope = (next: typeof scope) => {
+    if ((next === 'removed') !== (scope === 'removed')) setMarked([])
+    setScope(next)
+  }
   const downloads = useRef<AbortController | null>(null)
   const [saving, setSaving] = useState('')
   const [feedback, setFeedback] = useState<{
@@ -154,25 +159,35 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
   }
   /** 从列表删除或恢复；画布和资产库里的使用不受影响 */
   const setRemoved = async (items: readonly MediaLibraryItem[], removed: boolean) => {
+    if (removing) return
+    setRemoving(true)
     const ids = items.map((item) => item.id)
     setFeedback(null)
-    try {
-      await mediaApi.setRemoved(ids, removed)
-    } catch (reason) {
-      return setFeedback({ text: (reason as Error).message, failed: true })
-    }
-    setMarked([])
+    const { changed, processed, error } = await mediaApi.setRemoved(ids, removed)
+    setRemoving(false)
+    const completed = new Set(ids.slice(0, processed))
+    setMarked((now) => now.filter((item) => !completed.has(item.id)))
     setRefresh((n) => n + 1)
     // 画布上方的提示条会被这个面板盖住，结果和撤销直接写在面板里
     setFeedback({
-      text: `已${removed ? '删除' : '恢复'} ${ids.length} 个素材`,
-      undo: () => {
-        setFeedback(null)
-        void mediaApi.setRemoved(ids, !removed).then(
-          () => setRefresh((n) => n + 1),
-          (reason: Error) => setFeedback({ text: `撤销失败：${reason.message}`, failed: true }),
-        )
-      },
+      text:
+        `已${removed ? '删除' : '恢复'} ${changed.length} 个素材` +
+        (error ? `，另有 ${ids.length - processed} 个未确认。${error}` : ''),
+      failed: !!error,
+      undo: !changed.length
+        ? undefined
+        : async () => {
+            setFeedback(null)
+            setRemoving(true)
+            const result = await mediaApi.setRemoved(changed, !removed)
+            setRemoving(false)
+            setRefresh((n) => n + 1)
+            if (result.error)
+              setFeedback({
+                text: `已撤销 ${result.changed.length} 个，另有 ${changed.length - result.processed} 个未确认。${result.error}`,
+                failed: true,
+              })
+          },
     })
   }
   const [busy, setBusy] = useState(false),
@@ -243,7 +258,7 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
   const clearFilters = () => {
     setQuery('')
     setSearchQuery('')
-    setScope('')
+    changeScope('')
     setProjectId('')
     if (!pick) setKind('')
   }
@@ -466,7 +481,7 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
           <Select
             aria-label="显示范围"
             value={scope}
-            onChange={(value) => setScope(value as typeof scope)}
+            onChange={(value) => changeScope(value as typeof scope)}
             options={[
               { value: '', label: '全部版本' },
               { value: 'adopted', label: '仅已采用' },
@@ -653,6 +668,7 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
                 onPlace={() => void place(detail)}
                 onDownload={() => void download([detail])}
                 removed={scope === 'removed'}
+                removing={removing}
                 onRemove={() => void setRemoved([detail], scope !== 'removed')}
                 downloading={saving}
                 placeError={placeError}
@@ -690,7 +706,7 @@ function Panel({ projectId: initialProject, pick }: { projectId?: string; pick?:
               <>
                 <Button
                   variant="secondary"
-                  disabled={!marked.length}
+                  disabled={!marked.length || removing}
                   onClick={() => void setRemoved(marked, scope !== 'removed')}
                 >
                   <Icon name={scope === 'removed' ? 'undo' : 'trash'} size={16} />
@@ -725,6 +741,7 @@ function MediaDetail({
   onPlace,
   onDownload,
   removed,
+  removing,
   onRemove,
   downloading,
   placeError,
@@ -734,6 +751,7 @@ function MediaDetail({
   onDownload(): void
   /** 正在看已删除的素材 */
   removed: boolean
+  removing: boolean
   onRemove(): void
   downloading: string
   asset: MediaLibraryItem
@@ -873,6 +891,7 @@ function MediaDetail({
               ? undefined
               : '删除后不再出现在素材中，画布和资产库里的使用不受影响。不再使用的文件可在「设置 → 数据与备份」中清理。'
           }
+          disabled={removing}
           onClick={onRemove}
         >
           <Icon name={removed ? 'undo' : 'trash'} size={16} />

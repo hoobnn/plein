@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { referenceClipboard } from '@plein/capabilities'
 import { type Engine, Selection } from '@plein/canvas-core'
-import { createElement, type PleinDoc } from '@plein/doc'
+import { createElement, createElements, deleteElements, type PleinDoc } from '@plein/doc'
 import { openDoc } from '@plein/doc/testing'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { useCanvas } from '../stores/canvas'
@@ -169,4 +170,41 @@ describe('多选下载的组件接线', () => {
     expect(d.reads.map((read) => read.path)).toEqual(['/api/assets/a'])
     await act(() => vi.advanceTimersByTimeAsync(1000))
   })
+})
+
+it('五千张图片全选、缩放、复制无需逐项扫描画布，修改文档后更新数量', () => {
+  const { doc, engine, selection } = fixture()
+  useCanvas.setState({ engine, canvasId: 'canvas-1' })
+  downloads()
+  const ids = createElements(
+    doc,
+    Array.from({ length: 5000 }, (_, i) => ({
+      kind: 'image' as const,
+      assetId: 'asset-' + i,
+      x: i * 200,
+      y: 0,
+      w: 160,
+      h: 90,
+    })),
+  )
+  selection.set(ids)
+  doc.flush()
+  const scans = vi.spyOn(doc, 'elements')
+  const expanded = vi.spyOn(doc, 'withDescendants')
+  const { rerender } = renderApp(<SelectionBar remote />)
+  expect(screen.getByRole('button', { name: '下载（5000）' })).toBeTruthy()
+  expect(scans.mock.calls.length).toBeLessThan(5)
+  const computations = expanded.mock.calls.length
+  expect(computations).toBeGreaterThan(0)
+  Object.assign(engine.camera, { zoom: 2 })
+  rerender(<SelectionBar remote />)
+  expect(expanded).toHaveBeenCalledTimes(computations)
+  scans.mockClear()
+  expect(referenceClipboard.copy(doc, ids).elements).toHaveLength(5000)
+  expect(scans.mock.calls.length).toBeLessThan(5)
+  act(() => {
+    deleteElements(doc, [ids[0]!])
+    doc.flush()
+  })
+  expect(screen.getByRole('button', { name: '下载（4999）' })).toBeTruthy()
 })

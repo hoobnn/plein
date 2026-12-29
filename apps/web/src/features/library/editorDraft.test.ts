@@ -1,6 +1,47 @@
 import { libraryKind, OFFICIAL_LIBRARY } from '@plein/nodes'
 import { expect, it } from 'vite-plus/test'
-import { createdEditing, draftOf, editorKeyOf, type Editing } from './editorDraft'
+import {
+  acknowledgedItem,
+  createdEditing,
+  draftOf,
+  editorKeyOf,
+  patchOf,
+  type Editing,
+} from './editorDraft'
+import type { LibraryItem } from '@plein/protocol'
+
+it('保存中继续输入不把未看见的新图片当作已编辑，并保留图片与封面冲突基线', () => {
+  const opened: LibraryItem = {
+    id: 'lib_1',
+    kind: 'character',
+    projectId: null,
+    name: '小夏',
+    description: '',
+    images: [],
+    tags: {},
+    voice: null,
+    video: null,
+    models: [],
+    profile: null,
+    usedAt: null,
+    favorite: false,
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  const submitted = { name: '林夏', images: opened.images }
+  const patch = patchOf(opened, { name: opened.name, images: opened.images }, submitted)!
+  const saved = { ...opened, name: '林夏', images: [{ slot: 'portrait', assetId: 'a'.repeat(64) }] }
+  const base = acknowledgedItem(opened, saved, patch)
+  expect(patchOf(base, base, { ...submitted, name: '林夏二' })).toEqual({
+    name: '林夏二',
+    expected: { name: '林夏' },
+  })
+  const images = [{ slot: 'portrait', assetId: 'b'.repeat(64) }]
+  expect(patchOf(base, base, { ...submitted, images })).toEqual({
+    images,
+    expected: { images: [], coverAssetId: null },
+  })
+})
 
 it('新建和官方复制接手 ID 时保持编辑实例，之后更新 ID 不再次重挂载', () => {
   for (const previous of [

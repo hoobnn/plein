@@ -59,6 +59,32 @@ function serve({ status: onStatus, backup }: Handlers = {}) {
 const retained = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: '保留最近几份' })
 
 describe('维护状态的读取失败与恢复', () => {
+  it('分别标出不可读备份目录和待修复回收项，不阻断正常维护', async () => {
+    serve({
+      status: () =>
+        Response.json({
+          ...status,
+          unreadableBackups: ['/backups/bad'],
+          trash: [
+            {
+              id: 'batch',
+              createdAt: 1,
+              expiresAt: 2,
+              assets: 1,
+              bytes: 10,
+              recoveryError: '缺少 originals',
+            },
+          ],
+        }),
+    })
+    renderApp(<DataMaintenance />)
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
+    expect(screen.getByText(/清单无法读取/).textContent).toContain('/backups/bad')
+    expect(screen.getByText(/暂停清除/).textContent).toContain('缺少 originals')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '立即备份' }).disabled).toBe(false)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '恢复素材' }).disabled).toBe(false)
+  })
+
   it('首次读取失败可手动重试，不必等自动轮询', async () => {
     let failing = true
     serve({

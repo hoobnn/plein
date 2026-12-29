@@ -38,7 +38,7 @@ function serve({ list = [echo()], enable, rescan }: Handlers = {}) {
     const path = new URL(request.url).pathname
     if (path === '/api/plugins/install/status') return Response.json({ available: true })
     if (path === '/api/catalog') return Response.json({ nodes: [] })
-    if (path === '/api/plugins/local/acme%2Fecho' || path === '/api/plugins/local/acme/echo')
+    if (/^\/api\/plugins\/local\/acme(?:%2F|\/)echo(?:\/reload)?$/.test(path))
       return enable?.(request) ?? Response.json(echo({ enabled: true, status: 'active' }))
     if (path === '/api/plugins/local/rescan') return rescan?.(request) ?? Response.json([])
     return Response.json(list)
@@ -46,6 +46,27 @@ function serve({ list = [echo()], enable, rescan }: Handlers = {}) {
 }
 
 describe('本机插件操作后的反馈', () => {
+  it.each(['启用', '重新加载'])('%s 请求成功但入口加载失败时只报告实际状态', async (action) => {
+    const reload = action === '重新加载'
+    const list = [echo(reload ? { enabled: true, status: 'active' } : {})]
+    serve({
+      list,
+      enable: () => {
+        const failed = echo({ enabled: true, status: 'error', error: '加载失败：入口出错' })
+        list[0] = failed
+        return Response.json(failed)
+      },
+    })
+    renderApp(<LocalPlugins />)
+    const toggle = await screen.findByRole('switch', { name: '启用 Acme 回声' })
+    const button = reload ? screen.getByRole('button', { name: '重新加载' }) : toggle
+    button.click()
+    await screen.findByText(/启用设置已保存，插件未加载成功/)
+    await screen.findByText('出错')
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('启用成功说明启用了哪个插件', async () => {
     serve()
     renderApp(<LocalPlugins />)

@@ -1,13 +1,16 @@
 import type { IndexeddbPersistence } from 'y-indexeddb'
 import * as Y from 'yjs'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { openLocalCache, watchCacheWrites } from './localCache'
+import { forgetLocalCache, localCacheName, openLocalCache, watchCacheWrites } from './localCache'
 
 /** openLocalCache 的用例把 y-indexeddb 换成可注入的假实现：名字带 throw 时同步抛错 */
 vi.mock('y-indexeddb', () => {
   class Fake {
     _db: Promise<unknown>
-    constructor(name: string, _doc: Y.Doc) {
+    constructor(
+      readonly name: string,
+      _doc: Y.Doc,
+    ) {
       if (name === 'plein-canvas:throw') throw new Error('blocked')
       this._db = (globalThis as { __failDb?: Promise<never> }).__failDb ?? Promise.resolve()
     }
@@ -91,6 +94,24 @@ describe('本机缓存落盘确认', () => {
 })
 
 describe('打开本地缓存', () => {
+  it('原工作区沿用旧键，每次恢复单独缓存，删除画布只清理当前工作区', () => {
+    const doc = new Y.Doc()
+    const deleteDatabase = vi.fn()
+    vi.stubGlobal('indexedDB', { deleteDatabase })
+    try {
+      expect(localCacheName('c')).toBe('plein-canvas:c')
+      expect(localCacheName('c', 'first')).not.toBe(localCacheName('c'))
+      expect(localCacheName('c', 'second')).not.toBe(localCacheName('c', 'first'))
+      const current = openLocalCache('c', doc, undefined, 'second')
+      expect(current?.name).toBe(localCacheName('c', 'second'))
+      forgetLocalCache('c', 'second')
+      expect(deleteDatabase).toHaveBeenCalledExactlyOnceWith(current?.name)
+    } finally {
+      vi.unstubAllGlobals()
+      doc.destroy()
+    }
+  })
+
   it('IndexedDB 不可用时返回 null，照常等服务端同步', () => {
     const doc = new Y.Doc()
     const saved = globalThis.indexedDB

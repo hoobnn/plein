@@ -41,6 +41,26 @@ describe('用户模板列表生命周期', () => {
     expect(useTemplates.getState().templates).toEqual([template('new'), template('remote')])
   })
 
+  it('已保存模板经列表可见后随即删除，延迟的保存响应不会把它放回菜单', async () => {
+    const created = template('created')
+    let resolveSave!: (item: UserTemplate) => void
+    vi.mocked(api.saveTemplate).mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolveSave = done
+        }),
+    )
+    vi.mocked(api.templates).mockResolvedValueOnce([created])
+    vi.mocked(api.deleteTemplate).mockResolvedValueOnce(undefined)
+    const saving = useTemplates.getState().save(created.title, created.data)
+    await useTemplates.getState().load()
+    expect(useTemplates.getState().templates).toEqual([created])
+    await useTemplates.getState().remove(created.id)
+    resolveSave(created)
+    await saving
+    expect(useTemplates.getState().templates).toEqual([])
+  })
+
   it('读取失败保留模板，之后能够重新读取', async () => {
     useTemplates.setState({ templates: [template('local')] })
     vi.mocked(api.templates).mockRejectedValueOnce(new Error('离线'))

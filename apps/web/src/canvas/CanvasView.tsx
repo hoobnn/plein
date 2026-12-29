@@ -15,17 +15,22 @@ import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
 import { api, assetUrls, syncUrl } from '../api/client'
 import { navigate } from '../router'
+import { parseRoute } from '../routePath'
 import { useAgent } from '../features/agent/store'
-import { assetMetaCache, loadAssetMeta } from '../stores/assetMeta'
+import { assetMetaCache } from '../stores/assetMeta'
 import { type NoticeAction, useCanvas } from '../stores/canvas'
 import { useCatalog } from '../stores/catalog'
+import { useSession } from '../stores/session'
 import { canvasTheme, useTheme } from '../stores/theme'
 import { demoAssetUrls, releaseDemoAssetUrls, seedDemo } from './demo'
 import { importFiles, importText, revealImports } from './import'
 import { beginImport } from './importProgress'
 import { importLocation, watchImportView } from './importView'
-import { openLocalCache, watchCacheWrites } from './localCache'
+import { markCacheOwner, openLocalCache, watchCacheWrites } from './localCache'
+import { reviewRestoredDraft } from './restoredDraft'
 import { watchDocSync } from './syncBarrier'
+import { interruptedDraft } from './interruptedDrafts'
+import { confirmCanvasDeletion } from './deletion'
 import { activateNode, rendererRegistry } from './node-registry'
 import { abortGroupRuns } from '../features/runs/groupRuns'
 import { watchStale } from '../features/runs/stale'
@@ -53,14 +58,9 @@ function previewUrl(assetId: string, kind: ElementKind, size: PreviewSize) {
   return assetUrls.variant(assetId, size === 'small' ? 'thumb-256' : 'thumb-1024')
 }
 
-/** 视频的宽高比，取自入库时探测的尺寸（已按旋转元数据换算） */
-async function videoRatio(assetId: string) {
-  const { width, height } = await loadAssetMeta(assetId)
-  return width && height ? width / height : null
-}
-
 /** 画布被删除时服务端以 4404 关闭同步连接 */
 const CLOSE_DELETED = 4404
+const CLOSE_RESTORED = 4409
 
 /** React 只负责挂载；相机与渲染完全脱离 React 渲染周期。 */
 export function CanvasView({ source }: { source: CanvasSource }) {
@@ -69,12 +69,16 @@ export function CanvasView({ source }: { source: CanvasSource }) {
   const kind = source.kind
   const canvasId = source.kind === 'remote' ? source.canvasId : ''
   const count = source.kind === 'demo' ? source.count : 0
+  // 本地演示不依赖会话，首次连接返回时不能重建演示文档。
+  const owner = useSession((s) => (kind === 'remote' ? s.info?.principal?.id : undefined))
+  const syncEpoch = useSession((s) => (kind === 'remote' ? (s.info?.syncEpoch ?? '') : ''))
 
   useEffect(() => {
     const host = hostRef.current!
     const overlayRoot = overlayRef.current!
     const { attach, setSync, notify, setCanvasId } = useCanvas.getState()
     let disposed = false
+    let aspect: ReturnType<typeof watchVideoAspect> | undefined
     const cleanups: Array<() => void> = []
 
     const start = (
@@ -101,8 +105,11 @@ export function CanvasView({ source }: { source: CanvasSource }) {
         onInteractionInterrupted: () => {
           if (!disposed) notify('节点或连线已更新，本次操作已取消')
         },
+        onConnectionRejected: () => {
+          if (!disposed) notify('无法改连到这里，已保留原连线')
+        },
       })
-      // StrictMode 下 effect 会执行两次：init 未完成前不能 destroy
+      // StrictMode 下 effect 可能提前清理，初始化后不再安装覆盖层。
       engine.init().then(
         () => {
           if (disposed) return engine.destroy()
@@ -126,7 +133,7 @@ export function CanvasView({ source }: { source: CanvasSource }) {
             if (el) activateNode(el)
           })
           const offStale = canvasId ? watchStale(engine, canvasId) : () => {}
-          const offAspect = canvasId ? watchVideoAspect(engine, videoRatio) : () => {}
+          if (canvasId) aspect = watchVideoAspect(engine)
           const offStageAspect = watchStageAspect(doc)
           const offStageHistory = watchStageHistory(doc)
           const offMotionHistory = watchMotionHistory(doc)
@@ -187,7 +194,7 @@ export function CanvasView({ source }: { source: CanvasSource }) {
             offView()
             offAgentUi()
             offStale()
-            offAspect()
+            aspect?.dispose()
             offStageAspect()
             offStageHistory()
             offMotionHistory()
@@ -233,10 +240,16 @@ export function CanvasView({ source }: { source: CanvasSource }) {
       setCanvasId(canvasId)
       const ydoc = new Y.Doc()
       // 本地缓存：上次打开过的画布不等服务端，先用缓存显示，同步完再补齐差异
-      const local = openLocalCache(canvasId, ydoc, () => {
-        const { sync, setSync } = useCanvas.getState()
-        setSync(sync, false)
-      })
+      const local = openLocalCache(
+        canvasId,
+        ydoc,
+        () => {
+          if (disposed) return
+          const { sync, setSync } = useCanvas.getState()
+          setSync(sync, false)
+        },
+        syncEpoch,
+      )
       setSync('connecting', !!local)
       // 本机改动什么时候算安全（本机缓存或服务端确认）：离开保护据此判断
       let docSync: ReturnType<typeof watchDocSync> | null = null
@@ -249,7 +262,7 @@ export function CanvasView({ source }: { source: CanvasSource }) {
         })
         cleanups.push(stop)
       }
-      const provider = new WebsocketProvider(syncUrl(), canvasId, ydoc)
+      const provider = new WebsocketProvider(syncUrl(syncEpoch), canvasId, ydoc)
       docSync = watchDocSync({
         canvasId,
         ydoc,
@@ -260,21 +273,38 @@ export function CanvasView({ source }: { source: CanvasSource }) {
         change: (dirty) => useCanvas.getState().setLocalEdits(dirty),
       })
       cleanups.push(() => docSync?.dispose())
+      const draft = owner ? interruptedDraft(owner, canvasId, syncEpoch) : null
+      const restored = draft?.restore(ydoc)
       const offAgentRender = watchAgentRender(provider.awareness)
       provider.awareness.setLocalStateField('user', { name: '我', color: '#2869f0' })
       // 断线后 y-websocket 会反复「连接中 → 断开」重试：「连接中」不改状态，免得来回闪
+      let marked = false
       let lost = false
+      let epochChanged = false
       provider.on('status', ({ status }: { status: string }) => {
+        if (disposed || epochChanged) return
         if (status === 'disconnected') {
           lost = true
           setSync('disconnected')
         } else if (status === 'connected' && !provider.synced) setSync('syncing')
       })
       provider.on('connection-close', (event: CloseEvent | null) => {
-        if (disposed) return
+        if (disposed || epochChanged) return
+        if (event?.code === CLOSE_RESTORED) {
+          // disconnect 也会再发一次 close。先标记，让随后的断线事件不能重新启用普通离线提示。
+          epochChanged = true
+          lost = true
+          provider.disconnect()
+          setSync('restored')
+          void reviewRestoredDraft(canvasId, ydoc)
+          return
+        }
         if (event?.code === CLOSE_DELETED) {
           provider.disconnect()
           void local?.clearData().catch(() => {})
+          if (confirmCanvasDeletion(canvasId)) return
+          const route = parseRoute(location.hash)
+          if (route.name !== 'canvas' || route.id !== canvasId) return
           notify('画布不存在或已被删除', undefined, 'app')
           navigate({ name: 'home' }, { replace: true, force: true })
           return
@@ -305,7 +335,11 @@ export function CanvasView({ source }: { source: CanvasSource }) {
         if (!lost) setSync('cached')
       })
       const onSync = (synced: boolean) => {
-        if (!synced || disposed) return
+        if (!synced || disposed || epochChanged) return
+        if (!marked && local && owner) {
+          marked = true
+          markCacheOwner(local, owner)
+        }
         setSync('connected')
         lost = false
         // 重连后确认服务端确实拿到了断线期间的改动，才解除离开保护
@@ -313,6 +347,7 @@ export function CanvasView({ source }: { source: CanvasSource }) {
         if (!doc) return open()
         // 从缓存打开或断线重连：期间加载失败的预览图重新加载
         useCanvas.getState().engine?.reloadMedia()
+        aspect?.retryFailed()
         // 从缓存打开的：服务端状态到齐后再检查一次版本（可能已被更新的客户端升级）
         const wasReadOnly = doc.readOnly
         doc.migrate()
@@ -322,7 +357,12 @@ export function CanvasView({ source }: { source: CanvasSource }) {
         }
       }
       provider.on('sync', onSync)
+      if (restored && ydoc.getMap('meta').get('schemaVersion') === SCHEMA_VERSION) open()
       cleanups.push(() => {
+        // 同一路由被登录、离线页替代或组件重挂载：不同于用户确认丢弃后离开。
+        const route = parseRoute(location.hash)
+        if (draft && docSync?.dirty() && route.name === 'canvas' && route.id === canvasId)
+          draft.keep(ydoc)
         offAgentRender()
         provider.destroy()
         void local?.destroy().catch(() => {})
@@ -340,7 +380,7 @@ export function CanvasView({ source }: { source: CanvasSource }) {
       useCanvas.getState().setCacheSaved(true)
       setCanvasId(null)
     }
-  }, [kind, canvasId, count])
+  }, [kind, canvasId, count, owner, syncEpoch])
 
   return (
     <div className="absolute inset-0 isolate overflow-clip">
@@ -365,12 +405,15 @@ function attachImport(engine: Engine, host: HTMLElement) {
     const r = engine.camera.viewRect
     return { x: r.x + r.w / 2, y: r.y + r.h / 2 }
   }
-  const run = async (all: File[], at: { x: number; y: number }) => {
-    if (!all.length || disposed) return
+  const run = async (all: File[], at: { x: number; y: number }, notes: string[] = []) => {
+    if (disposed) return
+    if (!all.length) {
+      if (notes.length) beginImport(engine, 0).finish(notes)
+      return
+    }
     const files = all.slice(0, MAX_IMPORT_FILES)
     const batch = beginImport(engine, files.length)
     const view = watchImportView(engine, batch.signal)
-    const notes: string[] = []
     let action: NoticeAction | undefined
     try {
       const res = await importFiles(engine, files, at, batch.progress, {
@@ -412,7 +455,10 @@ function attachImport(engine: Engine, host: HTMLElement) {
     if (!e.dataTransfer?.files.length) return
     e.preventDefault()
     const at = engine.clientToWorld(e.clientX, e.clientY)
-    void droppedFiles(e.dataTransfer).then((files) => run(files, at))
+    void droppedFiles(e.dataTransfer).then(
+      ({ files, notes }) => run(files, at, notes),
+      () => run([], at, ['无法读取拖入的文件或文件夹']),
+    )
   }
   const onPaste = (e: ClipboardEvent) => {
     // 引擎已处理 plein 自己的剪贴板格式

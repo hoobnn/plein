@@ -10,6 +10,7 @@ import type { AiAnalysisTarget } from '../features/ai-shot-analysis/AiAnalysisEd
  * - syncing：连上了，正在交换差异
  * - connected：已和服务端对齐，之后的改动实时发送
  * - disconnected：断线；改动留在本机（有缓存时也存进 IndexedDB），重连后自动合并
+ * - restored：服务端已从备份恢复，本页只保留旧稿，不能自动重连
  */
 export type SyncStatus =
   | 'local'
@@ -18,11 +19,13 @@ export type SyncStatus =
   | 'syncing'
   | 'connected'
   | 'disconnected'
+  | 'restored'
 
 export type EditorMode = 'story' | 'subjects' | 'shots' | 'film' | 'flow'
 
 export interface NoticeAction {
   label: string
+  stale?(): boolean
   run(): void
 }
 
@@ -152,7 +155,10 @@ export const useCanvas = create<CanvasStore>((set, get) => ({
   impact: false,
   mode: 'flow',
   attach(engine, localAssetUrls, awareness) {
-    const sync = () => set(engine.state)
+    const sync = () => {
+      const expired = get().noticeAction?.stale?.()
+      set(expired ? { ...engine.state, noticeAction: null } : engine.state)
+    }
     const off = engine.onStateChange(sync)
     const offMenu = engine.onMenu((menu) => set({ menu }))
     const offArrange = engine.onArrange((arranged) => {

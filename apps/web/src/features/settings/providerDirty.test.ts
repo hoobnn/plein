@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
   credentialCardDirty,
+  mergeSettingEdits,
   credentialLabelChanged,
   providerDirty,
   sameSettings,
@@ -17,6 +18,18 @@ const savedCard = (over: Partial<CredentialCardDraft> = {}): CredentialCardDraft
 })
 
 describe('平台设置的脏检查', () => {
+  it('合并保留本地编辑、主动删除和远端新值，包括独立更新的嵌套字段', () => {
+    const base = { a: 1, remove: true, nested: { left: 1, right: 2 }, ids: [1] }
+    const edits = { a: 2, nested: { left: 3, right: 2 }, ids: [1] }
+    const latest = { ...base, extra: '新字段', nested: { left: 1, right: 4 }, ids: [2] }
+    expect(mergeSettingEdits(base, edits, latest)).toEqual({
+      a: 2,
+      extra: '新字段',
+      nested: { left: 3, right: 4 },
+      ids: [2],
+    })
+  })
+
   it('值相同就算没改，键的顺序不影响判断', () => {
     expect(sameSettings({ a: 1, b: 2 }, { a: 1, b: 2 })).toBe(true)
     expect(sameSettings({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(true)

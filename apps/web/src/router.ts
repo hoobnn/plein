@@ -106,10 +106,16 @@ function askLeave(next: Route) {
 }
 
 /** replace：替换当前历史记录（打开项目时跳到画布，返回键不该再落回跳转页）；force：文档已删除等必须离开的路径 */
-export function navigate(route: Route, opts: { replace?: boolean; force?: boolean } = {}) {
+export function navigate(
+  route: Route,
+  opts: { replace?: boolean; force?: boolean; onStay?(): void } = {},
+) {
   if (!opts.force && routeHash(route) !== currentHash && leaveBlocked(route)) {
+    const from = currentHash
     void askLeave(route).then((go) => {
+      if (!useRouteAt(from)) return
       if (go) navigateNow(route, opts)
+      else opts.onStay?.()
     })
     return
   }

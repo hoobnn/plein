@@ -14,6 +14,7 @@ interface TemplateStore {
 export const useTemplates = create<TemplateStore>((set, get) => {
   let loading: Promise<void> | undefined
   let removed: Set<string> | undefined
+  const pendingSaves = new Set<Set<string>>()
   return {
     templates: [],
     load() {
@@ -35,13 +36,22 @@ export const useTemplates = create<TemplateStore>((set, get) => {
       return loading
     },
     async save(title, data) {
-      const t = await api.saveTemplate(title, data)
-      set({ templates: [t, ...get().templates.filter((item) => item.id !== t.id)] })
-      return t
+      // 列表可能先读到刚创建的模板，用户随后删除它，最后才收到保存响应。
+      const removedDuringSave = new Set<string>()
+      pendingSaves.add(removedDuringSave)
+      try {
+        const t = await api.saveTemplate(title, data)
+        if (!removedDuringSave.has(t.id))
+          set({ templates: [t, ...get().templates.filter((item) => item.id !== t.id)] })
+        return t
+      } finally {
+        pendingSaves.delete(removedDuringSave)
+      }
     },
     async remove(id) {
       await api.deleteTemplate(id)
       removed?.add(id)
+      for (const ids of pendingSaves) ids.add(id)
       set({ templates: get().templates.filter((t) => t.id !== id) })
     },
   }

@@ -92,3 +92,11 @@ it.each(['hover', 'focus', 'readonly'] as const)(
     expect(f.arranged.revert).not.toHaveBeenCalled()
   },
 )
+
+it('协作导致整理失效时关闭入口并说明还原失败', async () => {
+  const f = setup()
+  vi.mocked(f.arranged.revert).mockReturnValue(false)
+  await f.user.click(screen.getByRole('button', { name: '还原' }))
+  expect(useCanvas.getState().arranged).toBeNull()
+  expect(useCanvas.getState().notice).toContain('无法还原这次整理')
+})

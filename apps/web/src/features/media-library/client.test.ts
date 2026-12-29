@@ -70,6 +70,28 @@ describe('素材请求的失败提示', () => {
 })
 
 describe('素材请求参数', () => {
+  it('500 项只提交一次，501 项分批发送，失败时保留前一批实际变更 ID', async () => {
+    const ids = Array.from({ length: 501 }, (_, i) => String(i))
+    const batches: string[][] = []
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+      const batch = JSON.parse(String(init?.body)) as { ids: string[]; returnChanged: boolean }
+      expect(batch.returnChanged).toBe(true)
+      batches.push(batch.ids)
+      return Response.json({ ids: batch.ids })
+    })
+    expect((await mediaApi.setRemoved(ids.slice(0, 500), true)).changed).toEqual(ids.slice(0, 500))
+    expect(batches).toHaveLength(1)
+    expect((await mediaApi.setRemoved(ids, false)).changed).toEqual(ids)
+    expect(batches.slice(1)).toEqual([ids.slice(0, 500), ids.slice(500)])
+    fetch.mockResolvedValueOnce(Response.json({ ids: ['3'] }))
+    fetch.mockResolvedValueOnce(Response.json({ message: '第二批失败' }, { status: 500 }))
+    expect(await mediaApi.setRemoved(ids, true)).toEqual({
+      changed: ['3'],
+      processed: 500,
+      error: '第二批失败',
+    })
+  })
+
   it('空值不参与查询，其余原样保留', () => {
     expect(mediaQuery({ projectId: '', kind: undefined, q: '边界', limit: 50 })).toBe(
       'q=%E8%BE%B9%E7%95%8C&limit=50',

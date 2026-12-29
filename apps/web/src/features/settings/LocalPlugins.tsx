@@ -133,13 +133,24 @@ export function LocalPlugins() {
   }, [listKey, busy])
 
   /** 改完刷新列表和目录（节点、平台、预设跟着变） */
-  const act = async (key: string, fn: () => Promise<unknown>, done?: string) => {
+  const act = async (
+    key: string,
+    fn: () => Promise<LocalPluginInfo | LocalPluginInfo[]>,
+    done: string,
+    enabled = true,
+  ) => {
     setBusy(key)
     setError(null)
     setMessage(null)
     try {
-      await fn()
-      if (done) setMessage(done)
+      const result = await fn()
+      if (!Array.isArray(result) && result.enabled !== enabled)
+        setError(`「${result.name}」的启用状态已变化，请查看当前状态`)
+      else if (!Array.isArray(result) && enabled && result.status !== 'active')
+        setError(
+          `「${result.name}」的启用设置已保存，插件未加载成功。${result.error ?? '请重新加载'}`,
+        )
+      else setMessage(done)
     } catch (err) {
       setError(`插件操作失败：${(err as Error).message}`)
     } finally {
@@ -302,6 +313,7 @@ export function LocalPlugins() {
                           p.id,
                           () => api.setLocalPlugin(p.id, on),
                           on ? `已启用「${p.name}」` : `已停用「${p.name}」`,
+                          on,
                         )
                       }
                     />

@@ -125,5 +125,5 @@ it('首页自动弹出的引导已打开时，reopenWelcome 不再叠加第二�
   expect(useWelcomeReopen.getState().autoOpen).toBe(false)
   reopenWelcome()
   expect(useWelcomeReopen.getState().open).toBe(true)
-  useWelcomeReopen.setState({ open: false, used: false })
+  useWelcomeReopen.getState().dismiss()
 })

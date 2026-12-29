@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api } from '../api/client'
 import {
   ASSET_META_CACHE_LIMIT,
+  ASSET_META_CONCURRENCY,
   AssetMetaCache,
   assetMetaCache,
   loadAssetMeta,
@@ -37,6 +38,21 @@ afterEach(() => {
 })
 
 describe('资产元信息缓存', () => {
+  it('列表退订不会取消正在等待同一素材的命令式读取', async () => {
+    const cache = new AssetMetaCache()
+    const request = deferred()
+    const load = vi.spyOn(api, 'assetMeta').mockReturnValueOnce(request.promise)
+    const reader = cache.subscribe('shared')
+    const imperative = cache.load('shared')
+    reader.release()
+    await Promise.resolve()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(load.mock.calls[0]![1]?.aborted).toBe(false)
+    request.resolve(asset('shared'))
+    expect(await imperative).toEqual(asset('shared'))
+    expect(cache.stats.pending).toBe(0)
+  })
+
   it('请求中去重，完成后释放 Promise，只缓存最近使用的资产', async () => {
     const cache = new AssetMetaCache(2)
     const request = deferred()
@@ -93,6 +109,50 @@ describe('资产元信息缓存', () => {
 })
 
 describe('活跃元信息读取', () => {
+  it('大列表限并发，关闭后取消队列与在途读取，保留仍在订阅的单项', async () => {
+    const first = deferred()
+    const signals = new Map<string, AbortSignal>()
+    const load = vi.spyOn(api, 'assetMeta').mockImplementation((id, signal) => {
+      signals.set(id, signal!)
+      if (id === 'burst-0') return first.promise
+      return new Promise((_, reject) => {
+        signal!.addEventListener('abort', () => reject(signal!.reason), { once: true })
+      })
+    })
+    const ids = Array.from({ length: 600 }, (_, i) => 'burst-' + i)
+    const list = renderHook(() => useAssetMetas(ids))
+    const single = renderHook(() => useAssetMeta(ids[0]))
+    expect(load).toHaveBeenCalledTimes(ASSET_META_CONCURRENCY)
+    list.unmount()
+    await act(async () => {})
+    expect(assetMetaCache.stats.pending).toBe(1)
+    expect(load).toHaveBeenCalledTimes(ASSET_META_CONCURRENCY)
+    for (const [id, signal] of signals) expect(signal.aborted).toBe(id !== ids[0])
+    await act(async () => first.resolve(asset('burst-0')))
+    expect(single.result.current?.id).toBe('burst-0')
+    expect(assetMetaCache.stats.pending).toBe(0)
+    expect(load).toHaveBeenCalledTimes(ASSET_META_CONCURRENCY)
+  })
+
+  it('重新订阅已取消的读取，不接受旧回执也不清掉新任务', async () => {
+    const pending = deferred()
+    const next = deferred()
+    const load = vi
+      .spyOn(api, 'assetMeta')
+      .mockReturnValueOnce(pending.promise)
+      .mockReturnValueOnce(next.promise)
+    const first = renderHook(() => useAssetMeta('reopen'))
+    first.unmount()
+    await act(async () => {})
+    const second = renderHook(() => useAssetMeta('reopen'))
+    expect(load).toHaveBeenCalledTimes(2)
+    await act(async () => pending.resolve(asset('obsolete')))
+    expect(assetMetaCache.get('reopen')).toBeUndefined()
+    expect(assetMetaCache.stats.pending).toBe(1)
+    await act(async () => next.resolve(asset('reopen')))
+    expect(second.result.current?.id).toBe('reopen')
+  })
+
   it('列表超过共享缓存容量仍全部就绪，重试不会重读已完成项', async () => {
     const load = vi.spyOn(api, 'assetMeta').mockImplementation(async (id) => asset(id))
     const ids = Array.from({ length: ASSET_META_CACHE_LIMIT + 3 }, (_, i) => `list-${i}`)

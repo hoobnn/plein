@@ -1,4 +1,4 @@
-import { API } from '@plein/protocol'
+import { API, SYNC_EPOCH_HEADER } from '@plein/protocol'
 
 /**
  * 前端统一的 HTTP 传输层：所有请求都从这里走，保证鉴权失效、网络中断、
@@ -18,6 +18,18 @@ export class ApiError extends Error {
 
 /** 401 时通知外壳回到登录页 */
 let onUnauthorized: (() => void) | null = null
+let sessionVersion = 0
+let syncEpoch: string | undefined
+
+/** 只在会话读取结果被界面采纳后更新，迟到的旧回执不能改变工作区。 */
+export function setSyncEpoch(epoch: string | undefined) {
+  syncEpoch = epoch
+}
+
+/** 会话状态已重新确认，之前发出去的请求不能再触发下一轮刷新。 */
+export function advanceSessionVersion() {
+  sessionVersion++
+}
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
 }
@@ -36,6 +48,19 @@ export function networkErrorMessage(): string {
  * 网络中断（fetch 抛 TypeError）转成可读提示；主动取消原样抛出，让调用方能区分。
  */
 export async function send(path: string, init: RequestInit = {}): Promise<Response> {
+  const version = sessionVersion
+  const epoch = syncEpoch
+  const workspace = path !== API.session && !path.startsWith(API.auth)
+  if (
+    workspace &&
+    epoch &&
+    init.method &&
+    !['GET', 'HEAD', 'OPTIONS'].includes(init.method.toUpperCase())
+  ) {
+    const headers = new Headers(init.headers)
+    headers.set(SYNC_EPOCH_HEADER, epoch)
+    init = { ...init, headers }
+  }
   let res: Response
   try {
     res = await fetch(path, { credentials: 'same-origin', ...init })
@@ -44,6 +69,8 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
       throw new TypeError(networkErrorMessage(), { cause: reason })
     throw reason
   }
+  if (workspace && epoch !== syncEpoch && res.ok)
+    throw new ApiError(409, 'workspace_restored', '工作区已切换，请在当前工作区重新核对结果。')
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as {
       error?: string
@@ -51,8 +78,7 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
       code?: string
     } | null
     // 会话读取自身失败由调用方处理，否则会再次读取会话、形成递归刷新。
-    if (res.status === 401 && path !== API.session && !path.startsWith(API.auth))
-      reportUnauthorized()
+    if (res.status === 401 && version === sessionVersion && workspace) reportUnauthorized()
     // 服务端没给可读文案时也要说清发生了什么，不能只留一个空提示。
     const message = body?.message?.trim() || res.statusText?.trim() || `请求失败（${res.status}）`
     throw new ApiError(

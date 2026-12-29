@@ -1,5 +1,10 @@
 import { composingKey } from '@plein/canvas-core/keyboard'
-import { creativeReviewTarget, currentResult, type NodeResult } from '@plein/doc'
+import {
+  creativeReviewTarget,
+  currentResult,
+  rejectedCandidateReview,
+  type NodeResult,
+} from '@plein/doc'
 import {
   useCallback,
   useEffect,
@@ -144,6 +149,7 @@ function Review({ viewer }: { viewer: View }) {
     return { onError: () => status(true), onLoad: () => status(false) }
   }
   const adopted = element && result && currentResult(element, result.port)?.id === result.id
+  const rejected = result && rejectedCandidateReview(element, result.id)
   const close = () => {
     if (!isCurrentReview({ engine, canvasId, viewer })) return
     stopDrag()
@@ -277,8 +283,15 @@ function Review({ viewer }: { viewer: View }) {
           <div className="flex shrink-0 flex-wrap items-start border-b border-line">
             {element && doc && result && value && 'assetId' in value && (
               <div className="max-h-56 min-w-0 flex-1 basis-80 overflow-auto px-4 py-2 has-[details[open]]:basis-full">
-                {creativeReviewTarget(element, result.port)?.resultId === result.id ? (
-                  <CreativeReviewForm doc={doc} node={element} stale={stale} port={result.port} />
+                {rejected || creativeReviewTarget(element, result.port)?.resultId === result.id ? (
+                  <CreativeReviewForm
+                    doc={doc}
+                    node={element}
+                    stale={stale}
+                    port={result.port}
+                    rejectedResultId={rejected?.target.resultId}
+                    isCurrent={() => isCurrentReview({ engine, canvasId, viewer })}
+                  />
                 ) : (
                   <p className="text-xs text-ink-subtle">
                     正在预览其他候选；采用此候选后可记录创作验收。

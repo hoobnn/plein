@@ -1,12 +1,19 @@
 import { IndexeddbPersistence } from 'y-indexeddb'
 
 /** 画布在浏览器本地缓存（IndexedDB，y-indexeddb）里的库名 */
-export const localCacheName = (canvasId: string) => `plein-canvas:${canvasId}`
+export const localCacheName = (canvasId: string, epoch = '') =>
+  epoch ? `plein-canvas:${canvasId}:${epoch}` : `plein-canvas:${canvasId}`
+
+// 只在服务端确认可访问后标记。整库恢复后，画布可能已不在新工作区里。
+export const CACHE_OWNER_KEY = 'plein-canvas-owner'
+export function markCacheOwner(local: Pick<IndexeddbPersistence, 'set'>, owner: string) {
+  void local.set(CACHE_OWNER_KEY, JSON.stringify({ owner, openedAt: Date.now() })).catch(() => {})
+}
 
 /** 删除画布后丢掉它的本地缓存 */
-export function forgetLocalCache(canvasId: string) {
+export function forgetLocalCache(canvasId: string, epoch = '') {
   try {
-    indexedDB.deleteDatabase(localCacheName(canvasId))
+    indexedDB.deleteDatabase(localCacheName(canvasId, epoch))
   } catch {
     // 隐私模式等不可用时本来就没有缓存
   }
@@ -78,11 +85,16 @@ export function watchCacheWrites(
  * 打开本地缓存；隐私模式等 IndexedDB 不可用时返回 null，照常等服务端同步。
  * onVolatile 在缓存异步打开失败（按没有缓存算）时回调。
  */
-export function openLocalCache(canvasId: string, ydoc: import('yjs').Doc, onVolatile?: () => void) {
+export function openLocalCache(
+  canvasId: string,
+  ydoc: import('yjs').Doc,
+  onVolatile?: () => void,
+  epoch = '',
+) {
   try {
     // 先同步探一下：被禁用时访问 indexedDB 本身就会抛错，不必再建 y-indexeddb（它内部的 Promise 没接 catch）
     if (!globalThis.indexedDB) return null
-    const local = new IndexeddbPersistence(localCacheName(canvasId), ydoc)
+    const local = new IndexeddbPersistence(localCacheName(canvasId, epoch), ydoc)
     // 打开失败（有的浏览器隐私模式下异步才报错）：按没有缓存算
     ;(local as unknown as { _db?: Promise<unknown> })._db?.catch(() => onVolatile?.())
     return local

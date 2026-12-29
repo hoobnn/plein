@@ -1,6 +1,6 @@
 import type { Canvas, Project } from '@plein/protocol'
-import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import {
   cacheCanvas,
@@ -15,13 +15,18 @@ import { useCanvas } from '../../stores/canvas'
 import { Button } from '../../ui/Button'
 import { confirmDialog, promptDialog } from '../../ui/Dialog'
 import { Icon } from '../../ui/icons'
+import { Modal } from '../../ui/Modal'
+import { snapshotCredential } from '../../canvas/syncBarrier'
+import { submitAfterSync } from '../../canvas/submitAfterSync'
 import { Popover } from '../../ui/Popover'
 import { relativeTime } from '../../ui/format'
 import { AnimatePresence } from '../../ui/motion'
 import { forgetLocalCache } from '../../canvas/localCache'
+import { trackCanvasDeletion } from '../../canvas/deletion'
 import { useSession } from '../../stores/session'
 import { ProjectDirectoryPanel } from './ProjectDirectoryPanel'
 import { ProjectTitle } from './ProjectTitle'
+import { canvasTitleSuffixes } from './canvasTitles'
 
 const fail = (err: unknown) => useCanvas.getState().notify((err as Error).message)
 
@@ -51,6 +56,7 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
   })
   const canvases = canvasList.data ?? []
   const canSetDirectory = useSession((s) => s.info?.projectDirectories)
+  const syncEpoch = useSession((s) => s.info?.syncEpoch)
   const [directory, setDirectory] = useState<Project | null>(null)
   const location = useQuery({
     ...directoryOptions(canvas.projectId),
@@ -76,13 +82,19 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
       setRetryError(null)
     }
   }
-  /** 同名画布按创建先后编号，不把内部 ID 露给用户 */
-  const suffixFor = (item: Canvas) => {
-    const same = canvases
-      .filter((other) => other.title === item.title)
-      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    return same.length > 1 ? `第 ${same.indexOf(item) + 1} 张` : ''
-  }
+  const suffixes = useMemo(
+    () => (anchor && !moving ? canvasTitleSuffixes(canvasList.data ?? []) : null),
+    [anchor, moving, canvasList.data],
+  )
+  // 关闭等待窗口并不会撤销改名。即使切换器重挂载，同一画布仍按提交顺序写入和更新缓存。
+  const rename = useMutation({
+    scope: { id: 'rename-canvas:' + canvas.id },
+    networkMode: 'always',
+    mutationFn: async ({ id, title }: { id: string; title: string }) => {
+      await cacheCanvas(await api.renameCanvas(id, title))
+      void invalidateProjects()
+    },
+  })
 
   const close = () => {
     setAnchor(null)
@@ -110,8 +122,8 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
   const addCanvas = async () => {
     const isCurrent = captureCanvasVisit(canvas.id)
     close()
-    let dialogActive = true
-    await promptDialog({
+    let created: Canvas | undefined
+    const confirmed = await promptDialog({
       title: '新建画布',
       message: `建在项目「${project?.title ?? ''}」下，可以和其他画布共用资产库里的角色、场景`,
       defaultValue: `画布 ${canvases.length + 1}`,
@@ -120,13 +132,25 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
       confirmLabel: '新建',
       onConfirm: async (title) => {
         if (!isCurrent()) throw new Error('画布已切换，请关闭窗口后重新操作')
-        const created = await api.createCanvas(canvas.projectId, title)
+        created = await api.createCanvas(canvas.projectId, title)
         void invalidateProjects()
-        // 主动关闭等待窗口后，创建仍完成，但不再接管用户当前的画布或新输入框。
-        if (dialogActive && isCurrent()) navigate({ name: 'canvas', id: created.id })
       },
     })
-    dialogActive = false
+    // 输入框正常关闭后才询问离开保护，主动取消等待和切走后的迟到应答都不接管导航。
+    if (!confirmed || !created || !isCurrent()) return
+    const { id, title } = created
+    navigate(
+      { name: 'canvas', id },
+      {
+        onStay: () => {
+          if (!isCurrent()) return
+          useCanvas.getState().notify(`已创建画布「${title}」`, {
+            label: '打开',
+            run: () => navigate({ name: 'canvas', id }),
+          })
+        },
+      },
+    )
   }
   const renameCanvas = async () => {
     const isCurrent = captureCanvasVisit(canvas.id)
@@ -139,22 +163,46 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
       confirmLabel: '保存',
       onConfirm: async (title) => {
         if (!isCurrent()) throw new Error('画布已切换，请关闭窗口后重新操作')
-        if (title === canvas.title) return
-        await cacheCanvas(await api.renameCanvas(canvas.id, title))
-        void invalidateProjects()
+        if (title === canvas.title && !rename.isPending) return
+        await rename.mutateAsync({ id: canvas.id, title })
       },
     })
   }
+  const copyController = useRef<AbortController | null>(null)
+  const [copyState, setCopyState] = useState<'waiting' | 'sending' | null>(null)
+  useEffect(() => () => copyController.current?.abort(), [canvas.id])
+  const cancelCopy = () => copyController.current?.abort()
   const duplicateCurrent = async () => {
+    if (copyController.current) return
     const isCurrent = captureCanvasVisit(canvas.id)
+    const { engine } = useCanvas.getState()
     close()
+    if (!engine || !isCurrent()) {
+      useCanvas.getState().notify('画布尚未就绪，请稍后重试复制')
+      return
+    }
+    const controller = new AbortController()
+    copyController.current = controller
     try {
-      const copy = await api.duplicateCanvas(canvas.id)
+      const expectedSnapshot = snapshotCredential(engine.doc.ydoc)
+      setCopyState('sending')
+      const copy = await submitAfterSync({
+        signal: controller.signal,
+        current: isCurrent,
+        connected: () => useCanvas.getState().sync === 'connected',
+        onWaiting: () => setCopyState('waiting'),
+        submit: () => api.duplicateCanvas(canvas.id, { expectedSnapshot }),
+      })
       void invalidateProjects()
-      useCanvas.getState().notify(`已复制为「${copy.title}」`)
-      if (isCurrent()) navigate({ name: 'canvas', id: copy.id })
+      if (!controller.signal.aborted && isCurrent()) {
+        useCanvas.getState().notify(`已复制为「${copy.title}」`)
+        navigate({ name: 'canvas', id: copy.id })
+      }
     } catch (err) {
-      if (isCurrent()) fail(err)
+      if (!controller.signal.aborted && isCurrent()) fail(err)
+    } finally {
+      copyController.current = null
+      setCopyState(null)
     }
   }
   const moveTo = async (target: Project) => {
@@ -189,36 +237,40 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
       danger: true,
     })
     if (!ok || !isCurrent()) return
+    const deletion = trackCanvasDeletion(canvas.id, isCurrent)
+    if (!deletion) return
     try {
-      await api.deleteCanvas(canvas.id)
-      forgetLocalCache(canvas.id)
+      await Promise.race([api.deleteCanvas(canvas.id), deletion.closed])
+      forgetLocalCache(canvas.id, syncEpoch)
       void invalidateProjects()
+      // 已回到原画布时仍需离开刚被删除的文档；停留在其他画布则保持当前位置。
+      if (!isCurrent()) return
+      // 删除后重拉一次清单再选下一张：列表可能已被其他客户端更新，别把用户送回首页。
+      // 复用查询层的刷新（invalidateProjects 已把画布清单标为待重拉）：不另发重复读取。
+      let others: Canvas[]
+      try {
+        const fresh = (await canvasList.refetch({ throwOnError: false })).data ?? canvases
+        others = fresh.filter((c) => c.id !== canvas.id)
+      } catch {
+        // 清单读取失败时退回查询缓存里上一次已知的清单
+        const cached =
+          queryClient.getQueryData<Canvas[]>(queryKeys.projectCanvases(canvas.projectId)) ??
+          canvases
+        others = cached.filter((c) => c.id !== canvas.id)
+      }
+      // 清单读取期间用户可能已切走或换到新会话：迟到结果只完成数据更新，不再接管导航
+      if (!isCurrent()) return
+      const next = others[0]
+      navigate(next ? { name: 'canvas', id: next.id } : { name: 'home' }, {
+        replace: true,
+        // 画布已经删除了：不需要再问要不要保存
+        force: true,
+      })
     } catch (err) {
       if (isCurrent()) fail(err)
-      return
+    } finally {
+      deletion.finish()
     }
-    // 已回到原画布时仍需离开刚被删除的文档；停留在其他画布则保持当前位置。
-    if (!isCurrent()) return
-    // 删除后重拉一次清单再选下一张：列表可能已被其他客户端更新，别把用户送回首页。
-    // 复用查询层的刷新（invalidateProjects 已把画布清单标为待重拉）：不另发重复读取。
-    let others: Canvas[]
-    try {
-      const fresh = (await canvasList.refetch({ throwOnError: false })).data ?? canvases
-      others = fresh.filter((c) => c.id !== canvas.id)
-    } catch {
-      // 清单读取失败时退回查询缓存里上一次已知的清单
-      const cached =
-        queryClient.getQueryData<Canvas[]>(queryKeys.projectCanvases(canvas.projectId)) ?? canvases
-      others = cached.filter((c) => c.id !== canvas.id)
-    }
-    // 清单读取期间用户可能已切走或换到新会话：迟到结果只完成数据更新，不再接管导航
-    if (!isCurrent()) return
-    const next = others[0]
-    navigate(next ? { name: 'canvas', id: next.id } : { name: 'home' }, {
-      replace: true,
-      // 画布已经删除了：不需要再问要不要保存
-      force: true,
-    })
   }
 
   return (
@@ -327,7 +379,7 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
                 )}
                 <div className="ui-scrollbar max-h-72 overflow-y-auto">
                   {canvases.map((c) => {
-                    const suffix = suffixFor(c)
+                    const suffix = suffixes?.get(c.id)
                     const label = suffix ? `${c.title} · ${suffix}` : c.title
                     return (
                       <Button
@@ -368,7 +420,11 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
                     <Icon name="pencil" size={14} />
                     重命名当前画布
                   </Button>
-                  <Button onClick={() => void duplicateCurrent()} variant="menu">
+                  <Button
+                    onClick={() => void duplicateCurrent()}
+                    disabled={!!copyState}
+                    variant="menu"
+                  >
                     <Icon name="copy" size={14} />
                     复制当前画布
                   </Button>
@@ -407,6 +463,20 @@ export function ProjectSwitcher({ canvas }: { canvas: Canvas }) {
               </>
             )}
           </Popover>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {copyState === 'waiting' && (
+          <Modal label="等待复制画布" size="sm" onClose={cancelCopy} isolateKeys>
+            <div className="flex items-center gap-3 p-5">
+              <p className="flex-1 text-sm" role="status">
+                正在等待本机编辑同步，完成后将自动复制画布。
+              </p>
+              <Button variant="secondary" onClick={cancelCopy}>
+                取消等待
+              </Button>
+            </div>
+          </Modal>
         )}
       </AnimatePresence>
       <ProjectDirectoryPanel

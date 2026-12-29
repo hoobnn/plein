@@ -61,7 +61,12 @@ it('首次连接等待显示状态，恢复后显示项目列表', async () => {
   renderApp(<App />)
   expect(screen.getByRole('status').textContent).toContain('正在连接 Plein')
   await act(async () => release(Response.json(session)))
+  // 会话恢复才触发首页的懒加载。先等模块就绪，避免把首次编译耗时算进 DOM 查询超时。
+  await act(async () => {
+    await import('./pages/Home')
+  })
   await waitFor(() => expect(screen.getByRole('heading', { name: /我的项目/ })).toBeTruthy())
+  expect(screen.queryByText('正在连接 Plein…')).toBeNull()
 })
 
 it('连接失败保留具体原因，重试有防重，恢复后仍留在原画布', async () => {

@@ -25,7 +25,7 @@ const APPROVAL_KEY = 'plein:agent-approval'
 const PLAN_KEY = 'plein:agent-plan'
 const ACCESS_KEY = 'plein:agent-access'
 const SETTINGS_KEY = 'plein:agent-settings'
-type DraftSkill = Pick<AgentSkill, 'id' | 'name' | 'title' | 'source'>
+type DraftSkill = Pick<AgentSkill, 'id' | 'name' | 'title' | 'source' | 'selection'>
 
 interface AgentStore {
   open: boolean
@@ -180,7 +180,7 @@ export const useAgent = create<AgentStore>((set, get) => {
     source = null
     set({ connectionError: null, reconnecting: !!id && reconnecting })
     if (!id) return
-    const es = new EventSource(API.agentEvents(id))
+    const es = new EventSource(API.agentEvents(id, true))
     source = es
     es.onerror = () => {
       // 浏览器会自动重连；连接彻底关闭时才算断开
@@ -209,6 +209,24 @@ export const useAgent = create<AgentStore>((set, get) => {
         return
       }
       if (!cur || cur.id !== id) return
+      if (e.type === 'deleted' && e.id === id) {
+        markDeleted(id, get().canvasId)
+        void refreshList()
+        return
+      }
+      if (e.type === 'text_delta') {
+        const i = cur.items.findLastIndex((item) => item.id === e.id)
+        const prev = cur.items[i]
+        if (prev?.type !== 'text' || prev.text.length !== e.offset) {
+          // 与本地状态不一致时重新取完整快照，不能把缺口后的文字直接接上。
+          connect(id, true)
+          return
+        }
+        const items = [...cur.items]
+        items[i] = { ...prev, text: prev.text + e.text, at: e.at }
+        set({ session: { ...cur, items, updatedAt: Date.now() } })
+        return
+      }
       if (e.type === 'configuration') {
         set({ session: { ...cur, settings: e.settings, context: e.context } })
         return
@@ -245,6 +263,25 @@ export const useAgent = create<AgentStore>((set, get) => {
         } else if (wasRunning) completeFeedback(next, e.lastTurn)
       }
     }
+  }
+
+  /** 本窗口删除与其他窗口推来的删除走同一路径；保留正在打开的其他会话。 */
+  const markDeleted = (id: string, canvasId: string | null) => {
+    set({ deletedSessions: { ...get().deletedSessions, [id]: true } })
+    if (get().canvasId !== canvasId) return
+    if (get().selectionError?.id === id) set({ selectionError: null })
+    if (get().selecting === id) {
+      selectSeq++
+      set({ selecting: null })
+    }
+    if (get().session?.id === id) {
+      clearTimeout(moodTimer)
+      if (get().selecting) {
+        connect(null)
+        set({ session: null, error: null, mood: 'idle' })
+      } else get().reset()
+    }
+    set({ sessions: get().sessions.filter((s) => s.id !== id) })
   }
 
   const refreshList = async () => {
@@ -332,8 +369,13 @@ export const useAgent = create<AgentStore>((set, get) => {
         state.pendingActions[`${state.session?.id}/configure`]
       )
         return false
-      const { id, name, title, source } = skill
-      set({ selectedSkills: { ...state.selectedSkills, [canvasId]: { id, name, title, source } } })
+      const { id, name, title, source, selection } = skill
+      set({
+        selectedSkills: {
+          ...state.selectedSkills,
+          [canvasId]: { id, name, title, source, selection },
+        },
+      })
       if (!state.drafts[canvasId]?.text.trim()) state.setDraft(canvasId, skill.prompt)
       set({ focusSeq: get().focusSeq + 1 })
       return true
@@ -625,6 +667,10 @@ export const useAgent = create<AgentStore>((set, get) => {
               (id) => excluded?.signature !== signature || !excluded.ids.includes(id),
             )
       selection = selection?.length ? [...new Set(selection)] : undefined
+      if (skill?.selection === 'required' && !selection?.length) {
+        set({ error: '请先选择画布上的目标元素再使用这个技能' })
+        return
+      }
       const options = {
         approval: get().approval,
         plan: get().plan,
@@ -682,20 +728,7 @@ export const useAgent = create<AgentStore>((set, get) => {
       set({ removing: { ...get().removing, [id]: true } })
       try {
         await api.deleteAgentSession(id)
-        set({ deletedSessions: { ...get().deletedSessions, [id]: true } })
-        if (get().canvasId !== canvasId) return
-        if (get().selectionError?.id === id) set({ selectionError: null })
-        if (get().selecting === id) {
-          selectSeq++
-          set({ selecting: null })
-        }
-        if (get().session?.id === id) {
-          if (get().selecting) {
-            connect(null)
-            set({ session: null, error: null, mood: 'idle' })
-          } else get().reset()
-        }
-        set({ sessions: get().sessions.filter((s) => s.id !== id) })
+        markDeleted(id, canvasId)
       } catch (err) {
         if (get().canvasId === canvasId) set({ error: (err as Error).message })
       } finally {
