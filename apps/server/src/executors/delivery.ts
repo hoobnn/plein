@@ -16,53 +16,22 @@ import {
   SubtitlePlanEvidence,
 } from '@plein/nodes'
 import type { PortValue } from '@plein/plugin-sdk'
+import { ComposeClipProvenance } from '@plein/protocol'
 import { z } from 'zod'
 
-const scope = z.object({
-  canvasId: z.string(),
-  boardId: z.string(),
-  shotId: z.string(),
-  historical: z.boolean().optional(),
-})
 const clipEvidence = z.object({
   version: z.literal(1),
   basis: z.literal('executed-sequence-spec'),
   sources: z
     .array(
-      z
-        .object({
-          source: z.string(),
-          clipInstanceId: z.string().optional(),
-          segmentId: z.string().optional(),
-          assetId: z.string().regex(/^[0-9a-f]{64}$/),
-          port: z.string().optional(),
-          edgeId: z.string().optional(),
-          narrative: scope.optional(),
-          origin: z
-            .object({
-              canvasId: z.string(),
-              nodeId: z.string(),
-              port: z.string(),
-              resultId: z.string(),
-              runId: z.string(),
-            })
-            .optional(),
-          selection: z
-            .object({
-              canvasId: z.string(),
-              nodeId: z.string(),
-              port: z.string(),
-              resultId: z.string(),
-              runId: z.string(),
-            })
-            .optional(),
-          sourceIn: z.number().finite().min(0),
-          sourceOut: z.number().finite().min(0),
-          speed: z.number().finite().min(0.25).max(4),
-          start: z.number().finite().min(0),
-          end: z.number().finite().min(0),
-        })
-        .refine((s) => s.end >= s.start && s.sourceOut >= s.sourceIn),
+      ComposeClipProvenance.extend({
+        assetId: z.string().regex(/^[0-9a-f]{64}$/),
+        sourceIn: z.number().finite().min(0),
+        sourceOut: z.number().finite().min(0),
+        speed: z.number().finite().min(0.25).max(4),
+        start: z.number().finite().min(0),
+        end: z.number().finite().min(0),
+      }).refine((s) => s.end >= s.start && s.sourceOut >= s.sourceIn),
     )
     .max(10000),
 })

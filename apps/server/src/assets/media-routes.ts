@@ -1,5 +1,6 @@
 import { compositionAssetIds } from '@plein/doc'
 import { randomUUID } from 'node:crypto'
+import { lstat } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { composeAssetRefs, type ComposeSpec } from '@plein/plugin-sdk'
 import {
@@ -15,8 +16,9 @@ import type { AuthEnv } from '../auth'
 import { collageAssets } from '../assets/collage'
 import { DeriveError, deriveAsset } from '../assets/derive'
 import { subtitleFont } from '../assets/fonts'
-import { sequencePackage } from '../assets/interchange'
-import { mediaCaps, withMediaAbort } from '../assets/media'
+import { safeName, sequencePackage } from '../assets/interchange'
+import { mediaCaps, mediaToolPaths, withMediaAbort } from '../assets/media'
+import { motionChromePath, motionRendererStatus } from '../motion/identity'
 import { type AssetStore, UploadTooLargeError } from '../assets/store'
 import { sendFile } from '../http/files'
 
@@ -25,6 +27,12 @@ const notFound = { error: 'not_found', message: '资产不存在' }
 /** 剪辑工程导出：先 POST 合成参数换一个短期地址，再用普通链接下载（浏览器、桌面端的另存为都能接住） */
 const EXPORT_TTL = 10 * 60_000
 const pendingExports = new Map<string, { owner: string; spec: ComposeSpec; expires: number }>()
+
+function sequenceAssetIds(spec: ComposeSpec) {
+  return new Set(
+    composeAssetRefs(spec).flatMap((r) => [r.assetId, ...compositionAssetIds(r.compositionSource)]),
+  )
+}
 
 /** 加工失败的原因 → 状态码：参数问题 400，类型不匹配 / 能力缺失 422，没有 ffmpeg 503 */
 function statusOf(code: DeriveError['code']) {
@@ -41,7 +49,15 @@ function statusOf(code: DeriveError['code']) {
 export function mediaRoutes(store: AssetStore) {
   return (
     new Hono<AuthEnv>()
-      .get(API.mediaCaps, async (c) => c.json(await mediaCaps()))
+      .get(API.mediaCaps, async (c) =>
+        c.json({
+          ...(await mediaCaps()),
+          motionRenderer: motionRendererStatus({
+            ...mediaToolPaths(),
+            chromePath: motionChromePath(),
+          }),
+        }),
+      )
       .get(API.subtitleFont, async (c) => {
         const font = await subtitleFont()
         if (!font) return c.json({ error: 'not_found', message: '没有找到字幕字体' }, 404)
@@ -62,15 +78,8 @@ export function mediaRoutes(store: AssetStore) {
         if (!parsed.success) return c.json({ error: 'invalid', message: '参数不合法' }, 400)
         const owner = c.var.principal.id
         const spec = parsed.data.spec as ComposeSpec
-        const refs = composeAssetRefs(spec)
-        if (
-          refs.some(
-            (r) =>
-              !store.get(owner, r.assetId) ||
-              compositionAssetIds(r.compositionSource).some((id) => !store.get(owner, id)),
-          )
-        )
-          return c.json(notFound, 404)
+        for (const id of sequenceAssetIds(spec))
+          if (!store.get(owner, id)) return c.json(notFound, 404)
         const now = Date.now()
         for (const [k, v] of pendingExports) if (v.expires < now) pendingExports.delete(k)
         const token = randomUUID()
@@ -82,8 +91,23 @@ export function mediaRoutes(store: AssetStore) {
         if (!job || job.expires < Date.now() || job.owner !== c.var.principal.id)
           return c.json({ error: 'not_found', message: '导出链接已过期，请重新导出' }, 404)
         try {
-          const { stream, name } = await sequencePackage(store, job.owner, job.spec)
-          return new Response(Readable.toWeb(stream) as ReadableStream, {
+          let name: string
+          let body: ReadableStream | null = null
+          if (c.req.method === 'HEAD') {
+            // 票据可重复使用。只核对素材归属和文件元信息，完整校验与打包留给 GET。
+            for (const id of sequenceAssetIds(job.spec)) {
+              const asset = store.get(job.owner, id)
+              if (!asset) return c.json(notFound, 404)
+              const file = await lstat(store.originalPath(id)).catch(() => null)
+              if (!file?.isFile() || file.size !== asset.size) return c.json(notFound, 404)
+            }
+            name = safeName(job.spec.name ?? '序列')
+          } else {
+            const out = await sequencePackage(store, job.owner, job.spec)
+            name = out.name
+            body = Readable.toWeb(out.stream) as ReadableStream
+          }
+          return new Response(body, {
             headers: {
               'Content-Type': 'application/zip',
               // 带一个 ASCII 的 filename 兜底，不认 filename* 的客户端也能拿到 .zip 后缀

@@ -54,7 +54,7 @@ async function source(
     '-map',
     '2:a',
     '-c:v',
-    'libx264',
+    'h264',
     '-c:a',
     'aac',
     file,

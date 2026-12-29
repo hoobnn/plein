@@ -1,7 +1,8 @@
 import { animaticNode, arrangeAnimatic, sequenceSpec, subtitleExportProblem } from '@plein/nodes'
 import { defineExecutor, ProviderError } from '@plein/plugin-sdk'
 import sharp from 'sharp'
-import { mediaCaps, missingCapability } from '../assets/media'
+import { probeAssets } from '../assets/media-probes'
+import { ensureSubtitleSupport } from './subtitle-evidence'
 
 export const animaticExecutor = defineExecutor(animaticNode, async (ctx) => {
   const rows = arrangeAnimatic(ctx.params)
@@ -9,15 +10,13 @@ export const animaticExecutor = defineExecutor(animaticNode, async (ctx) => {
     throw new ProviderError('invalid_input', '样片还没有镜头，请从分镜表创建或更新样片')
   const problem = subtitleExportProblem(ctx.params, rows)
   if (problem) throw new ProviderError('invalid_input', problem, { retryable: false })
-  const probe = (id: string) => ctx.media.probe({ assetId: id, kind: 'audio' })
-  const [dialogue, more] = await Promise.all([
-    Promise.all(
-      rows.map(async (r) => (r.dialogue ? (await probe(r.dialogue.assetId)).duration : undefined)),
-    ),
-    Promise.all(
-      rows.map((r) => Promise.all(r.more.map(async (m) => (await probe(m.assetId)).duration))),
-    ),
-  ])
+  const infos = await probeAssets(
+    rows.flatMap((r) => [...(r.dialogue ? [r.dialogue] : []), ...r.more]),
+    (ref) => ctx.media.probe(ref),
+    ctx.signal,
+  )
+  const dialogue = rows.map((r) => r.dialogue && infos.get(r.dialogue.assetId)?.duration)
+  const more = rows.map((r) => r.more.map((m) => infos.get(m.assetId)?.duration))
   const spec = sequenceSpec(
     ctx.params,
     rows,
@@ -25,9 +24,7 @@ export const animaticExecutor = defineExecutor(animaticNode, async (ctx) => {
     undefined,
     '样片-草稿',
   )
-  const caps = await mediaCaps()
-  if (spec.subtitles?.cues.length && !caps.subtitles)
-    throw new ProviderError('unavailable', missingCapability('subtitles'), { retryable: false })
+  await ensureSubtitleSupport(spec)
   for (const [i, clip] of spec.clips.entries()) {
     ctx.progress(i / (spec.clips.length + 1), `准备样片镜头 ${i + 1}…`)
     const image = clip.asset.assetId ? await ctx.assets.read(clip.asset) : undefined

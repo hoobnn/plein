@@ -7,13 +7,14 @@ import { API, type Asset } from '@plein/protocol'
 import { strFromU8, unzipSync } from 'fflate'
 import { Hono } from 'hono'
 import sharp from 'sharp'
-import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
 import type { AuthEnv } from '../auth'
 import { mediaRoutes } from './media-routes'
 import { openDb } from '../storage/db'
 import { tempDir } from '../testing'
 import { collageAssets } from './collage'
 import { deriveAsset, readOrigin } from './derive'
+import * as media from './media'
 import { atempoChain, audioTempoFilter, ffmpegBin, hasFfmpeg, mediaCaps, probeMedia } from './media'
 import { AssetStore } from './store'
 
@@ -58,7 +59,7 @@ function genVideo(path: string, seconds: number, fps = 25) {
       '-i',
       `sine=frequency=440:sample_rate=48000:duration=${seconds}`,
       '-c:v',
-      'libx264',
+      'h264',
       '-pix_fmt',
       'yuv420p',
       '-c:a',
@@ -68,6 +69,28 @@ function genVideo(path: string, seconds: number, fps = 25) {
     ],
     { stdio: 'pipe' },
   )
+}
+
+async function shortPicture(seconds: number, fps = 20) {
+  const file = join(tempDir('plein-short-picture-'), 'src.mp4')
+  execFileSync(ffmpegBin(), [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    `testsrc2=s=160x96:r=${fps}:d=${seconds}`,
+    '-f',
+    'lavfi',
+    '-i',
+    'anullsrc=r=48000:cl=mono:d=3',
+    '-c:v',
+    'h264',
+    '-c:a',
+    'aac',
+    file,
+  ])
+  return store.ingest(OWNER, createReadStream(file), { mime: 'video/mp4', name: '长音轨.mp4' })
 }
 
 function genAudio(path: string, seconds: number) {
@@ -322,6 +345,45 @@ describe('变速滤镜', () => {
 })
 
 describe.skipIf(!ffmpegAvailable)('视频与音频加工', () => {
+  it('封面按画面长度选帧，时长误报时回退首帧', async () => {
+    const asset = await shortPicture(0.5)
+    expect(asset).toMatchObject({ width: 160, height: 96, duration: 3 })
+    expect(asset.variants).toContain('poster')
+    const fallback = join(tempDir('plein-poster-'), 'first.webp')
+    await media.videoPoster(store.originalPath(asset.id), fallback, 3)
+    expect(await sharp(fallback).metadata()).toMatchObject({ width: 160, height: 96 })
+  })
+
+  it('封面处理失败仍保留探测结果，可以按需生成胶片条', async () => {
+    const poster = vi.spyOn(media, 'videoPoster').mockRejectedValue(new Error('封面生成失败'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const asset = await shortPicture(0.65)
+      expect(poster.mock.calls[0]?.[2]).toBeCloseTo(0.65)
+      expect(asset.variants).not.toContain('poster')
+      expect(store.get(OWNER, asset.id)).toMatchObject({ width: 160, height: 96, duration: 3 })
+      expect(await store.ensureVariant(asset, 'filmstrip')).toBe(true)
+    } finally {
+      poster.mockRestore()
+      warn.mockRestore()
+    }
+  })
+
+  it('尾帧定位到画面结尾，无法按容器时长定位时也能读到同一帧', async () => {
+    const source = await shortPicture(1.2)
+    const made = await deriveAsset(store, OWNER, {
+      op: 'frame',
+      assetId: source.id,
+      at: 0,
+      last: true,
+    })
+    expect(made.params).toEqual({ last: true, at: 1.2 })
+    const file = join(tempDir('plein-frame-'), 'last.png')
+    await media.videoLastFrame(store.originalPath(source.id), file)
+    expect(hash(file)).toBe(made.assets[0]!.id)
+    expect(made.assets[0]).toMatchObject({ kind: 'image', width: 160, height: 96 })
+  })
+
   it('抽帧：任意时刻落成图片资产，可以当参考图用', async () => {
     const made = await deriveAsset(store, OWNER, { op: 'frame', assetId: video.id, at: 2 })
     const asset = made.assets[0]!
@@ -357,6 +419,10 @@ describe.skipIf(!ffmpegAvailable)('视频与音频加工', () => {
 
   it('视频截取：时长就是区间长度，源视频一个字节都没动', async () => {
     const before = hash(store.originalPath(video.id))
+    const encode = vi.spyOn(media, 'ffmpeg')
+    onTestFinished(() => {
+      encode.mockRestore()
+    })
     const made = await deriveAsset(store, OWNER, {
       op: 'trim',
       assetId: video.id,
@@ -365,6 +431,12 @@ describe.skipIf(!ffmpegAvailable)('视频与音频加工', () => {
     })
     const asset = made.assets[0]!
     expectDuration(asset.duration, 2)
+    // 即便本机 MP4 的默认编码器恰好就是 H.264，也必须显式指定桌面版选择的编码器。
+    expect(encode.mock.calls[0]![0]).toEqual(expect.arrayContaining(await media.h264Args()))
+    expect(await probeMedia(store.originalPath(asset.id))).toMatchObject({
+      videoCodec: 'h264',
+      hasAudio: true,
+    })
     expectDuration(streamDurations(store.originalPath(asset.id)).audio, 2)
     expect(made.params).toEqual({ start: 1, end: 3 })
     expect(hash(store.originalPath(video.id))).toBe(before)
@@ -393,6 +465,56 @@ describe.skipIf(!ffmpegAvailable)('视频与音频加工', () => {
       expect(Math.abs(v - a)).toBeLessThan(0.12)
     }
   })
+
+  it('长片 1.5 倍速在中段和末段的黑白切点都不累计舍入偏移', async () => {
+    const file = join(tempDir('plein-speed-'), 'markers.mp4')
+    execFileSync(ffmpegBin(), [
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=black:s=16x16:r=20:d=600',
+      '-vf',
+      "drawbox=color=white:t=fill:enable='gte(t,300)*lt(t,570)'",
+      '-c:v',
+      'h264',
+      '-threads:v',
+      '1',
+      file,
+    ])
+    const source = await store.ingest(OWNER, createReadStream(file), {
+      mime: 'video/mp4',
+      name: '切点.mp4',
+    })
+    const made = await deriveAsset(store, OWNER, {
+      op: 'speed',
+      assetId: source.id,
+      speed: 1.5,
+      keepPitch: true,
+    })
+    const output = store.originalPath(made.assets[0]!.id)
+    const brightness = (at: number) =>
+      execFileSync(ffmpegBin(), [
+        '-v',
+        'error',
+        '-ss',
+        String(at),
+        '-i',
+        output,
+        '-frames:v',
+        '1',
+        '-pix_fmt',
+        'gray',
+        '-f',
+        'rawvideo',
+        '-',
+      ])[0]
+    expect(brightness(199.9)).toBeLessThan(20)
+    expect(brightness(200.1)).toBeGreaterThan(230)
+    expect(brightness(379.9)).toBeGreaterThan(230)
+    expect(brightness(380.1)).toBeLessThan(20)
+  }, 30_000)
 
   it('低帧率素材变速也不会拖尾：setpts 多出的那两帧要被截掉', async () => {
     // setpts 只改 PTS 不改最后一帧的时长，10fps 时会多出 0.2 秒画面
@@ -534,9 +656,9 @@ describe.skipIf(!ffmpegAvailable)('视频像素裁剪', () => {
       '-i',
       png,
       '-c:v',
-      'libx264',
-      '-crf',
-      '0',
+      'h264',
+      '-b:v',
+      '12M',
       '-pix_fmt',
       'yuv420p',
       source,
@@ -665,6 +787,30 @@ describe('媒体加工接口', () => {
     expect((await post({ op: 'split', assetId: image.id, segments: [] })).status).toBe(400)
     const res = await post({ op: 'rotate', assetId: image.id, angle: 45 })
     expect(((await res.json()) as { message: string }).message).toMatch(/angle/)
+  })
+
+  it.runIf(ffmpegAvailable)('视频截取拒绝纯音轨区间和不含画面的帧间隙，不产生伪视频', async () => {
+    const source = await shortPicture(1.2)
+    const trim = (assetId: string, start: number, end: number) =>
+      post({ op: 'trim', assetId, start, end })
+    const valid = await trim(source.id, 0.25, 0.75)
+    expect(valid.status).toBe(201)
+    const { assets } = (await valid.json()) as { assets: Asset[] }
+    expect(await probeMedia(store.originalPath(assets[0]!.id))).toMatchObject({
+      hasVideo: true,
+      hasAudio: true,
+    })
+    const sparse = await shortPicture(2, 1)
+    const count = () => db.$client.prepare('SELECT COUNT(*) FROM assets').pluck().get()
+    const before = count()
+    expect((await trim(source.id, 1.4, 1.9)).status).toBe(400)
+    const gap = await trim(sparse.id, 0.2, 0.7)
+    expect(gap.status).toBe(400)
+    expect(await gap.json()).toMatchObject({
+      error: 'invalid',
+      message: expect.stringContaining('没有可用画面'),
+    })
+    expect(count()).toBe(before)
   })
 
   it('加工与素材类型不匹配 422，坐标越界 400', async () => {

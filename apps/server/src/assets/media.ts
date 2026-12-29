@@ -327,15 +327,41 @@ export async function imageThumb(src: string, out: string, size: number) {
     .toFile(out)
 }
 
-/** 视频封面：取第 1 秒（短于 1 秒取首帧），长边 1024 */
+/** 视频封面：按画面时长取第 1 秒，短片或定位不到时用首帧，长边 1024。 */
 export async function videoPoster(src: string, out: string, duration?: number) {
-  const at = duration !== undefined && duration < 2 ? '0' : '1'
-  const { stdout } = await run(
-    bin.ffmpeg,
-    ['-v', 'error', '-ss', at, '-i', src, '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'],
-    { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 },
-  )
-  await sharp(stdout)
+  const frame = async (seek: string[]) => {
+    const { stdout } = await run(
+      bin.ffmpeg,
+      [
+        '-v',
+        'error',
+        ...seek,
+        '-i',
+        src,
+        '-map',
+        '0:V:0',
+        '-frames:v',
+        '1',
+        '-f',
+        'image2pipe',
+        '-c:v',
+        'png',
+        '-',
+      ],
+      { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 },
+    )
+    return stdout
+  }
+  let image: Buffer | undefined
+  if (duration === undefined || duration >= 2) {
+    try {
+      image = await frame(['-ss', '1'])
+    } catch {
+      mediaAbort.getStore()?.signal.throwIfAborted()
+    }
+  }
+  if (!image?.length) image = await frame([])
+  await sharp(image)
     .resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
     .webp({ quality: 80 })
     .toFile(out)
@@ -401,6 +427,25 @@ export async function videoFilmstrip(src: string, out: string, duration: number,
     stdout = fallback.stdout
   }
   await sharp(stdout).webp({ quality: 72 }).toFile(out)
+}
+
+/** 预览只取视频的第一路音频。AAC 直接封装，其他编码转为浏览器常用的 AAC。 */
+export async function videoAudioPreview(src: string, out: string, copyAac: boolean) {
+  await ffmpeg([
+    '-i',
+    src,
+    '-map',
+    '0:a:0',
+    '-map_metadata',
+    '-1',
+    '-map_chapters',
+    '-1',
+    '-c:a',
+    ...(copyAac ? ['copy'] : ['aac', '-ac', '2', '-ar', '48000', '-b:a', '160k']),
+    '-f',
+    'mp4',
+    out,
+  ])
 }
 
 /** 峰值的采样：单声道 4 kHz 解出来，每 40 个样本取一个峰值，即每秒 100 个 */
@@ -533,12 +578,32 @@ export function audioTempoFilter(
   }
 }
 
-/** 抽帧：取指定时刻的一帧写成 png（落在磁盘上，成为可用的图片资产） */
-/** 最后一帧：从结尾前一秒起逐帧覆盖写同一个文件，留下的就是最后一帧（按时长算 -ss 常常落在最后一帧之后） */
-export async function videoLastFrame(src: string, out: string) {
-  await ffmpeg(['-sseof', '-1', '-i', src, '-update', '1', '-c:v', 'png', out])
+/** 从画面结尾前一秒开始覆盖写，时长不可靠或帧稀疏导致空结果时从头解码。 */
+export async function videoLastFrame(src: string, out: string, videoDuration?: number) {
+  const args = [
+    '-i',
+    src,
+    '-map',
+    '0:V:0',
+    '-fps_mode',
+    'passthrough',
+    '-update',
+    '1',
+    '-c:v',
+    'png',
+    out,
+  ]
+  const seek =
+    videoDuration === undefined
+      ? ['-sseof', '-1']
+      : videoDuration > 1
+        ? ['-ss', fmtSeconds(videoDuration - 1)]
+        : []
+  await ffmpeg([...seek, ...args])
+  if (seek.length && !existsSync(out)) await ffmpeg(args)
 }
 
+/** 抽帧：取指定时刻的一帧写成 png（落在磁盘上，成为可用的图片资产） */
 export async function videoFrame(src: string, out: string, at: number) {
   await ffmpeg([
     '-ss',

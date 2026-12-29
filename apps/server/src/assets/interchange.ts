@@ -69,7 +69,7 @@ export async function sequencePackage(
   spec: ComposeSpec,
 ): Promise<{ stream: Readable; name: string }> {
   const refs = composeAssetRefs(spec)
-  const media = new Map<string, InterchangeMedia & { file: string }>()
+  const media = new Map<string, InterchangeMedia & { file: string; videoDuration?: number }>()
   const used = new Set<string>()
   const sources = new Map<string, { bundle: string; manifest: string }>()
   const verified = new Set<string>()
@@ -120,7 +120,11 @@ export async function sequencePackage(
               0,
               ...spec.clips.filter((c) => c.asset.assetId === asset.id).map((c) => c.out ?? 1),
             )
-          : (info.duration ?? asset.duration ?? 0),
+          : ((asset.kind === 'video' ? info.videoDuration : undefined) ??
+            info.duration ??
+            asset.duration ??
+            0),
+      videoDuration: info.videoDuration,
       width: info.width,
       height: info.height,
       hasVideo: info.hasVideo,

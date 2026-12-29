@@ -10,7 +10,7 @@ import {
   captionLayerHtml,
 } from '@plein/nodes'
 import { runMotionWorker } from './child'
-import { motionRendererIdentity } from './identity'
+import { motionRendererIdentity, requireMotionRenderer } from './identity'
 import { probeMotionRuntime } from './probe'
 import { abortError, motionEnvironment, MotionError } from './process'
 import { GSAP_VERSION, FONT_VERSION, HYPERFRAMES_VERSION, motionRuntimeAssets } from './runtime'
@@ -131,6 +131,7 @@ export async function renderCaptionLayer(
   const params = CaptionLayerParams.parse(value)
   if (!isAbsolute(workDir))
     throw new MotionError('motion_invalid_workdir', 'Caption workDir must be absolute')
+  requireMotionRenderer(options)
   const projectDir = join(workDir, 'project'),
     home = join(workDir, 'home'),
     temp = join(workDir, 'tmp')

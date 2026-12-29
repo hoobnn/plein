@@ -1,7 +1,12 @@
 import { API, AssetVariant } from '@plein/protocol'
 import { Hono } from 'hono'
 import type { AuthEnv } from '../auth'
-import { type AssetStore, UploadTooLargeError, VARIANT_TYPES } from '../assets/store'
+import {
+  type AssetStore,
+  NoAudioTrackError,
+  UploadTooLargeError,
+  VARIANT_TYPES,
+} from '../assets/store'
 import { sendFile } from '../http/files'
 
 const HASH = /^[0-9a-f]{64}$/
@@ -33,8 +38,8 @@ export function assetRoutes(store: AssetStore) {
         throw err
       }
     })
-    .get('/api/assets/:id/meta', (c) => {
-      const asset = store.get(c.var.principal.id, c.req.param('id'))
+    .get('/api/assets/:id/meta', async (c) => {
+      const asset = await store.getMetadata(c.var.principal.id, c.req.param('id'))
       return asset ? c.json(asset) : c.json(notFound, 404)
     })
     .on(['GET', 'HEAD'], '/api/assets/:id/:variant?', async (c) => {
@@ -51,8 +56,13 @@ export function assetRoutes(store: AssetStore) {
         })
       }
       const variant = AssetVariant.safeParse(v)
-      if (!variant.success || !(await store.ensureVariant(asset, variant.data)))
-        return c.json(notFound, 404)
+      if (!variant.success) return c.json(notFound, 404)
+      try {
+        if (!(await store.ensureVariant(asset, variant.data))) return c.json(notFound, 404)
+      } catch (error) {
+        if (error instanceof NoAudioTrackError) return c.body(null, 204)
+        throw error
+      }
       return sendFile(c, store.variantPath(id, variant.data), {
         mime: VARIANT_TYPES[variant.data].mime,
         immutable: true,

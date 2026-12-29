@@ -6,6 +6,7 @@ import { emptyProductionGoal, productionGoalSnapshot } from '@plein/doc'
 import { DELIVERY_CHECK_LIMITS, DeliveryCheckReport, type DeliveryCheckRequest } from '@plein/nodes'
 import { describe, expect, it } from 'vite-plus/test'
 import { bootServer, tempDir, until } from '../testing'
+import { freezeSubtitleEvidence } from '../executors/subtitle-evidence'
 import { checkVideo } from './delivery-check'
 import { ffmpegBin, hasFfmpeg, setMediaTools } from './media'
 
@@ -29,9 +30,7 @@ function make(directory: string, video: string, audio: 'tone' | 'silence' | 'non
           audio === 'tone' ? 'sine=frequency=440:duration=2' : 'anullsrc=r=48000:cl=stereo:d=2',
         ]),
     '-c:v',
-    'libx264',
-    '-preset',
-    'ultrafast',
+    'h264',
     '-pix_fmt',
     'yuv420p',
     ...(audio === 'none' ? ['-an'] : ['-c:a', 'aac', '-shortest']),
@@ -192,6 +191,35 @@ process.on('SIGTERM', () => child.kill('SIGTERM'));
     }
   })
 
+  it('仅随工程导出的字幕与关闭字幕使用相同的 MP4 证据，静态和动画保留烧录计划', async () => {
+    const f = await fixture(make(tempDir(), 'color=yellow:s=1280x720:r=10:d=2'))
+    const base = { clips: [], audio: [], width: 1280, height: 720, fps: 10 }
+    const cues = [{ start: 0, end: 1, text: '字幕' }]
+    const disabled = freezeSubtitleEvidence(base)
+    for (const render of ['none', 'static', 'animated'] as const) {
+      const evidence = freezeSubtitleEvidence({
+        ...base,
+        subtitles: { style: 'standard', render, cues },
+      })
+      if (render !== 'none') {
+        expect(evidence).toMatchObject({ enabled: true, cues })
+        continue
+      }
+      expect(evidence).toEqual(disabled)
+      expect(evidence).toMatchObject({ enabled: false, cues: [] })
+      for (const subtitles of ['required', 'none'] as const) {
+        const report = await f.run({
+          ...f.request,
+          goal: { id: 'goal', snapshot: productionGoalSnapshot({ ...f.goal, subtitles }) },
+          subtitles: { ...f.request.subtitles!, ...evidence },
+        })
+        expect(report.checks.find((check) => check.id === 'subtitles')?.status).toBe(
+          subtitles === 'required' ? 'issues' : 'passed',
+        )
+      }
+    }
+  })
+
   it('真实文件与绑定的执行字幕计划比较区间，不能拿当前字幕替代', async () => {
     const f = await fixture(make(tempDir(), 'color=yellow:s=1280x720:r=10:d=2'))
     const report = await f.run({
@@ -244,9 +272,7 @@ process.on('SIGTERM', () => child.kill('SIGTERM'));
         '-map',
         '1:a',
         '-c:v',
-        'libx264',
-        '-preset',
-        'ultrafast',
+        'h264',
         '-c:a',
         'aac',
         file,
@@ -278,9 +304,7 @@ process.on('SIGTERM', () => child.kill('SIGTERM'));
                 '-fps_mode',
                 'vfr',
                 '-c:v',
-                'libx264',
-                '-preset',
-                'ultrafast',
+                'h264',
                 '-c:a',
                 'copy',
               ]

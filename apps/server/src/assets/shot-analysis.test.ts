@@ -20,6 +20,107 @@ function makeVideo(directory: string, args: string[], name = 'source.mp4') {
 }
 
 describe.skipIf(!available)('本地拉片真实媒体', () => {
+  it('多镜头只需一遍检测和一遍批量提帧，片段在非零起点仍按关键帧就近解码', async () => {
+    const { server } = await bootServer()
+    const directory = tempDir('plein-shot-budget-')
+    const file = makeVideo(directory, [
+      '-f',
+      'lavfi',
+      '-i',
+      'color=black:s=64x48:r=20:d=6',
+      '-vf',
+      "drawbox=color=white:t=fill:enable='gte(mod(t,1),0.5)',setpts=PTS+5/TB",
+      '-fps_mode',
+      'vfr',
+      '-c:v',
+      'h264',
+      '-g',
+      '10',
+      '-sc_threshold',
+      '0',
+    ])
+    const source = await server.assets.ingest('local', createReadStream(file), {
+      mime: 'video/mp4',
+      name: '黑白.mp4',
+    })
+    const original = ffmpegBin()
+    const log = join(directory, 'frames.jsonl')
+    const wrapper = join(directory, 'count.cjs')
+    // 在 select / trim 之前计数，记录真实到达滤镜的帧；不统计入库生成封面的进程。
+    await writeFile(
+      wrapper,
+      `#!${process.execPath}
+const args = process.argv.slice(2)
+const i = args.findIndex(arg => arg === '-vf' || arg === '-filter_complex') + 1
+if (i) {
+  args[args.indexOf('-v')+1] = 'info'
+  const count = 'showinfo@decoded=checksum=0,'
+  args[i] = args[i].startsWith('[0:V:0]') ? args[i].replace('[0:V:0]','[0:V:0]'+count) : count+args[i]
+}
+const r = require('node:child_process').spawnSync(${JSON.stringify(original)},args)
+if (i) {
+  const frames = String(r.stderr).split('\\n').filter(line => line.includes('showinfo@decoded') && line.includes('pts_time:')).length
+  require('node:fs').appendFileSync(${JSON.stringify(log)},JSON.stringify({clip:args.includes('-filter_complex'),frames})+'\\n')
+}
+process.stdout.write(r.stdout)
+process.stderr.write(r.stderr)
+process.exitCode = r.status ?? 1
+`,
+      { mode: 0o700 },
+    )
+    try {
+      setMediaTools({ ffmpeg: wrapper, ffprobe: 'ffprobe' })
+      const manifest = await analyzeVideo(
+        server.assets,
+        'local',
+        { assetId: source.id, kind: 'video' },
+        { ...settings, points: Array.from({ length: 11 }, (_, i) => (i + 1) / 2), clips: true },
+        new AbortController().signal,
+        () => {},
+      )
+      expect(manifest.firstVideoPts).toBe(5)
+      expect(manifest.scenes).toHaveLength(12)
+      const counts = (await readFile(log, 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as { clip: boolean; frames: number })
+      const passes = counts.filter((item) => !item.clip)
+      expect(passes).toHaveLength(2)
+      expect(passes[0]!.frames).toBe(120)
+      expect(passes[1]!.frames).toBeGreaterThanOrEqual(116)
+      expect(passes[1]!.frames).toBeLessThanOrEqual(120)
+      const clips = counts.filter((item) => item.clip)
+      expect(clips).toHaveLength(12)
+      expect(clips.reduce((n, item) => n + item.frames, 0)).toBeLessThan(360)
+      for (const [index, scene] of manifest.scenes.entries()) {
+        expect(scene.frame.actualAt).toBe(index / 2 + 0.25)
+        const stats = await sharp(server.assets.originalPath(scene.frame.assetId)).stats()
+        expect(stats.channels[0]!.mean > 128).toBe(index % 2 === 1)
+      }
+      for (const index of [10, 11]) {
+        const path = server.assets.originalPath(manifest.scenes[index]!.clip!.assetId)
+        const gray = execFileSync(original, [
+          '-v',
+          'error',
+          '-ss',
+          '0.25',
+          '-i',
+          path,
+          '-frames:v',
+          '1',
+          '-pix_fmt',
+          'gray',
+          '-f',
+          'rawvideo',
+          '-',
+        ])
+        expect(gray[0]! > 128).toBe(index % 2 === 1)
+      }
+    } finally {
+      setMediaTools({ ffmpeg: original, ffprobe: 'ffprobe' })
+    }
+  }, 30_000)
+
   it('VFR末帧持续缺失时拒绝全片覆盖，不能沿用上一帧持续或PTS差估算', async () => {
     const { server, dataDir } = await bootServer()
     const directory = tempDir()
@@ -33,7 +134,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
       '-fps_mode',
       'vfr',
       '-c:v',
-      'libx264',
+      'h264',
     ])
     const source = await server.assets.ingest('local', createReadStream(file), {
       mime: 'video/mp4',
@@ -114,7 +215,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
       '-i',
       'color=blue:s=64x48:r=2:d=1',
       '-c:v',
-      'libx264',
+      'h264',
     ])
     const source = await server.assets.ingest('local', createReadStream(file), {
       mime: 'video/mp4',
@@ -216,7 +317,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
       '-map',
       '2:a',
       '-c:v',
-      'libx264',
+      'h264',
       '-c:a',
       'aac',
       '-pix_fmt',
@@ -269,7 +370,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
       '-fps_mode',
       'vfr',
       '-c:v',
-      'libx264',
+      'h264',
       '-c:a',
       'aac',
     ])
@@ -323,7 +424,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
       '-i',
       'color=green:s=64x48:r=1:d=2',
       '-c:v',
-      'libx264',
+      'h264',
       '-pix_fmt',
       'yuv420p',
     ])
@@ -341,6 +442,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
     )
     expect(ShotAnalysisManifest.safeParse(manifest).success).toBe(true)
     const tiny = manifest.scenes[1]!
+    expect(tiny.frame.assetId).toBe(manifest.scenes[0]!.frame.assetId)
     expect(tiny.frame.at).toBeCloseTo(0.3)
     expect(tiny.frame.actualAt).toBe(0)
     expect(tiny.frame.actualEnd).toBe(1)
@@ -400,7 +502,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
         '-fps_mode',
         'vfr',
         '-c:v',
-        'libx264',
+        'h264',
       ],
       'base.mp4',
     )
@@ -442,11 +544,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
     const { server } = await bootServer()
     const directory = tempDir()
     for (const [name, args, scenes] of [
-      [
-        'single.mp4',
-        ['-f', 'lavfi', '-i', 'color=red:s=64x48:r=1:d=1', '-c:v', 'libx264'],
-        [[0, 1]],
-      ],
+      ['single.mp4', ['-f', 'lavfi', '-i', 'color=red:s=64x48:r=1:d=1', '-c:v', 'h264'], [[0, 1]]],
       [
         'flash.mp4',
         [
@@ -471,7 +569,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
           '-map',
           '[v]',
           '-c:v',
-          'libx264',
+          'h264',
         ],
         [
           [0, 1],
@@ -489,7 +587,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
           '-vf',
           'fade=t=in:st=0:d=2',
           '-c:v',
-          'libx264',
+          'h264',
         ],
         [[0, 2]],
       ],
@@ -530,13 +628,14 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
   it('真实超长和超分辨率输入在处理前拒绝，输出预算检查清理临时目录', async () => {
     const { server, dataDir } = await bootServer()
     const directory = tempDir()
+    // 用软件编码构造超宽输入，避免硬件先于应用拒绝超过 4096 像素的画面。
     for (const [name, size, duration, error] of [
       ['long.mp4', '16x16', 601, '600 秒'],
       ['wide.mp4', '4098x16', 1, '4096'],
     ] as const) {
       const file = makeVideo(
         directory,
-        ['-f', 'lavfi', '-i', `color=red:s=${size}:r=1:d=${duration}`, '-c:v', 'libx264'],
+        ['-f', 'lavfi', '-i', `color=red:s=${size}:r=1:d=${duration}`, '-c:v', 'mpeg4'],
         name,
       )
       const source = await server.assets.ingest('local', createReadStream(file), {
@@ -560,7 +659,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
       '-i',
       'color=blue:s=64x48:r=2:d=1',
       '-c:v',
-      'libx264',
+      'h264',
     ])
     const source = await server.assets.ingest('local', createReadStream(file), {
       mime: 'video/mp4',
@@ -611,7 +710,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
       '-i',
       'color=blue:s=64x48:r=2:d=1',
       '-c:v',
-      'libx264',
+      'h264',
     ])
     const source = await server.assets.ingest('local', createReadStream(file), {
       mime: 'video/mp4',
@@ -670,7 +769,7 @@ describe.skipIf(!available)('本地拉片真实媒体', () => {
       '-i',
       'color=red:s=64x48:r=2:d=1',
       '-c:v',
-      'libx264',
+      'h264',
     ])
     const source = await first.server.assets.ingest('local', createReadStream(file), {
       mime: 'video/mp4',

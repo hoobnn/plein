@@ -4,7 +4,13 @@ import { ProviderError } from '@plein/plugin-sdk'
 import { z } from 'zod'
 
 import type { CallRecord } from '../plugins/provider-protocol'
-import { V2_KEY_PREFIX, cacheParams, contentInputs, v2InputKey } from '../runs/cache-key'
+import {
+  COMPOSITION_REVISION,
+  V2_KEY_PREFIX,
+  cacheParams,
+  contentInputs,
+  v2InputKey,
+} from '../runs/cache-key'
 import type { DB } from '../storage/db'
 import { legacySubtitleJobs } from './store'
 
@@ -77,19 +83,17 @@ export function legacySubtitleRecord(
         ]),
       ),
     ]
-    const matches = inputEncodings.some(
-      (inputs) =>
+    // 更新本地合成器会使旧 MP4 失效，但同一音频已经确认的识别结果仍可使用。
+    const identity = { ref: model, version: modelVersion, plugin: pluginVersion }
+    const params = cacheParams(snapshot.params, omit?.data ?? [])
+    const matches = inputEncodings.some((inputs) => {
+      const content = { type: 'plein/sequence', version: sequenceNode.version, params, inputs }
+      return (
+        snapshot.inputHash === v2InputKey(content, identity) ||
         snapshot.inputHash ===
-        v2InputKey(
-          {
-            type: 'plein/sequence',
-            version: sequenceNode.version,
-            params: cacheParams(snapshot.params, omit?.data ?? []),
-            inputs,
-          },
-          { ref: model, version: modelVersion, plugin: pluginVersion },
-        ),
-    )
+          v2InputKey({ ...content, compositionRevision: COMPOSITION_REVISION }, identity)
+      )
+    })
     if (!matches) continue
     const calls = z.record(z.string(), z.unknown()).safeParse(parse(row.calls))
     if (!calls.success) continue

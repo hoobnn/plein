@@ -1,16 +1,19 @@
 import { OutputSpool, storedOutputSpoolRefs } from './output-spool'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, createWriteStream, fstatSync, type BigIntStats } from 'node:fs'
-import { mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Asset, AssetKind, AssetVariant } from '@plein/protocol'
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import sharp from 'sharp'
 import type { Conn, DB } from '../storage/db'
 import { assets } from '../storage/schema'
 import { FILMSTRIP_FRAMES } from '@plein/protocol'
 import { DataActivity } from '../maintenance/activity'
+import { assertInsideDataDir, hashFile } from '../maintenance/files'
+import { Limiter } from '../plugins/limiter'
 import {
   audioPeaks,
   audioWaveform,
@@ -19,6 +22,7 @@ import {
   type Probe,
   probeImage,
   probeMedia,
+  videoAudioPreview,
   videoFilmstrip,
   videoPoster,
 } from './media'
@@ -31,18 +35,27 @@ export const VARIANT_TYPES: Record<AssetVariant, { ext: string; mime: string }> 
   waveform: { ext: 'png', mime: 'image/png' },
   filmstrip: { ext: 'webp', mime: 'image/webp' },
   peaks: { ext: 'json', mime: 'application/json' },
+  'audio-preview': { ext: 'm4a', mime: 'audio/mp4' },
 }
 
-/** 第一次请求时才生成的衍生物（只有剪辑时间线用得上，不拖慢上传） */
-const LAZY_VARIANTS: Partial<Record<AssetVariant, AssetKind[]>> = {
+/** 首次请求生成时间线衍生物，也允许补回遗失的缩略图、封面和波形。 */
+const VARIANT_KINDS: Record<AssetVariant, AssetKind[]> = {
+  'thumb-256': ['image'],
+  'thumb-1024': ['image'],
+  poster: ['video'],
+  waveform: ['audio'],
   filmstrip: ['video'],
   peaks: ['video', 'audio'],
+  'audio-preview': ['video'],
 }
 
 /** 浏览器常见但 sharp 处理不了或不该转码的图片，只存原图 */
 const PASSTHROUGH_IMAGES = new Set(['image/svg+xml', 'image/x-icon', 'image/vnd.microsoft.icon'])
 
 export class UploadTooLargeError extends Error {}
+
+/** 已确认没有音轨，预览端无需再下载原视频尝试解码。 */
+export class NoAudioTrackError extends Error {}
 
 type AssetRow = typeof assets.$inferSelect
 
@@ -63,13 +76,18 @@ export function presetImage(db: Conn, ownerId: string, id: string) {
 }
 
 /** 素材时长（秒）；没有这条素材时是 undefined */
-export function assetDuration(db: DB, ownerId: string, id: string): number | undefined {
+export function assetDuration(
+  db: DB,
+  ownerId: string,
+  id: string,
+  video = false,
+): number | undefined {
   const row = db
-    .select({ duration: assets.duration })
+    .select({ duration: assets.duration, videoDuration: assets.video_duration })
     .from(assets)
     .where(and(eq(assets.owner_id, ownerId), eq(assets.id, id)))
     .get()
-  return row?.duration ?? undefined
+  return (video ? row?.videoDuration : undefined) ?? row?.duration ?? undefined
 }
 
 function toAsset(r: AssetRow): Asset {
@@ -82,6 +100,7 @@ function toAsset(r: AssetRow): Asset {
     width: r.width ?? undefined,
     height: r.height ?? undefined,
     duration: r.duration ?? undefined,
+    videoDuration: r.video_duration ?? undefined,
     variants: JSON.parse(r.variants) as AssetVariant[],
     createdAt: r.created_at,
   }
@@ -99,6 +118,42 @@ function kindOf(mime: string): AssetKind {
   return 'file'
 }
 
+/** 预设上传和项目包共用同一套静态图片检查。先实际解码，再按内容登记格式。 */
+export async function presetImageFormat(file: string) {
+  const image = sharp(file)
+  const meta = await image.metadata().catch(() => null)
+  if (!meta || !['jpeg', 'png', 'webp'].includes(meta.format) || (meta.pages ?? 1) > 1) return
+  const decoded = await image
+    .resize(1, 1)
+    .toBuffer()
+    .catch(() => null)
+  if (decoded) return meta.format
+}
+
+async function rasterMime(file: string) {
+  const meta = await sharp(file)
+    .metadata()
+    .catch(() => null)
+  if (!meta) return
+  if (['jpeg', 'png', 'webp', 'gif', 'tiff'].includes(meta.format)) return 'image/' + meta.format
+  if (meta.format === 'heif' && meta.compression === 'av1') return 'image/avif'
+}
+
+async function matchesOriginal(file: string, asset: Asset) {
+  const info = await stat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
+  return info?.isFile() && info.size === asset.size && (await hashFile(file)) === asset.id
+}
+
+async function hasVariantFile(path: string) {
+  return stat(path).then(
+    (info) => info.isFile() && info.size > 0,
+    () => false,
+  )
+}
+
 /**
  * 内容寻址的资产存储：原文件按 SHA-256 放在 assets/<前两位>/<哈希>，
  * 衍生物放在旁边（<哈希>.<衍生物>.<扩展名>）。同一内容只存一份。
@@ -110,6 +165,8 @@ export class AssetStore {
   private tmp: string
   /** 正在生成的按需衍生物，同一个只跑一次 */
   private pending = new Map<string, Promise<boolean>>()
+  private metadataReads = new Map<string, Promise<void>>()
+  private metadataLimit = new Limiter(4)
 
   constructor(
     private dataDir: string,
@@ -156,6 +213,33 @@ export class AssetStore {
     return row ? toAsset(row) : null
   }
 
+  /** 仅在旧视频第一次需要时间线元信息时探测，避免迁移时同步扫描整个素材库。 */
+  async getMetadata(ownerId: string, id: string): Promise<Asset | null> {
+    const asset = this.get(ownerId, id)
+    if (asset?.kind !== 'video' || asset.videoDuration !== undefined) return asset
+    const key = `${ownerId}:${id}`
+    let read = this.metadataReads.get(key)
+    if (!read) {
+      read = this.activity
+        .run(() =>
+          this.metadataLimit.run(async () => {
+            // 旧文件可能不可读或当前环境没有 ffprobe，仍返回已有的元信息。
+            const info = await probeMedia(this.originalPath(id)).catch(() => undefined)
+            if (!info?.videoDuration) return
+            this.db
+              .update(assets)
+              .set({ video_duration: info.videoDuration })
+              .where(and(eq(assets.owner_id, ownerId), eq(assets.id, id), eq(assets.kind, 'video')))
+              .run()
+          }),
+        )
+        .finally(() => this.metadataReads.delete(key))
+      this.metadataReads.set(key, read)
+    }
+    await read
+    return this.get(ownerId, id)
+  }
+
   /** 文件内容可以共用，来源归属按账号分别维护。 */
   scope(ownerId: string, id: string) {
     return this.db
@@ -169,8 +253,8 @@ export class AssetStore {
     return !!presetImage(this.db, ownerId, id)
   }
 
-  /** 流式校验已入库原件，不把 URL-only 大视频整份读入内存。 */
-  async verifyOriginal(ownerId: string, id: string): Promise<Asset> {
+  /** 返回字节时校验同一份缓冲区，仅验证引用时流式计算，避免把大视频读入内存。 */
+  private async checkedOriginal(ownerId: string, id: string, load: boolean) {
     const asset = this.get(ownerId, id)
     if (!asset) throw new Error(`资产 ${id} 不存在或不属于当前用户`)
     const file = await open(this.originalPath(id), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
@@ -178,18 +262,24 @@ export class AssetStore {
       const info = await file.stat()
       if (!info.isFile() || info.size !== asset.size) throw new Error(`资产 ${id} 原件大小不匹配`)
       const hash = createHash('sha256')
-      for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk)
+      const bytes = load ? await file.readFile() : undefined
+      if (bytes) hash.update(bytes)
+      else for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk)
       if (hash.digest('hex') !== asset.id) throw new Error(`资产 ${id} 原件哈希不匹配`)
+      return { asset, bytes }
     } finally {
       await file.close()
     }
-    return asset
+  }
+
+  async verifyOriginal(ownerId: string, id: string): Promise<Asset> {
+    return (await this.checkedOriginal(ownerId, id, false)).asset
   }
 
   /** 经所有权和完整性检查读取字节，保持插件公开 outputs.data 合同。 */
   async readOriginal(ownerId: string, id: string): Promise<Uint8Array> {
-    const asset = await this.verifyOriginal(ownerId, id)
-    return new Uint8Array(await readFile(this.originalPath(asset.id)))
+    const bytes = (await this.checkedOriginal(ownerId, id, true)).bytes!
+    return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   }
 
   /** 流式写入临时文件并计算哈希，再移动到内容地址；已存在则直接复用 */
@@ -259,15 +349,38 @@ export class AssetStore {
     meta = { ...meta, mime: normalizeMime(meta.mime) }
     const { tmpFile, id, size } = await this.stageUpload(body)
 
-    const existing = this.get(ownerId, id)
-    if (existing) {
+    try {
+      const existing = this.get(ownerId, id)
+      // 老记录可能由缺少 MIME 的导入创建。只接受能从内容识别的图片，不凭新文件名或请求头升级。
+      const detect = existing ? existing.kind === 'file' : meta.mime === 'application/octet-stream'
+      const mime = detect ? await rasterMime(tmpFile) : undefined
+      let asset: Asset
+      if (existing && !mime) {
+        await this.reuseOriginal(existing, tmpFile)
+        asset = { ...existing, name: meta.name }
+      } else {
+        asset = await this.place(tmpFile, id, size, { ...meta, mime: mime ?? meta.mime })
+        if (mime && !asset.variants.includes('thumb-256')) {
+          // 只有可解码的图片才从普通文件升级。
+          asset = existing ?? { ...asset, kind: 'file', mime: meta.mime }
+        }
+      }
+      this.insert(this.db, ownerId, asset)
+      return this.get(ownerId, id) ?? asset
+    } finally {
       await rm(tmpFile, { force: true })
-      this.insert(this.db, ownerId, { ...existing, name: meta.name })
-      return this.get(ownerId, id) ?? existing
     }
-    const asset = await this.place(tmpFile, id, size, meta)
-    this.insert(this.db, ownerId, asset)
-    return this.get(ownerId, id) ?? asset
+  }
+
+  /** 在上传或项目导入的写入租约内复用原件。缺件、截断和同长度损坏都从暂存副本原子补回。 */
+  async reuseOriginal(asset: Asset, staged: string) {
+    const { id } = asset
+    await assertInsideDataDir(this.dataDir, `assets/${id.slice(0, 2)}/${id}`)
+    if (await matchesOriginal(this.originalPath(id), asset)) return
+    if (!(await matchesOriginal(staged, asset)))
+      throw new Error(`资产 ${id} 暂存副本与登记信息不符`)
+    await mkdir(join(this.root, id.slice(0, 2)), { recursive: true })
+    await rename(staged, this.originalPath(id))
   }
 
   /**
@@ -309,15 +422,41 @@ export class AssetStore {
       width: probe?.width,
       height: probe?.height,
       duration: probe?.duration,
+      videoDuration: kind === 'video' ? probe?.videoDuration : undefined,
       variants,
       createdAt: Date.now(),
     }
     return asset
   }
 
+  /** 项目包可能命中旧库的普通文件。复用已核验的原件，只按可解码的实际内容升级。 */
+  async recoverImage(asset: Asset): Promise<Asset | undefined> {
+    const src = this.originalPath(asset.id)
+    const mime = await rasterMime(src)
+    if (!mime) return
+    const variants: AssetVariant[] = []
+    const info = await this.derive(asset.id, src, 'image', mime, variants).catch(() => null)
+    if (!info || !variants.includes('thumb-256')) return
+    return {
+      ...asset,
+      kind: 'image',
+      mime,
+      width: info.probe?.width,
+      height: info.probe?.height,
+      variants,
+    }
+  }
+
   /** 登记一条资产记录；同一所有者已有同一内容时保留原记录 */
-  insert(db: Conn, ownerId: string, asset: Asset, scope: AssetRow['scope'] = 'media') {
+  insert(
+    db: Conn,
+    ownerId: string,
+    asset: Asset,
+    scope: AssetRow['scope'] = 'media',
+    options: { preserveRemoval?: boolean } = {},
+  ) {
     const merged = sql`case when ${assets.scope} = ${scope} then ${assets.scope} else 'both' end`
+    const upgrade = asset.kind === 'image' && asset.variants.includes('thumb-256')
     db.insert(assets)
       .values({
         id: asset.id,
@@ -330,20 +469,38 @@ export class AssetStore {
         width: asset.width ?? null,
         height: asset.height ?? null,
         duration: asset.duration ?? null,
+        video_duration: asset.videoDuration ?? null,
         variants: JSON.stringify(asset.variants),
         created_at: asset.createdAt,
       })
       // 预设上传不恢复已移除的素材。主动从普通入口导入同一文件时，才进入素材列表。
       .onConflictDoUpdate({
         target: [assets.owner_id, assets.id],
-        set:
-          scope === 'preset'
-            ? { scope: merged }
-            : {
-                scope: merged,
-                ...(scope === 'media' ? { removed_at: null } : {}),
-                name: sql`case when ${assets.scope} = 'preset' then ${asset.name} else ${assets.name} end`,
-              },
+        set: {
+          scope: merged,
+          ...(scope === 'media' && !options.preserveRemoval ? { removed_at: null } : {}),
+          ...(asset.kind === 'video' && asset.videoDuration !== undefined
+            ? {
+                video_duration: sql`case when ${assets.kind} = 'video' then coalesce(${assets.video_duration}, excluded.video_duration) else ${assets.video_duration} end`,
+              }
+            : {}),
+          ...(scope !== 'preset'
+            ? {
+                name: sql`case when ${assets.scope} = 'preset' or (${scope} = 'media' and ${assets.name} = 'untitled') then excluded.name else ${assets.name} end`,
+              }
+            : {}),
+          ...(upgrade
+            ? {
+                kind: sql`case when ${assets.kind} = 'file' then excluded.kind else ${assets.kind} end`,
+                mime: sql`case when ${assets.kind} = 'file' then excluded.mime else ${assets.mime} end`,
+                width: sql`case when ${assets.kind} = 'file' then excluded.width else ${assets.width} end`,
+                height: sql`case when ${assets.kind} = 'file' then excluded.height else ${assets.height} end`,
+                duration: sql`case when ${assets.kind} = 'file' then excluded.duration else ${assets.duration} end`,
+                video_duration: sql`case when ${assets.kind} = 'file' then excluded.video_duration else ${assets.video_duration} end`,
+                variants: sql`case when ${assets.kind} = 'file' then excluded.variants else ${assets.variants} end`,
+              }
+            : {}),
+        },
       })
       .run()
   }
@@ -357,8 +514,7 @@ export class AssetStore {
   }
 
   private async ensureVariantActive(asset: Asset, v: AssetVariant): Promise<boolean> {
-    if (asset.variants.includes(v)) return true
-    if (!LAZY_VARIANTS[v]?.includes(asset.kind) || !(await hasFfmpeg())) return false
+    if (!VARIANT_KINDS[v].includes(asset.kind) || PASSTHROUGH_IMAGES.has(asset.mime)) return false
     const key = `${asset.id}.${v}`
     let job = this.pending.get(key)
     if (!job) {
@@ -369,41 +525,67 @@ export class AssetStore {
   }
 
   private async makeLazy(asset: Asset, v: AssetVariant) {
-    const src = this.originalPath(asset.id)
     const out = this.variantPath(asset.id, v)
-    const exists = await stat(out).then(
-      () => true,
-      () => false,
-    )
-    if (!exists) {
-      const part = `${out}.${randomUUID()}.part`
-      try {
-        if (v === 'filmstrip') {
-          if (!asset.duration || !asset.width) return false
-          await videoFilmstrip(src, part, asset.duration, FILMSTRIP_FRAMES)
-        } else {
-          const probe = await probeMedia(src)
-          if (!probe.hasAudio) return false
-          await audioPeaks(src, part)
-        }
-        await rename(part, out)
-      } catch (err) {
-        await rm(part, { force: true })
-        console.warn(`[assets] 生成 ${v} 失败：`, (err as Error).message)
-        return false
-      }
-    }
+    const exists = await hasVariantFile(out)
+    if (exists && asset.variants.includes(v)) return true
+    const available = exists || (await this.rebuildVariant(asset, v, out))
     const rows = this.db.select().from(assets).where(eq(assets.id, asset.id)).all()
     for (const r of rows) {
       const list = JSON.parse(r.variants) as AssetVariant[]
-      if (list.includes(v)) continue
+      if (list.includes(v) === available || (available && !VARIANT_KINDS[v].includes(r.kind)))
+        continue
+      const variants = available ? [...list, v] : list.filter((name) => name !== v)
       this.db
         .update(assets)
-        .set({ variants: JSON.stringify([...list, v]) })
+        .set({ variants: JSON.stringify(variants) })
         .where(and(eq(assets.id, r.id), eq(assets.owner_id, r.owner_id)))
         .run()
     }
-    return true
+    return available
+  }
+
+  private async rebuildVariant(asset: Asset, v: AssetVariant, out: string) {
+    const src = this.originalPath(asset.id)
+    const part = `${out}.${randomUUID()}.part`
+    try {
+      if (asset.kind !== 'image' && !(await hasFfmpeg())) return false
+      // 补回丢失文件前确认原件完好。首次生成时间线衍生物时不额外通读大视频。
+      if (
+        (asset.variants.includes(v) ||
+          (v !== 'filmstrip' && v !== 'peaks' && v !== 'audio-preview')) &&
+        !(await matchesOriginal(src, asset))
+      )
+        return false
+      if (v === 'thumb-256' || v === 'thumb-1024') {
+        await imageThumb(src, part, v === 'thumb-256' ? 256 : 1024)
+      } else if (v === 'filmstrip') {
+        const duration = asset.videoDuration ?? asset.duration
+        if (!duration || !asset.width) return false
+        await videoFilmstrip(src, part, duration, FILMSTRIP_FRAMES)
+      } else {
+        const probe = await probeMedia(src)
+        if (v === 'poster') {
+          if (!probe.hasVideo) return false
+          await videoPoster(src, part, probe.videoDuration ?? probe.duration)
+        } else if (v === 'audio-preview') {
+          if (!probe.hasAudio) throw new NoAudioTrackError()
+          await videoAudioPreview(src, part, probe.audioCodecs?.[0] === 'aac')
+        } else {
+          if (!probe.hasAudio) return false
+          if (v === 'waveform') await audioWaveform(src, part)
+          else await audioPeaks(src, part)
+        }
+      }
+      if (!(await hasVariantFile(part))) return false
+      await rename(part, out)
+      return true
+    } catch (err) {
+      if (err instanceof NoAudioTrackError) throw err
+      console.warn(`[assets] 生成 ${v} 失败：`, (err as Error).message)
+      return false
+    } finally {
+      await rm(part, { force: true })
+    }
   }
 
   /** 读取元数据并生成衍生物；已存在的衍生物跳过 */
@@ -416,17 +598,19 @@ export class AssetStore {
   ): Promise<{ probe: Probe | null }> {
     const make = async (v: AssetVariant, fn: (out: string) => Promise<void>) => {
       const out = this.variantPath(id, v)
-      const ok = await stat(out).then(
-        () => true,
-        () => false,
-      )
+      const ok = await hasVariantFile(out)
       if (!ok) {
         const part = `${out}.${randomUUID()}.part`
         try {
           await fn(part)
           await rename(part, out)
-        } finally {
-          await rm(part, { force: true })
+        } catch (err) {
+          // 衍生物可以按需重建，生成失败不能丢掉已探测的尺寸、时长或其他衍生物。
+          console.warn(`[assets] 生成 ${v} 失败：`, (err as Error).message)
+          await rm(part, { force: true }).catch((error: Error) =>
+            console.warn(`[assets] 清理 ${v} 临时文件失败：`, error.message),
+          )
+          return
         }
       }
       variants.push(v)
@@ -441,7 +625,7 @@ export class AssetStore {
     if ((kind === 'video' || kind === 'audio') && (await hasFfmpeg())) {
       const probe = await probeMedia(src)
       if (kind === 'video' && probe.hasVideo)
-        await make('poster', (out) => videoPoster(src, out, probe.duration))
+        await make('poster', (out) => videoPoster(src, out, probe.videoDuration ?? probe.duration))
       if (kind === 'audio' && probe.hasAudio)
         await make('waveform', (out) => audioWaveform(src, out))
       return { probe }

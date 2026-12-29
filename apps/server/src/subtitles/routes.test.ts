@@ -193,6 +193,33 @@ describe('字幕显式识别与持久恢复', () => {
     expect(submit).toHaveBeenCalledTimes(2)
   })
 
+  it('同平台有异步视频接口时，同步识别仍不接受平台任务 ID', async () => {
+    const s = await setup()
+    s.entry.def.lookup = undefined
+    s.entry.def.idempotent = false
+    s.entry.def.pollable = (_, capability) => capability === 'video.generate'
+    vi.spyOn(s.entry.def, 'submit').mockRejectedValueOnce(
+      new ProviderError('unknown', '连接中断', { outcome: 'unknown' }),
+    )
+    const poll = vi.spyOn(s.entry.def, 'poll')
+    const first = await s.call()
+    const { recovery } = (await first.json()) as { recovery: SubtitleRecognitionInfo }
+    expect(recovery.recovery).toMatchObject({ state: 'submit_unknown', attachable: false })
+    expect(recovery.recovery.note).not.toContain('填平台任务 ID')
+    const response = await s.app().request(API.subtitleRecover, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        assetId: s.assetId,
+        model: recovery.model,
+        expected: recovery.expected,
+        operation: { action: 'attach', remoteId: 'manual-asr' },
+      }),
+    })
+    expect(response.status).toBe(400)
+    expect(poll).not.toHaveBeenCalled()
+  })
+
   it('未知识别可人工关联平台任务，状态重载后仍可见，关联只续查不提交', async () => {
     const s = await setup()
     s.entry.def.lookup = undefined
@@ -787,3 +814,75 @@ it('字幕提交前写失败不调用submit，人工恢复写失败不丢原未�
   expect(readFileSync(path, 'utf8')).toBe(before)
   expect(submit).toHaveBeenCalledTimes(1)
 })
+
+it.each(['refetch', 'attach'] as const)(
+  '%s 只续查指定任务，合并已完成缓存时不提交未识别的其他音频',
+  async (action) => {
+    const s = await setup()
+    const app = s.app()
+    const model = mockModel('audio.transcribe')
+    const extra = async (duration: number) =>
+      (
+        await s.server.plugins.call(
+          'audio.sfx',
+          mockModel('audio.sfx'),
+          { prompt: '测试声', duration },
+          { ownerId: 'local' },
+        )
+      ).assets[0]!.assetId
+    const uncached = await extra(2)
+    const cached = await extra(3)
+    expect(new Set([s.assetId, uncached, cached]).size).toBe(3)
+    const post = (path: string, body: unknown) =>
+      app.request(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    const earlier = await post(API.subtitleRecognize, { model, assetIds: [cached] })
+    expect(earlier.status).toBe(200)
+    const previous = (await earlier.json()) as { transcripts: Record<string, unknown[]> }
+
+    s.entry.def.lookup = undefined
+    s.entry.def.idempotent = false
+    const submit = vi.spyOn(s.entry.def, 'submit')
+    const remoteId = 'existing-task'
+    const segments = [{ start: 0, end: 0.8, text: '已受理' }]
+    const poll = vi.fn().mockResolvedValue({
+      state: 'succeeded',
+      outputs: [{ type: 'json', value: { segments } }],
+    })
+    s.entry.def.poll = poll
+    if (action === 'refetch') {
+      submit.mockResolvedValueOnce({ state: 'pending', remoteId, pollAfterMs: 0 })
+      poll.mockRejectedValueOnce(new Error('查询中断'))
+    } else {
+      submit.mockRejectedValueOnce(new ProviderError('unknown', '连接中断', { outcome: 'unknown' }))
+    }
+    const failed = await s.call(app)
+    expect(failed.status).toBe(422)
+    const { recovery } = (await failed.json()) as { recovery: SubtitleRecognitionInfo }
+    expect(submit).toHaveBeenCalledTimes(1)
+    poll.mockClear()
+    const body = {
+      model,
+      assetId: s.assetId,
+      expected: recovery.expected,
+      operation: action === 'refetch' ? { action } : { action, remoteId },
+      cachedAssetIds: [uncached, cached, s.assetId],
+    }
+    const result = await post(API.subtitleRecover, body)
+    expect(result.status).toBe(200)
+    expect(await result.json()).toEqual({
+      ok: true,
+      transcripts: { [s.assetId]: segments, ...previous.transcripts },
+    })
+    expect((await post(API.subtitleRecover, body)).status).toBe(409)
+    expect(poll.mock.calls.map(([id]) => id)).toEqual([remoteId])
+    expect(submit).toHaveBeenCalledTimes(1)
+    const files = readdirSync(join(s.dataDir, 'subtitle-recognition')).filter((f) =>
+      f.endsWith('.json'),
+    )
+    expect(files).toHaveLength(2)
+  },
+)

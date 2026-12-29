@@ -23,11 +23,9 @@ it('停止消费 ZIP 时立即中止真实素材流并关闭文件句柄', async
     '-i',
     'testsrc2=s=1280x720:r=24:d=2',
     '-c:v',
-    'libx264',
-    '-preset',
-    'ultrafast',
-    '-crf',
-    '0',
+    'h264',
+    '-b:v',
+    '12M',
     file,
   ])
   expect(fs.statSync(file).size).toBeGreaterThan(128 * 1024)

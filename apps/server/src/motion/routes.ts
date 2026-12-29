@@ -12,7 +12,6 @@ import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
 import { ownsCanvas } from '../storage/canvases'
 import type { MotionPreviews } from './preview'
-import { HYPERFRAMES_VERSION } from './runtime'
 
 const assetId = z.string().regex(/^[0-9a-f]{64}$/)
 const Inputs = z.object({ image: assetId.optional(), video: assetId.optional() }).strict()
@@ -22,8 +21,17 @@ const SourceManifest = z.object({
   templateVersion: z.literal(MOTION_TEMPLATE_VERSION),
   engine: z.object({
     name: z.literal('hyperframes'),
-    // Restore template parameters archived by Plein without executing their original renderer.
-    version: z.enum(['0.8.186', '0.8.218', '0.9.52', '0.9.71', HYPERFRAMES_VERSION]),
+    // 恢复时仅读取已归档的模板参数。兼容版本逐项追加，不能随当前 SDK 升级而移除。
+    version: z.enum([
+      '0.8.186',
+      '0.8.218',
+      '0.9.52',
+      '0.9.71',
+      '0.9.97',
+      '0.10.33',
+      '0.10.46',
+      '0.10.79',
+    ]),
   }),
   params: MotionParams,
   inputs: z.record(z.string(), z.object({ assetId, mime: z.string() })).default({}),

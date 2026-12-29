@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { createReadStream, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { arrangeSequence, sequenceNode, sequenceSpec } from '@plein/nodes'
 import type { ComposeSpec, CompositionSourceRef } from '@plein/plugin-sdk'
 import { API, SequenceExportRequest } from '@plein/protocol'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
@@ -14,7 +15,7 @@ const available = await hasFfmpeg()
 async function fixture() {
   const { server } = await bootServer()
   const dir = tempDir()
-  async function video(name: string, color: string, owner = 'local') {
+  async function video(name: string, color: string, videoLength = 4, audioLength = videoLength) {
     const file = join(dir, name)
     execFileSync(ffmpegBin(), [
       '-hide_banner',
@@ -24,19 +25,18 @@ async function fixture() {
       '-f',
       'lavfi',
       '-i',
-      `color=c=${color}:s=64x64:r=30:d=4`,
+      `color=c=${color}:s=64x64:r=30:d=${videoLength}`,
       '-f',
       'lavfi',
       '-i',
-      'sine=frequency=440:duration=4',
+      `sine=frequency=440:duration=${audioLength}`,
       '-c:v',
       'mpeg4',
       '-c:a',
       'aac',
-      '-shortest',
       file,
     ])
-    return server.assets.ingest(owner, createReadStream(file), { mime: 'video/mp4', name })
+    return server.assets.ingest('local', createReadStream(file), { mime: 'video/mp4', name })
   }
   const [background, overlay] = await Promise.all([
     video('background.mp4', 'blue'),
@@ -106,7 +106,7 @@ async function fixture() {
     expect(created.status).toBe(201)
     return request(server, ((await created.json()) as { url: string }).url)
   }
-  return { server, background, overlay, source, spec, file, exportSpec }
+  return { server, background, overlay, source, spec, file, exportSpec, video }
 }
 
 describe.skipIf(!available)('叠加与动画字幕 NLE 交付边界', () => {
@@ -164,6 +164,117 @@ describe.skipIf(!available)('叠加与动画字幕 NLE 交付边界', () => {
     expect(readme).toContain('OTIO 保留叠加起点')
     expect(readme).toContain('导入软件不一定应用')
     expect(readme).toContain('自带声音不加入混音')
+  })
+
+  it('经下载路由导出同一文件的两个剪辑实例，保留各自的时间、来源、历史选择与镜头', async () => {
+    const f = await fixture()
+    const origin = {
+      canvasId: 'old',
+      nodeId: 'node',
+      port: 'video',
+      resultId: 'result',
+      runId: 'run',
+    }
+    const clips = ['first', 'second'].map((clipInstanceId, index) => ({
+      ...f.spec.clips[0]!,
+      in: index * 2,
+      out: index * 2 + 2,
+      provenance: {
+        source: 'camera',
+        edgeId: 'edge',
+        port: 'video',
+        clipInstanceId,
+        segmentId: 'fixed',
+        origin,
+        selection: { ...origin, canvasId: 'current' },
+        narrative: { canvasId: 'old', boardId: 'board', shotId: String(index), historical: true },
+      },
+    }))
+    const response = await f.exportSpec({ ...f.spec, clips, subtitles: undefined })
+    expect(response.status).toBe(200)
+    const files = unzipSync(new Uint8Array(await response.arrayBuffer()))
+    const map = JSON.parse(strFromU8(files['overlay-export/clip-map.json']!))
+    const timeline = JSON.parse(strFromU8(files['overlay-export/timeline.otio']!))
+    expect(map.sources).toEqual(
+      clips.map((c) => ({
+        ...c.provenance,
+        assetId: f.background.id,
+        sourceIn: c.in,
+        sourceOut: c.out,
+        speed: 1,
+        start: c.in,
+        end: c.out,
+      })),
+    )
+    expect(timeline.metadata.plein.clipMap.sources).toEqual(map.sources)
+    clips.forEach((c, i) =>
+      expect(timeline.tracks.children[0].children[i].metadata.plein.provenance).toEqual(
+        c.provenance,
+      ),
+    )
+  })
+
+  it('画面短于音轨时，新旧资产均保留独立时长，重复镜头的工程切点和 SRT 按画面计时', async () => {
+    const f = await fixture()
+    const asset = await f.video('tail.mp4', 'yellow', 1, 1.2)
+    expect(asset).toMatchObject({ duration: 1.2, videoDuration: 1 })
+    f.server.db.$client.prepare('UPDATE assets SET video_duration=NULL WHERE id=?').run(asset.id)
+    const response = await request(f.server, API.assetMeta(asset.id))
+    expect(response.status).toBe(200)
+    const meta = (await response.json()) as { duration: number; videoDuration: number }
+    expect(meta).toMatchObject({ duration: 1.2, videoDuration: 1 })
+    expect(f.server.assets.get('local', asset.id)?.videoDuration).toBe(1)
+    const params = sequenceNode.params.parse({
+      instanceVersion: 2,
+      transition: '无',
+      subtitles: true,
+      subtitleRender: 'none',
+      clips: ['甲', '乙'].map((subtitle, i) => ({
+        source: 'source',
+        port: 'video',
+        clipInstanceId: 'cut-' + i,
+        sound: 'native',
+        subtitle,
+      })),
+    })
+    const rows = arrangeSequence(params, {
+      clips: [
+        { type: 'video', kind: 'video', source: 'source', sourcePort: 'video', assetId: asset.id },
+      ],
+    })
+    const spec = sequenceSpec(
+      params,
+      rows,
+      { clips: rows.map(() => meta.videoDuration), dialogue: [] },
+      undefined,
+      'timing',
+    )
+    const archive = await f.exportSpec(spec)
+    expect(archive.status).toBe(200)
+    const files = unzipSync(new Uint8Array(await archive.arrayBuffer()))
+    expect(strFromU8(files['timing/subtitles.srt']!)).toContain('00:00:01,000 --> 00:00:02,000')
+    const otio = JSON.parse(strFromU8(files['timing/timeline.otio']!))
+    expect(otio.tracks.children[0].children).toMatchObject(
+      [0, 1].map(() => ({
+        media_references: { DEFAULT_MEDIA: { available_range: { duration: { value: 30 } } } },
+        source_range: { duration: { value: 30 } },
+      })),
+    )
+    // 1.2 秒的音轨不能充当叠加画面的最后六帧。
+    const invalid = await f.exportSpec({
+      ...f.spec,
+      overlays: [
+        {
+          ...f.spec.overlays![0]!,
+          asset: { kind: 'video', assetId: asset.id },
+          in: 0,
+          duration: 1.2,
+          speed: 1,
+        },
+      ],
+    })
+    expect(invalid.status).toBe(422)
+    expect(await invalid.json()).toMatchObject({ message: expect.stringContaining('源素材不足') })
   })
 
   it('render none 仍导出 SRT 和 cue 身份，但不制造动画源 ZIP', async () => {

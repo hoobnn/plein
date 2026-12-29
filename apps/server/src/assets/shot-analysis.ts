@@ -268,8 +268,6 @@ export async function analyzeVideo(
       }
       const put = async (path: string, mime: string, name: string): Promise<AssetRef> => {
         signal.throwIfAborted()
-        if ((await outputSize(directory!)) > SHOT_ANALYSIS_LIMITS.outputBytes)
-          throw new Error('本次拉片输出超过 1 GiB')
         const asset = await store.ingest(ownerId, createReadStream(path, { signal }), {
           mime,
           name,
@@ -278,41 +276,58 @@ export async function analyzeVideo(
         return { assetId: asset.id, kind: asset.kind, mime: asset.mime }
       }
       const encoder = options.clips ? await h264Args() : []
+      // 各镜头的中点按时间递增，低帧率下可能落在同一帧。第二遍解码一次提取所有不同的帧。
+      const targets = ranges.map(({ start, end }) => frameIndexAt((start + end) / 2))
+      const unique = [...new Set(targets)]
+      const selection = unique.map((index) => `eq(n,${index})`).join('+')
+      const sampled: number[] = []
+      await processVideo(
+        [
+          '-v',
+          'info',
+          '-copyts',
+          '-i',
+          file,
+          '-map',
+          '0:V:0',
+          '-an',
+          '-vf',
+          `select='${selection}',showinfo@frame=checksum=0,setpts=PTS-STARTPTS,scale='min(1280,iw)':-2`,
+          '-fps_mode',
+          'passthrough',
+          '-frames:v',
+          String(unique.length),
+          '-q:v',
+          '3',
+          '-start_number',
+          '0',
+          join(directory.replaceAll('%', '%%'), 'frame-%d.jpg'),
+        ],
+        directory,
+        signal,
+        (line) => {
+          if (!line.includes('showinfo@frame')) return
+          const at = frameTime(line)
+          if (at === undefined) return
+          sampled.push(at)
+          onProgress(0.4 + (sampled.length / unique.length) * 0.2)
+        },
+      )
+      if (sampled.length !== unique.length || unique.some((n, i) => sampled[i] !== frameTimes[n]))
+        throw new Error('关键帧与检测到的画面时间不匹配，无法确认镜头覆盖')
+      const frames = new Map<number, AssetRef>()
       for (const [index, range] of ranges.entries()) {
         signal.throwIfAborted()
         const absoluteStart = first + range.start
         const absoluteEnd = first + range.end
         const requested = (range.start + range.end) / 2
-        const frameIndex = frameIndexAt(requested)
-        const frameFile = join(directory, `frame-${index}.jpg`)
-        let sampled: number | undefined
-        await processVideo(
-          [
-            '-v',
-            'info',
-            '-copyts',
-            '-i',
-            file,
-            '-map',
-            '0:V:0',
-            '-an',
-            '-vf',
-            `select='eq(n,${frameIndex})',showinfo@frame=checksum=0,setpts=PTS-STARTPTS,scale='min(1280,iw)':-2`,
-            '-frames:v',
-            '1',
-            '-q:v',
-            '3',
-            frameFile,
-          ],
-          directory,
-          signal,
-          (line) => {
-            if (line.includes('showinfo@frame')) sampled ??= frameTime(line)
-          },
-        )
-        if (sampled === undefined)
-          throw new Error(`镜头 ${index + 1} 没有可提取的关键帧，请调整切点`)
-        const frame = await put(frameFile, 'image/jpeg', `拉片-${index + 1}-关键帧.jpg`)
+        const frameIndex = targets[index]!
+        let frame = frames.get(frameIndex)
+        if (!frame) {
+          const frameFile = join(directory, `frame-${frames.size}.jpg`)
+          frame = await put(frameFile, 'image/jpeg', `拉片-${index + 1}-关键帧.jpg`)
+          frames.set(frameIndex, frame)
+        }
         const scene: ShotAnalysisManifest['scenes'][number] = {
           id: `scene-${index + 1}`,
           ...range,
@@ -321,7 +336,7 @@ export async function analyzeVideo(
             kind: 'image',
             mime: 'image/jpeg',
             at: requested,
-            actualAt: Number((sampled - first).toFixed(9)),
+            actualAt: Number((frameTimes[frameIndex]! - first).toFixed(9)),
             actualEnd: Number(
               ((frameTimes[frameIndex + 1] ?? first + duration) - first).toFixed(9),
             ),
@@ -329,8 +344,14 @@ export async function analyzeVideo(
         }
         if (options.clips) {
           const clipFile = join(directory, `clip-${index}.mp4`)
+          // 输入先跳到覆盖首帧之前的可解码关键帧；保留原始 PTS 和预滚，再精确裁切音画。
+          const startFrame = frameTimes[frameIndexAt(range.start)]!
+          const seek =
+            startFrame > first && startFrame > 0
+              ? ['-seek_timestamp', '1', '-ss', seconds(startFrame), '-noaccurate_seek']
+              : []
           const filters = [
-            `[0:V:0]trim=start=${seconds(frameTimes[frameIndexAt(range.start)]!)}:end=${seconds(absoluteEnd)},setpts='max(PTS-${seconds(absoluteStart)}/TB,0)',fps=30,trim=duration=${seconds(range.end - range.start)}[v]`,
+            `[0:V:0]trim=start=${seconds(startFrame)}:end=${seconds(absoluteEnd)},setpts='max(PTS-${seconds(absoluteStart)}/TB,0)',fps=30,trim=duration=${seconds(range.end - range.start)}[v]`,
           ]
           if (metadata.hasAudio)
             filters.push(
@@ -341,6 +362,7 @@ export async function analyzeVideo(
               '-v',
               'error',
               '-copyts',
+              ...seek,
               '-i',
               file,
               '-filter_complex',
@@ -374,7 +396,7 @@ export async function analyzeVideo(
           scene.clip = { ...clip, kind: 'video', mime: 'video/mp4' }
         }
         manifest.scenes.push(scene)
-        onProgress(0.4 + ((index + 1) / ranges.length) * 0.5)
+        onProgress(0.6 + ((index + 1) / ranges.length) * 0.3)
       }
       if (options.audio && metadata.hasAudio) {
         const audioFile = join(directory, 'original.m4a')

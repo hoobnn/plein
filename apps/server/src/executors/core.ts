@@ -44,13 +44,14 @@ import {
   videoTaskOverrides,
 } from '@plein/plugin-sdk'
 import { z } from 'zod'
-import { mediaCaps, missingCapability, withMediaAbort } from '../assets/media'
+import { probeAssets } from '../assets/media-probes'
 import { DIRECTION_RULES } from '../prompt/direction'
+import { SkippedVideoCall } from '../plugins/provider-protocol'
 import { animaticExecutor } from './animatic'
 import { shotAnalysisExecutor } from './shot-analysis'
 import { aiSceneExecutor, aiSummaryExecutor } from './ai-shot-analysis'
 import { deliveryCheckExecutor } from './delivery-check'
-import { freezeSubtitleEvidence } from './subtitle-evidence'
+import { ensureSubtitleSupport, freezeSubtitleEvidence } from './subtitle-evidence'
 import { sfx, transcription, speechDirection, speechVoice } from './audio'
 
 const STRUCTURED_OUTPUT_NODES = new Map(
@@ -236,9 +237,14 @@ const video = defineExecutor(videoNode, async (ctx) => {
   const settled = await Promise.allSettled(
     Array.from({ length: params.count }, () => ctx.providers.call('video.generate', model, input)),
   )
-  const failures = settled.filter((r) => r.status === 'rejected')
-  // 全都失败：按第一条失败的原因报错
-  if (settled.length && failures.length === settled.length) throw failures[0]!.reason
+  // 人工恢复时只有被选中的那一条需要执行，其他槽位保留原编号但不重复入库。
+  const attempted = settled.filter(
+    (r) => r.status !== 'rejected' || !(r.reason instanceof SkippedVideoCall),
+  )
+  if (!attempted.length)
+    throw new ProviderError('invalid_input', '找不到原视频调用，请核对平台任务；没有重新提交')
+  const failures = attempted.filter((r) => r.status === 'rejected')
+  if (failures.length === attempted.length) throw failures[0]!.reason
   const assets = settled.flatMap((r, index) =>
     r.status === 'fulfilled'
       ? r.value.assets.map((asset) => ({ ...asset, outputGroup: String(index) }))
@@ -247,7 +253,7 @@ const video = defineExecutor(videoNode, async (ctx) => {
   if (failures.length) {
     const first = failures[0]!.reason
     const message = first instanceof Error ? first.message : String(first)
-    ctx.progress(0, `共 ${params.count} 条，${failures.length} 条失败：${message}`)
+    ctx.progress(0, `共 ${attempted.length} 条，${failures.length} 条失败：${message}`)
   }
   return {
     video: assets.filter((a) => a.kind === 'video').map((a) => ({ type: 'video' as const, ...a })),
@@ -288,9 +294,11 @@ const speech = defineExecutor(speechNode, async (ctx) => {
 
 const music = defineExecutor(musicNode, async (ctx) => {
   const { params, inputs } = ctx
+  const options = modelOptions(params)
   const res = await ctx.providers.call('audio.music', pickModel(ctx, '配乐'), {
     prompt: requireText(joinText(params.prompt, inputText(inputs, 'prompt')), '描述'),
     duration: params.duration,
+    ...(Object.keys(options).length ? { extra: options } : {}),
   })
   return {
     audio: res.assets
@@ -418,15 +426,14 @@ const sequence = defineExecutor(sequenceNode, async (ctx) => {
   if (subtitleProblem)
     throw new ProviderError('invalid_input', subtitleProblem, { retryable: false })
   ctx.progress(0, '读取素材…')
-  const [clips, dialogue, more] = await withMediaAbort(ctx.signal, () =>
-    Promise.all([
-      Promise.all(arranged.map((c) => ctx.media.probe(c.clip))),
-      Promise.all(
-        arranged.map(async (c) => (c.dialogue ? ctx.media.probe(c.dialogue) : undefined)),
-      ),
-      Promise.all(arranged.map((c) => Promise.all(c.more.map((m) => ctx.media.probe(m))))),
-    ]),
+  const infos = await probeAssets(
+    arranged.flatMap((c) => [c.clip, ...(c.dialogue ? [c.dialogue] : []), ...c.more]),
+    (ref) => ctx.media.probe(ref),
+    ctx.signal,
   )
+  const clips = arranged.map((c) => infos.get(c.clip.assetId)!)
+  const dialogue = arranged.map((c) => c.dialogue && infos.get(c.dialogue.assetId))
+  const more = arranged.map((c) => c.more.map((m) => infos.get(m.assetId)!))
   if (params.instanceVersion === 2) {
     for (const [index, row] of arranged.entries()) {
       if (row.segment && row.sound === 'legacy')
@@ -486,17 +493,7 @@ const sequence = defineExecutor(sequenceNode, async (ctx) => {
   )
   if (spec.clips.length === 0)
     throw new ProviderError('invalid_input', '各段时长都是 0，检查入点和出点')
-  // 烧字幕要 libass；缺了就在合成前说清楚，别等 ffmpeg 报一句看不懂的滤镜错误。
-  // 本机缺能力是长期状态，重试没有意义，标成不可重试。
-  // 完全没有 ffmpeg 时不是缺 libass 的问题，交给合成本身报错
-  const caps = await mediaCaps()
-  if (
-    spec.subtitles?.cues.length &&
-    (spec.subtitles.render ?? 'static') === 'static' &&
-    caps.ffmpeg &&
-    !caps.subtitles
-  )
-    throw new ProviderError('unavailable', missingCapability('subtitles'), { retryable: false })
+  await ensureSubtitleSupport(spec)
   ctx.progress(0, '合成中…')
   const subtitleEvidence = freezeSubtitleEvidence(spec)
   const clipEvidence =

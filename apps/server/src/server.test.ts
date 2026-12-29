@@ -228,7 +228,11 @@ describe('server', () => {
   it.runIf(ffmpeg)('视频封面与音频波形', async () => {
     const dir = tempDir()
     const video = join(dir, 'v.mp4')
-    const audio = join(dir, 'a.mp3')
+    // 随包 FFmpeg 只解码 MP3。开发机有编码器时保留 MP3 上传覆盖。
+    const mp3 = /\b(?:libmp3lame|libshine)\b/.test(
+      execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }),
+    )
+    const audio = join(dir, mp3 ? 'a.mp3' : 'a.wav')
     execFileSync('ffmpeg', [
       '-v',
       'error',
@@ -260,7 +264,7 @@ describe('server', () => {
     const v = await up(video, 'video/mp4')
     expect(v).toMatchObject({ kind: 'video', width: 320, height: 240, variants: ['poster'] })
     expect(v.duration).toBeCloseTo(2, 0)
-    const a = await up(audio, 'audio/mpeg')
+    const a = await up(audio, mp3 ? 'audio/mpeg' : 'audio/wav')
     expect(a).toMatchObject({ kind: 'audio', variants: ['waveform'] })
     expect((await fetch(`${s.base}/api/assets/${a.id}/waveform`)).headers.get('content-type')).toBe(
       'image/png',

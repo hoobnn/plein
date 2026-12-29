@@ -38,6 +38,10 @@ pnpm dev
 
 宿主可以发现部分已安装 Chrome 或 Puppeteer 缓存，但部署和验收应显式配置 `PLEIN_HYPERFRAMES_CHROME_PATH`。Chrome 必须预先可用；当前 stage 不附带 Chrome，worker 也不会自动下载浏览器。Electron 用来执行 Node worker，并不替代 Producer 需要启动的 Chrome。
 
+默认 Docker 镜像预装 Chromium Headless Shell、FFmpeg 和 FFprobe，构建时用容器的运行用户检查三个可执行文件。升级已有部署时运行 `docker compose up -d --build`。如需定制镜像，请保留这三个绝对路径配置，动画字幕和动态合成都依赖它们。
+
+`GET /api/media/caps` 的 `motionRenderer.ready` 表示这三个路径均指向可执行文件。缺失时，`missing` 标出第一个不可用的程序，`message` 给出修复步骤。检查不会启动浏览器，实际编码能力仍由导出时的探测确认。缺少渲染器时，动态合成可继续编辑和预览，序列可继续预览动画字幕、导出剪辑工程，或切换到静态字幕后导出成片。
+
 宿主把 FFmpeg/FFprobe 解析为绝对路径，再通过 `HYPERFRAMES_FFMPEG_PATH`、`HYPERFRAMES_FFPROBE_PATH` 交给 worker；Chrome 路径通过 `PRODUCER_HEADLESS_SHELL_PATH` 传入。worker 使用任务自己的 `HOME`、临时目录与最小环境，不继承宿主的 Provider 凭据。
 
 渲染前会枚举指定 FFmpeg 的编码器，并实际编码一帧。优先使用可工作的 `libx264`，否则探测渲染 SDK 支持的硬件编码器。macOS 随包 LGPL FFmpeg 没有 `libx264` 时，已验证的路径是 `h264_videotoolbox` 加 `-allow_sw 1`。系统 FFmpeg 可用不能代替随包二进制验收。

@@ -9,6 +9,11 @@ import { composeVideo } from '../assets/compose'
 import { hasFfmpeg, probeMedia } from '../assets/media'
 import { animaticExecutor } from './animatic'
 
+vi.mock('../assets/media', async (original) => ({
+  ...(await original<typeof import('../assets/media')>()),
+  mediaCaps: async () => ({ ffmpeg: true, subtitles: false }),
+}))
+
 const hasMedia = await hasFfmpeg()
 const hash = 'a'.repeat(64)
 describe('分镜样片本地执行', () => {
@@ -51,6 +56,35 @@ describe('分镜样片本地执行', () => {
       height: 720,
     })
   })
+  it.each(['none', 'animated', 'static'] as const)(
+    '缺少 libass 时只拦截静态烧录（%s）',
+    async (subtitleRender) => {
+      const compose = vi.fn(async (_spec: ComposeSpec) => ({ assetId: 'film', kind: 'video' }))
+      const run = animaticExecutor.run({
+        params: animaticNode.params.parse({
+          resolution: '720p',
+          subtitles: true,
+          subtitleRender,
+          shots: [{ shotId: 'one', duration: 1.2, subtitle: '样片字幕' }],
+        }),
+        inputs: {},
+        progress: vi.fn(),
+        assets: { put: async () => ({ assetId: hash, kind: 'image' }) },
+        media: { compose },
+      } as unknown as Parameters<typeof animaticExecutor.run>[0])
+      if (subtitleRender === 'static') {
+        await expect(run).rejects.toThrow('libass')
+        expect(compose).not.toHaveBeenCalled()
+      } else {
+        await run
+        expect(compose.mock.calls[0]![0].subtitles).toMatchObject({
+          render: subtitleRender,
+          cues: [{ text: '样片字幕' }],
+        })
+      }
+    },
+  )
+
   it.skipIf(!hasMedia)('静态分镜图实际合成为有计划时长的 MP4', async () => {
     const dir = tempDir()
     const png = join(dir, 'still.png')

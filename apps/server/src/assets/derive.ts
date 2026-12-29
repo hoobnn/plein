@@ -207,7 +207,8 @@ async function deriveVideo(
     }
   }
 
-  const args = ['-i', srcFile]
+  if (!probe.hasVideo) throw new DeriveError('invalid', '这个视频没有可加工的画面')
+  const args = ['-i', srcFile, '-map', '0:V:0', '-map', '0:a:0?']
   if (input.op === 'crop') {
     const { left, top, width, height } = input
     if (
@@ -218,7 +219,7 @@ async function deriveVideo(
       height <= 0
     )
       throw new DeriveError('invalid', '裁剪坐标需为非负整数，宽高需为正整数')
-    if (!probe.hasVideo || !probe.width || !probe.height)
+    if (!probe.width || !probe.height)
       throw new DeriveError('unsupported', '无法读取视频画面尺寸，不能裁剪')
     if (left + width > probe.width || top + height > probe.height)
       throw new DeriveError(
@@ -229,13 +230,8 @@ async function deriveVideo(
       throw new DeriveError('invalid', '视频裁剪宽高需为偶数像素（H.264 编码要求），请调整宽或高')
     // ffmpeg 默认先按旋转元数据摆正；exact 保留奇数坐标，避免色度采样悄悄挪动区域。
     args.push(
-      '-map',
-      '0:V:0',
-      '-map',
-      '0:a:0?',
       '-filter:v',
       `crop=${width}:${height}:${left}:${top}:exact=1`,
-      ...(await h264Args()),
       '-map_metadata',
       '-1',
       '-metadata:s:v:0',
@@ -243,7 +239,12 @@ async function deriveVideo(
     )
     Object.assign(params, { left, top, width, height })
   } else if (input.op === 'trim') {
-    const { start, length, end } = rangeOf(input.start, input.end, probe.duration, '截取区间')
+    const { start, length, end } = rangeOf(
+      input.start,
+      input.end,
+      probe.videoDuration ?? probe.duration,
+      '截取区间',
+    )
     // -ss 放在 -i 前面是快速定位，配合 -t 限制长度；重编码保证入点精确
     args.unshift('-ss', fmtSeconds(start))
     args.push('-t', fmtSeconds(length))
@@ -251,16 +252,19 @@ async function deriveVideo(
   } else {
     // 画面 setpts 拉伸、音轨 atempo 串联（同样是时间拉伸，音高不变），
     // 两条流各自变速后长度一致，所以不会音画不同步
-    args.push('-filter:v', `setpts=${fmtSeconds(1 / input.speed)}*PTS`)
+    // 直接除以速度，倒数若按毫秒精度舍入，长片的画面偏移会随时间累积。
+    args.push('-filter:v', `setpts=PTS/${input.speed}`)
     if (probe.hasAudio) args.push('-filter:a', atempoChain(input.speed))
-    args.push(...(await h264Args()))
     // setpts 只改 PTS 不会缩放最后一帧的时长，输出会多出约两帧画面（10fps 时有 0.2 秒），
     // 音轨就跟着短了。按时长兜个底，两条流才对得齐。
     if (probe.duration) args.push('-t', fmtSeconds(probe.duration / input.speed))
     Object.assign(params, { speed: input.speed, keepPitch: true })
   }
   if (probe.hasAudio) args.push('-c:a', 'aac')
-  await ffmpeg([...args, ...CONTAINER, out])
+  await ffmpeg([...args, ...(await h264Args()), ...CONTAINER, out])
+  // 流时长缺失、帧间隔长等情况下，ffmpeg 可能成功退出却只写出音轨。
+  if (input.op === 'trim' && !(await probeMedia(out)).hasVideo)
+    throw new DeriveError('invalid', '截取区间没有可用画面，请调整入点和出点')
   return { files: [{ file: out, name: `${name}.mp4`, mime: 'video/mp4' }], params }
 }
 
@@ -340,19 +344,20 @@ async function deriveFrame(
 ): Promise<Made> {
   const srcFile = store.originalPath(src.id)
   const probe = await probeMedia(srcFile)
+  const duration = probe.videoDuration ?? probe.duration
   const file = join(dir, 'frame.png')
   if (input.last) {
     const name = safeName(input.name?.trim() || `${stem(src.name)}-尾帧`)
-    await videoLastFrame(srcFile, file)
+    await videoLastFrame(srcFile, file, probe.videoDuration)
     if (!existsSync(file)) throw new DeriveError('invalid', '这个视频取不到最后一帧')
-    const at = probe.duration !== undefined ? Number(probe.duration.toFixed(2)) : undefined
+    const at = duration !== undefined ? Number(duration.toFixed(2)) : undefined
     return {
       files: [{ file, name: `${name}.png`, mime: 'image/png' }],
       params: { last: true, ...(at !== undefined ? { at } : {}) },
     }
   }
-  if (probe.duration !== undefined && input.at > probe.duration)
-    throw new DeriveError('invalid', `取帧位置超出素材长度（只有 ${probe.duration.toFixed(1)} 秒）`)
+  if (duration !== undefined && input.at > duration)
+    throw new DeriveError('invalid', `取帧位置超出素材长度（只有 ${duration.toFixed(1)} 秒）`)
   const name = safeName(input.name?.trim() || `${stem(src.name)}-${fmtSeconds(input.at)}s`)
   await videoFrame(srcFile, file, input.at)
   // 取在最后一帧之后（比如正好等于时长）时 ffmpeg 正常退出却不出图

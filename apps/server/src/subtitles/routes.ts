@@ -2,7 +2,12 @@ import { canonicalHash } from '../hash'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { parseModelRef, ProviderError, type TranscriptSegment } from '@plein/plugin-sdk'
+import {
+  parseModelRef,
+  ProviderError,
+  type ProviderCallResult,
+  type TranscriptSegment,
+} from '@plein/plugin-sdk'
 import {
   API,
   type CredentialLost,
@@ -20,10 +25,30 @@ import { adoptLocalCallOutputs } from '../assets/output-spool'
 import type { AssetStore } from '../assets/store'
 import { credentialFingerprint as fingerprintOf } from '../plugins/config-store'
 import type { PluginHost } from '../plugins/host'
-import { executionOutcome, type CallRecord } from '../plugins/provider-protocol'
+import { canPoll, executionOutcome, type CallRecord } from '../plugins/provider-protocol'
 import type { DB } from '../storage/db'
 import { legacySubtitleRecord } from './legacy'
 import { readRecord, writeRecord } from './journal'
+
+function segmentsOf(result: ProviderCallResult) {
+  return result.outputs
+    .flatMap((o) => {
+      if (o.type !== 'json') return []
+      const value = o.value as { segments?: unknown }
+      return Array.isArray(value?.segments) ? value.segments : []
+    })
+    .filter(
+      (s): s is TranscriptSegment =>
+        typeof s?.start === 'number' &&
+        Number.isFinite(s.start) &&
+        s.start >= 0 &&
+        typeof s?.end === 'number' &&
+        Number.isFinite(s.end) &&
+        s.end > s.start &&
+        typeof s?.text === 'string' &&
+        !!s.text.trim(),
+    )
+}
 
 /** 音频内容哈希 + 平台插件版本 + 模型合同决定识别缓存；文案修订、混音、再次导出不重提。 */
 export function subtitleRoutes({
@@ -48,8 +73,8 @@ export function subtitleRoutes({
     if (!provider || !spec || !spec.capabilities.includes('audio.transcribe'))
       throw new ProviderError('invalid_input', '所选模型不支持带时间戳的语音识别')
     const location = (ownerId: string) => {
-      // 厂商只用于选择器分组，不参与缓存键，否则已有的识别结果会失效并重新计费
-      const { vendor: _vendor, ...content } = spec
+      // 厂商分组和独立识别节点的语言控件都不改变字幕请求，不能让它们使已有字幕缓存失效。
+      const { vendor: _vendor, transcriptionLanguage: _language, ...content } = spec
       const key = canonicalHash({
         ownerId,
         assetId,
@@ -95,6 +120,7 @@ export function subtitleRoutes({
     const record = stored?.record
     if (!record || record.state === 'done' || stored?.dismissed) return null
     const lost = credentialLost(context.provider.def.id, record)
+    const pollable = canPoll(context.provider.def, context.spec, 'audio.transcribe')
     const currentCredentialLabel = lost
       ? host.configs.credential(context.provider.def.id)?.label
       : undefined
@@ -124,8 +150,8 @@ export function subtitleRoutes({
       })),
       recovery: {
         state,
-        attachable: !!context.provider.def.poll,
-        refetchable: record.state === 'pending' || record.state === 'fetched',
+        attachable: pollable,
+        refetchable: (record.state === 'pending' && pollable) || record.state === 'fetched',
         ...(lost ? { credentialLost: lost, credentialLabel } : {}),
         ...(currentCredentialLabel ? { currentCredentialLabel } : {}),
         ...('remoteId' in record && record.remoteId ? { remoteId: record.remoteId } : {}),
@@ -134,18 +160,27 @@ export function subtitleRoutes({
             ? `原来的 Key「${credentialLabel}」已删除，无法取回之前的结果。为避免重复计费没有自动重新提交。`
             : `原来的 Key「${credentialLabel}」已被替换，暂时无法取回结果。把这组 Key 改回原来的内容后可重新获取；不需要原结果的话，可以用当前 Key 重新提交（会再次计费）。`
           : state === 'submit_unknown'
-            ? '提交状态未知，请先在平台核查；填平台任务 ID 续查，或确认未受理后再重新提交。'
+            ? pollable
+              ? '提交状态未知，请先在平台核查。可填平台任务 ID 续查，或确认未受理后再重新提交。'
+              : '提交状态未知，请先在平台核查，确认未受理后再重新提交。'
             : '平台已受理，重新获取只续查或复用已返回结果。',
       },
     }
   }
-  const recognize = (ownerId: string, assetId: string, model: string) => {
+  const recognize = (ownerId: string, assetId: string, model: string, resumeKey?: string) => {
     const { key, file, spec, version, journalOwner } = describe(ownerId, assetId, model)
     const active = pending.get(key)
     if (active) return active
     const work = assets.activity
       .run(async () => {
         let stored = readRecord(file) ?? { assetId, model }
+        // 续查在读取记录和调用平台之间不能回退到首次提交路径。
+        if (
+          resumeKey !== undefined &&
+          (key !== resumeKey ||
+            (stored.record?.state !== 'pending' && stored.record?.state !== 'fetched'))
+        )
+          throw new ProviderError('invalid_input', '原识别记录已变化，未重新提交')
         if (stored.dismissed) {
           // 再次识别表示用户要重新处理；保留原调用作证据，同时让恢复操作重新可见。
           stored = { ...stored, dismissed: undefined }
@@ -205,23 +240,7 @@ export function subtitleRoutes({
             },
           },
         )
-        const segments = result.outputs
-          .flatMap((o) => {
-            if (o.type !== 'json') return []
-            const value = o.value as { segments?: unknown }
-            return Array.isArray(value?.segments) ? value.segments : []
-          })
-          .filter(
-            (s): s is TranscriptSegment =>
-              typeof s?.start === 'number' &&
-              Number.isFinite(s.start) &&
-              s.start >= 0 &&
-              typeof s?.end === 'number' &&
-              Number.isFinite(s.end) &&
-              s.end > s.start &&
-              typeof s?.text === 'string' &&
-              !!s.text.trim(),
-          )
+        const segments = segmentsOf(result)
         if (!segments.length)
           throw new ProviderError(
             'unavailable',
@@ -252,7 +271,10 @@ export function subtitleRoutes({
         return c.json({ error: 'forbidden', message: '只读成员不能恢复识别任务' }, 403)
       const body = await parseJsonBody(c.req, SubtitleRecoverRequest)
       if (!body.success) return c.json({ error: 'invalid', message: '恢复参数不合法' }, 400)
-      const { model, assetId, expected, operation, confirmedNotAccepted } = body.data
+      const { model, assetId, expected, operation, confirmedNotAccepted, cachedAssetIds } =
+        body.data
+      const transcripts: SubtitleRecognizeResult['transcripts'] = {}
+      let resuming = false
       if (assets.get(owner, assetId)?.kind !== 'audio')
         return c.json({ error: 'not_found', message: '音频素材不存在' }, 404)
       try {
@@ -276,7 +298,7 @@ export function subtitleRoutes({
           })
           if (operation.action === 'attach') {
             if (
-              !context.provider.def.poll ||
+              !canPoll(context.provider.def, context.spec, 'audio.transcribe') ||
               (record.state !== 'unknown' && record.state !== 'submitting')
             )
               return 'invalid' as const
@@ -334,6 +356,21 @@ export function subtitleRoutes({
             (record.state !== 'pending' && record.state !== 'fetched')
           )
             return 'invalid' as const
+          if (cachedAssetIds && operation.action !== 'dismiss') {
+            // 旧调用方仅登记操作；精剪续查也只允许操作这一个目标。
+            // resubmit 仍由显式识别入口执行，恢复接口本身不发起新提交。
+            if (operation.action !== 'resubmit') {
+              resuming = true
+              transcripts[assetId] = await recognize(owner, assetId, model, context.key)
+            }
+            for (const id of new Set(cachedAssetIds)) {
+              if (id === assetId || assets.get(owner, id)?.kind !== 'audio') continue
+              const cached = readRecord(describe(owner, id, model).file)?.record
+              if (cached?.state !== 'done') continue
+              const segments = segmentsOf(cached.result)
+              if (segments.length) transcripts[id] = segments
+            }
+          }
           return 'ok' as const
         })
         if (typeof result === 'object')
@@ -358,10 +395,17 @@ export function subtitleRoutes({
             { error: 'invalid', message: '当前状态不支持此操作；重新提交须先确认平台未受理' },
             400,
           )
-        return c.json({ ok: true })
+        return c.json({ ok: true, ...(cachedAssetIds ? { transcripts } : {}) })
       } catch (error) {
         if (!(error instanceof ProviderError)) throw error
-        return c.json({ error: error.code, message: error.message }, 422)
+        return c.json(
+          {
+            error: error.code,
+            message: error.message,
+            ...(resuming ? { recovery: info(owner, assetId, model) } : {}),
+          },
+          422,
+        )
       }
     })
     .post(API.subtitleRecognize, async (c) => {

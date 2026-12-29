@@ -13,7 +13,7 @@ import {
 import { runMotionWorker, type MotionProgress } from './child'
 import { probeMotionRuntime } from './probe'
 import { abortError, motionEnvironment, MotionError, runTool } from './process'
-import { motionRendererIdentity } from './identity'
+import { motionRendererIdentity, requireMotionRenderer } from './identity'
 import { assertLocalMotionHtml } from './security'
 import { assertMotionSourceDuration } from './timing'
 import {
@@ -83,6 +83,7 @@ export async function renderMotion(
   if (params.output === 'transparent-webm') params = { ...params, audio: 'mute' }
   if (!isAbsolute(workDir))
     throw new MotionError('motion_invalid_workdir', 'Motion workDir must be absolute')
+  requireMotionRenderer(options)
   const projectDir = join(workDir, 'project'),
     home = join(workDir, 'home'),
     temp = join(workDir, 'tmp')

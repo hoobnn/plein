@@ -156,7 +156,7 @@ async function fixture(dynamic = false) {
     '-i',
     dynamic ? 'testsrc2=s=64x48:r=10:d=3' : 'color=red:s=64x48:r=10:d=3',
     '-c:v',
-    'libx264',
+    'h264',
     file,
   ])
   const video = await server.assets.ingest('local', createReadStream(file), {
@@ -226,6 +226,70 @@ async function fixture(dynamic = false) {
 }
 
 describe.skipIf(!available)('P09受控mock作业与真实P08依据', () => {
+  it('MCP 逐镜与归纳草稿确认前不提交，拒绝旧输入并按已核对版本运行', async () => {
+    const f = await fixture()
+    const mock = controlled()
+    const { token } = (await (
+      await request(f.server, '/api/mcp/external', { method: 'POST', body: '{}' })
+    ).json()) as { token: string }
+    let seq = 0
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const response = await request(f.server, '/mcp', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + token },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: ++seq,
+          method: 'tools/call',
+          params: {
+            name,
+            arguments: { canvas_id: f.canvasId, ...args },
+          },
+        }),
+      })
+      const { result } = (await response.json()) as {
+        result: {
+          isError?: boolean
+          content: { text: string }[]
+          structuredContent?: { error?: { code: string } }
+        }
+      }
+      return {
+        error: result.isError === true,
+        code: result.structuredContent?.error?.code,
+        json: () => JSON.parse(result.content[0]!.text),
+      }
+    }
+    const review = async (id: string, count: number) => {
+      expect((await call('run_node', { id, confirm: true })).code).toBe('needs_user')
+      const before = (await call('inspect_node_input', { id })).json()
+      const args = { id, expected_input_hash: before.inputHash, wait_seconds: 0 }
+      expect((await call('run_node', args)).json().status).toBe('needs_approval')
+      const original = f.doc.get(id)!.params!.request as Record<string, unknown>
+      setParam(f.doc, id, 'request', { ...original, focus: '复核新的采样内容' })
+      expect((await call('run_node', { ...args, confirm: true })).code).toBe('input_changed')
+      expect(mock.submit).toHaveBeenCalledTimes(count)
+      const updated = (await call('inspect_node_input', { id })).json()
+      expect(updated.inputHash).not.toBe(before.inputHash)
+      const run = await call('run_node', {
+        ...args,
+        expected_input_hash: updated.inputHash,
+        confirm: true,
+      })
+      expect(run.error).toBe(false)
+      expect(await f.server.runs.wait(run.json().run_id)).toBe('succeeded')
+      expect(mock.submit).toHaveBeenCalledTimes(count + 1)
+    }
+    const node = f.makeScene(0)
+    await review(node, 0)
+    const summary = addNode(f.doc, AI_SUMMARY_TYPE, {
+      params: {
+        model: 'plein/mock:chat',
+        request: { id: 'summary', modelRef: 'plein/mock:chat', focus: '', drafts: [f.draft(node)] },
+      },
+    })
+    await review(summary, 1)
+  })
   it('合法JPEG换帧/时间/假digest及归纳改文不能冒充真实来源，来源删除阻塞新执行', async () => {
     const f = await fixture(),
       mock = controlled()
