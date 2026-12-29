@@ -303,7 +303,9 @@ describe('本机数据维护', () => {
     const path = f.assets.originalPath(asset.id)
     await rm(path)
     await symlink('gone', path)
-    const doc = f.canvas()
+    const doc = f.canvas('canvas')
+    // 先落盘新画布的初始化写入，避免其 50ms 定时器在预检期间改变版本。待测引用仍在预检之后新增。
+    f.rooms.get('canvas').flush()
     const paths = (await f.service.status()).skippedSymlinks
     const first = await f.service.previewSymlinks(paths)
     f.advance(11 * 60_000)
