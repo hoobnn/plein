@@ -1,11 +1,13 @@
 import type { Engine } from '@plein/canvas-core'
 import { useDocVersion } from '../../canvas/hooks'
 import { planDiffs, shotsOf, syncExpanded } from './model'
-import { type ShotRole, type SyncMode, voiceOf } from '@plein/nodes'
+import { PlanImages, presetImagesOf, type ShotRole, type SyncMode, voiceOf } from '@plein/nodes'
 import { useState } from 'react'
 import { useCanvas } from '../../stores/canvas'
 import { Button } from '../../ui/Button'
 import { Modal, ModalHeader } from '../../ui/Modal'
+import { PresetCover } from '../presets/PresetCover'
+import { LABELS } from '../presets/catalog'
 import { storyboardLabels } from './sourceLabels'
 import { EmptyState } from '../../ui/EmptyState'
 import { useCatalog } from '../../stores/catalog'
@@ -19,6 +21,9 @@ const ROLE_LABEL: Record<ShotRole, string> = {
 }
 const PARAM_LABEL: Record<string, string> = {
   prompt: '提示词',
+  planImages: '预设参考图',
+  ...Object.fromEntries(Object.entries(LABELS).map(([key, label]) => ['creative.' + key, label])),
+  speed: '语速',
   duration: '时长',
   text: '台词',
   voice: '音色',
@@ -43,6 +48,10 @@ const diffSnapshot = (
 /** 参数值直接写进界面，空值说成「空」而不是留白 */
 const show = (v: unknown) => {
   if (v !== null && typeof v === 'object') {
+    if ('title' in v && typeof v.title === 'string' && 'template' in v)
+      return [v.title, v.template].filter(Boolean).join(' · ')
+    const values = Object.values(v)
+    if (values.some(Array.isArray)) return values.flat().length + ' 张参考图'
     // 音色是 { provider, voiceId }，直接 String 会显示成 [object Object]；预置音色显示名字
     const voice = voiceOf({ voice: v })
     const preset = voicePresets(useCatalog.getState().catalog).find(
@@ -249,11 +258,26 @@ function DiffValue({
   value: unknown
   wide?: boolean
 }) {
+  const groups = PlanImages.safeParse(value).data
+  const choice =
+    value && typeof value === 'object' && 'images' in value
+      ? presetImagesOf(value.images)
+      : undefined
+  const images = choice ?? (groups && [...new Set(Object.values(groups).flat())])
   return (
     <div className={`min-w-0 rounded-lg border border-line p-2 ${wide ? 'sm:col-span-2' : ''}`}>
       <dt className="mb-1 text-xs text-ink-subtle">{label}</dt>
       <dd className="m-0 min-w-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {show(value)}
+        {choice?.length ? show(value) : null}
+        {images?.length ? (
+          <span className="flex flex-wrap gap-tight" aria-label={images.length + ' 张参考图'}>
+            {images.map((id) => (
+              <PresetCover key={id} id={id} className="size-10 rounded-sm" />
+            ))}
+          </span>
+        ) : (
+          show(value)
+        )}
       </dd>
     </div>
   )

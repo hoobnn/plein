@@ -1,5 +1,3 @@
-import { shotPresets } from '@plein/nodes'
-
 /** 对着已有画面换机位、换光：拼成完整的改图指令，其余内容要求保持不变。 */
 
 export interface CameraMove {
@@ -29,8 +27,6 @@ export function describeMove({ turn, tilt, distance }: CameraMove): string {
 
 export const angleInstruction = (move: CameraMove) =>
   `参考图是一个定格的瞬间，换一个机位重拍同一瞬间：${describeMove(move)}。只改变摄影机的位置；人物长相、服装、姿势、场景陈设、光线和画风都与参考图一致，被遮挡的部分按场景合理补全。`
-
-export const LIGHTS = shotPresets.filter((preset) => preset.slot === 'camera.light')
 
 export const lightInstruction = (light: string) =>
   `给参考图重新打光：${light}。只改变光线、阴影和随之变化的色调；构图、机位、人物长相、服装、姿势、场景陈设和画风都与参考图一致。`

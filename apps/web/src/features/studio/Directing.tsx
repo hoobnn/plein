@@ -2,19 +2,24 @@ import {
   CAMERA_PARTS,
   cameraLabel,
   type CameraPart,
+  type DirectionImages,
+  samePresetImages,
   composeCamera,
-  PALETTES,
+  type CameraParts,
+  type PresetKind,
   parseCamera,
   type Shot,
   SHOT_SIZES,
-  shotPresets,
+  type CreativePreset,
 } from '@plein/nodes'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 import { Button } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/icons'
 import { AnimatePresence } from '../../ui/motion'
 import { Popover } from '../../ui/Popover'
-import { CameraPreview, PalettePreview, presetOf, PresetPreview, SizePreview } from './Previews'
+import { PresetCover } from '../presets/PresetCover'
+import { managePresets, usePresets } from '../presets/catalog'
+import { CameraPreview, PalettePreview, PresetPreview, SizePreview } from './Previews'
 import type { Stage } from './store'
 
 type Key =
@@ -25,105 +30,152 @@ type Key =
   | 'lighting'
   | 'palette'
   | 'emotion'
-export type Directions = Partial<Pick<Shot, Key>>
+export type Directions = Partial<Pick<Shot, Key | 'directionImages'>>
 
 interface Option {
+  id: string
   label: string
   value: string
+  images?: string[]
   preview?: ReactNode
 }
 
-const presets = (slot: string): Option[] =>
-  shotPresets
-    .filter((item) => item.slot === slot)
-    .map((item) => ({
-      label: item.title,
-      value: item.template,
-      preview: <PresetPreview id={item.id} />,
-    }))
-
-const EMOTIONS = [
-  '平静',
-  '温暖',
-  '开心',
-  '紧张',
-  '悲伤',
-  '愤怒',
-  '害怕',
-  '神秘',
-  '惊讶',
-  '失落',
-  '坚定',
-  '浪漫',
-  '压抑',
-  '幽默',
-]
-
-const FIELDS: ReadonlyArray<{
+interface DirectionField {
   key: Key
   label: string
   icon: IconName
   hint: string
-  options: readonly Option[]
-}> = [
-  {
-    key: 'shotSize',
-    label: '景别',
-    icon: 'frame',
-    hint: '',
-    options: SHOT_SIZES.map((size) => ({
-      label: size,
-      value: size,
-      preview: <SizePreview size={size} />,
-    })),
-  },
+  preset?: PresetKind
+}
+const FIELDS: DirectionField[] = [
+  { key: 'shotSize', label: '景别', icon: 'frame', hint: '' },
   {
     key: 'cameraAngle',
     label: '角度',
     icon: 'video',
     hint: '机位高度与视角',
-    options: presets('camera.angle'),
+    preset: 'camera.angle',
   },
   {
     key: 'cameraMotion',
     label: '运镜',
     icon: 'video',
     hint: '例如：先固定两秒，再缓慢推近到手部',
-    options: presets('camera.move'),
+    preset: 'camera.move',
   },
-  { key: 'camera', label: '摄影机', icon: 'video', hint: '其他要求，例如：轻微暗角', options: [] },
   {
-    key: 'lighting',
-    label: '光影',
-    icon: 'sun',
-    hint: '光线方向与氛围',
-    options: presets('camera.light'),
+    key: 'camera',
+    label: '摄影机',
+    icon: 'video',
+    hint: '其他要求，例如：轻微暗角',
+    preset: 'body',
   },
+  { key: 'lighting', label: '光影', icon: 'sun', hint: '光线方向与氛围', preset: 'camera.light' },
   {
     key: 'palette',
     label: '配色',
     icon: 'palette',
     hint: '例如：灰绿与砖红，低饱和',
-    options: PALETTES.map((item) => ({
-      label: item.label,
-      value: item.value,
-      preview: <PalettePreview colors={item.colors} />,
-    })),
+    preset: 'palette',
   },
   {
     key: 'emotion',
     label: '情绪',
     icon: 'expression',
     hint: '同时影响配音语气',
-    options: EMOTIONS.map((label) => ({ label, value: label })),
+    preset: 'emotion',
   },
 ]
 
+/** 多选时，文字和对应图片都一致才显示为同一个选项。 */
+export function commonDirections(shots: readonly Shot[]): Directions {
+  const first = shots[0]
+  if (!first) return {}
+  const directionImages: DirectionImages = {}
+  const value: Directions = { directionImages }
+  for (const { key } of FIELDS) {
+    if (!shots.every((shot) => (shot[key] ?? '') === (first[key] ?? ''))) continue
+    if (key === 'shotSize') {
+      value.shotSize = first.shotSize
+      continue
+    }
+    const parts = key === 'camera' ? CAMERA_PARTS.map((p) => p.key) : [key]
+    if (
+      !parts.every((part) =>
+        shots.every((shot) =>
+          samePresetImages(shot.directionImages?.[part], first.directionImages?.[part]),
+        ),
+      )
+    )
+      continue
+    value[key] = first[key] ?? ''
+    for (const part of parts) {
+      const ids = first.directionImages?.[part]
+      if (ids?.length) directionImages[part] = ids
+    }
+  }
+  return value
+}
+
+function optionsFor(field: DirectionField, presets: readonly CreativePreset[]): Option[] {
+  if (field.key === 'shotSize')
+    return SHOT_SIZES.map((size) => ({
+      id: size,
+      label: size,
+      value: size,
+      preview: <SizePreview size={size} />,
+    }))
+  if (field.key === 'camera') return []
+  return presets
+    .filter((p) => p.kind === field.preset)
+    .map((p) => ({
+      id: p.id,
+      label: p.title,
+      value: p.template,
+      images: p.images,
+      preview: p.images?.[0] ? (
+        <PresetCover id={p.images[0]} />
+      ) : p.colors ? (
+        <PalettePreview colors={p.colors} />
+      ) : p.id.startsWith('plein/') && p.kind !== 'emotion' && p.kind !== 'palette' ? (
+        <PresetPreview id={p.id} />
+      ) : null,
+    }))
+}
+
+export function cameraParts(presets: readonly CreativePreset[]): CameraParts {
+  return CAMERA_PARTS.map(({ key, label }) => ({
+    key,
+    label,
+    options: presets
+      .filter((p) => p.kind === key)
+      .map((p) => ({
+        id: p.id.replace('plein/' + key + '-', ''),
+        label: p.title,
+        value: p.template,
+        images: p.images,
+      })),
+  }))
+}
+
 /** 镜头列表里的一行拍法：景别和运镜 */
-export function shotLine(shot: Pick<Shot, 'shotSize' | 'cameraMotion' | 'cuts'>) {
+export function shotLine(
+  shot: Pick<Shot, 'shotSize' | 'cameraMotion' | 'cuts' | 'directionImages'>,
+  moves: readonly CreativePreset[],
+) {
   if ((shot.cuts?.length ?? 0) > 1) return `${shot.cuts!.length} 个分段`
   const move = shot.cameraMotion?.trim()
-  return [shot.shotSize, move && (presetOf(move)?.title ?? move)].filter(Boolean).join(' · ')
+  return [
+    shot.shotSize,
+    move &&
+      (moves.find(
+        (p) =>
+          p.template === move && samePresetImages(p.images, shot.directionImages?.cameraMotion),
+      )?.title ??
+        move),
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 /**
@@ -155,23 +207,53 @@ export function Directing({
   onApplyAll?(patch: Directions): void
 }) {
   const [open, setOpen] = useState<{ key: Key; anchor: HTMLElement } | null>(null)
-  const fields = FIELDS.filter((field) =>
+  const presets = usePresets()
+  const { options, parts } = useMemo(
+    () => ({
+      options: FIELDS.map((field) => ({ ...field, options: optionsFor(field, presets) })),
+      parts: cameraParts(presets),
+    }),
+    [presets],
+  )
+  const fields = options.filter((field) =>
     segmented
       ? field.key !== 'cameraMotion' && field.key !== 'shotSize'
       : stage === 'video' || field.key !== 'cameraMotion',
   )
-  const field = open && FIELDS.find((item) => item.key === open.key)
-  const change = (key: Key, text: string) => onChange({ [key]: text } as Directions)
+  const field = open && fields.find((item) => item.key === open.key)
+  const custom = field && field.key !== 'camera' ? value[field.key]?.trim() : undefined
+  const manage = (template?: string) => {
+    if (field?.preset)
+      managePresets(field.preset, template, template ? currentImages(field.key) : undefined)
+    setOpen(null)
+  }
+  const currentImages = (key: Key) =>
+    key === 'shotSize' || key === 'camera' ? undefined : value.directionImages?.[key]
+  const change = (key: Key, text: string, images?: string[]) =>
+    onChange({
+      [key]: text,
+      ...(key === 'shotSize' ? {} : { directionImages: key === 'camera' ? {} : { [key]: images } }),
+    } as Directions)
+  const matches = (key: Key, option: Option) => {
+    const text = value[key]?.trim()
+    return (
+      !!text &&
+      (option.value === text || option.label === text) &&
+      samePresetImages(option.images, currentImages(key))
+    )
+  }
   return (
     <section aria-label="镜头语言">
       <h3 className="studio-label">镜头语言</h3>
       <div className="studio-directions">
         {fields.map((item) => {
           const text = value[item.key]?.trim() ?? ''
-          const picked = item.options.find(
-            (option) => !!text && (option.value === text || option.label === text),
-          )
-          const shown = item.key === 'camera' ? cameraLabel(text) : (picked?.label ?? text)
+          const picked = item.options.find((option) => matches(item.key, option))
+          const image =
+            item.key === 'camera'
+              ? CAMERA_PARTS.map((part) => value.directionImages?.[part.key]?.[0]).find(Boolean)
+              : currentImages(item.key)?.[0]
+          const shown = item.key === 'camera' ? cameraLabel(text, parts) : (picked?.label ?? text)
           return (
             <button
               key={item.key}
@@ -189,8 +271,10 @@ export function Directing({
               }
             >
               <span className="studio-direction-art">
-                {item.key === 'camera' && text ? (
-                  <CameraPreview value={text} />
+                {image ? (
+                  <PresetCover id={image} />
+                ) : item.key === 'camera' && text ? (
+                  <CameraPreview value={text} parts={parts} />
                 ) : (
                   (picked?.preview ?? <Icon name={item.icon} size={16} />)
                 )}
@@ -218,9 +302,11 @@ export function Directing({
           >
             {field.key === 'camera' ? (
               <CameraPicker
+                parts={parts}
                 value={value.camera ?? ''}
                 hint={field.hint}
-                onChange={(text) => change('camera', text)}
+                images={value.directionImages}
+                onChange={(camera, directionImages) => onChange({ camera, directionImages })}
               />
             ) : (
               <>
@@ -229,28 +315,28 @@ export function Directing({
                     label={`自定义${field.label}`}
                     hint={field.hint}
                     value={value[field.key] ?? ''}
-                    onChange={(text) => change(field.key, text)}
+                    onChange={(text) =>
+                      change(field.key, text, text ? currentImages(field.key) : undefined)
+                    }
                   />
                 )}
                 <div className="studio-options" data-plain={field.key === 'emotion' || undefined}>
                   {field.options.map((option) => (
                     <button
-                      key={option.label}
+                      key={option.id}
                       type="button"
                       className="studio-option"
-                      aria-pressed={
-                        option.value === value[field.key] || option.label === value[field.key]
-                      }
+                      aria-pressed={matches(field.key, option)}
                       title={option.value}
                       onClick={() => {
-                        change(field.key, option.value)
+                        change(field.key, option.value, option.images)
                         setOpen(null)
                       }}
                     >
                       {option.preview && (
                         <span className="studio-option-art">{option.preview}</span>
                       )}
-                      <span>{option.label}</span>
+                      <span className="w-full truncate">{option.label}</span>
                     </button>
                   ))}
                 </div>{' '}
@@ -270,13 +356,28 @@ export function Directing({
                   恢复自动
                 </Button>
               )}
+              {field.preset && (
+                <>
+                  {custom && !field.options.some((option) => matches(field.key, option)) && (
+                    <Button variant="quiet" size="sm" onClick={() => manage(custom)}>
+                      存为预设
+                    </Button>
+                  )}
+                  <Button variant="quiet" size="sm" onClick={() => manage()}>
+                    管理预设
+                  </Button>
+                </>
+              )}
               <span className="flex-1" />
               {onApplyAll && total > 1 && (
                 <Button
                   variant="quiet"
                   size="sm"
                   onClick={() => {
-                    onApplyAll({ [field.key]: value[field.key] ?? '' } as Directions)
+                    onApplyAll({
+                      [field.key]: value[field.key] ?? '',
+                      directionImages: value.directionImages ?? {},
+                    } as Directions)
                     setOpen(null)
                   }}
                 >
@@ -293,36 +394,52 @@ export function Directing({
 
 /** 机身、镜头、焦距、光圈各选一项，上面的示意图跟着变 */
 function CameraPicker({
+  parts,
+  images,
   value,
   hint,
   onChange,
 }: {
+  parts: CameraParts
+  images?: DirectionImages
   value: string
   hint: string
-  onChange(value: string): void
+  onChange(value: string, images: DirectionImages): void
 }) {
-  const { picks, rest } = parseCamera(value)
-  const pick = (part: CameraPart, id: string | undefined) =>
-    onChange(composeCamera({ ...picks, [part]: id }, rest))
+  const { picks, rest } = parseCamera(value, parts)
+  const pick = (part: CameraPart, id: string | undefined, refs?: string[]) =>
+    onChange(composeCamera({ ...picks, [part]: id }, rest, parts), { ...images, [part]: refs })
   return (
     <>
       <div className="studio-camera-stage">
-        <CameraPreview value={value} />
+        <CameraPreview value={value} parts={parts} />
       </div>
       <div className="studio-camera-parts">
-        {CAMERA_PARTS.map((part) => (
+        {parts.map((part) => (
           <div key={part.key} role="radiogroup" aria-label={part.label}>
             <span className="studio-label">{part.label}</span>
-            {[{ id: undefined, label: '自动', value: undefined }, ...part.options].map((option) => (
+            {[
+              { id: undefined, label: '自动', value: undefined, images: undefined },
+              ...part.options,
+            ].map((option) => (
               <button
-                key={option.label}
+                key={option.id ?? 'auto'}
                 type="button"
                 role="radio"
-                aria-checked={picks[part.key] === option.id}
+                aria-checked={
+                  picks[part.key] === option.id &&
+                  samePresetImages(images?.[part.key], option.images)
+                }
                 title={option.value}
-                onClick={() => pick(part.key, option.id)}
+                onClick={() => pick(part.key, option.id, option.images)}
               >
-                {option.label}
+                {option.images?.[0] && (
+                  <PresetCover
+                    id={option.images[0]}
+                    className="mx-auto mb-1 h-6 w-full rounded-sm"
+                  />
+                )}
+                <span className="block truncate">{option.label}</span>
               </button>
             ))}
           </div>
@@ -332,7 +449,7 @@ function CameraPicker({
         label="自定义摄影机"
         hint={hint}
         value={rest}
-        onChange={(text) => onChange(composeCamera(picks, text))}
+        onChange={(text) => onChange(composeCamera(picks, text, parts), images ?? {})}
       />
     </>
   )

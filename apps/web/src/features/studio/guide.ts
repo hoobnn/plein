@@ -1,4 +1,5 @@
 import type { Engine } from '@plein/canvas-core'
+import { type CreativeDesign, designSubset, visualText } from '@plein/nodes'
 import {
   type CanvasElement,
   createElement,
@@ -39,6 +40,9 @@ import {
 export interface Idea {
   text: string
   look: string
+  styleImages?: string[]
+  creativeDefaults?: CreativeDesign
+  defaultDuration?: number
   aspectRatio: '9:16' | '16:9'
   shotCount: number
 }
@@ -252,12 +256,15 @@ export function progressOf(
   return { step: 'done', ready: 1, total: 1, busy: false, filmId }
 }
 
-const storyPrompt = (
-  idea: Idea,
-  known: readonly { name: string; description: string }[],
-) => `把下面的想法写成一部 ${idea.shotCount} 个镜头左右的短片剧本。
+const storyPrompt = (idea: Idea, known: readonly { name: string; description: string }[]) => {
+  const world = visualText(
+    designSubset(idea.creativeDefaults ?? {}, ['era', 'wardrobe', 'timeOfDay', 'weather']),
+    false,
+  )
+  return `把下面的想法写成一部 ${idea.shotCount} 个镜头左右的短片剧本。
 
 想法：${idea.text}
+${world ? `\n创作设定（已有主体的外观优先）：${world}\n` : ''}
 ${known.length ? `\n已有角色、场景和道具（名字和外观照此写，不要改动）：\n${known.map((item) => `- ${item.name}${item.description && `：${item.description}`}`).join('\n')}\n` : ''}
 要求：
 - 第一行是片名，用 # 开头
@@ -267,6 +274,7 @@ ${known.length ? `\n已有角色、场景和道具（名字和外观照此写，
 - 开头就要让人想看下去，中间有一次变化，结尾有个交代
 - 人物不超过 3 个，地点不超过 3 个
 - 只输出剧本，不要解释`
+}
 
 /** 记下想法，建一份空剧本；之后由自动流程把它写出来。 */
 export function plantIdea(engine: Engine, idea: Idea, settings: FilmSettings = {}) {
@@ -285,6 +293,9 @@ export function plantIdea(engine: Engine, idea: Idea, settings: FilmSettings = {
           aspectRatio: idea.aspectRatio,
           shotCount: idea.shotCount,
           visualStyle: idea.look,
+          ...(idea.styleImages?.length ? { styleImages: idea.styleImages } : {}),
+          ...(idea.creativeDefaults && { creativeDefaults: idea.creativeDefaults }),
+          ...(idea.defaultDuration && { defaultDuration: idea.defaultDuration }),
         },
       },
     },
@@ -435,7 +446,13 @@ async function perform(
   if (step === 'music') {
     const seconds = shots.reduce((sum, shot) => sum + shot.shot.duration, 0)
     const about = idea?.text ?? script?.text?.trim().slice(0, 200) ?? ''
-    await generateMusic(engine, sequence, `短片配乐，纯音乐，没有人声。故事：${about}`, seconds)
+    const style = engine.doc.get(sequence)?.params?.studioMusic
+    await generateMusic(
+      engine,
+      sequence,
+      [style, `短片配乐，纯音乐，没有人声。故事：${about}`].filter(Boolean).join('\n'),
+      seconds,
+    )
     return true
   }
   return runById(engine, sequence)

@@ -65,6 +65,7 @@ export function knownSubjects(engine: Engine, text: string) {
 interface LastFilm {
   aspectRatio?: '9:16' | '16:9'
   look?: string
+  styleImages?: string[]
   settings?: FilmSettings
 }
 
@@ -82,7 +83,7 @@ export function lastFilm(projectId: string | null): LastFilm {
 
 export function rememberFilm(
   engine: Engine,
-  params: { aspectRatio?: '9:16' | '16:9'; visualStyle?: string },
+  params: { aspectRatio?: '9:16' | '16:9'; visualStyle?: string; styleImages?: string[] },
 ) {
   const { projectId } = useLibrary.getState()
   if (!projectId) return
@@ -94,7 +95,9 @@ export function rememberFilm(
   const next: LastFilm = {
     ...lastFilm(projectId),
     ...(params.aspectRatio ? { aspectRatio: params.aspectRatio } : {}),
-    ...(params.visualStyle?.trim() ? { look: params.visualStyle.trim() } : {}),
+    ...(params.visualStyle !== undefined
+      ? { look: params.visualStyle.trim() || undefined, styleImages: params.styleImages }
+      : {}),
     ...(Object.keys(settings).length ? { settings } : {}),
   }
   try {

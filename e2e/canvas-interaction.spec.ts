@@ -1,7 +1,11 @@
+import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Page, type Locator } from './fixtures'
 import {
   addNode,
+  byName,
+  waitSaved,
+  waitEngine,
   clickElement,
   deselect,
   settleCamera,
@@ -16,6 +20,137 @@ import { solidPng } from '@plein/providers/testing'
 type Engine = import('@plein/canvas-core').Engine
 
 test.describe('画布实际渲染与输入关键旅程', { tag: '@core' }, () => {
+  // 真实服务保存个人预设，创作页和生成器共享目录，画布重载后仍以已选用的文字为准。
+  test('创意页保存画风后画布可选用，删除预设再刷新也不改写已同步的节点', async ({ page }) => {
+    await newProject(page)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const title = '青花套色'
+    const text = '钴蓝釉下彩，纸面留白'
+    const settings = page.getByRole('dialog', { name: '设置', exact: true })
+    const closeSettings = async () => {
+      await settings.getByRole('button', { name: '关闭', exact: true }).click()
+      await expect(settings).toHaveCount(0)
+    }
+    await button('故事').click()
+    await page.getByRole('button', { name: /^更多画风/ }).click()
+    await page.getByLabel('自定义画风', { exact: true }).fill(text)
+    await button('新建画风').click()
+    await expect(page.getByLabel('预设提示词', { exact: true })).toHaveValue(text)
+    await page.getByLabel('预设名称', { exact: true }).fill(title)
+    await button('保存预设').click()
+    await expect(button('编辑「青花套色」')).toBeVisible()
+    await closeSettings()
+    await expect(page.getByRole('radio', { name: title, exact: true })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+
+    await button('画布').click()
+    await button('新建图片节点').click()
+    const panel = page.getByTestId('generator')
+    const prompt = panel.getByRole('textbox', { name: '提示词', exact: true })
+    const style = panel.getByRole('button', { name: /^风格/ })
+    await prompt.fill('一只白瓷碗')
+    await style.click()
+    await button(title).click()
+    const written = '一只白瓷碗\n风格：' + text + '。'
+    await expect(prompt).toHaveValue(written)
+    const { id } = await byName(page, '生成图片')
+    await waitSaved(page)
+    await style.click()
+    await button('管理预设').click()
+    await button('删除「青花套色」').click()
+    await button('删除').click()
+    await expect(button('编辑「青花套色」')).toHaveCount(0)
+    await closeSettings()
+
+    await page.reload()
+    await waitEngine(page)
+    await clickElement(page, id)
+    await expect(prompt).toHaveValue(written)
+    await expect(style).toContainText('旧版')
+    await style.click()
+    await button('恢复自动').click()
+    await expect(prompt).toHaveValue('一只白瓷碗')
+  })
+
+  test('内置画风独立添加多图，调整封面，恢复默认不改变作品里的参考图', async ({ page }) => {
+    await newProject(page)
+    await addNode(page, '生成图片')
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const panel = page.getByTestId('generator')
+    const style = panel.getByRole('button', { name: /^风格/ })
+    const settings = page.getByRole('dialog', { name: '设置', exact: true })
+    const closeSettings = async () => {
+      await settings.getByRole('button', { name: '关闭', exact: true }).click()
+      await expect(settings).toHaveCount(0)
+    }
+    const images = [47, 209].map((red) => ({
+      name: '色卡' + red + '.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(solidPng(85, 53, [red, 130, 180])),
+    }))
+    const ids = images.map((img) => createHash('sha256').update(img.buffer).digest('hex'))
+    const uploads: string[] = []
+    page.on('request', (req) => {
+      if (
+        req.method() === 'POST' &&
+        ['/api/assets', '/api/presets/images'].includes(new URL(req.url()).pathname)
+      )
+        uploads.push(new URL(req.url()).pathname)
+    })
+    await panel.getByRole('textbox', { name: '提示词', exact: true }).fill('晨光中的帆船')
+    await style.click()
+    await button('管理预设').click()
+    await button('编辑「电影胶片」').click()
+    await page.getByLabel('上传预设参考图', { exact: true }).setInputFiles(images)
+    await button('前移参考图 2').click()
+    const first = button('预览参考图 1').locator('img')
+    await expect.poll(() => first.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(85)
+    await button('预览参考图 1').click()
+    const preview = page.getByRole('dialog', { name: '查看预设参考图' })
+    await expect(preview.getByRole('img')).toBeVisible()
+    await preview.getByRole('button', { name: '关闭', exact: true }).click()
+    await expect(preview).toHaveCount(0)
+    expect(uploads).toEqual([])
+
+    await button('保存预设').click()
+    await expect(button('恢复默认「电影胶片」')).toBeVisible()
+    expect(uploads).toEqual(['/api/presets/images', '/api/presets/images'])
+    const cover = settings.locator('img[src="/api/presets/images/' + ids[1] + '/thumb"]')
+    await expect(cover).toBeVisible()
+    await expect
+      .poll(() => cover.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0)
+    await closeSettings()
+    await style.click()
+    await button('电影胶片').click()
+    const references = panel.getByRole('group', { name: /^参考 \d+：画风 · 电影胶片/ })
+    await expect(references).toHaveCount(2)
+    const { id } = await byName(page, '生成图片')
+    await waitSaved(page)
+
+    await style.click()
+    await button('管理预设').click()
+    await button('恢复默认「电影胶片」').click()
+    await button('恢复默认').click()
+    await expect(button('恢复默认「电影胶片」')).toHaveCount(0)
+    await closeSettings()
+    await page.reload()
+    await waitEngine(page)
+    await clickElement(page, id)
+    await expect(style).toContainText('旧版')
+    await expect(references).toHaveCount(2)
+    await references.first().hover()
+    await button('管理参考 1').click()
+    await button('移除预设参考图「画风 · 电影胶片」').click()
+    await expect(references).toHaveCount(1)
+    await style.click()
+    await button('电影胶片').click()
+    await expect(references).toHaveCount(0)
+    await expect(style).not.toContainText('旧版')
+  })
+
   test('长提示词放大和收起时保留选区，键盘可在原段落继续改稿', async ({ page }) => {
     await page.setViewportSize({ width: 940, height: 860 })
     await newProject(page)

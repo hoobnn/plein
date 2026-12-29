@@ -1,5 +1,13 @@
-import { cutTimes, SHOT_SIZES, type Shot, type ShotCut, shotPresets } from '@plein/nodes'
+import {
+  samePresetImages,
+  cutTimes,
+  SHOT_SIZES,
+  type Shot,
+  type ShotCut,
+  type CreativePreset,
+} from '@plein/nodes'
 import { useState } from 'react'
+import { usePresets } from '../presets/catalog'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/icons'
 import { Select } from '../../ui/Select'
@@ -7,7 +15,6 @@ import { Field } from './Field'
 import { seconds } from './model'
 
 const MAX = 12
-const MOVES = shotPresets.filter((item) => item.slot === 'camera.move')
 const AUTO = { value: '', label: '自动' }
 const round = (value: number) => Math.round(value * 10) / 10
 
@@ -21,6 +28,7 @@ export function Cuts({
   readOnly: boolean
   onChange(patch: Partial<Shot>): void
 }) {
+  const moves = usePresets().filter((p) => p.kind === 'camera.move')
   const times = cutTimes(shot)
   // 时长改过以后按现在的秒数编辑，不用回头换算比例
   const cuts = times.map(({ cut, from, to }) => ({ ...cut, seconds: round(to - from) }))
@@ -36,7 +44,13 @@ export function Cuts({
     const half = round(shot.duration / 2)
     onChange({
       cuts: [
-        { seconds: half, shotSize: shot.shotSize, cameraMotion: shot.cameraMotion, text: '' },
+        {
+          seconds: half,
+          shotSize: shot.shotSize,
+          cameraMotion: shot.cameraMotion,
+          motionImages: shot.directionImages?.cameraMotion,
+          text: '',
+        },
         { seconds: Math.max(0.5, round(shot.duration - half)), text: '' },
       ],
     })
@@ -62,7 +76,8 @@ export function Cuts({
     onChange({
       cuts: [],
       ...(only!.shotSize ? { shotSize: only!.shotSize } : {}),
-      ...(only!.cameraMotion ? { cameraMotion: only!.cameraMotion } : {}),
+      cameraMotion: only!.cameraMotion,
+      directionImages: { cameraMotion: only!.motionImages },
       ...(only!.text.trim()
         ? { motionPrompt: [base, only!.text.trim()].filter(Boolean).join('；') }
         : {}),
@@ -143,9 +158,13 @@ export function Cuts({
                     aria-label={`分段 ${i + 1} 运镜`}
                     className="ui-input-xs w-full"
                     disabled={readOnly}
-                    value={cut.cameraMotion ?? ''}
-                    options={moveOptions(cut.cameraMotion)}
-                    onChange={(value) => patch(i, { cameraMotion: value || undefined })}
+                    value={moveOf(cut, moves)?.id ?? (cut.cameraMotion ? 'current' : '')}
+                    options={moveOptions(cut, moves)}
+                    onChange={(id) => {
+                      if (id === 'current') return
+                      const move = moves.find((item) => item.id === id)
+                      patch(i, { cameraMotion: move?.template, motionImages: move?.images })
+                    }}
                   />
                 </div>
                 <Field
@@ -167,13 +186,21 @@ export function Cuts({
 }
 
 /** 已有的写法不在预设里时照样列出来，不丢掉 */
-function moveOptions(current: string | undefined) {
-  const list = MOVES.map((item) => ({ value: item.template, label: item.title }))
-  const own = current && !list.some((item) => item.value === current)
+function moveOf(cut: ShotCut, moves: CreativePreset[]) {
+  return moves.find(
+    (p) => p.template === cut.cameraMotion && samePresetImages(p.images, cut.motionImages),
+  )
+}
+function moveOptions(cut: ShotCut, moves: CreativePreset[]) {
+  const list = moves.map((item) => ({
+    value: item.id,
+    label: item.title + (item.images?.length ? ' · ' + item.images.length + ' 图' : ''),
+  }))
+  const own = cut.cameraMotion && !moveOf(cut, moves)
   return [
     { ...AUTO, label: '运镜：自动' },
     ...list,
-    ...(own ? [{ value: current, label: current }] : []),
+    ...(own ? [{ value: 'current', label: cut.cameraMotion! }] : []),
   ]
 }
 

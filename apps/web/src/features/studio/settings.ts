@@ -1,5 +1,5 @@
 import type { Engine } from '@plein/canvas-core'
-import type { CanvasElement } from '@plein/doc'
+import { type CanvasElement, inputEdges } from '@plein/doc'
 import type { ModelInfo } from '@plein/plugin-sdk'
 import { optionRecord } from '../generator/modelOptions'
 import type { ShotSource } from '../storyboard/model'
@@ -27,13 +27,24 @@ export const pickSettings = (params: StageParams | undefined): StageParams =>
   )
 
 /** 新镜头沿用已有镜头的设置；一个镜头都没有时用开始创作前选的 */
-export function inheritedSettings(engine: Engine, stage: Stage, except: ReadonlySet<string>) {
+export function inheritedSettings(
+  engine: Engine,
+  stage: Stage,
+  except: ReadonlySet<string>,
+  boardId?: string,
+) {
   let sibling: CanvasElement | undefined
   for (const el of engine.doc.elements()) {
     const source = el.params?.source as ShotSource | undefined
     if (source?.role === stage && !source.detached && !except.has(el.id)) sibling = el
   }
-  return pickSettings(sibling ? sibling.params : filmSettings(engine)[stage])
+  const script = boardId && inputEdges(engine.doc, boardId, 'script')[0]?.from[0]
+  const local = script
+    ? (engine.doc.get(script)?.params?.[FILM_SETTINGS] as FilmSettings | undefined)?.[stage]
+    : undefined
+  const settings = pickSettings(sibling ? sibling.params : (local ?? filmSettings(engine)[stage]))
+  // 数量影响生成费用，只跟随当前剧本明确选用的组合，不沿用单镜修改，也不传给主体图或续集。
+  return typeof local?.count === 'number' ? { ...settings, count: local.count } : settings
 }
 
 export const QUALITY: Record<string, string> = {

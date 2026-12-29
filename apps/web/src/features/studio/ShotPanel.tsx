@@ -1,4 +1,9 @@
 import type { Engine } from '@plein/canvas-core'
+import { designOf, negativeField, visualText } from '@plein/nodes'
+import { selectedModel } from '../../canvas/modelParams'
+import { findNode } from '../../canvas/nodes'
+import { useCatalog } from '../../stores/catalog'
+import { ShotDesign } from './ShotDesign'
 import { useState } from 'react'
 import { assetUrls } from '../../api/client'
 import { switchMode, useCanvas } from '../../stores/canvas'
@@ -11,7 +16,7 @@ import { acceptShots } from './decide'
 import { ClipInputs } from './ClipInputs'
 import { chainShots, clipLimits, clipMode, neighbor, setClipMode } from './clip'
 import { Cuts } from './Cuts'
-import { Directing } from './Directing'
+import { commonDirections, Directing } from './Directing'
 import { Field } from './Field'
 import { byBoard } from './film'
 import { GenerateSettings } from './GenerateSettings'
@@ -129,17 +134,10 @@ export function BatchPanel({
           stage={stage}
           mixed
           readOnly={readOnly}
-          value={{
-            shotSize: same((shot) => shot.shot.shotSize),
-            cameraMotion: same((shot) => shot.shot.cameraMotion ?? ''),
-            cameraAngle: same((shot) => shot.shot.cameraAngle ?? ''),
-            camera: same((shot) => shot.shot.camera ?? ''),
-            lighting: same((shot) => shot.shot.lighting),
-            palette: same((shot) => shot.shot.palette ?? ''),
-            emotion: same((shot) => shot.shot.emotion),
-          }}
+          value={commonDirections(shots.map((item) => item.shot))}
           onChange={(patch) => updateShots(engine, shots, patch)}
         />
+        <ShotDesign engine={engine} shots={shots} />
         <DurationField
           value={same((shot) => shot.shot.duration)}
           readOnly={readOnly}
@@ -215,6 +213,7 @@ export function ShotPanel({
           onChange={save}
           onApplyAll={(patch) => updateShots(engine, all, patch)}
         />
+        <ShotDesign engine={engine} shots={[shot]} />
         {stage === 'video' && <ClipInputs engine={engine} shot={shot} />}
         <section>
           <h3 className="studio-label">出场主体</h3>
@@ -365,7 +364,7 @@ export function ShotPanel({
             onCommit={(description) => save({ description })}
           />
         )}
-        <FullPrompt text={String(shot[stage]?.params?.prompt ?? '')} />
+        <FullPrompt shot={shot} stage={stage} />
       </div>
       <footer className="studio-panel-foot">
         <GenerateSettings engine={engine} shots={[shot]} all={all} stage={stage} />
@@ -375,7 +374,16 @@ export function ShotPanel({
 }
 
 /** 实际提交给模型的完整提示词，供核对 */
-function FullPrompt({ text }: { text: string }) {
+function FullPrompt({ shot, stage }: { shot: StudioShot; stage: Stage }) {
+  const catalog = useCatalog((s) => s.catalog)
+  const node = shot[stage]
+  const info = findNode(catalog, node?.nodeType)
+  const model = info && selectedModel(catalog, info, node?.params)
+  const design = designOf(node?.params?.creative)
+  const native = negativeField(model?.info)
+  const text = [node?.params?.prompt, visualText(design, stage === 'video', !!native)]
+    .filter(Boolean)
+    .join('\n')
   if (!text.trim()) return null
   return (
     <details className="studio-more">
@@ -383,6 +391,9 @@ function FullPrompt({ text }: { text: string }) {
       <p className="pt-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-ink-muted select-text">
         {text}
       </p>
+      {native && design.negative && (
+        <p className="ui-help">负面提示词 · {design.negative.template}</p>
+      )}
       <Button
         variant="quiet"
         size="sm"

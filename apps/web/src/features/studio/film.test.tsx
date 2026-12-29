@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { setParams } from '@plein/doc'
+import { builtinPreset, presetChoice } from '@plein/nodes'
 import { expect, it } from 'vite-plus/test'
 import { sequenceFixture } from '../sequence/testing'
-import { filmClips } from './film'
+import { applyFilmDesign, filmClips } from './film'
 import type { StudioShot } from './model'
 
 const LINE = '原台词'
@@ -21,6 +22,25 @@ function setup() {
     filmClips(f.engine, shots, () => undefined).map((clip) => clip.cues.map((cue) => cue.text))
   return { ...f, clips, cues }
 }
+
+it('成片套用转场和节奏不会重建片段，保留裁剪、对白、片段级转场以及一键撤销', () => {
+  const f = setup()
+  const [a, b] = f.clips()
+  const original = [
+    { ...a, in: 1, out: 3, dialogue: 'line' },
+    { ...b, transition: '划像', transitionDuration: 0.8 },
+  ]
+  setParams(f.doc, f.id, { clips: original })
+  f.doc.undo.stopCapturing()
+  applyFilmDesign(f.engine, {
+    pacing: presetChoice(builtinPreset('plein/pacing-brisk')!),
+    transition: presetChoice(builtinPreset('plein/transition-dissolve')!),
+  })
+  expect(f.params()).toMatchObject({ transition: '叠化', transitionDuration: 0.6 })
+  expect(f.clips()).toEqual(original.map((c) => ({ ...c, speed: 1.1, lineGap: 0.12 })))
+  f.doc.undo.undo()
+  expect(f.clips()).toEqual(original)
+})
 
 it('成片页的字幕和导出一致：没改过用台词，精剪改过用改过的', () => {
   const f = setup()

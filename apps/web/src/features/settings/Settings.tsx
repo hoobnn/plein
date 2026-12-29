@@ -1,3 +1,5 @@
+import { PresetManager } from '../presets/PresetManager'
+import type { PresetTarget } from '../presets/catalog'
 import { DataMaintenance } from './DataMaintenance'
 import { DataDirectorySettings } from './DataDirectorySettings'
 import { ProviderSettings } from './ProviderSettings'
@@ -27,6 +29,7 @@ export { ProviderRow } from './ProviderSettings'
 
 export type Section =
   | 'appearance'
+  | 'presets'
   | 'providers'
   | 'local'
   | 'mcp'
@@ -36,13 +39,22 @@ export type Section =
   | 'updates'
 
 /** 设置：左侧分区导航，右侧当前分区 */
-export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?: Section }) {
+export function SettingsDialog({
+  onClose,
+  initial,
+  preset,
+}: {
+  onClose(): void
+  initial?: Section
+  preset?: PresetTarget
+}) {
   const {
     catalog,
     load,
     error: catalogError,
   } = useCatalog(useShallow((s) => ({ catalog: s.catalog, load: s.load, error: s.error })))
   const [section, setSection] = useState<Section>(initial ?? 'providers')
+  const [presetTarget, setPresetTarget] = useState(preset)
   const [openProvider, setOpenProvider] = useState<string | null>(null)
   useEffect(() => {
     void load()
@@ -74,6 +86,7 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
       icon: 'sparkle',
       badge: providers.filter((p) => p.enabled && p.configured).length,
     },
+    { id: 'presets', label: '创作预设', icon: 'presets' },
     { id: 'appearance', label: '通用', icon: 'sliders' },
     { id: 'data' as const, label: '数据与备份', icon: 'folder' as const },
     ...(desktop ? [{ id: 'updates' as const, label: '应用更新', icon: 'download' as const }] : []),
@@ -114,7 +127,10 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
             <button
               type="button"
               aria-current={s.id === current.id ? 'page' : undefined}
-              onClick={() => setSection(s.id)}
+              onClick={() => {
+                if (s.id !== 'presets') setPresetTarget(undefined)
+                setSection(s.id)
+              }}
               className={`settings-nav-item flex h-8 flex-none items-center gap-block rounded-md px-related text-sm transition-colors ${
                 s.id === current.id ? 'text-ink' : 'text-ink-muted hover:bg-hover hover:text-ink'
               }`}
@@ -161,6 +177,19 @@ export function SettingsDialog({ onClose, initial }: { onClose(): void; initial?
                 </div>
               </Group>
             )}
+            {current.id === 'presets' &&
+              (!catalog && catalogError ? (
+                <div role="alert" className="flex flex-wrap items-center gap-related">
+                  <span>读取创作预设失败，{catalogError}</span>
+                  <Button variant="secondary" onClick={() => void load()}>
+                    重试
+                  </Button>
+                </div>
+              ) : catalog ? (
+                <PresetManager target={presetTarget} />
+              ) : (
+                <p role="status">正在读取创作预设…</p>
+              ))}
             <div hidden={current.id !== 'providers'}>
               <ProviderSettings
                 catalog={catalog}

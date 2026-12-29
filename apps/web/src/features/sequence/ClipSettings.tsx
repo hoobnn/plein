@@ -1,4 +1,12 @@
-import { clipLines, type SequenceClip, type SequenceParams, TRANSITIONS } from '@plein/nodes'
+import {
+  clipLines,
+  clipPace,
+  transitionParams,
+  type SequenceClip,
+  type SequenceParams,
+  TRANSITIONS,
+} from '@plein/nodes'
+import { PresetSelect } from '../presets/PresetSelect'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Select } from '../../ui/Select'
 import { ClipHead } from './ClipHead'
@@ -105,6 +113,16 @@ export function ClipSettings({
       ) : (
         <>
           <Section title="剪辑">
+            <Field label="节奏">
+              <PresetSelect
+                kind="pacing"
+                label="片段剪辑节奏"
+                placeholder="倍速和对白间隔"
+                onChange={(p) => {
+                  if (p) onPatch(clipPace(p))
+                }}
+              />
+            </Field>
             <Field label="入点">
               <NumberField
                 key={row.clip.assetId}
@@ -143,13 +161,25 @@ export function ClipSettings({
                 aria-label="速度"
                 className="w-full"
                 value={String(row.speed)}
-                options={SPEEDS.map((v) => ({ value: String(v), label: `${v}×` }))}
+                options={[...new Set([...SPEEDS, row.speed])]
+                  .sort((a, b) => a - b)
+                  .map((v) => ({ value: String(v), label: `${v}×` }))}
                 onChange={(v) => onPatch({ speed: Number(v) === 1 ? undefined : Number(v) })}
               />
             </Field>
           </Section>
           {index > 0 && (
             <Section title="转场">
+              <Field label="预设">
+                <PresetSelect
+                  kind="transition"
+                  label="片段转场预设"
+                  placeholder="方式和时长"
+                  onChange={(p) => {
+                    if (p) onPatch(transitionParams(p))
+                  }}
+                />
+              </Field>
               <Field label="进入">
                 <Select
                   aria-label="进入这段的转场"

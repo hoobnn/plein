@@ -17,6 +17,8 @@ import {
   type AnimaticShot,
   captionLines,
   clipLines,
+  clipPace,
+  transitionParams,
   createSubtitleTrack,
   duckEnvelope,
   type SequenceClip,
@@ -1395,6 +1397,24 @@ function Editor({ engine, id, onClose }: { engine: Engine; id: string; onClose()
                   ) : tab === 'film' ? (
                     <FilmSettings
                       params={params}
+                      applyPreset={(p) => {
+                        if (!writable()) return
+                        const latest = readSequence(engine, id)
+                        engine.doc.undo.stopCapturing()
+                        if (p.transition) setParams(engine.doc, id, transitionParams(p))
+                        if (p.pacing) {
+                          const clips =
+                            latest.params.instanceVersion === 2
+                              ? latest.params.clips
+                              : settings(latest.rows, latest.params.clips)
+                          setParams(engine.doc, id, {
+                            clips: clips.map((clip) => ({ ...clip, ...clipPace(p) })),
+                            studioPacing: p.pacing,
+                          })
+                        }
+                        engine.doc.flush()
+                        engine.doc.undo.stopCapturing()
+                      }}
                       readParams={() => readSequence(engine, id).params}
                       set={set}
                     />

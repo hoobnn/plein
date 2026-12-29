@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vite-plus/test'
 import { api } from '../api/client'
 import { useCatalog } from './catalog'
 
-vi.mock('../api/client', () => ({ api: { catalog: vi.fn() } }))
+vi.mock('../api/client', () => ({ api: { catalog: vi.fn(), changePreset: vi.fn() } }))
 const catalog = (ref: string): Catalog => ({
   plugins: [],
   nodes: [],
@@ -66,4 +66,29 @@ it('最新请求失败时保留原目录与新错误，旧成功响应不能清�
   await first
   expect(useCatalog.getState().catalog).toBe(previous)
   expect(useCatalog.getState().error).toBe('最新读取失败')
+})
+
+it('旧的目录请求和上个账号的写入响应不能覆盖当前预设', async () => {
+  const item = { id: 'personal/night', kind: 'style', title: '夜色', template: '蓝色夜幕' } as const
+  const result = { id: item.id, presetEdits: [item], prompts: [] }
+  const save = () =>
+    useCatalog.getState().changePreset({
+      action: 'create',
+      content: { kind: item.kind, title: item.title, template: item.template },
+    })
+  const old = pending()
+  vi.mocked(api.catalog).mockReturnValueOnce(old.promise)
+  vi.mocked(api.changePreset).mockResolvedValue(result)
+  useCatalog.setState({ catalog: catalog('local/model') })
+  const loading = useCatalog.getState().load()
+  await save()
+  old.resolve(catalog('local/old'))
+  await loading
+  expect(useCatalog.getState().catalog?.presetEdits).toEqual([item])
+  const saving = save()
+  useCatalog.getState().clear()
+  const next = catalog('other/model')
+  useCatalog.setState({ catalog: next })
+  await saving
+  expect(useCatalog.getState().catalog).toBe(next)
 })

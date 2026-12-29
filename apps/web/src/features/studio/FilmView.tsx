@@ -1,4 +1,5 @@
 import { TRANSITIONS } from '@plein/nodes'
+import { PresetSelect } from '../presets/PresetSelect'
 import type { Engine } from '@plein/canvas-core'
 import { currentResult, setParams } from '@plein/doc'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -16,12 +17,17 @@ import { Select } from '../../ui/Select'
 import { Slider } from '../../ui/Slider'
 import { useWindowKeyDown } from '../../ui/useWindowKeyDown'
 import { useMediaLibrary } from '../media-library/store'
+import { managePresets, paceSummary, usePresets } from '../presets/catalog'
+import { PresetCover } from '../presets/PresetCover'
 import { Volume } from '../sequence/fields/Volume'
 import { useExportNotice } from '../sequence/useExportNotice'
 import { cancelNode } from '../runs/run'
 import {
+  applyFilmDesign,
   exportFilm,
   filmClips,
+  filmDefaults,
+  filmDesign,
   generateMusic,
   generateVoices,
   missingVoices,
@@ -61,6 +67,11 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
   const [playing, setPlaying] = useState(false)
   const [starting, setStarting] = useState(false)
   const [musicAnchor, setMusicAnchor] = useState<HTMLElement | null>(null)
+  const [musicDraft, setMusicDraft] = useState<string | null>(null)
+  const closeMusic = () => {
+    setMusicDraft(null)
+    setMusicAnchor(null)
+  }
   const [outputAnchor, setOutputAnchor] = useState<HTMLElement | null>(null)
   const audio = useRef<HTMLAudioElement>(null)
   const video = useRef<HTMLVideoElement>(null)
@@ -119,7 +130,7 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
     if (playing) void el.play().catch(() => {})
     else el.pause()
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- 只在换镜头、定位、播放和暂停时对齐，不逐帧校正
-  }, [playing, shot?.key, shot?.videoId, clip?.start, sought, original])
+  }, [playing, shot?.key, shot?.videoId, clip?.start, clip?.speed, sought, original])
   // 镜头多时，正在播放的那一段始终留在胶片条可见范围内
   useEffect(() => {
     reel.current
@@ -143,13 +154,20 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
       el.src = assetUrls.original(id)
       void el.play().catch(() => {})
     }
-    el.addEventListener('ended', play)
-    play()
+    let timer: number | undefined
+    const schedule = (seconds: number) => {
+      if (seconds > 0) timer = window.setTimeout(play, seconds * 1000)
+      else play()
+    }
+    const nextLine = () => schedule(clip?.lineGap ?? 0)
+    el.addEventListener('ended', nextLine)
+    schedule(clip?.lineDelay ?? 0)
     return () => {
-      el.removeEventListener('ended', play)
+      el.removeEventListener('ended', nextLine)
+      window.clearTimeout(timer)
       el.pause()
     }
-  }, [playing, lineKey, shot?.key])
+  }, [playing, lineKey, shot?.key, clip?.lineGap, clip?.lineDelay])
   useWindowKeyDown(
     (event) => {
       if (event.defaultPrevented || !clip || !plainKey(event)) return
@@ -296,7 +314,9 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
             <Button
               variant="quiet"
               aria-expanded={!!musicAnchor}
-              onClick={(event) => setMusicAnchor(musicAnchor ? null : event.currentTarget)}
+              onClick={(event) =>
+                musicAnchor ? closeMusic() : setMusicAnchor(event.currentTarget)
+              }
             >
               <Icon name="music" size={16} />
               {musicNode?.busy ? '配乐生成中' : song ? '配乐' : '添加配乐'}
@@ -366,7 +386,11 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
             width={320}
           >
             <OutputPanel
-              params={sequence?.params ?? {}}
+              params={sequence?.params ?? filmDefaults(filmDesign(engine, all))}
+              pace={paceSummary(clips)}
+              apply={(design) => {
+                if (settings()) applyFilmDesign(engine, design)
+              }}
               onChange={(patch) => {
                 const id = settings()
                 if (id) setParams(engine.doc, id, patch)
@@ -375,19 +399,25 @@ export function FilmView({ engine, boards }: { engine: Engine; boards: StudioBoa
           </Popover>
         )}
         {musicAnchor && (
-          <Popover
-            anchor={musicAnchor}
-            onClose={() => setMusicAnchor(null)}
-            label="配乐"
-            width={320}
-          >
+          <Popover anchor={musicAnchor} onClose={closeMusic} label="配乐" width={320}>
             <MusicPanel
               engine={engine}
               total={total}
               song={song}
               busy={!!musicNode?.busy}
               error={musicNode?.error}
-              prompt={musicNode?.prompt ?? ''}
+              prompt={
+                musicDraft ??
+                musicNode?.prompt ??
+                String(
+                  sequence?.params?.studioMusic ?? filmDesign(engine, all).music?.template ?? '',
+                )
+              }
+              openPresets={(text, create) => {
+                setMusicDraft(text)
+                setMusicAnchor(null)
+                managePresets('music', create ? text.trim() : undefined)
+              }}
               volume={volume}
               sequence={settings}
             />
@@ -443,9 +473,13 @@ const OUTPUT_FIELDS = [
 /** 导出成片时用的设置；重新导出后生效 */
 function OutputPanel({
   params,
+  pace,
   onChange,
+  apply,
 }: {
   params: Record<string, unknown>
+  pace: string
+  apply(design: import('@plein/nodes').CreativeDesign): void
   onChange(patch: Record<string, unknown>): void
 }) {
   const transition = String(params.transition ?? '无')
@@ -465,6 +499,13 @@ function OutputPanel({
       ))}
       <div>
         <span className="studio-label">镜头转场</span>
+        <PresetSelect
+          kind="transition"
+          placeholder="套用转场预设"
+          onChange={(p) => {
+            if (p) apply({ transition: p })
+          }}
+        />
         <Select
           aria-label="镜头转场"
           className="w-full"
@@ -472,6 +513,21 @@ function OutputPanel({
           options={TRANSITIONS.map((value) => ({ value, label: value }))}
           onChange={(value) => onChange({ transition: value })}
         />
+        {transition !== '无' && (
+          <p className="ui-help">默认转场时长 {Number(params.transitionDuration ?? 0.5)} 秒</p>
+        )}
+      </div>
+      <div>
+        <span className="studio-label">全片剪辑节奏</span>
+        <PresetSelect
+          kind="pacing"
+          placeholder="套用剪辑节奏"
+          onChange={(p) => {
+            if (p) apply({ pacing: p })
+          }}
+        />
+        {pace && <p className="mt-tight text-xs text-ink-muted">{pace}</p>}
+        <p className="ui-help">统一片段倍速和对白间隔，保留每段的入点和出点。</p>
       </div>
       <Volume
         label="视频原声"
@@ -484,17 +540,6 @@ function OutputPanel({
   )
 }
 
-const MUSIC_STYLES = [
-  ['温暖治愈', '温暖治愈的钢琴与木吉他，节奏舒缓，纯音乐'],
-  ['轻松幽默', '轻松幽默的拨弦与木管，节奏跳跃，纯音乐'],
-  ['紧张悬疑', '低沉弦乐与脉冲节拍，紧张悬疑，逐步推进，纯音乐'],
-  ['伤感', '克制的钢琴与大提琴，伤感，留白多，纯音乐'],
-  ['浪漫', '柔和弦乐与钢琴，浪漫，旋律清晰，纯音乐'],
-  ['热血', '强劲鼓点与铜管，热血激昂，层层递进，纯音乐'],
-  ['古风', '古筝、箫与琵琶，古风意境，纯音乐'],
-  ['科技电子', '合成器与电子节拍，冷静的科技感，纯音乐'],
-] as const
-
 function MusicPanel({
   engine,
   total,
@@ -502,6 +547,7 @@ function MusicPanel({
   busy,
   error,
   prompt,
+  openPresets,
   volume,
   sequence,
 }: {
@@ -511,10 +557,12 @@ function MusicPanel({
   busy: boolean
   error?: string
   prompt: string
+  openPresets(text: string, create: boolean): void
   volume: number
   sequence(): string | undefined
 }) {
   const file = useRef<HTMLInputElement>(null)
+  const styles = usePresets().filter((p) => p.kind === 'music')
   const [wish, setWish] = useState(prompt)
   const [pending, setPending] = useState(false)
   const act = async (run: (id: string) => Promise<unknown> | void) => {
@@ -567,17 +615,27 @@ function MusicPanel({
         />
       </label>
       <div className="flex flex-wrap gap-1" role="group" aria-label="配乐风格">
-        {MUSIC_STYLES.map(([label, text]) => (
+        {styles.map(({ id, title: label, template: text, images }) => (
           <Button
-            key={label}
+            key={id}
+            title={text}
             variant="secondary"
             size="xs"
             aria-pressed={wish === text}
             onClick={() => setWish(text)}
           >
-            {label}
+            {images?.[0] && <PresetCover id={images[0]} className="size-5 rounded-sm" />}
+            <span className="truncate">{label}</span>
           </Button>
         ))}
+        {wish.trim() && !styles.some((p) => p.template === wish.trim()) && (
+          <Button variant="quiet" size="xs" onClick={() => openPresets(wish, true)}>
+            存为配乐风格
+          </Button>
+        )}
+        <Button variant="quiet" size="xs" onClick={() => openPresets(wish, false)}>
+          管理配乐风格
+        </Button>
       </div>
       {error && <p className="text-xs text-danger">生成失败：{error}</p>}
       <div className="flex flex-wrap gap-2">

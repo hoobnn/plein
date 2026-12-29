@@ -6,6 +6,8 @@ import { AnimatePresence } from '../../ui/motion'
 import { Popover } from '../../ui/Popover'
 import { Segmented } from '../../ui/Segmented'
 import { Slider } from '../../ui/Slider'
+import { managePresets, usePresets } from '../presets/catalog'
+import { PresetCover } from '../presets/PresetCover'
 import { LightPreview } from './Previews'
 import {
   angleInstruction,
@@ -13,7 +15,6 @@ import {
   describeMove,
   isStill,
   lightInstruction,
-  LIGHTS,
   STILL,
 } from './retake'
 
@@ -33,16 +34,17 @@ export function RetakeTools({
 }: {
   assetId: string
   disabled: boolean
-  onRetake(instruction: string): void
+  onRetake(instruction: string, lighting?: string[]): void
 }) {
   const [open, setOpen] = useState<{ kind: 'angle' | 'light'; anchor: HTMLElement } | null>(null)
+  const lights = usePresets().filter((p) => p.kind === 'camera.light')
   const [move, setMove] = useState<CameraMove>(STILL)
   const toggle = (kind: 'angle' | 'light', anchor: HTMLElement) =>
     setOpen(open?.kind === kind ? null : { kind, anchor })
-  const retake = (instruction: string) => {
+  const retake = (instruction: string, lighting?: string[]) => {
     setOpen(null)
     setMove(STILL)
-    onRetake(instruction)
+    onRetake(instruction, lighting)
   }
   return (
     <div className="studio-tools" role="toolbar" aria-label="画面工具">
@@ -133,20 +135,38 @@ export function RetakeTools({
             width={380}
             onClose={() => setOpen(null)}
           >
-            <p className="ui-help">选择后按新光线生成一个版本，原画面保留</p>
+            <div className="flex flex-wrap items-center justify-between gap-tight">
+              <p className="ui-help">选择后按新光线生成一个版本，原画面保留</p>
+              <Button
+                variant="quiet"
+                size="sm"
+                onClick={() => {
+                  setOpen(null)
+                  managePresets('camera.light')
+                }}
+              >
+                管理光影
+              </Button>
+            </div>
             <div className="studio-options">
-              {LIGHTS.map((light) => (
+              {lights.map((light) => (
                 <button
                   key={light.id}
                   type="button"
                   className="studio-option"
                   title={light.template}
-                  onClick={() => retake(lightInstruction(light.template))}
+                  onClick={() => retake(lightInstruction(light.template), light.images)}
                 >
                   <span className="studio-option-art">
-                    <LightPreview id={light.id} />
+                    {light.images?.[0] ? (
+                      <PresetCover id={light.images[0]} />
+                    ) : light.id.startsWith('plein/') ? (
+                      <LightPreview id={light.id} />
+                    ) : (
+                      <Icon name="sun" size={16} />
+                    )}
                   </span>
-                  <span>{light.title}</span>
+                  <span className="w-full truncate">{light.title}</span>
                 </button>
               ))}
             </div>

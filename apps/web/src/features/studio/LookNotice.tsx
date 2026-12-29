@@ -1,6 +1,6 @@
 import { findNode } from '../../canvas/nodes'
 import { useCatalog } from '../../stores/catalog'
-import { LOOKS } from './looks'
+import { useLooks } from './looks'
 
 /** Seedance 会拒绝疑似真人的首帧图，写实画风出的人物也算 */
 export const rejectsRealPeople = (model: unknown) => /seedance/i.test(String(model ?? ''))
@@ -14,7 +14,8 @@ export function useVideoModel(chosen: unknown) {
 /** 写实画风配上不接受写实人物的视频模型：开始前提醒，不等到生成视频才失败 */
 export function LookNotice({ look, videoModel }: { look: string; videoModel: string }) {
   const real =
-    LOOKS.find((item) => item.value === look.trim())?.group === '实拍' || /真人|实拍/.test(look)
+    useLooks().find((item) => item.value === look.trim())?.group === '实拍' ||
+    /真人|实拍/.test(look)
   if (!real || !rejectsRealPeople(videoModel)) return null
   return (
     <p className="text-xs text-ink-muted" role="note">

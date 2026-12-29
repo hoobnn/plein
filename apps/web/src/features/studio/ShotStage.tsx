@@ -91,10 +91,10 @@ export function ShotStage({
     queryFn: () => api.nodeInput(useCanvas.getState().canvasId!, node!.id),
   }).data?.price
 
-  const redo = async (instruction?: string) => {
+  const redo = async (instruction?: string, lighting?: string[]) => {
     if (running || starting || blocked || readOnly) return
     setStarting(true)
-    const ok = await redoShot(engine, shot, stage, { wish, take: shown?.id, instruction })
+    const ok = await redoShot(engine, shot, stage, { wish, take: shown?.id, instruction, lighting })
     setStarting(false)
     if (!ok) return
     if (!instruction) setWish('')
@@ -302,7 +302,7 @@ export function ShotStage({
           <RetakeTools
             assetId={shown.value.assetId}
             disabled={running || starting}
-            onRetake={(instruction) => void redo(instruction)}
+            onRetake={(instruction, images) => void redo(instruction, images)}
           />
         )}
         {running && (

@@ -92,13 +92,18 @@ function StudioPage({ engine, mode }: { engine: Engine; mode: EditorMode }) {
   }, [canvasId, synced, boards])
   // 记下本项目当前的画幅、画风和生成设置，新建下一集时沿用
   const lead = boards[0] ? engine.doc.get(boards[0].id)?.params : undefined
-  const film = JSON.stringify([lead?.aspectRatio, lead?.visualStyle])
+  const film = JSON.stringify([lead?.aspectRatio, lead?.visualStyle, lead?.styleImages])
   useEffect(() => {
-    const [aspectRatio, visualStyle] = JSON.parse(film) as ['9:16' | '16:9' | null, string | null]
+    const [aspectRatio, visualStyle, styleImages] = JSON.parse(film) as [
+      '9:16' | '16:9' | null,
+      string | null,
+      string[] | null,
+    ]
     if (aspectRatio || visualStyle)
       rememberFilm(engine, {
         aspectRatio: aspectRatio ?? undefined,
         visualStyle: visualStyle ?? undefined,
+        styleImages: styleImages ?? undefined,
       })
   }, [engine, film])
   const guide = useGuide()

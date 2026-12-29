@@ -49,6 +49,7 @@ import { ModePicker } from './ModePicker'
 import { SpeechInstruction } from './SpeechInstruction'
 import { countUnit, isMainField, type ModelOptions, ParamsPill } from './ParamsPill'
 import { ShotPresets } from './ShotPresets'
+import { SpeechControls } from './CreativeControls'
 import { NameField } from './NameField'
 import { PromptBox } from './PromptBox'
 import { runBlockReason, runDisabled as runDisabledState } from './runBlock'
@@ -682,6 +683,11 @@ export function GeneratorPanel({
             value={String(params[pk] ?? '')}
             presets={presets}
             onPreset={(p) => {
+              if (
+                node.inputs.some((input) => input.type === 'image') &&
+                (p.images?.length || params.recipeImages)
+              )
+                set('recipeImages', p.images?.length ? [...p.images] : undefined)
               for (const [k, v] of Object.entries(p.params ?? {})) {
                 if (fields.some(([f]) => f === k)) set(k, v)
               }
@@ -694,6 +700,9 @@ export function GeneratorPanel({
             }
             onChange={(v) => set(pk, v)}
           />
+        )}
+        {node.type === 'plein/speech' && (
+          <SpeechControls engine={engine} el={el} node={node} catalog={catalog} />
         )}
         {pure && Object.keys(rest).length > 0 && (
           <div className="px-4 pb-3">

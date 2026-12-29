@@ -36,11 +36,13 @@ export async function redoShot(
     wish = '',
     take,
     instruction,
+    lighting,
   }: {
     wish?: string
     take?: string
     /** 换机位、换光这类改动：直接给完整的改图指令 */
     instruction?: string
+    lighting?: string[]
   } = {},
 ) {
   const node = shot[stage]
@@ -49,7 +51,7 @@ export async function redoShot(
   if (text && stage === 'image' && node && take) {
     // 改的是眼前这张，不是别的版本
     if (currentResult(node)?.id !== take) adoptResultManually(engine.doc, node.id, take)
-    ok = await reviseShotImage(engine, shot, instruction ?? localRevision(text))
+    ok = await reviseShotImage(engine, shot, instruction ?? localRevision(text), lighting)
   } else {
     if (text) {
       const key = stage === 'image' ? 'imagePrompt' : 'motionPrompt'

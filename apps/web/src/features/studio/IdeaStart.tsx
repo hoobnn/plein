@@ -13,10 +13,12 @@ import { StageSettings } from './GenerateSettings'
 import { goOn, type Idea, missingAbilities, plantIdea } from './guide'
 import { lastFilm } from './known'
 import { LookNotice, rejectsRealPeople, useVideoModel } from './LookNotice'
-import { LOOKS } from './looks'
+import { managePresets } from '../presets/catalog'
+import { useLooks } from './looks'
 import { LookSwatch } from './LookSwatch'
-import { useSavedItems } from './SavedSubjects'
+import { samePresetImages } from '@plein/nodes'
 import type { FilmSettings } from './settings'
+import { type ShotDefaults, StudioPresets, withGenerationSettings } from './StudioPresets'
 
 const EXAMPLES = [
   '小猫第一次坐地铁，结果坐过了站',
@@ -25,7 +27,7 @@ const EXAMPLES = [
 ]
 
 /** 先列最常用的几种，其余展开后选 */
-const COMMON = ['真人实拍', '3D 动画', '手绘绘本', '日式动画']
+const COMMON = ['plein/style-real', 'plein/style-3d', 'plein/style-watercolor', 'plein/style-anime']
 
 const SHAPES = [
   { label: '竖屏', hint: '手机', value: '9:16' },
@@ -50,7 +52,15 @@ function Choice<T extends string | number>({
   /** 选项多时按固定列宽折行 */
   wrap?: boolean
   value: T
-  options: ReadonlyArray<{ label: string; hint?: string; value: NoInfer<T> }>
+  options: ReadonlyArray<{
+    id?: string
+    label: string
+    hint?: string
+    tone?: readonly string[]
+    images?: readonly string[]
+    description?: string
+    value: NoInfer<T>
+  }>
   /** 跟在选项后面的入口 */
   more?: ReactNode
   onChange(value: T): void
@@ -66,22 +76,30 @@ function Choice<T extends string | number>({
     event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role=radio]')[next]?.focus()
   }
   return (
-    <div className="studio-choice" data-wrap={wrap || undefined}>
+    <div
+      className="studio-choice"
+      data-look={label === '画风' || undefined}
+      data-wrap={wrap || undefined}
+    >
       <span aria-hidden="true">{label}</span>
       <div role="radiogroup" aria-label={label}>
         {options.map((option, i) => (
           <button
-            key={option.label}
+            key={option.id ?? option.label}
             type="button"
             role="radio"
             aria-checked={i === picked}
             tabIndex={i === Math.max(0, picked) ? 0 : -1}
-            title={label === '画风' ? String(option.value) : undefined}
+            title={
+              label === '画风'
+                ? option.label + ' · ' + (option.description ?? option.value)
+                : undefined
+            }
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => move(event, i)}
           >
-            <LookSwatch look={String(option.value)} />
-            {option.label}
+            <LookSwatch tone={option.tone} images={option.images} />
+            <span className="truncate">{option.label}</span>
             {option.hint && <small>{option.hint}</small>}
           </button>
         ))}
@@ -109,21 +127,48 @@ export function IdeaStart({
   const [chosenSettings, setSettings] = useState<FilmSettings | null>(null)
   const settings = chosenSettings ?? last.settings ?? {}
   const videoModel = useVideoModel(settings.video?.model)
-  const [chosenLook, setLook] = useState<string | null>(null)
-  // 没选过画风时，避开当前视频模型会拒绝的写实人物
-  const look =
-    chosenLook ??
-    last.look ??
-    LOOKS.find((item) => item.label === (rejectsRealPeople(videoModel) ? '3D 动画' : '真人实拍'))!
-      .value
+  const looks = useLooks()
+  const [chosenLook, setLook] = useState<{ text: string; images?: string[]; id?: string } | null>(
+    null,
+  )
+  // 只按文字匹配会把一份副本的图片套给另一份；明确点选后按当时的图片和文字保留。
+  const defaultLook = looks.find(
+    (item) => item.id === (rejectsRealPeople(videoModel) ? 'plein/style-3d' : 'plein/style-real'),
+  )!
+  const look = chosenLook?.text ?? last.look ?? defaultLook.value
+  const styleImages = chosenLook
+    ? chosenLook.images
+    : last.look
+      ? last.styleImages
+      : defaultLook.images
   const [allLooks, setAllLooks] = useState(false)
-  const custom = !LOOKS.some((item) => item.value === look)
-  const mine = useSavedItems()
-    .items.filter((item) => item.kind === 'style' && item.description.trim())
-    .map((item) => ({ label: item.name, value: item.description }))
+  const selectedLook = looks.find(
+    (item) =>
+      (!chosenLook?.id || chosenLook.id === item.id) &&
+      item.value === look &&
+      samePresetImages(item.images, styleImages),
+  )
+  const custom = !selectedLook
+  const choices = looks
+    .filter((item) => allLooks || COMMON.includes(item.id) || item === selectedLook)
+    .map((item) => ({ ...item, description: item.value, value: item.id }))
+  const customOption =
+    custom && look.trim()
+      ? [
+          {
+            id: 'current',
+            label: '自定义',
+            value: 'current',
+            description: look,
+            images: styleImages,
+          },
+        ]
+      : []
   const [chosenShape, setShape] = useState<Idea['aspectRatio'] | null>(null)
   const shape = chosenShape ?? last.aspectRatio ?? aspect
   const [shotCount, setShotCount] = useState<number>(4)
+  const [defaults, setDefaults] = useState<ShotDefaults>({})
+  const seconds = defaults.defaultDuration ?? defaults.creativeDefaults?.pacing?.pacing?.shotSeconds
   const missing = missingAbilities(catalog)
   const readOnly = engine.doc.readOnly
   const begin = () => {
@@ -131,7 +176,14 @@ export function IdeaStart({
     onAspect(shape)
     plantIdea(
       engine,
-      { text: text.trim(), look: look.trim(), aspectRatio: shape, shotCount },
+      {
+        text: text.trim(),
+        ...defaults,
+        look: look.trim(),
+        ...(styleImages?.length ? { styleImages } : {}),
+        aspectRatio: shape,
+        shotCount,
+      },
       settings,
     )
     goOn(engine, { step: 'write', ready: 0, total: 1, busy: false }, [], [], { ask: false })
@@ -205,49 +257,84 @@ export function IdeaStart({
           ))}
         </div>
         <div className="studio-idea-options">
+          <StudioPresets
+            aspect={shape}
+            look={look}
+            images={styleImages}
+            settings={settings}
+            design={defaults.creativeDefaults ?? {}}
+            duration={defaults.defaultDuration}
+            disabled={readOnly}
+            onChange={(patch, bundle) => {
+              setDefaults(patch)
+              if (!bundle) return
+              setSettings(withGenerationSettings(settings, bundle))
+              if (bundle.aspectRatio === '16:9' || bundle.aspectRatio === '9:16')
+                setShape(bundle.aspectRatio)
+              const style = bundle.design.style
+              if (style) setLook({ id: style.id, text: style.template, images: style.images })
+            }}
+          />
           <Choice<string>
             label="画风"
             wrap={allLooks}
-            value={look}
-            options={
-              allLooks
-                ? [...LOOKS, ...mine]
-                : [
-                    ...LOOKS.filter((item) => COMMON.includes(item.label) || item.value === look),
-                    // 沿用上一集或自己写的画风时，收起后也看得到选中的是哪个
-                    ...(custom && look.trim()
-                      ? [
-                          mine.find((item) => item.value === look) ?? {
-                            label: '自定义',
-                            value: look,
-                          },
-                        ]
-                      : []),
-                  ]
-            }
+            value={selectedLook?.id ?? 'current'}
+            options={[...choices, ...customOption]}
             more={
-              <Button
-                type="button"
-                variant="quiet"
-                aria-expanded={allLooks}
-                onClick={() => setAllLooks(!allLooks)}
-              >
-                {allLooks ? '收起' : `更多画风（${LOOKS.length}）`}
-                <Icon name={allLooks ? 'chevronUp' : 'chevronDown'} size={14} />
-              </Button>
+              <div className="flex items-center gap-tight">
+                <Button
+                  variant="quiet"
+                  aria-expanded={allLooks}
+                  onClick={() => setAllLooks(!allLooks)}
+                >
+                  {allLooks ? '收起' : '更多画风（' + looks.length + '）'}
+                  <Icon name={allLooks ? 'chevronUp' : 'chevronDown'} size={14} />
+                </Button>
+                {!readOnly && (
+                  <Button
+                    variant="quiet"
+                    iconOnly
+                    title="管理画风"
+                    aria-label="管理画风"
+                    onClick={() => managePresets('style')}
+                  >
+                    <Icon name="sliders" size={16} />
+                  </Button>
+                )}
+              </div>
             }
-            onChange={setLook}
+            onChange={(id) => {
+              const item = looks.find((p) => p.id === id)
+              if (item) setLook({ id, text: item.value, images: item.images })
+            }}
           />
           {allLooks && (
-            <Input
-              className="studio-idea-inset"
-              aria-label="自定义画风"
-              placeholder="自定义画风，例如：岭南水彩手绘，薄雾透亮"
-              value={custom ? look : ''}
-              readOnly={readOnly}
-              onChange={(event) => setLook(event.target.value)}
-              onKeyDown={(event) => event.stopPropagation()}
-            />
+            <div className="studio-idea-inset flex flex-wrap items-center gap-related">
+              <Input
+                className="min-w-0 flex-1"
+                aria-label="自定义画风"
+                placeholder="自定义画风，例如：岭南水彩手绘，薄雾透亮"
+                value={custom ? look : ''}
+                readOnly={readOnly}
+                onChange={(event) => setLook({ text: event.target.value })}
+                onKeyDown={(event) => event.stopPropagation()}
+              />
+              {!readOnly && (
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    managePresets(
+                      'style',
+                      custom && look.trim() ? look : '',
+                      custom ? styleImages : undefined,
+                    )
+                  }
+                >
+                  <Icon name="plus" size={14} />
+                  新建画风
+                </Button>
+              )}
+            </div>
           )}
           <div className="studio-idea-inset empty:hidden">
             <LookNotice look={look} videoModel={videoModel} />
@@ -261,7 +348,14 @@ export function IdeaStart({
           <Choice<number>
             label="时长"
             value={shotCount}
-            options={LENGTHS}
+            options={
+              seconds
+                ? LENGTHS.map((length) => ({
+                    ...length,
+                    hint: `约 ${length.value} 个镜头，每镜 ${seconds} 秒`,
+                  }))
+                : LENGTHS
+            }
             onChange={setShotCount}
           />
           {(['image', 'video'] as const).map((stage) => (

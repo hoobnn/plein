@@ -32,7 +32,7 @@ export const recipeGuides: Record<string, { inputs: string; note: string; cells:
   },
   'plein/plot-deduction': {
     inputs: '需要一张起始参考图，并填写剧情方向。',
-    note: '套用不会自动添加参考图；请在实际输入中确认参考已送入。',
+    note: '请在实际输入中确认参考图已送入。',
     cells: ['参考图', '瞬间二', '瞬间三', '瞬间四'],
   },
   'plein/slow-push': {
@@ -81,6 +81,11 @@ export function applyRecipe(
   const pk = promptKey(node)
   if (!pk) return '当前节点没有可套用的提示词字段'
   const patch: Record<string, unknown> = { [pk]: preset.template }
+  if (
+    node.inputs.some((input) => input.type === 'image') &&
+    (preset.images?.length || el.params?.recipeImages)
+  )
+    patch.recipeImages = preset.images?.length ? [...preset.images] : undefined
   for (const [key, field] of fieldsOf(node)) {
     if (
       key === 'model' ||
@@ -122,6 +127,8 @@ export function searchRecipes(
     [
       p.title,
       p.description,
+      p.template,
+      p.plugin === 'personal' ? '我的预设' : '',
       p.id,
       p.plugin,
       plugins.find((item) => item.id === p.plugin)?.name,

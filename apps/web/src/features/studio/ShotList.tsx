@@ -7,6 +7,7 @@ import { seconds, type StudioBoard, type StudioShot } from './model'
 import { ShotMenu } from './ShotMenu'
 import { addShot } from './shots'
 import { useStudio } from './store'
+import { usePresets } from '../presets/catalog'
 import { shotLine } from './Directing'
 import { useShotDrag } from './useShotDrag'
 
@@ -27,6 +28,7 @@ export function ShotList({
   pending: readonly StudioShot[]
   onSelect(key: string, event: MouseEvent): void
 }) {
+  const moves = usePresets().filter((p) => p.kind === 'camera.move')
   const all = boards.flatMap((board) => board.shots)
   const active = useRef<HTMLDivElement>(null)
   const drag = useShotDrag(engine, picked, 'y')
@@ -88,7 +90,7 @@ export function ShotList({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{shot.title}</span>
                     <span className="block truncate text-xs text-ink-subtle tabular-nums">
-                      {shot.index} · {seconds(shot.shot.duration)} 秒 · {shotLine(shot.shot)}
+                      {shot.index} · {seconds(shot.shot.duration)} 秒 · {shotLine(shot.shot, moves)}
                     </span>
                   </span>
                 </button>

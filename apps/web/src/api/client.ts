@@ -56,6 +56,8 @@ import {
   type NodeCancelOptions,
   type NodeRunStarted,
   type PreparedInput,
+  type PresetChange,
+  type PresetChangeResult,
   type Project,
   type ProjectImportPreview,
   type ProjectImportResult,
@@ -226,6 +228,15 @@ export const api = {
     ),
 
   catalog: () => request<Catalog>(API.catalog),
+  changePreset: (change: PresetChange) =>
+    request<PresetChangeResult>(API.presets, json('POST', change)),
+  uploadPresetImage: (file: File, signal?: AbortSignal) =>
+    request<{ id: string }>(API.presetImages, {
+      method: 'POST',
+      body: file,
+      signal,
+      headers: { 'content-type': file.type || 'application/octet-stream' },
+    }),
   /** 画布最近的运行记录（任务面板） */
   canvasJobs: (id: string) => request<JobList>(API.canvasJobs(id)),
   /** 按精确 ID 读取该画布历史作业，不从最近任务列表推断。 */

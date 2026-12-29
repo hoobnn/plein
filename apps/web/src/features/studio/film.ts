@@ -13,7 +13,16 @@ import {
   setParams,
   updateElement,
 } from '@plein/doc'
-import { captionLines, SEQUENCE_TYPE } from '@plein/nodes'
+import {
+  captionLines,
+  clipPace,
+  type CreativeDesign,
+  designOf,
+  PaceSettings,
+  SEQUENCE_TYPE,
+  transitionParams,
+  LINE_GAP,
+} from '@plein/nodes'
 import type { Asset } from '@plein/protocol'
 import { findNode, nodeElement, placeElement } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
@@ -49,6 +58,29 @@ export const aspectOf = (shots: readonly StudioShot[]) => {
   return w && h && w < h ? '9:16' : '16:9'
 }
 
+export function filmDesign(engine: Engine, shots: readonly StudioShot[]) {
+  return designOf(shots[0] && engine.doc.get(shots[0].boardId)?.params?.creativeDefaults)
+}
+
+export function filmDefaults(design: CreativeDesign) {
+  return {
+    ...(design.transition && transitionParams(design.transition)),
+    ...(design.pacing?.pacing && { studioPacing: design.pacing.pacing }),
+    ...(design.music && { studioMusic: design.music.template }),
+  }
+}
+
+export function applyFilmDesign(engine: Engine, design: CreativeDesign) {
+  const sequence = sequencesOf(engine)[0]
+  if (!sequence || engine.doc.readOnly) return
+  const patch: Record<string, unknown> = filmDefaults(design)
+  if (design.pacing?.pacing && Array.isArray(sequence.params?.clips)) {
+    const timing = clipPace(design.pacing)
+    patch.clips = sequence.params.clips.map((c) => ({ ...c, ...timing }))
+  }
+  if (Object.keys(patch).length) setParams(engine.doc, sequence.id, patch)
+}
+
 export function createSequence(engine: Engine, shots: readonly StudioShot[]) {
   const info = findNode(useCatalog.getState().catalog, SEQUENCE_TYPE)
   if (!info || engine.doc.readOnly) return undefined
@@ -56,7 +88,14 @@ export function createSequence(engine: Engine, shots: readonly StudioShot[]) {
   const base = nodeElement(info)
   const id = placeElement(
     engine,
-    { ...base, params: { ...base.params, aspectRatio: aspectOf(shots) } },
+    {
+      ...base,
+      params: {
+        ...base.params,
+        aspectRatio: aspectOf(shots),
+        ...filmDefaults(filmDesign(engine, shots)),
+      },
+    },
     { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 },
   )
   engine.selection.clear()
@@ -116,6 +155,7 @@ export function syncFilm(engine: Engine, boards: readonly StudioBoard[]): string
     const byVideo = new Map(ready.map((shot) => [shot.video!.id, shot]))
     // 剪开的几段里只有一段带台词，其余保持用户剪出来的样子
     const instances = sequenceInstancesOf(now)
+    const pace = PaceSettings.safeParse(now.params?.studioPacing).data
     const speaking = new Map<string, Clip>()
     for (const row of instances) {
       const known = speaking.get(row.source)
@@ -126,6 +166,10 @@ export function syncFilm(engine: Engine, boards: readonly StudioBoard[]): string
       if (!shot || row.segment || speaking.get(row.source) !== row) return row
       const [first, ...more] = voices.get(row.source)!
       const next: Clip = { ...row, dialogue: first ?? '' }
+      if (!before.has(row.source) && pace) {
+        next.speed = pace.speed
+        next.lineGap = pace.lineGap
+      }
       if (more.length) next.more = more
       else delete next.more
       if (next.sfx === undefined) next.sfx = ''
@@ -172,6 +216,8 @@ export interface FilmClip {
   /** 从素材第几秒开始用 */
   from: number
   speed: number
+  lineGap?: number
+  lineDelay?: number
   /** 剪开的后半段不重复念台词 */
   silent?: boolean
   /** 这一段依次显示的字幕，时间从片段开头算起；和导出用的是同一份 */
@@ -209,6 +255,9 @@ export function filmClips(
 ): FilmClip[] {
   const sequence = sequencesOf(engine)[0]
   const cut = new Set(cutClips(sequence))
+  const pace = sequence
+    ? PaceSettings.safeParse(sequence.params?.studioPacing).data
+    : filmDesign(engine, shots).pacing?.pacing
   const track = sequence?.params?.subtitleTrack as { cues?: unknown } | undefined
   const byVideo = new Map(
     shots.flatMap((shot) => (shot.videoId ? [[shot.video!.id, shot] as const] : [])),
@@ -224,12 +273,24 @@ export function filmClips(
   const push = (shot: StudioShot, row?: Clip) => {
     const full = shot.videoId ? meta(shot.videoId)?.duration : undefined
     const from = row?.in ?? 0
-    const speed = row?.speed ?? 1
+    const speed = row?.speed ?? (row ? 1 : (pace?.speed ?? 1))
     const end = Math.min(row?.out ?? Infinity, full ?? Infinity)
-    const length = Number.isFinite(end) ? Math.max(0.1, (end - from) / speed) : shot.shot.duration
+    const length = Number.isFinite(end)
+      ? Math.max(0.1, (end - from) / speed)
+      : shot.shot.duration / speed
     const silent = !!row && seen.has(row.source)
     const cues = clipCues(shot, length, silent, row, track)
-    clips.push({ shot, start: at, length, from, speed, silent, cues })
+    clips.push({
+      shot,
+      start: at,
+      length,
+      from,
+      speed,
+      silent,
+      cues,
+      lineGap: row?.lineGap ?? (row ? LINE_GAP : (pace?.lineGap ?? LINE_GAP)),
+      lineDelay: row?.lineDelay ?? 0,
+    })
     if (row) seen.add(row.source)
     at += length
   }

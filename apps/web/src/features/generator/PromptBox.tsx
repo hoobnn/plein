@@ -558,7 +558,10 @@ export function PromptBox({
                 i,
                 () => applyPreset(p),
                 <span className="ui-menu-text">
-                  <span>{p.title}</span>
+                  <span>
+                    {p.title}
+                    {p.images?.length ? ' · ' + p.images.length + ' 张参考图' : ''}
+                  </span>
                   {p.description && <span className="ui-menu-desc truncate">{p.description}</span>}
                 </span>,
               ),

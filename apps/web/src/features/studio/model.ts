@@ -8,6 +8,8 @@ import {
   type NodeResult,
 } from '@plein/doc'
 import {
+  DIRECTION_KEYS,
+  mergeDesign,
   isNarration,
   matchLines,
   mentionName,
@@ -386,6 +388,28 @@ export function shotSubjects(engine: Engine, shot: Shot) {
 }
 
 /** 改镜头内容：写回分镜表，并让已展开的节点跟上；用户在画布上手改过的字段不覆盖。 */
+export function patchShot(shot: Shot, patch: Partial<Shot>): Shot {
+  const next = { ...shot, ...patch, edited: true }
+  if (patch.creative) {
+    const design = mergeDesign(shot.creative ?? {}, patch.creative)
+    if (design) next.creative = design
+    else delete next.creative
+  }
+  // 多选或「应用到全部」只更新当前字段，保留各镜头其他设定的图片。
+  const images = { ...shot.directionImages }
+  for (const key of DIRECTION_KEYS) {
+    const field =
+      key === 'body' || key === 'lens' || key === 'focal' || key === 'aperture' ? 'camera' : key
+    if (!(field in patch)) continue
+    const ids = patch.directionImages?.[key]
+    if (ids?.length) images[key] = ids
+    else delete images[key]
+  }
+  if (Object.keys(images).length) next.directionImages = images
+  else delete next.directionImages
+  return next
+}
+
 export function updateShot(engine: Engine, boardId: string, shotId: string, patch: Partial<Shot>) {
   const { doc } = engine
   const shots = shotsOf(doc.get(boardId))
@@ -402,7 +426,7 @@ export function updateShot(engine: Engine, boardId: string, shotId: string, patc
   writeStoryboardShots(
     doc,
     boardId,
-    shots.map((shot) => (shot.id === shotId ? { ...shot, ...patch, edited: true } : shot)),
+    shots.map((shot) => (shot.id === shotId ? patchShot(shot, patch) : shot)),
   )
   syncExpanded(engine, boardId, [shotId], 'unmodified')
   doc.flush()

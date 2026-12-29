@@ -1,6 +1,7 @@
 import {
   addSubjectImage,
   REFERENCE_IMAGES,
+  rememberAcceptedPlan,
   resolveShotAsset,
   shotAssetBinding,
   subjectImageNode,
@@ -18,7 +19,20 @@ import {
   setParams,
   updateElement,
 } from '@plein/doc'
-import { type Shot, type ShotAssetBinding, STORYBOARD_TYPE } from '@plein/nodes'
+import {
+  type CreativeDesign,
+  type CameraParts,
+  designOf,
+  designShot,
+  designSubset,
+  mergeDesign,
+  type Shot,
+  type ShotAssetBinding,
+  STORYBOARD_TYPE,
+  presetImagesOf,
+  samePresetImages,
+  PlanImages,
+} from '@plein/nodes'
 import type { Catalog, LibraryItem, StoryboardBatchPlan } from '@plein/protocol'
 import { api } from '../../api/client'
 import { isSyncPending, syncPendingRetryDelay } from '../../api/syncPending'
@@ -50,6 +64,7 @@ import { type CastSubjectKind, firstMention, type StudioSubject, SUBJECT_KINDS }
 import { optionRecord } from '../generator/modelOptions'
 import { inheritedSettings, pickSettings, QUALITY, refitSize, tierOf } from './settings'
 import { type Stage, useStudio } from './store'
+import type { BundleApplication } from '../presets/BundlePicker'
 
 /** 工作室里的动作：用户只说「生成这一镜」，展开、同步、预检和提交都在这里完成。 */
 
@@ -124,7 +139,7 @@ function inheritSettings(engine: Engine, boardId: string, shotIds: ReadonlySet<s
   const ids = new Set(fresh.map((el) => el.id))
   doc.ydoc.transact(() => {
     for (const stage of ['image', 'video'] as const) {
-      const settings = inheritedSettings(engine, stage, ids)
+      const settings = inheritedSettings(engine, stage, ids, boardId)
       if (!Object.keys(settings).length) continue
       for (const el of fresh)
         if ((el.params?.source as ShotSource | undefined)?.role === stage)
@@ -405,8 +420,14 @@ export async function createSubject(
     if (id) placeSubject(engine.doc, id, anchor.id)
     const card = id ? engine.doc.get(id) : undefined
     const node = card && subjectImageNode(engine.doc, card.id)
-    if (node)
-      setParams(engine.doc, node.id, { prompt: subjectImagePrompt(card, visualStyle(engine)) })
+    if (node) {
+      const style = filmStyle(engine)
+      setParams(engine.doc, node.id, {
+        prompt: subjectImagePrompt(card, style.text),
+        planImages: style.images?.length ? { style: style.images } : undefined,
+        creative: subjectDesign(engine, card),
+      })
+    }
   } else {
     const info = findNode(ctx.catalog, `plein/${input.kind}`)
     if (info) {
@@ -729,13 +750,14 @@ export function updateSubject(
 }
 
 /** 更换全片画风：镜头和主体的提示词一起更新，已生成的图不变。 */
-export function setLook(engine: Engine, boardId: string, look: string) {
+export function setLook(engine: Engine, boardId: string, look: string, styleImages?: string[]) {
   const { doc } = engine
   if (doc.readOnly) return
-  const before = visualStyle(engine)
+  const before = filmStyle(engine)
   doc.undo.stopCapturing()
   doc.ydoc.transact(() => {
-    setParams(doc, boardId, { visualStyle: look })
+    rememberAcceptedPlan(doc, boardId)
+    setParams(doc, boardId, { visualStyle: look, styleImages })
     if (!doc.get(boardId)?.params?.styleApart) return
     syncExpanded(
       engine,
@@ -746,8 +768,16 @@ export function setLook(engine: Engine, boardId: string, look: string) {
     for (const card of [...doc.elements()]) {
       if (!SUBJECT_KINDS.some((kind) => kind.type === card.nodeType)) continue
       const node = subjectImageNode(doc, card.id)
-      if (node?.params?.prompt === subjectImagePrompt(card, before))
-        setParams(doc, node.id, { prompt: subjectImagePrompt(card, look) })
+      if (node?.params?.prompt !== subjectImagePrompt(card, before.text)) continue
+      // 主体节点上单独移除过图片时，后续切换画风仍保留这次手改。
+      const images = PlanImages.safeParse(node.params.planImages).data ?? {}
+      const follows = samePresetImages(images.style, before.images)
+      if (styleImages?.length) images.style = styleImages
+      else delete images.style
+      setParams(doc, node.id, {
+        prompt: subjectImagePrompt(card, look),
+        ...(follows ? { planImages: Object.keys(images).length ? images : undefined } : {}),
+      })
     }
   }, doc.origin)
   doc.flush()
@@ -786,6 +816,9 @@ export function setSubjectKind(
         setParams(doc, node.id, {
           prompt: subjectImagePrompt(next, style),
           aspectRatio: REFERENCE_IMAGES[kind].aspect,
+          ...(JSON.stringify(node.params?.creative) === JSON.stringify(subjectDesign(engine, card))
+            ? { creative: subjectDesign(engine, next) }
+            : {}),
         })
     }
   }, doc.origin)
@@ -828,8 +861,7 @@ export function setSubjectDraw(engine: Engine, cardId: string, patch: Record<str
   const { settings } = subjectDraw(engine, card)
   engine.doc.undo.stopCapturing()
   const id =
-    subjectImageNode(engine.doc, cardId)?.id ??
-    addSubjectImage(engine.doc, nodeFactory(ctx.catalog), cardId, visualStyle(engine))
+    subjectImageNode(engine.doc, cardId)?.id ?? newSubjectImage(engine, ctx.catalog, cardId)
   const node = id ? engine.doc.get(id) : undefined
   if (node) {
     const next = { ...settings, ...patch }
@@ -884,11 +916,37 @@ export function removeSubjects(engine: Engine, subjects: readonly StudioSubject[
     )
 }
 
-const visualStyle = (engine: Engine) => {
+const filmStyle = (engine: Engine) => {
   for (const el of engine.doc.elements())
-    if (el.nodeType === STORYBOARD_TYPE && typeof el.params?.visualStyle === 'string')
-      if (el.params.visualStyle.trim()) return el.params.visualStyle
-  return ''
+    if (
+      el.nodeType === STORYBOARD_TYPE &&
+      typeof el.params?.visualStyle === 'string' &&
+      el.params.visualStyle.trim()
+    )
+      return { text: el.params.visualStyle, images: presetImagesOf(el.params.styleImages) }
+  return { text: '', images: undefined }
+}
+const visualStyle = (engine: Engine) => filmStyle(engine).text
+
+/** 定妆、场景、道具各取相关的美术设定。构图和表演动作留给实际镜头。 */
+function subjectDesign(engine: Engine, card: CanvasElement) {
+  const board = [...engine.doc.elements()].find((el) => el.nodeType === STORYBOARD_TYPE)
+  const design = designOf(board?.params?.creativeDefaults)
+  const shared = designSubset(design, ['era', 'material', 'palette', 'negative'])
+  if (card.nodeType === 'plein/character')
+    return mergeDesign(shared, designSubset(design, ['wardrobe']))
+  if (card.nodeType === 'plein/scene')
+    return mergeDesign(shared, designSubset(design, ['weather', 'timeOfDay']))
+  return mergeDesign(shared, {})
+}
+
+function newSubjectImage(engine: Engine, catalog: Catalog | null, cardId: string) {
+  const { text, images } = filmStyle(engine)
+  const id = addSubjectImage(engine.doc, nodeFactory(catalog), cardId, text, images)
+  const card = engine.doc.get(cardId)
+  const creative = card && subjectDesign(engine, card)
+  if (id && creative) setParams(engine.doc, id, { creative })
+  return id
 }
 
 /** 给主体出一张参考图：没有出图节点就先配好，再运行。 */
@@ -897,8 +955,7 @@ export async function generateSubjectImage(engine: Engine, cardId: string) {
   if (!ctx) return
   engine.doc.undo.stopCapturing()
   const node =
-    subjectImageNode(engine.doc, cardId)?.id ??
-    addSubjectImage(engine.doc, nodeFactory(ctx.catalog), cardId, visualStyle(engine))
+    subjectImageNode(engine.doc, cardId)?.id ?? newSubjectImage(engine, ctx.catalog, cardId)
   engine.doc.undo.stopCapturing()
   if (!node) return notify('没有可用的图片模型，请先在设置中启用')
   const el = engine.doc.get(node)
@@ -970,6 +1027,9 @@ export async function splitScript(
     shotCount?: number
     prompt?: string
     visualStyle?: string
+    styleImages?: string[]
+    creativeDefaults?: CreativeDesign
+    defaultDuration?: number
     model?: string
   },
 ) {
@@ -1008,4 +1068,44 @@ export async function splitScript(
 function textPort(engine: Engine, id: string) {
   const el = engine.doc.get(id)
   return el && elementPorts(el)?.outputs.find((port) => port.id === 'text')
+}
+
+/** 只修改已有镜头，不因套用组合创建生成节点。已手动改过的节点仍由分镜同步规则保护。 */
+export function applyBoardBundle(
+  engine: Engine,
+  boardId: string,
+  bundle: BundleApplication,
+  parts: CameraParts,
+) {
+  const { doc } = engine
+  const catalog = useCatalog.getState().catalog
+  if (doc.readOnly || !doc.has(boardId)) return
+  const style = bundle.design.style
+  if (style) setLook(engine, boardId, style.template, style.images)
+  const shots = shotsOf(doc.get(boardId)).map((shot) =>
+    designShot(shot, bundle.design, bundle.duration, parts),
+  )
+  if (!shots.length) return
+  writeStoryboardShots(doc, boardId, shots)
+  syncExpanded(
+    engine,
+    boardId,
+    shots.map((s) => s.id),
+    'unmodified',
+  )
+  for (const nodes of expandedNodes(engine, boardId).values()) {
+    for (const node of nodes) {
+      const role = (node.params?.source as ShotSource | undefined)?.role
+      if (role !== 'image' && role !== 'video') continue
+      const settings: Record<string, unknown> = { ...bundle[role] }
+      delete settings.duration
+      if (bundle.aspectRatio) settings.aspectRatio = bundle.aspectRatio
+      if (Object.keys(settings).length)
+        setParams(
+          doc,
+          node.id,
+          fitSettings(catalog, role, { ...node.params, ...settings }, settings),
+        )
+    }
+  }
 }

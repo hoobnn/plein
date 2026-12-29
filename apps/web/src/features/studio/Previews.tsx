@@ -1,4 +1,4 @@
-import { parseCamera, type Shot, shotPresets } from '@plein/nodes'
+import { parseCamera, type Shot, type CameraParts } from '@plein/nodes'
 import type { CSSProperties } from 'react'
 
 /**
@@ -138,19 +138,23 @@ const FOCAL_VIEW: Record<string, View> = {
 const BLUR: Record<string, number> = { '1.4': 2.4, '2.8': 1.2, '5.6': 0.4, '11': 0 }
 
 /** 焦距决定取景多宽，光圈决定背景多虚，机身和镜头决定质感 */
-export function CameraPreview({ value }: { value: string }) {
-  const { picks } = parseCamera(value)
+export function CameraPreview({ value, parts }: { value: string; parts: CameraParts }) {
+  const { picks } = parseCamera(value, parts)
   return (
     <span className="studio-camera" aria-hidden data-body={picks.body} data-lens={picks.lens}>
-      <Scene view={FOCAL_VIEW[picks.focal ?? '35']} blur={BLUR[picks.aperture ?? '11']} />
+      <Scene
+        view={FOCAL_VIEW[picks.focal ?? '35'] ?? FOCAL_VIEW['35']}
+        blur={BLUR[picks.aperture ?? '11']}
+      />
     </span>
   )
 }
 
+export const PALETTE_TONES = ['暗部', '中间色', '点缀色', '亮部'] as const
 export const PalettePreview = ({ colors }: { colors: readonly string[] }) => (
   <span aria-hidden className="studio-palette">
-    {colors.map((color) => (
-      <span key={color} style={{ background: color }} />
+    {PALETTE_TONES.map((name, i) => (
+      <span key={name} style={{ background: colors[i] }} />
     ))}
   </span>
 )
@@ -162,12 +166,3 @@ export function PresetPreview({ id }: { id: string }) {
   if (id.startsWith('plein/light-')) return <LightPreview id={id} />
   return null
 }
-
-const byText = new Map(
-  shotPresets.flatMap((preset) => [
-    [preset.title, preset],
-    [preset.template, preset],
-  ]),
-)
-/** 文字正好是某个预设的名称或内容时返回它；其余手写内容没有 */
-export const presetOf = (value: string | undefined) => byText.get(value?.trim() ?? '')

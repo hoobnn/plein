@@ -1,3 +1,4 @@
+import { designOf, presetImagesOf } from '@plein/nodes'
 import type { Engine } from '@plein/canvas-core'
 import { scriptDocument, setParams, type CanvasElement } from '@plein/doc'
 import { useEffect, useRef, useState } from 'react'
@@ -15,7 +16,10 @@ import { useLibrary } from '../library/store'
 import { ScriptToolbar } from '../script/ScriptToolbar'
 import { connectedBoard } from '../script/storyboard'
 import { useScriptWriter } from '../script/useScriptWriter'
-import { setLook, splitScript } from './actions'
+import { applyBoardBundle, setLook, splitScript } from './actions'
+import { StudioPresets, withGenerationSettings } from './StudioPresets'
+import { cameraParts } from './Directing'
+import { usePresets } from '../presets/catalog'
 import { Field } from './Field'
 import { StageSettings } from './GenerateSettings'
 import {
@@ -28,7 +32,7 @@ import {
   wishSplit,
 } from './guide'
 import { IdeaStart } from './IdeaStart'
-import { aspectOf, setMainAspect } from './film'
+import { applyFilmDesign, aspectOf, setMainAspect } from './film'
 import { failureText, isBusy, scriptsOf, type StudioBoard } from './model'
 import { lastFilm } from './known'
 import { LookField } from './LookField'
@@ -68,7 +72,9 @@ export function StoryView({
     const script = engine.doc.get(id)
     if (script && (last.look || last.aspectRatio))
       wishSplit(engine, script, {
-        ...(last.look ? { visualStyle: last.look } : {}),
+        ...(last.look
+          ? { visualStyle: last.look, styleImages: presetImagesOf(last.styleImages) }
+          : {}),
         ...(last.aspectRatio ? { aspectRatio: last.aspectRatio } : {}),
       })
     engine.selection.clear()
@@ -198,6 +204,10 @@ function SplitPanel({
       ? params.aspectRatio
       : (drawn ?? lastAspect())
   const settings = (script.params?.[FILM_SETTINGS] ?? {}) as FilmSettings
+  const presets = usePresets()
+  const creativeDefaults = designOf(params.creativeDefaults)
+  const defaultDuration =
+    typeof params.defaultDuration === 'number' ? params.defaultDuration : undefined
   const videoModel = useVideoModel(
     board?.shots.find((shot) => shot.video)?.video?.params?.model ?? settings.video?.model,
   )
@@ -234,7 +244,14 @@ function SplitPanel({
       aspectRatio: aspect,
       shotCount: Number(params.shotCount) || 8,
       prompt: String(params.prompt ?? ''),
-      ...(params.visualStyle ? { visualStyle: String(params.visualStyle) } : {}),
+      ...(Object.keys(creativeDefaults).length && { creativeDefaults }),
+      ...(defaultDuration && { defaultDuration }),
+      ...(params.visualStyle
+        ? {
+            visualStyle: String(params.visualStyle),
+            styleImages: presetImagesOf(params.styleImages),
+          }
+        : {}),
       ...(params.model ? { model: String(params.model) } : {}),
     })
     if (!started) waiting.current = null
@@ -244,6 +261,41 @@ function SplitPanel({
   return (
     <aside className="studio-panel studio-split" aria-label="拆分镜头">
       <div className="ui-scrollbar flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
+        <StudioPresets
+          aspect={aspect}
+          look={String(params.visualStyle ?? '')}
+          images={presetImagesOf(params.styleImages)}
+          design={creativeDefaults}
+          duration={defaultDuration}
+          settings={settings}
+          existing={count}
+          disabled={readOnly || running}
+          onChange={(defaults, bundle) => {
+            if (!bundle) return set({ ...defaults })
+            const { doc } = engine
+            if (doc.readOnly) return
+            const style = bundle.design.style
+            doc.undo.stopCapturing()
+            doc.ydoc.transact(() => {
+              set({
+                ...defaults,
+                ...(bundle.aspectRatio && { aspectRatio: bundle.aspectRatio }),
+                ...(!boardId &&
+                  style && { visualStyle: style.template, styleImages: style.images }),
+              })
+              setParams(doc, script.id, {
+                [FILM_SETTINGS]: withGenerationSettings(settings, bundle),
+              })
+              if (boardId) {
+                if (bundle.aspectRatio) setMainAspect(engine, [boardId], bundle.aspectRatio)
+                applyBoardBundle(engine, boardId, bundle, cameraParts(presets))
+                applyFilmDesign(engine, bundle.design)
+              }
+            }, doc.origin)
+            doc.flush()
+            doc.undo.stopCapturing()
+          }}
+        />
         <div>
           <span className="studio-label">画幅</span>
           <Segmented
@@ -271,8 +323,11 @@ function SplitPanel({
           <LookField
             value={String(params.visualStyle ?? '')}
             readOnly={readOnly}
-            onChange={(visualStyle) =>
-              boardId ? setLook(engine, boardId, visualStyle) : set({ visualStyle })
+            images={presetImagesOf(params.styleImages)}
+            onChange={(visualStyle, styleImages) =>
+              boardId
+                ? setLook(engine, boardId, visualStyle, styleImages)
+                : set({ visualStyle, styleImages })
             }
           />
           <div className="pt-2 empty:hidden">

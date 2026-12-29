@@ -1,8 +1,14 @@
-import { LOOKS } from './looks'
+import { PresetCover } from '../presets/PresetCover'
 
-/** 画风的色样：同一个小场景换上这种画风的主要颜色。自己写的画风没有色样。 */
-export function LookSwatch({ look }: { look: string }) {
-  const tone = LOOKS.find((item) => item.value === look.trim())?.tone
+/** 画风优先显示选用时的参考图，没有图片时用色样。 */
+export function LookSwatch({
+  tone,
+  images,
+}: {
+  tone?: readonly string[]
+  images?: readonly string[]
+}) {
+  if (images?.[0]) return <PresetCover id={images[0]} className="studio-look-swatch" />
   if (!tone) return null
   const [sky, hill, ground] = tone
   return (

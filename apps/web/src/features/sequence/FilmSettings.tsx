@@ -1,4 +1,6 @@
-import { type SequenceParams, TRANSITIONS } from '@plein/nodes'
+import { type CreativePreset, type SequenceParams, TRANSITIONS } from '@plein/nodes'
+import { PresetSelect } from '../presets/PresetSelect'
+import { paceSummary } from '../presets/catalog'
 import { Select } from '../../ui/Select'
 import { NumberField } from './fields/NumberField'
 import { Field, Section, SegBlock, SwitchRow } from './fields/SettingsFields'
@@ -9,10 +11,12 @@ export function FilmSettings({
   params,
   readParams,
   set,
+  applyPreset,
 }: {
   params: SequenceParams
   readParams(): SequenceParams
   set(key: keyof SequenceParams, value: unknown): void
+  applyPreset(p: CreativePreset): void
 }) {
   return (
     <>
@@ -99,6 +103,16 @@ export function FilmSettings({
         />
       </Section>
       <Section title="转场">
+        <Field label="预设">
+          <PresetSelect
+            kind="transition"
+            label="全片转场预设"
+            placeholder="方式和时长"
+            onChange={(p) => {
+              if (p) applyPreset(p)
+            }}
+          />
+        </Field>
         <Field label="默认">
           <Select
             aria-label="转场"
@@ -120,6 +134,20 @@ export function FilmSettings({
             />
           </Field>
         )}
+      </Section>
+      <Section title="剪辑节奏">
+        <PresetSelect
+          kind="pacing"
+          label="全片剪辑节奏"
+          placeholder="套用到所有片段"
+          onChange={(p) => {
+            if (p) applyPreset(p)
+          }}
+        />
+        {params.clips.length > 0 && (
+          <p className="text-xs text-ink-muted">{paceSummary(params.clips)}</p>
+        )}
+        <p className="ui-help">只调整倍速和对白间隔，保留修剪范围。</p>
       </Section>
       <Section title="混音">
         <Volume label="原声" value={params.clipVolume} onChange={(v) => set('clipVolume', v)} />

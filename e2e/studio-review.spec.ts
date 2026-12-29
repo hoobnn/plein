@@ -1,10 +1,85 @@
 import { expect, test } from './fixtures'
-import { newProject } from './canvas'
+import { solidPng } from '@plein/providers/testing'
+import type { PresetChangeResult, PreparedInput } from '@plein/protocol'
+import { newProject, waitEngine, waitSaved } from './canvas'
 
 const MOCK = '/api/providers/plein/mock/config'
 
 test.afterEach(async ({ request }) => {
   await request.put(MOCK, { data: { settings: { latencyMs: 0 } } })
+})
+
+test('从创意开始：同文案画风按选中图片生成主体和分镜，作品不依赖个人目录', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000)
+  const create = async (title: string, red: number) => {
+    const image = await request.post('/api/presets/images', {
+      headers: { 'content-type': 'image/png' },
+      data: Buffer.from(solidPng(96, 68, [red, 110, 179])),
+    })
+    expect(image.status()).toBe(201)
+    const { id: assetId } = (await image.json()) as { id: string }
+    const res = await request.post('/api/presets', {
+      data: {
+        action: 'create',
+        content: { kind: 'style', template: '纸面留白，淡彩晕染', title, images: [assetId] },
+      },
+    })
+    expect(res.status()).toBe(200)
+    const saved = (await res.json()) as PresetChangeResult
+    return {
+      id: saved.id,
+      revision: saved.presetEdits.find((p) => p.id === saved.id)!.revision,
+      assetId,
+    }
+  }
+  const blue = await create('蓝调水彩', 12)
+  const pink = await create('粉调水彩', 210)
+  await newProject(page)
+  const main = page.locator('main.studio')
+  await page.getByRole('button', { name: '故事', exact: true }).click()
+  await main.getByRole('button', { name: /^更多画风/ }).click()
+  const look = main.getByRole('radio', { name: '蓝调水彩', exact: true })
+  await look.click()
+  await expect(look).toHaveAttribute('aria-checked', 'true')
+  await main.getByLabel('创意').fill('林晚在雨天领着小猫走回家')
+  await main.getByRole('button', { name: '开始创作' }).click()
+  await expect(main.getByRole('button', { name: '全部采用并生成视频' })).toBeVisible({
+    timeout: 60_000,
+  })
+  for (const { id, revision } of [blue, pink]) {
+    const res = await request.post('/api/presets', { data: { action: 'remove', id, revision } })
+    expect(res.status()).toBe(200)
+  }
+  await page.getByRole('button', { name: '画布', exact: true }).click()
+  await waitSaved(page)
+  await page.reload()
+  await waitEngine(page)
+  const nodes = await page.evaluate(() =>
+    [...window.__plein.engine.doc.elements()]
+      .filter((el) => el.nodeType === 'plein/image')
+      .map((el) => ({
+        id: el.id,
+        name: el.name,
+        planImages: el.params?.planImages,
+        shot: !!el.params?.source,
+      })),
+  )
+  expect(nodes.some((n) => n.shot)).toBeTruthy()
+  expect(nodes.some((n) => !n.shot)).toBeTruthy()
+  for (const n of nodes) expect(n.planImages, n.name).toEqual({ style: [blue.assetId] })
+  const canvas = await page.evaluate(() => location.hash.split('/').at(-1))
+  const preview = await request.get(
+    '/api/canvases/' + canvas + '/nodes/' + nodes.find((n) => n.shot)!.id + '/input',
+  )
+  expect(preview.status()).toBe(200)
+  const result = (await preview.json()) as PreparedInput
+  expect(result.sent).toContainEqual(
+    expect.objectContaining({ assetId: blue.assetId, origins: ['preset'] }),
+  )
+  expect(JSON.stringify(result)).not.toContain(pink.assetId)
 })
 
 test('只点按钮审稿：定一个是一个，重做在后台跑', { tag: '@core' }, async ({ page, request }) => {
@@ -87,7 +162,7 @@ test('只点按钮审稿：定一个是一个，重做在后台跑', { tag: '@co
   await page.getByRole('button', { name: /^应用到全部/ }).click()
   await main.getByText('完整提示词').click()
   await expect(
-    main.getByText(/摄影：85mm 中长焦，突出人物，f\/1\.4 浅景深，背景虚化；光影：逆光，轮廓光/),
+    main.getByText(/摄影：85mm 中长焦[^；]*，f\/1\.4 浅景深[^；]*；光影：逆光勾勒主体轮廓/),
   ).toBeVisible()
   await page.keyboard.press('ArrowDown')
   await expect(main.getByRole('button', { name: '摄影机：85mm · f/1.4' })).toBeVisible()

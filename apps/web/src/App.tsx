@@ -4,6 +4,7 @@ import { desktop } from './desktop'
 import { useAgent } from './features/agent/store'
 import { DesktopEvents } from './shell/DesktopEvents'
 import { useUpdate } from './shell/desktopUpdateState'
+import type { PresetTarget } from './features/presets/catalog'
 import type { Section } from './features/settings/Settings'
 import { Button } from './ui/Button'
 import { DeferredPanel } from './ui/DeferredPanel'
@@ -15,6 +16,7 @@ import { useLibrary } from './features/library/store'
 import { useWelcomeReopen } from './features/onboarding/reopen'
 import { useRoute } from './router'
 import { useSession } from './stores/session'
+import { watchPresetChanges } from './stores/catalog'
 import { Mascot } from './ui/Mascot'
 import { LoadingPanel } from './ui/LoadingPanel'
 import { useMediaLibrary } from './features/media-library/store'
@@ -52,14 +54,17 @@ const isEditableTarget = (target: Element | null) =>
     target.closest('[data-plein-active], [role="dialog"], [role="menu"], [role="listbox"]') !==
       null)
 
+type SettingsTarget = { section?: Section; preset?: PresetTarget }
+
 export function App() {
-  const [settings, setSettings] = useState<false | Section | undefined>(false)
+  const [settings, setSettings] = useState<false | SettingsTarget>(false)
   const route = useRoute()
   const agentOpen = useAgent((s) => s.open)
   const libraryOpen = useLibrary((s) => s.open)
   const mediaOpen = useMediaLibrary((s) => !!s.open || !!s.target)
   const checkpointsOpen = useCheckpoints((s) => !!s.open)
   const ready = useSession((s) => s.status === 'ready' && !!s.info?.principal)
+  useEffect(() => (ready ? watchPresetChanges() : undefined), [ready])
   const welcomeOpen = useWelcomeReopen((s) => s.used)
   const unauthenticated = useSession(
     (s) => s.status === 'ready' && !!s.info?.authRequired && !s.info.principal,
@@ -85,8 +90,7 @@ export function App() {
   }, [unauthenticated])
   // 卡片、任务面板上的“去设置”（如密钥无效）直接打开对应分区
   useEffect(() => {
-    const open = (e: Event) =>
-      setSettings((e as CustomEvent<{ section?: Section }>).detail?.section)
+    const open = (e: Event) => setSettings((e as CustomEvent<SettingsTarget>).detail ?? {})
     window.addEventListener('plein:open-settings', open)
     return () => window.removeEventListener('plein:open-settings', open)
   }, [])
@@ -94,7 +98,7 @@ export function App() {
     () =>
       desktop?.onMenuCommand((command) => {
         if (command === 'settings') {
-          setSettings(undefined)
+          setSettings({})
           return
         }
         if (command === 'updates') {
@@ -135,7 +139,7 @@ export function App() {
           </div>
         }
       >
-        <AppContent onOpenSettings={() => setSettings(undefined)} />
+        <AppContent onOpenSettings={() => setSettings({})} />
       </Suspense>
       <Suspense fallback={null}>
         {ready && (route.name === 'canvas' || agentOpen) ? (
@@ -169,7 +173,8 @@ export function App() {
         load={() => import('./features/settings/SettingsHost').then((m) => m.SettingsHost)}
         props={{
           open: settingsOpen,
-          initial: settings === false ? undefined : settings,
+          initial: settings === false ? undefined : settings.section,
+          preset: settings === false ? undefined : settings.preset,
           onClose: () => setSettings(false),
         }}
       />

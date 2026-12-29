@@ -396,6 +396,17 @@
 .settings-content {
   container: settings-content / inline-size;
 }
+.preset-group-select {
+  display: none;
+}
+@container settings-content (max-width: 520px) {
+  .preset-groups {
+    display: none;
+  }
+  .preset-group-select {
+    display: block;
+  }
+}
 .settings-themes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

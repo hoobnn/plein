@@ -14,7 +14,7 @@ import {
   setParams,
   SYSTEM_ORIGIN,
 } from '@plein/doc'
-import { newDialogueId, newShotId, Shot, STORYBOARD_TYPE } from '@plein/nodes'
+import { designOf, designShot, newDialogueId, newShotId, Shot, STORYBOARD_TYPE } from '@plein/nodes'
 import type { Asset } from '@plein/protocol'
 import { api } from '../../api/client'
 import { adaptToModel, selectedModel } from '../../canvas/modelParams'
@@ -24,7 +24,7 @@ import { useCatalog } from '../../stores/catalog'
 import { expandedNodes, shotsOf, type ShotSource, syncExpanded } from '../storyboard/model'
 import { ensureExpanded, runById } from './actions'
 import { byBoard } from './film'
-import { REVISION_KEY, sequencesOf, type StudioShot, takesOf } from './model'
+import { patchShot, REVISION_KEY, sequencesOf, type StudioShot, takesOf } from './model'
 import { refitSize } from './settings'
 import { type Stage, useStudio } from './store'
 
@@ -54,6 +54,7 @@ export function addShot(engine: Engine, after?: StudioShot, copy = false) {
   if (!boardId) return
   const id = newShotId()
   const blank = Shot.parse({ id, no: 1, edited: true })
+  const params = engine.doc.get(boardId)?.params
   const shot: Shot =
     copy && after
       ? {
@@ -62,7 +63,11 @@ export function addShot(engine: Engine, after?: StudioShot, copy = false) {
           edited: true,
           dialogue: after.shot.dialogue.map((line) => ({ ...line, id: newDialogueId() })),
         }
-      : { ...blank, ...(after ? { duration: Math.round(after.shot.duration) || 5 } : {}) }
+      : designShot(
+          { ...blank, ...(after ? { duration: Math.round(after.shot.duration) || 5 } : {}) },
+          designOf(params?.creativeDefaults),
+          typeof params?.defaultDuration === 'number' ? params.defaultDuration : undefined,
+        )
   const shots = shotsOf(engine.doc.get(boardId))
   const at = after ? shots.findIndex((item) => item.id === after.shot.id) + 1 : shots.length
   step(engine, () =>
@@ -124,6 +129,8 @@ export function updateShots(
       | 'lighting'
       | 'palette'
       | 'emotion'
+      | 'directionImages'
+      | 'creative'
     >
   >,
 ) {
@@ -135,7 +142,7 @@ export function updateShots(
         engine.doc,
         boardId,
         shotsOf(engine.doc.get(boardId)).map((shot) =>
-          picked.has(shot.id) ? { ...shot, ...patch, edited: true } : shot,
+          picked.has(shot.id) ? patchShot(shot, patch) : shot,
         ),
       )
       syncExpanded(engine, boardId, shotIds, 'unmodified')
@@ -280,7 +287,12 @@ export const localRevision = (request: string) =>
   `在参考图上修改：${request.trim()}。只改这一处，构图、人物长相、画风和其余内容都保持不变。`
 
 /** 按完整指令改眼前这张图；结果作为新的一版收进这一镜。 */
-export async function reviseShotImage(engine: Engine, target: StudioShot, prompt: string) {
+export async function reviseShotImage(
+  engine: Engine,
+  target: StudioShot,
+  prompt: string,
+  lighting?: string[],
+) {
   const { doc } = engine
   const image = target.image && doc.get(target.image.id)
   const info = findNode(useCatalog.getState().catalog, 'plein/image')
@@ -296,6 +308,7 @@ export async function reviseShotImage(engine: Engine, target: StudioShot, prompt
     ),
     count: 1,
     prompt,
+    ...(lighting?.length ? { planImages: { lighting } } : {}),
     [REVISION_KEY]: image.id,
   }
   let id = ''

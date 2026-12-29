@@ -38,6 +38,7 @@ function fixture() {
     type: 'test/image',
     version: 1,
     capability: 'image.generate',
+    inputs: [{ type: 'image', id: 'references' }],
     paramsSchema: {
       type: 'object',
       properties: {
@@ -80,6 +81,23 @@ it('弹窗期间草稿或模型变化时拒绝覆盖', () => {
   expect(applyRecipe(f.engine, f.catalog, f.id, f.preset, f.expected)).toContain('已变化')
   expect(f.doc.get(f.id)?.params?.prompt).toBe('手写草稿')
   expect(f.doc.get(f.id)?.params?.model).toBe('new/model')
+})
+
+it('切换配方替换参考图，撤销可恢复旧配方的图片和文字', () => {
+  const f = fixture()
+  const images = ['1'.repeat(64), '2'.repeat(64)]
+  const first = { ...f.preset, images }
+  const withImages = { ...f.catalog, prompts: [first] }
+  expect(applyRecipe(f.engine, withImages, f.id, first, f.expected)).toBeNull()
+  expect(f.doc.get(f.id)?.params?.recipeImages).toEqual(images)
+  const second = { ...f.preset, template: '一张白纸' }
+  const expected = { ...f.expected, params: recipeSignature(f.doc.get(f.id)?.params) }
+  expect(
+    applyRecipe(f.engine, { ...f.catalog, prompts: [second] }, f.id, second, expected),
+  ).toBeNull()
+  expect(f.doc.get(f.id)?.params?.recipeImages).toBeUndefined()
+  f.doc.undo.undo()
+  expect(f.doc.get(f.id)?.params).toMatchObject({ recipeImages: images, prompt: first.template })
 })
 
 it('已卸载预设、参数变化的预设和只读文档均不写入', () => {

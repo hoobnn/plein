@@ -1,9 +1,12 @@
 import type { Engine } from '@plein/canvas-core'
+import { recipeKind, presetImagesOf } from '@plein/nodes'
 import type { CanvasElement } from '@plein/doc'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import { focusGenerator } from '../../canvas/presets'
-import { fieldsOf, type NodeInfo } from '../../canvas/nodes'
+import { managePresets } from '../presets/catalog'
+import { PresetCover } from '../presets/PresetCover'
+import { fieldsOf, promptKey, type NodeInfo } from '../../canvas/nodes'
 import { useCanvas } from '../../stores/canvas'
 import { useCatalog } from '../../stores/catalog'
 import { Button } from '../../ui/Button'
@@ -61,6 +64,9 @@ export function RecipeLibrary({
   }, [])
   if (!available.length) return null
   const fields = new Map(fieldsOf(node))
+  const kind = recipeKind(node)
+  const pk = promptKey(node)
+  const text = pk ? String(el.params?.[pk] ?? '').trim() : ''
   const close = () => {
     requestId.current++
     pending.current = null
@@ -138,10 +144,38 @@ export function RecipeLibrary({
       <AnimatePresence>
         {opened && (
           <Modal label="创作配方" onClose={close} isolateKeys size="md">
-            <ModalHeader title="创作配方" onClose={close} />
+            <ModalHeader title="创作配方" onClose={close}>
+              {kind && (
+                <>
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => {
+                      close()
+                      managePresets(kind)
+                    }}
+                  >
+                    管理配方
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => {
+                      close()
+                      managePresets(kind, text, presetImagesOf(el.params?.recipeImages))
+                    }}
+                  >
+                    <Icon name="plus" size={14} />
+                    {text ? '将当前提示词存为配方' : '新建配方'}
+                  </Button>
+                </>
+              )}
+            </ModalHeader>
             <div className="flex min-h-0 flex-col gap-3 px-5 py-4">
               <p className="ui-help flex-none">
-                套用后写进当前节点的提示词和参数，保留当前模型，不会自动生成。
+                套用后更新提示词、配方参数和配方参考图，保留当前模型和手动参考，不会自动生成。
               </p>
               <Input
                 aria-label="搜索创作配方"
@@ -162,7 +196,8 @@ export function RecipeLibrary({
               )}
               <div className="ui-scrollbar grid min-h-0 grid-cols-1 gap-3 overflow-y-auto sm:grid-cols-2">
                 {items.map((preset) => {
-                  const guide = recipeGuides[preset.id]
+                  const modified = catalog?.presetEdits?.some((p) => p.id === preset.id)
+                  const guide = modified ? undefined : recipeGuides[preset.id]
                   return (
                     <article
                       key={preset.id}
@@ -202,8 +237,22 @@ export function RecipeLibrary({
                           套用
                         </Button>
                       </div>
+                      {!!preset.images?.length && (
+                        <div
+                          className="flex flex-wrap items-center gap-tight"
+                          aria-label="配方参考图"
+                        >
+                          {preset.images.map((id) => (
+                            <PresetCover key={id} id={id} className="size-10 rounded-md" />
+                          ))}
+                          <span className="ui-help">
+                            {kind === 'music' ? '仅供查看' : '随配方带入'}
+                          </span>
+                        </div>
+                      )}
                       <p className="ui-help">
-                        {guide?.inputs ?? '按提示词填写内容，参考素材需自行添加。'}
+                        {guide?.inputs ??
+                          (preset.images?.length ? '' : '按提示词填写内容，参考素材需自行添加。')}
                         {guide?.note ?? '先检查实际输入和模型能力，再手动生成并审片。'}
                       </p>
                       <details className="text-xs text-ink-subtle">
@@ -223,10 +272,17 @@ export function RecipeLibrary({
                         )}
                         <p className="mt-2">
                           来源：
-                          {catalog?.plugins.find((p) => p.id === preset.plugin)?.name ??
-                            preset.plugin}{' '}
-                          {catalog?.plugins.find((p) => p.id === preset.plugin)?.version ??
-                            '版本未知'}
+                          {preset.plugin === 'personal'
+                            ? '我的预设'
+                            : modified
+                              ? '已修改的内置预设'
+                              : [
+                                  catalog?.plugins.find((p) => p.id === preset.plugin)?.name ??
+                                    preset.plugin,
+                                  catalog?.plugins.find((p) => p.id === preset.plugin)?.version,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' ')}
                         </p>
                       </details>
                     </article>

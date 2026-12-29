@@ -2,6 +2,7 @@ import type { SessionInfo } from '@plein/protocol'
 import { create } from 'zustand'
 import { api, setUnauthorizedHandler } from '../api/client'
 import { queryClient } from '../api/query'
+import { useCatalog } from './catalog'
 
 type Status = 'loading' | 'ready' | 'offline'
 
@@ -43,7 +44,9 @@ export const useSession = create<SessionStore>((set, get) => ({
     set({ refreshing: true })
     try {
       const info = await api.session()
-      if (version === refreshVersion) set({ info, status: 'ready', error: null })
+      if (version !== refreshVersion) return
+      if (get().info?.principal?.id !== info.principal?.id) useCatalog.getState().clear()
+      set({ info, status: 'ready', error: null })
     } catch (err) {
       if (version === refreshVersion) set({ status: 'offline', error: (err as Error).message })
     } finally {
