@@ -56,6 +56,8 @@ export {
 interface ModelOrigin {
   /** 研发厂商或系列（如「可灵」）。一个平台提供多家模型时，选择器按它分组。 */
   vendor?: string
+  /** 只接受任务提示词、不能单独指定识别语言的模型。 */
+  transcriptionLanguage?: false
 }
 export type ModelSpec = SdkModelSpec & ModelOrigin
 export type ModelInfo = SdkModelInfo & ModelOrigin
@@ -84,6 +86,8 @@ export interface ProviderContext<S = Record<string, unknown>> extends Omit<
   'settings' | 'files' | 'assets' | 'jobs' | 'hooks' | 'executor'
 > {
   settings: S
+  /** 同一次节点执行内共享的参考素材上传，宿主按平台、凭据和存储配置隔离。 */
+  referenceUploads?: Map<string, Promise<string>>
   files: {
     /** 读取资产内容（如把参考图转成 base64 传给平台） */
     read(ref: AssetRef): Promise<LoadedFile>
@@ -112,6 +116,10 @@ export interface ProviderDefinition<S extends z.ZodObject = z.ZodObject> {
   models: ModelSpec[]
   /** 没有提供时，远端 ID 按原样比对，默认模型取第一个可用的。 */
   modelCatalog?: ProviderModelCatalog
+  /** 解析未指定的配音音色。null 表示必须选择音色，undefined 留给专用音色规则处理。 */
+  defaultSpeechVoice?(model: ModelSpec, settings: z.output<S>): string | null | undefined
+  /** 同时提供同步、异步接口的平台，只有异步模型才能人工挂回远端任务。 */
+  pollable?(model: ModelSpec, capability?: Capability): boolean
   /**
    * 拉取平台官方模型列表（如 OpenAI 兼容的 GET /models）：设置页据此标出目录里可能已下线、
    * 无权限的模型，并列出尚未接入的 ID。列表不增加可用模型。拿不到列表的平台不实现，

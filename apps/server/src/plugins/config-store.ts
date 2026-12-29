@@ -88,7 +88,7 @@ export class ProviderConfigStore {
         migrated = true
       }
     }
-    if (migrated) this.save()
+    if (migrated) write(this.file, this.data)
     this.defaultsFile = join(dataDir, 'models.json')
     this.defaults = existsSync(this.defaultsFile)
       ? (JSON.parse(readFileSync(this.defaultsFile, 'utf8')) as Record<string, string>)
@@ -101,8 +101,9 @@ export class ProviderConfigStore {
 
   setDefaultModel(capability: string, ref: string) {
     if (this.defaults[capability] === ref) return
-    this.defaults[capability] = ref
-    write(this.defaultsFile, this.defaults)
+    const next = { ...this.defaults, [capability]: ref }
+    write(this.defaultsFile, next)
+    this.defaults = next
   }
 
   get(id: string): ProviderConfig {
@@ -181,18 +182,18 @@ export class ProviderConfigStore {
   }
 
   private commit(id: string, config: ProviderConfig): ProviderConfig {
-    this.data[id] = {
-      enabled: config.enabled,
-      settings: config.settings,
-      credentials: config.credentials,
-      activeCredential: config.activeCredential,
+    const next = {
+      ...this.data,
+      [id]: {
+        enabled: config.enabled,
+        settings: config.settings,
+        credentials: config.credentials,
+        activeCredential: config.activeCredential,
+      },
     }
-    this.save()
+    write(this.file, next)
+    this.data = next
     return this.get(id)
-  }
-
-  private save() {
-    write(this.file, this.data)
   }
 }
 

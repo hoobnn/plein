@@ -72,7 +72,7 @@ describe('桥接统一剥离 callback_url', () => {
 })
 
 describe('MiniMax 在宿主里的 extra 语义', () => {
-  it('对话忽略 extra，不把宿主传入的字段带进请求体', async () => {
+  it('对话过滤未经模型声明的 extra 字段', async () => {
     const { ctx, body } = fakeContext(
       minimaxProvider,
       [{ choices: [{ message: { content: '回答' } }] }],
@@ -92,6 +92,25 @@ describe('MiniMax 在宿主里的 extra 语义', () => {
     const sent = body()
     expect(sent).not.toHaveProperty('custom_flag')
     expect(sent).not.toHaveProperty('top_p')
+  })
+
+  it.each(['low', 'max'])('M4 传递声明的推理强度 %s，继续过滤未声明字段', async (level) => {
+    const { ctx, body } = fakeContext(minimaxProvider, [
+      { choices: [{ message: { content: '回答' } }] },
+    ])
+    await minimaxProvider.submit(
+      {
+        capability: 'text.chat',
+        model: 'MiniMax-M4',
+        input: {
+          messages: [{ role: 'user', content: 'hi' }],
+          extra: { reasoning_effort: level, custom_flag: true },
+        },
+      },
+      ctx,
+    )
+    expect(body().reasoning_effort).toBe(level)
+    expect(body()).not.toHaveProperty('custom_flag')
   })
 
   it('视频不发 callback_url，也不把它当成参数拒绝', async () => {

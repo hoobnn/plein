@@ -1,56 +1,75 @@
-/** 每个 Provider 一个：限制并发数和每分钟请求数 */
+/** 每个 Provider 一个：并发和每分钟配额同时可用时，才把队首交给平台。 */
 export class Limiter {
   private active = 0
-  private queue: Array<() => void> = []
+  private queue: Array<() => Promise<void>> = []
   private starts: number[] = []
+  private timer?: ReturnType<typeof setTimeout>
+  private scheduled = false
 
   constructor(
     private concurrency = 4,
     private perMinute = Number.POSITIVE_INFINITY,
   ) {}
 
-  /** 并发已满，新的调用要排队 */
+  /** 热重载保留在途计数和最近一分钟的启动记录。 */
+  configure(concurrency = 4, perMinute = Number.POSITIVE_INFINITY) {
+    if (concurrency === this.concurrency && perMinute === this.perMinute) return
+    this.concurrency = concurrency
+    this.perMinute = perMinute
+    this.schedule()
+  }
+
   get full() {
-    return this.active >= this.concurrency
+    return this.active + this.queue.length >= this.concurrency
   }
 
-  async run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-    await this.acquire(signal)
-    try {
-      return await fn()
-    } finally {
-      this.active--
-      this.queue.shift()?.()
-    }
+  run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      signal?.throwIfAborted()
+      const abort = () => {
+        this.queue = this.queue.filter((item) => item !== start)
+        reject(signal?.reason)
+        this.schedule()
+      }
+      const start = async () => {
+        signal?.removeEventListener('abort', abort)
+        if (signal?.aborted) return reject(signal.reason)
+        this.active++
+        this.starts.push(Date.now())
+        try {
+          resolve(await fn())
+        } catch (error) {
+          reject(error)
+        } finally {
+          this.active--
+          this.schedule()
+        }
+      }
+      this.queue.push(start)
+      signal?.addEventListener('abort', abort, { once: true })
+      this.schedule()
+    })
   }
 
-  private async acquire(signal?: AbortSignal) {
-    while (this.active >= this.concurrency) {
-      await new Promise<void>((resolve, reject) => {
-        const wake = () => {
-          signal?.removeEventListener('abort', abort)
-          resolve()
-        }
-        const abort = () => {
-          this.queue = this.queue.filter((w) => w !== wake)
-          reject(signal?.reason)
-        }
-        this.queue.push(wake)
-        signal?.addEventListener('abort', abort, { once: true })
-      })
-    }
-    this.active++
-    // 每分钟请求数：滑动窗口
-    for (;;) {
+  /** 推迟到微任务再分配两个配额，避免入队后立即取消的请求启动或计数。 */
+  private schedule() {
+    if (this.scheduled) return
+    this.scheduled = true
+    queueMicrotask(() => {
+      this.scheduled = false
+      clearTimeout(this.timer)
       const now = Date.now()
       this.starts = this.starts.filter((t) => now - t < 60_000)
-      if (this.starts.length < this.perMinute) break
-      await sleep(60_000 - (now - this.starts[0]!), signal).catch((err) => {
-        this.active--
-        throw err
-      })
-    }
-    this.starts.push(Date.now())
+      while (this.queue.length && this.active < this.concurrency) {
+        if (this.starts.length >= this.perMinute) {
+          const first = this.starts[0]
+          if (first !== undefined)
+            this.timer = setTimeout(() => this.schedule(), 60_000 - (now - first))
+          return
+        }
+        void this.queue.shift()!()
+      }
+    })
   }
 }
 

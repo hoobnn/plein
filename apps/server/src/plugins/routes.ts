@@ -22,7 +22,7 @@ import { join } from 'node:path'
 import type { AuthEnv } from '../auth'
 import { parseJsonBody, validationMessage } from '../http/validation'
 import type { JobStore } from '../runs/store'
-import { subtitleCredentialUsage } from '../subtitles/journal'
+import { subtitleUsageReader } from '../subtitles/journal'
 import type { VoiceStore } from '../voices/store'
 import { ConfigError } from './config-store'
 import type { ExternalPlugins } from './external'
@@ -97,14 +97,16 @@ export function pluginRoutes(
 ) {
   const { registry, configs } = host
 
+  const subtitleUsageFor = deps.dataDir
+    ? subtitleUsageReader(join(deps.dataDir, 'subtitle-recognition'))
+    : undefined
+
   const view = (id: string): ProviderConfigView => {
     const c = configs.get(id)
     const def = registry.providers.get(id)!.def
-    const taskUsage = deps.jobs?.credentialUsage() ?? {}
-    const subtitleUsage = deps.dataDir
-      ? subtitleCredentialUsage(join(deps.dataDir, 'subtitle-recognition'))
-      : {}
-    const voiceUsage = deps.voices?.credentialUsage(id) ?? {}
+    const taskUsage = c.credentials.length ? deps.jobs?.credentialUsage()[id] : undefined
+    const subtitleUsage = c.credentials.length ? subtitleUsageFor?.()[id] : undefined
+    const voiceUsage = c.credentials.length ? deps.voices?.credentialUsage(id) : undefined
     return {
       enabled: c.enabled,
       settings: c.settings,
@@ -128,8 +130,8 @@ export function pluginRoutes(
         ),
         configured: providerConfigured(def, credential.secrets),
         usage: {
-          tasks: (taskUsage[id]?.[credential.id] ?? 0) + (subtitleUsage[id]?.[credential.id] ?? 0),
-          voices: voiceUsage[credential.id] ?? 0,
+          tasks: (taskUsage?.[credential.id] ?? 0) + (subtitleUsage?.[credential.id] ?? 0),
+          voices: voiceUsage?.[credential.id] ?? 0,
         },
       })),
       activeCredential: c.activeCredential ?? null,
@@ -146,6 +148,9 @@ export function pluginRoutes(
         return c.json({ error: 'forbidden', message: '只有所有者可以查看平台密钥配置' }, 403)
       const id = `${c.req.param('vendor')}/${c.req.param('name')}`
       if (!registry.providers.has(id)) return c.json(notFound, 404)
+      // 后台拉取未结束时只返回状态，结束后一次取回完整视图。
+      if (c.req.query('poll') === 'remote-models' && host.remoteModelsPending(id))
+        return c.json({ remoteModelsPending: true })
       return c.json(view(id))
     })
     .put('/api/providers/:vendor/:name/config', async (c) => {

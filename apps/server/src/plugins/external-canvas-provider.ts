@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { z } from 'zod'
 import {
@@ -20,10 +20,11 @@ import {
   jimengCreateNodeId,
   readNodes,
 } from '../external-canvas/jimeng-canvas-client'
-import { jimengCanvasMedia } from '../external-canvas/jimeng-canvas-media'
+import { operationUuid } from '../external-canvas/jimeng-canvas-media'
+import { nodeId as novelNodeId, verifyNovelReceipt } from '../external-canvas/jimeng-novel'
+import { collectNovelOutputs, downloadCanvasOutputs, outputKind } from './external-canvas-results'
 import { parseNovelTarget } from '../external-canvas/targets'
 import { runCli } from '../external-canvas/cli'
-import { operationUuid } from '../external-canvas/jimeng-canvas-media'
 import {
   SHUTDOWN,
   unknownSubmit,
@@ -42,7 +43,7 @@ const targetField = z.string().trim().min(1).meta({
   title: '外部画布项目',
   description: '即梦全能画布填 UUID，短剧画布填项目 ID 或 空间 ID/项目 ID',
 })
-const creditCeilingField = z.number().int().positive().optional().meta({
+const creditCeilingField = z.number().int().positive().meta({
   title: '积分上限',
   description: '必填。只允许 CLI 报价不超过这个值时自动运行，避免误扣费。',
 })
@@ -50,10 +51,6 @@ const creditCeilingField = z.number().int().positive().optional().meta({
 const canvasOptions = z
   .object({
     target: targetField,
-    remoteModel: z.string().trim().min(1).default('high_aes_general_v50_flash').meta({
-      title: '外部模型 ID',
-      description: '可用 dreamina-canvas model ls 查询',
-    }),
     ratio: z.string().trim().min(1).optional().meta({ title: '比例' }),
     resolution: z.string().trim().min(1).optional().meta({ title: '分辨率' }),
     quality: z.string().trim().min(1).optional().meta({ title: '画质' }),
@@ -68,10 +65,6 @@ const canvasOptions = z
 const novelOptions = z
   .object({
     target: targetField,
-    remoteModel: z.string().trim().min(1).default('seedream_5.5').meta({
-      title: '外部模型 ID',
-      description: '可用 jimeng-novel model list 查询',
-    }),
     ratio: z.string().trim().min(1).optional().meta({ title: '比例' }),
     resolution: z.string().trim().min(1).optional().meta({ title: '分辨率' }),
     duration: z.number().positive().optional().meta({ title: '时长（秒）' }),
@@ -85,19 +78,34 @@ const novelOptions = z
   })
   .passthrough()
 
-function optionsOf<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
-  const parsed = schema.safeParse(input ?? {})
-  if (!parsed.success)
+const canvasModels = models('canvas', '即梦全能画布', (remoteModel) =>
+  canvasOptions.extend({ remoteModel }),
+)
+const novelModels = models('novel', '即梦短剧画布', (remoteModel) =>
+  novelOptions.extend({ remoteModel }),
+)
+
+/** Use the same per-model defaults as the editor. Explicit model options override common controls. */
+function optionsOf<T extends z.ZodObject>(
+  models: { id: string; options: T }[],
+  req: ProviderRequest,
+): z.infer<T> {
+  const spec = models.find((model) => model.id === req.model)
+  if (!spec) throw new ProviderError('invalid_input', '外部画布模型无效，请重新选择。')
+  const { input } = req
+  const extra = input.extra ?? {}
+  const parsed = spec.options.safeParse({
+    ...extra,
+    ratio: extra.ratio ?? ('aspectRatio' in input ? input.aspectRatio : extra.aspectRatio),
+    resolution: extra.resolution ?? ('resolution' in input ? input.resolution : undefined),
+    duration: extra.duration ?? ('duration' in input ? input.duration : undefined),
+  })
+  if (!parsed.success) {
+    if (parsed.error.issues.some((issue) => issue.path[0] === 'creditCeiling'))
+      throw new ProviderError('invalid_input', '外部画布生成需要填写正整数的积分上限。')
     throw new ProviderError('invalid_input', `外部画布参数无效：${parsed.error.message}`)
+  }
   return parsed.data
-}
-
-function mime(kind: 'image' | 'video' | 'audio') {
-  return kind === 'image' ? 'image/png' : kind === 'video' ? 'video/mp4' : 'audio/mpeg'
-}
-
-function extension(kind: 'image' | 'video' | 'audio') {
-  return kind === 'image' ? '.png' : kind === 'video' ? '.mp4' : '.mp3'
 }
 
 function titleFrom(prompt: string, fallback: string) {
@@ -117,12 +125,14 @@ function operationId(ctx: ProviderContext, purpose: string) {
 }
 
 type RuntimeContext = ProviderContext & {
+  isSubmissionReplay?: boolean
   execution?: ExternalExecutionContext
   onExternalSync?: (binding: ExternalSyncBinding) => void
 }
 
 type NovelEnvelope = {
   status?: unknown
+  context?: { projectId?: unknown; teamId?: unknown }
   data?: {
     nodeId?: unknown
     thread_id?: unknown
@@ -132,11 +142,13 @@ type NovelEnvelope = {
 }
 
 type NovelPending = {
+  kind?: ReturnType<typeof outputKind>
   target: string
   teamId?: string
   threadId: string
   runId: string
   nodeId?: string
+  conflictingNodeIds?: true
   title: string
   text: string
   operation: string
@@ -168,11 +180,16 @@ function decodeNovelPending(value: string): NovelPending | null {
     )
       return null
     return {
+      ...(parsed.kind === 'image' || parsed.kind === 'video' || parsed.kind === 'audio'
+        ? { kind: parsed.kind }
+        : {}),
       target: parsed.target,
       ...(typeof parsed.teamId === 'string' ? { teamId: parsed.teamId } : {}),
       threadId: parsed.threadId,
       runId: parsed.runId,
-      ...(typeof parsed.nodeId === 'string' ? { nodeId: parsed.nodeId } : {}),
+      ...(parsed.conflictingNodeIds
+        ? { conflictingNodeIds: true }
+        : { nodeId: novelNodeId.safeParse(parsed.nodeId).data }),
       title: parsed.title,
       text: parsed.text,
       operation: parsed.operation,
@@ -196,6 +213,18 @@ function parseNovelEnvelope(raw: string): NovelEnvelope {
   }
 }
 
+function wrongNovelTarget(envelope: NovelEnvelope, target: string) {
+  const actual = envelope.context
+  if (!actual) return false
+  const expected = parseNovelTarget(target)
+  return (
+    (actual.projectId != null && actual.projectId !== expected.projectId) ||
+    (actual.teamId != null &&
+      expected.teamId !== undefined &&
+      String(actual.teamId) !== expected.teamId)
+  )
+}
+
 function runtimeOperationId(ctx: ProviderContext) {
   const runtime = ctx as RuntimeContext
   return operationUuid(
@@ -212,22 +241,19 @@ function notifyExternal(
   ;(ctx as RuntimeContext).onExternalSync?.({ ...binding, operationId: operation })
 }
 
-function requireCeiling(options: { creditCeiling?: number }) {
-  if (!options.creditCeiling)
-    throw new ProviderError('invalid_input', '外部画布生成需要填写「积分上限」，用于确认本次报价。')
-  return String(options.creditCeiling)
-}
-
-function mediaKind(value: string | undefined): 'image' | 'video' | 'audio' | undefined {
-  const kind = value?.toLowerCase()
-  return kind === 'image' || kind === 'video' || kind === 'audio' ? kind : undefined
-}
-
 async function writeInput(dir: string, index: number, ref: { data: Uint8Array; mime: string }) {
   const suffix = ref.mime.includes('video') ? '.mp4' : ref.mime.includes('audio') ? '.mp3' : '.png'
   const path = join(dir, `reference-${index}${suffix}`)
   await writeFile(path, ref.data)
   return path
+}
+
+function referencesOf(input: ProviderRequest['input']): AssetRef[] {
+  return [
+    ...('references' in input ? (input.references ?? []) : []),
+    ...('firstFrame' in input && input.firstFrame ? [input.firstFrame] : []),
+    ...('lastFrame' in input && input.lastFrame ? [input.lastFrame] : []),
+  ]
 }
 
 async function uploadCanvasReferences(
@@ -272,64 +298,24 @@ async function uploadCanvasReferences(
   return resources
 }
 
-async function downloadCanvasOutputs(
-  target: string,
-  nodeId: string,
-  dir: string,
-  signal?: AbortSignal,
-): Promise<ProviderOutput[]> {
-  const [node] = await readNodes(target, [nodeId], undefined, false, signal)
-  if (!node) throw new ProviderError('unavailable', '外部画布节点已消失，无法读取结果。')
-  const outputs: ProviderOutput[] = []
-  for (const resource of node.resources ?? []) {
-    if (resource.status.toLowerCase() !== 'success') continue
-    const kind = mediaKind(resource.type)
-    if (!kind) continue
-    const destination = join(dir, `${outputs.length}${extension(kind)}`)
-    await jimengCanvasMedia.download!(
-      target,
-      {
-        nodeId,
-        assetId: resource.resourceId,
-        kind,
-        title: resource.name ?? node.title ?? '',
-      },
-      destination,
-      signal,
-    )
-    outputs.push({
-      type: 'file',
-      kind,
-      mime: mime(kind),
-      data: await readFile(destination),
-      name: `${node.title ?? kind}-${outputs.length + 1}${extension(kind)}`,
-    })
-  }
-  if (!outputs.length)
-    throw new ProviderError('unavailable', '外部画布已完成，但没有返回可下载的素材。')
-  return outputs
-}
-
 async function runCanvas(req: ProviderRequest, ctx: ProviderContext): Promise<ProviderOutput[]> {
   const input = req.input as unknown as Record<string, unknown>
-  const extra = (input.extra ?? {}) as Record<string, unknown>
-  const options = optionsOf(canvasOptions, extra)
+  const options = optionsOf(canvasModels, req)
   checkTarget(options.target)
   const dir = await mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'plein-jimeng-runtime-'))
   let generationStarted = false
   try {
-    const refs = [
-      ...(Array.isArray(input.references) ? (input.references as AssetRef[]) : []),
-      ...(input.firstFrame ? [input.firstFrame as AssetRef] : []),
-      ...(input.lastFrame ? [input.lastFrame as AssetRef] : []),
-    ]
     const files = []
-    for (const ref of refs) files.push(await ctx.files.read(ref))
+    for (const ref of referencesOf(req.input)) files.push(await ctx.files.read(ref))
     const resourceIds = files.length
       ? await uploadCanvasReferences(options.target, files, dir, ctx)
       : []
     const node = runtimeOperationId(ctx)
     const nodeId = jimengCreateNodeId(node)
+    const kind = outputKind(req.capability)
+    const count = kind === 'image' && typeof input.count === 'number' ? input.count : 1
+    const text = promptOf(input)
+    const title = titleFrom(text, kind === 'image' ? 'Plein 外部图片' : 'Plein 外部生成')
     const common = [
       '--project-id',
       options.target,
@@ -342,77 +328,61 @@ async function runCanvas(req: ProviderRequest, ctx: ProviderContext): Promise<Pr
       '--model',
       options.remoteModel,
       '--prompt',
-      promptOf(input),
+      text,
       '--title',
-      titleFrom(
-        promptOf(input),
-        req.capability === 'image.generate' ? 'Plein 外部图片' : 'Plein 外部生成',
-      ),
+      title,
       '--credit-ceiling',
-      requireCeiling(options),
+      String(options.creditCeiling),
       '--run',
       '--wait',
       '--yes',
     ]
-    const args = [
-      'node',
-      'create',
-      req.capability === 'image.generate'
-        ? 'image'
-        : req.capability === 'video.generate'
-          ? 'video'
-          : 'audio',
-      ...common,
-    ]
-    if (req.capability === 'image.generate') {
-      args.push(
-        '--mode',
-        resourceIds.length ? 'i2i' : 't2i',
-        '--count',
-        String(typeof input.count === 'number' ? input.count : 1),
-      )
-      if (options.ratio ?? extra.aspectRatio)
-        args.push('--ratio', String(options.ratio ?? extra.aspectRatio))
+    const args = ['node', 'create', kind, ...common]
+    if (kind !== 'audio') {
+      if (options.ratio) args.push('--ratio', options.ratio)
       if (options.resolution) args.push('--resolution', options.resolution)
+    }
+    if (req.capability === 'image.generate') {
+      args.push('--mode', resourceIds.length ? 'i2i' : 't2i', '--count', String(count))
       if (options.quality) args.push('--quality', options.quality)
       if (options.background) args.push('--background', options.background)
     } else if (req.capability === 'video.generate') {
       const mode = resourceIds.length ? (input.firstFrame ? 'first_last_frame' : 'm2v') : 't2v'
-      args.push(
-        '--mode',
-        mode,
-        '--duration',
-        String(options.duration ?? (typeof input.duration === 'number' ? input.duration : 5)),
-      )
-      if (options.ratio ?? input.aspectRatio)
-        args.push('--ratio', String(options.ratio ?? input.aspectRatio))
-      if (options.resolution) args.push('--resolution', options.resolution)
+      args.push('--mode', mode, '--duration', String(options.duration ?? 5))
     } else {
       args.push('--mode', req.capability === 'audio.music' ? 'music' : 'tts')
-      if (options.duration ?? input.duration)
-        args.push('--duration', String(options.duration ?? input.duration))
+      if (options.duration) args.push('--duration', String(options.duration))
       if (options.scenario) args.push('--scenario', options.scenario)
-      if (options.voiceId) args.push('--voice-id', options.voiceId)
+      const voice = options.voiceId ?? ('voice' in req.input ? req.input.voice : undefined)
+      if (voice) args.push('--voice-id', voice)
     }
     for (const resource of resourceIds) args.push('--ref', `res:${resource}`)
+    const [before] = await readNodes(options.target, [nodeId], undefined, true, ctx.signal)
     generationStarted = true
-    await call(args, ctx.signal)
-    const outputs = await downloadCanvasOutputs(options.target, nodeId, dir, ctx.signal)
+    const receipt = await call(args, ctx.signal)
+    const result = await downloadCanvasOutputs(
+      options.target,
+      nodeId,
+      dir,
+      ctx.signal,
+      before,
+      receipt,
+      kind,
+      count,
+      !!(ctx as RuntimeContext).isSubmissionReplay,
+    )
     notifyExternal(
       ctx,
       {
         provider: 'jimeng-canvas',
         target: options.target,
         remoteId: nodeId,
-        title: titleFrom(
-          promptOf(input),
-          req.capability === 'image.generate' ? 'Plein 外部图片' : 'Plein 外部生成',
-        ),
-        text: promptOf(input),
+        title: result.title ?? title,
+        text: result.prompt ?? text,
       },
       node,
     )
-    return outputs
+    return result.outputs
   } catch (error) {
     if (ctx.signal.aborted && ctx.signal.reason !== SHUTDOWN) {
       if (generationStarted)
@@ -420,6 +390,8 @@ async function runCanvas(req: ProviderRequest, ctx: ProviderContext): Promise<Pr
       throw new ProviderError('cancelled', '已取消', { cause: error })
     }
     if (error instanceof ProviderError) throw error
+    if (generationStarted && ctx.idempotencyKey)
+      throw unknownSubmit('即梦全能画布', '生成结果尚未核实', error)
     throw new ProviderError('unavailable', `即梦全能画布生成失败：${(error as Error).message}`)
   } finally {
     await rm(dir, { recursive: true, force: true })
@@ -435,15 +407,19 @@ function novelTarget(target: string) {
   ]
 }
 
+const quote = z.object({
+  total: z.number().nonnegative(),
+  // Older CLIs omit this count when all items are known.
+  unknownCount: z.literal(0).optional(),
+})
+
 async function novelEstimate(
   req: ProviderRequest,
   input: Record<string, unknown>,
-  options: z.infer<typeof novelOptions>,
+  options: z.infer<(typeof novelModels)[number]['options']>,
   signal?: AbortSignal,
 ) {
   const ceiling = options.creditCeiling
-  if (!ceiling)
-    throw new ProviderError('invalid_input', '外部画布生成需要填写「积分上限」，用于确认本次报价。')
   const args = [
     'credit',
     'estimate',
@@ -458,68 +434,40 @@ async function novelEstimate(
     if (typeof input.count === 'number') args.push('--count', String(input.count))
   } else if (req.capability === 'video.generate') {
     args.push('--type', 'video')
-    if (options.duration ?? input.duration)
-      args.push('--duration', String(options.duration ?? input.duration))
+    if (options.duration) args.push('--duration', String(options.duration))
   } else {
     args.push('--type', 'audio')
-    if (options.duration && !Object.hasOwn(options.parameters ?? {}, 'duration'))
-      args.push('--param', `duration=${options.duration}`)
   }
   if (options.resolution) args.push('--resolution', options.resolution)
   for (const [key, value] of Object.entries(options.parameters ?? {})) {
     const encoded = typeof value === 'string' ? value : JSON.stringify(value)
     if (encoded !== undefined) args.push('--param', `${key}=${encoded}`)
   }
-  const raw = JSON.parse(await runCli('jimeng-novel', args, signal)) as {
-    status?: string
-    data?: { total?: unknown; unknownCount?: unknown }
-    error?: { message?: string }
+  const raw = await runCli('jimeng-novel', args, signal)
+  const location = parseNovelTarget(options.target)
+  let receipt
+  try {
+    receipt = verifyNovelReceipt(raw, location)
+  } catch (cause) {
+    throw new ProviderError('unavailable', '即梦短剧未确认本次报价或目标项目，未启动生成。', {
+      retryable: false,
+      cause,
+    })
   }
-  if (raw.status !== 'success' && raw.status !== 'ok')
-    throw new ProviderError('unavailable', raw.error?.message ?? '即梦短剧报价失败，未启动生成。')
-  const total = Number(raw.data?.total)
-  if (!Number.isFinite(total) || Number(raw.data?.unknownCount ?? 0) > 0)
-    throw new ProviderError('unavailable', '即梦短剧无法确认本次报价，未启动生成。')
+  const parsed = quote.safeParse(receipt.data)
+  if (!parsed.success)
+    throw new ProviderError('unavailable', '即梦短剧无法确认本次报价，未启动生成。', {
+      retryable: false,
+    })
+  const { total } = parsed.data
   if (total > ceiling)
     throw new ProviderError(
       'quota',
       `即梦短剧报价为 ${total} 积分，超过你设置的上限 ${ceiling}，未启动生成。`,
     )
-}
-
-function novelOutputKind(path: string): 'image' | 'video' | 'audio' {
-  const suffix = extname(path).toLowerCase()
-  return suffix === '.mp4' || suffix === '.mov'
-    ? 'video'
-    : suffix === '.mp3' || suffix === '.wav'
-      ? 'audio'
-      : 'image'
-}
-
-async function collectNovelOutputs(out: string): Promise<ProviderOutput[]> {
-  const files: Array<{ path: string; name: string }> = []
-  const visit = async (directory: string, prefix = '') => {
-    const entries = await readdir(directory, { withFileTypes: true })
-    for (const entry of entries) {
-      const path = join(directory, entry.name)
-      const name = join(prefix, entry.name)
-      if (entry.isDirectory()) await visit(path, name)
-      else if (entry.isFile()) files.push({ path, name })
-    }
-  }
-  await visit(out)
-  const outputs: ProviderOutput[] = []
-  for (const file of files) {
-    const kind = novelOutputKind(file.path)
-    outputs.push({
-      type: 'file',
-      kind,
-      mime: mime(kind),
-      data: await readFile(file.path),
-      name: file.name,
-    })
-  }
-  return outputs
+  return receipt.confirmedTeam === undefined
+    ? options.target
+    : receipt.confirmedTeam + '/' + location.projectId
 }
 
 function novelPendingFromEnvelope(
@@ -528,17 +476,25 @@ function novelPendingFromEnvelope(
   title: string,
   text: string,
   operation: string,
+  kind: ReturnType<typeof outputKind>,
 ): NovelPending | null {
   const threadId = envelope.data?.thread_id
   const runId = envelope.data?.run_id
-  if (typeof threadId !== 'string' || typeof runId !== 'string') return null
+  if (
+    typeof threadId !== 'string' ||
+    !threadId.trim() ||
+    typeof runId !== 'string' ||
+    !runId.trim()
+  )
+    return null
   const { teamId } = parseNovelTarget(target)
   return {
+    kind,
     target,
     ...(teamId !== undefined ? { teamId } : {}),
     threadId,
     runId,
-    ...(typeof envelope.data?.nodeId === 'string' ? { nodeId: envelope.data.nodeId } : {}),
+    nodeId: novelNodeId.safeParse(envelope.data?.nodeId).data,
     title,
     text,
     operation,
@@ -568,6 +524,23 @@ async function waitNovelResult(
   ]
   if (pending.teamId !== undefined) args.push('--team-id', pending.teamId)
   const envelope = parseNovelEnvelope(await runCli('jimeng-novel', args, signal))
+  const data = envelope.data
+  if (
+    wrongNovelTarget(envelope, pending.target) ||
+    (data?.thread_id != null && data.thread_id !== pending.threadId) ||
+    (data?.run_id != null && data.run_id !== pending.runId)
+  )
+    throw new ProviderError('unavailable', '短剧查询回执与原任务不符，请重新核对。')
+  // The node identity may appear only in an intermediate poll. Carry it in
+  // the journal through restarts. Conflicting identities require reconciliation.
+  const previousNodeId = pending.nodeId
+  const reported = novelNodeId.safeParse(data?.nodeId).data
+  if (reported && !pending.conflictingNodeIds) {
+    if (pending.nodeId && pending.nodeId !== reported) {
+      delete pending.nodeId
+      pending.conflictingNodeIds = true
+    } else pending.nodeId = reported
+  }
   if (envelope.status === 'running')
     return {
       state: 'pending',
@@ -581,20 +554,27 @@ async function waitNovelResult(
         ? envelope.error.message
         : '即梦短剧查询结果失败。',
     )
-  if (typeof envelope.data?.nodeId === 'string') pending.nodeId = envelope.data.nodeId
-  const outputs = await collectNovelOutputs(out)
-  if (!outputs.length)
-    throw new ProviderError('unavailable', '即梦短剧已完成，但没有返回可下载的素材。')
-  return outputs
+  try {
+    return await collectNovelOutputs(out, pending.kind)
+  } catch (error) {
+    // If the terminal receipt first resolved the node but the local file is
+    // unavailable, let the host persist the identity before retrying retrieval.
+    if (!signal.aborted && previousNodeId !== pending.nodeId)
+      return { state: 'pending', remoteId: encodeNovelPending(pending), pollAfterMs: 0 }
+    throw error
+  }
 }
 
-function notifyNovelResult(ctx: ProviderContext, pending: NovelPending) {
+function notifyNovelResult(
+  ctx: ProviderContext,
+  pending: Pick<NovelPending, 'target' | 'title' | 'text' | 'operation' | 'nodeId'>,
+) {
   notifyExternal(
     ctx,
     {
       provider: 'jimeng-novel',
       target: pending.target,
-      remoteId: pending.nodeId ?? `run:${pending.runId}`,
+      remoteId: novelNodeId.safeParse(pending.nodeId).data,
       title: pending.title,
       text: pending.text,
     },
@@ -619,17 +599,18 @@ async function pollNovel(remoteId: string, ctx: ProviderContext) {
     if (ctx.signal.aborted) throw error
     // CLI/network failures do not prove that the remote task failed. Let the
     // host keep the pending journal so a later retry queries the same run.
-    if (!(error instanceof ProviderError) || error.retryable) throw error
-    const normalized =
-      error instanceof ProviderError
-        ? error
-        : new ProviderError('unavailable', `即梦短剧查询结果失败：${(error as Error).message}`)
+    if (!(error instanceof ProviderError))
+      throw new ProviderError('unavailable', `即梦短剧查询结果失败：${(error as Error).message}`, {
+        retryable: true,
+        cause: error,
+      })
+    if (error.retryable) throw error
     return {
       state: 'failed' as const,
       error: {
-        code: normalized.code,
-        message: normalized.message,
-        retryable: normalized.retryable,
+        code: error.code,
+        message: error.message,
+        retryable: error.retryable,
       },
     }
   } finally {
@@ -642,19 +623,26 @@ async function runNovel(
   ctx: ProviderContext,
 ): Promise<ProviderOutput[] | { state: 'pending'; remoteId: string; pollAfterMs: number }> {
   const input = req.input as unknown as Record<string, unknown>
-  const options = optionsOf(novelOptions, input.extra)
+  const options = optionsOf(novelModels, req)
+  const kind = outputKind(req.capability)
+  if (kind === 'audio') {
+    const parameters = { ...options.parameters }
+    if (options.duration && parameters.duration === undefined)
+      parameters.duration = String(options.duration)
+    if (
+      typeof input.voice === 'string' &&
+      input.voice &&
+      !['voiceId', 'voice_id', 'voice'].some((key) => Object.hasOwn(parameters, key))
+    )
+      parameters.voiceId = input.voice
+    options.parameters = parameters
+  }
   const dir = await mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'plein-jimeng-novel-runtime-'))
   let generationStarted = false
   try {
-    await novelEstimate(req, input, options, ctx.signal)
-    const refs = [
-      ...(Array.isArray(input.references) ? (input.references as AssetRef[]) : []),
-      ...(input.firstFrame ? [input.firstFrame as AssetRef] : []),
-      ...(input.lastFrame ? [input.lastFrame as AssetRef] : []),
-      ...(input.audio ? [input.audio as AssetRef] : []),
-    ]
+    const target = await novelEstimate(req, input, options, ctx.signal)
     const files = []
-    for (const ref of refs) files.push(await ctx.files.read(ref))
+    for (const ref of referencesOf(req.input)) files.push(await ctx.files.read(ref))
     const paths = []
     for (const [index, file] of files.entries()) paths.push(await writeInput(dir, index, file))
     const out = join(dir, 'out')
@@ -664,15 +652,9 @@ async function runNovel(
     )
     const text = promptOf(input)
     const operation = runtimeOperationId(ctx)
-    const command =
-      req.capability === 'image.generate'
-        ? 'generate-image'
-        : req.capability === 'video.generate'
-          ? 'generate-video'
-          : 'generate-audio'
     const args = [
-      command,
-      ...novelTarget(options.target),
+      'generate-' + kind,
+      ...novelTarget(target),
       '--model',
       options.remoteModel,
       '--wait',
@@ -682,25 +664,19 @@ async function runNovel(
       '-j',
       '--full',
     ]
-    args.push('--prompt', promptOf(input))
-    if (options.ratio ?? input.aspectRatio)
-      args.push('--ratio', String(options.ratio ?? input.aspectRatio))
+    args.push('--prompt', text)
+    if (options.ratio) args.push('--ratio', options.ratio)
     if (options.resolution) args.push('--resolution', options.resolution)
     if (req.capability === 'image.generate') {
       if (typeof input.count === 'number') args.push('--generate-image-count', String(input.count))
     } else if (req.capability === 'video.generate') {
-      if (options.duration ?? input.duration)
-        args.push('--duration', String(options.duration ?? input.duration))
-      if (options.generateAudio !== undefined)
-        args.push('--generate-audio', String(options.generateAudio))
+      if (options.duration) args.push('--duration', String(options.duration))
+      const audio = options.generateAudio ?? input.audio
+      if (typeof audio === 'boolean') args.push('--generate-audio', String(audio))
       if (options.taskType) args.push('--task-type', options.taskType)
     }
     if (req.capability === 'audio.speech' || req.capability === 'audio.music') {
       const parameters = options.parameters
-        ? { ...options.parameters }
-        : typeof options.duration === 'number'
-          ? { duration: String(options.duration) }
-          : undefined
       if (parameters && Object.keys(parameters).length)
         args.push('--parameters', JSON.stringify(parameters))
     }
@@ -722,39 +698,36 @@ async function runNovel(
     } catch (error) {
       throw unknownSubmit('即梦短剧画布', 'CLI 返回了无法核对的生成结果', error)
     }
+    if (wrongNovelTarget(envelope, target))
+      throw unknownSubmit('即梦短剧画布', '生成回执与报价确认的项目或空间不符')
+    const pending = novelPendingFromEnvelope(envelope, target, title, text, operation, kind)
     if (envelope.status === 'running') {
-      const pending = novelPendingFromEnvelope(envelope, options.target, title, text, operation)
       if (!pending)
         throw unknownSubmit(
           '即梦短剧画布',
           '任务仍在运行，但 CLI 没有返回可查询的 thread_id/run_id',
         )
-      const result = await waitNovelResult(pending, dir, ctx.signal, 60)
-      if (Array.isArray(result)) notifyNovelResult(ctx, pending)
-      return result
+      // The host journals pending before it calls poll, including the very first query.
+      return { state: 'pending', remoteId: encodeNovelPending(pending), pollAfterMs: 0 }
     }
-    const outputs = await collectNovelOutputs(out)
-    if (!outputs.length)
-      throw new ProviderError(
-        'unavailable',
-        typeof envelope.error?.message === 'string'
-          ? envelope.error.message
-          : '即梦短剧已完成，但没有返回可下载的素材。',
-      )
-    if (typeof envelope.data?.nodeId === 'string') {
-      notifyExternal(
-        ctx,
-        {
-          provider: 'jimeng-novel',
-          target: options.target,
-          remoteId: envelope.data.nodeId,
-          title,
-          text,
-        },
+    if (envelope.status !== 'success' && envelope.status !== 'ok')
+      throw unknownSubmit('即梦短剧画布', 'CLI 未确认本次生成成功，请核对远端任务')
+    try {
+      const outputs = await collectNovelOutputs(out, kind)
+      notifyNovelResult(ctx, {
+        target,
+        title,
+        text,
         operation,
-      )
+        nodeId: novelNodeId.safeParse(envelope.data?.nodeId).data,
+      })
+      return outputs
+    } catch (error) {
+      // Generation has already completed. Retry retrieval, never generation.
+      if (pending)
+        return { state: 'pending', remoteId: encodeNovelPending(pending), pollAfterMs: 0 }
+      throw unknownSubmit('即梦短剧画布', '已完成但无法取回结果，请到线上画布核对', error)
     }
-    return outputs
   } catch (error) {
     if (ctx.signal.aborted && ctx.signal.reason !== SHUTDOWN) {
       if (generationStarted)
@@ -768,18 +741,18 @@ async function runNovel(
   }
 }
 
-function models(
+function models<T extends z.ZodObject>(
   prefix: string,
   title: string,
-  baseOptions: typeof canvasOptions | typeof novelOptions,
+  withOptions: (field: z.ZodDefault<z.ZodString>) => T,
 ) {
   const defaults =
     prefix === 'novel'
       ? { image: 'seedream_5.5', video: 'Seedance_2.6', audio: 'seedaudio_1.5' }
       : { image: 'high_aes_general_v50_flash', video: 'dreamina_happywan', audio: 'legacy_tts' }
   const withRemoteModel = (model: string) =>
-    baseOptions.extend({
-      remoteModel: z
+    withOptions(
+      z
         .string()
         .trim()
         .min(1)
@@ -792,7 +765,7 @@ function models(
               : '可用 dreamina-canvas model ls 查询',
           list: `${prefix}-external-model-ids`,
         }),
-    })
+    )
   return [
     {
       id: `${prefix}-image`,
@@ -817,6 +790,7 @@ function models(
       title: `${title} · 配音`,
       capabilities: ['audio.speech'] as ['audio.speech'],
       options: withRemoteModel(defaults.audio),
+      limits: { speed: false as const, instruction: false },
     },
     {
       id: `${prefix}-music`,
@@ -907,7 +881,7 @@ export const jimengCanvasCliProvider = defineProvider({
   // node/update/submit IDs are derived from Plein's stable journal key.
   // A retry after an ambiguous CLI exit therefore updates the same remote node.
   idempotent: true,
-  models: models('canvas', '即梦全能画布', canvasOptions),
+  models: canvasModels,
   listRemoteModels: listCanvasModels,
   async test() {
     await runCli('dreamina-canvas', ['auth', 'status', '--non-interactive', '--format', 'json'])
@@ -927,7 +901,7 @@ export const jimengNovelCliProvider = defineProvider({
   // Keep concurrency bounded, but leave ambiguous submissions for manual recovery
   // instead of claiming that a retry is safe.
   limits: { concurrency: 1 },
-  models: models('novel', '即梦短剧画布', novelOptions),
+  models: novelModels,
   listRemoteModels: listNovelModels,
   poll: pollNovel,
   async test() {

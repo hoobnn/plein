@@ -9,6 +9,7 @@ import {
   type ModelSpec,
   type NodeDefinition,
   type NodeOutputs,
+  nodeKey,
   PluginDescriptor,
   PluginManifest,
   type PortValue,
@@ -18,8 +19,11 @@ import {
   RPC_MAX_BYTES,
   type RpcFetchRequest,
   type RpcFetchResponse,
+  type RpcProviderOp,
   type ServerPluginDefinition,
   type TemplateDefinition,
+  type VoiceCloneInput,
+  type VoiceDesignInput,
 } from '@plein/plugin-sdk'
 import type { LocalPluginInfo } from '@plein/protocol'
 import { z } from 'zod'
@@ -40,8 +44,17 @@ interface Found {
   dir: string
   manifest?: PluginManifest
   error?: string
+  starting?: PluginProcess
   proc?: PluginProcess
   sandbox?: LocalPluginInfo['sandbox']
+}
+
+interface Startup {
+  found: Found
+  proc: PluginProcess
+  definition: ServerPluginDefinition
+  dependencies: string[]
+  sandbox: PluginDescriptor['sandbox']
 }
 
 const fromSchema = (s: Record<string, unknown>) =>
@@ -160,57 +173,55 @@ export function proxyPlugin(desc: PluginDescriptor, proc: PluginProcess): Server
   })
 
   const providers: ProviderDefinition[] = desc.providers.map((p) => {
-    const { settingsSchema, models, has, ...rest } = p
-    const op =
-      (name: 'submit' | 'poll' | 'cancel' | 'test' | 'lookup') =>
-      (ctx: ProviderContext, arg?: unknown) =>
-        proc.request(
-          'provider',
-          {
-            provider: p.id,
-            op: name,
-            arg,
-            settings: ctx.settings,
-            // 只给这个平台声明过的密钥（宿主的 ctx.secret 本身也按清单裁剪过）
-            secrets: Object.fromEntries(
-              (p.secrets as Array<{ name: string }>).flatMap((s) => {
-                const v = ctx.secret(s.name)
-                return v ? [[s.name, v]] : []
-              }),
-            ),
-            ...(ctx.idempotencyKey ? { idempotencyKey: ctx.idempotencyKey } : {}),
+    const { settingsSchema, models, has, modelDefaults, voiceClone, voiceDesign, ...rest } = p
+    const op = (name: RpcProviderOp) => (ctx: ProviderContext, arg?: unknown) =>
+      proc.request(
+        'provider',
+        {
+          provider: p.id,
+          op: name,
+          arg,
+          settings: ctx.settings,
+          // 只给这个平台声明过的密钥（宿主的 ctx.secret 本身也按清单裁剪过）
+          secrets: Object.fromEntries(
+            (p.secrets as Array<{ name: string }>).flatMap((s) => {
+              const v = ctx.secret(s.name)
+              return v ? [[s.name, v]] : []
+            }),
+          ),
+          ...(ctx.idempotencyKey ? { idempotencyKey: ctx.idempotencyKey } : {}),
+        },
+        {
+          signal: ctx.signal,
+          timeoutMs: PROVIDER_TIMEOUT_MS,
+          note: (method, n) => {
+            const v = n as { message?: unknown }
+            if (method === 'log' && typeof v.message === 'string') ctx.log(v.message)
           },
-          {
-            signal: ctx.signal,
-            timeoutMs: PROVIDER_TIMEOUT_MS,
-            note: (method, n) => {
-              const v = n as { message?: unknown }
-              if (method === 'log' && typeof v.message === 'string') ctx.log(v.message)
-            },
-            handler: async (method, a) => {
-              if (method === 'fetch') {
-                const r = a as RpcFetchRequest
-                const res = await ctx.fetch(String(r.url), {
-                  method: String(r.method),
-                  headers: Array.isArray(r.headers) ? r.headers : [],
-                  ...(r.body
-                    ? { body: bytesOf(r.body, '请求体') as unknown as RequestInit['body'] }
-                    : {}),
-                })
-                const body = new Uint8Array(await res.arrayBuffer())
-                bytesOf(body, '响应')
-                return {
-                  status: res.status,
-                  statusText: res.statusText,
-                  headers: [...res.headers],
-                  body,
-                } satisfies RpcFetchResponse
-              }
-              if (method === 'files.read') return ctx.files.read(AssetRefShape.parse(a))
-              throw new Error(`平台不能用 ${method}`)
-            },
+          handler: async (method, a) => {
+            if (method === 'fetch') {
+              const r = a as RpcFetchRequest
+              const res = await ctx.fetch(String(r.url), {
+                method: String(r.method),
+                headers: Array.isArray(r.headers) ? r.headers : [],
+                ...(r.body
+                  ? { body: bytesOf(r.body, '请求体') as unknown as RequestInit['body'] }
+                  : {}),
+              })
+              const body = new Uint8Array(await res.arrayBuffer())
+              bytesOf(body, '响应')
+              return {
+                status: res.status,
+                statusText: res.statusText,
+                headers: [...res.headers],
+                body,
+              } satisfies RpcFetchResponse
+            }
+            if (method === 'files.read') return ctx.files.read(AssetRefShape.parse(a))
+            throw new Error(`平台不能用 ${method}`)
           },
-        )
+        },
+      )
     return {
       ...rest,
       settings: fromSchema(settingsSchema),
@@ -226,6 +237,38 @@ export function proxyPlugin(desc: PluginDescriptor, proc: PluginProcess): Server
       ...(has.test ? { test: (ctx: ProviderContext) => op('test')(ctx) } : {}),
       ...(has.lookup
         ? { lookup: (key: string, ctx: ProviderContext) => op('lookup')(ctx, key) }
+        : {}),
+      ...(has.listRemoteModels
+        ? { listRemoteModels: (ctx: ProviderContext) => op('listRemoteModels')(ctx) }
+        : {}),
+      ...(modelDefaults
+        ? {
+            modelCatalog: {
+              // 别名已在子进程拉取远端列表时解析，宿主只处理目录里的 ID。
+              resolve: (id: string) => models.find((m) => m.id === id)?.id,
+              defaultFor: (cap: Capability) => modelDefaults[cap],
+            },
+          }
+        : {}),
+      ...(voiceClone
+        ? {
+            voiceClone: {
+              ...voiceClone,
+              clone: (input: VoiceCloneInput, ctx: ProviderContext) => op('voiceClone')(ctx, input),
+              ...(has.voiceStatus
+                ? { status: (id: string, ctx: ProviderContext) => op('voiceStatus')(ctx, id) }
+                : {}),
+            },
+          }
+        : {}),
+      ...(voiceDesign
+        ? {
+            voiceDesign: {
+              ...voiceDesign,
+              design: (input: VoiceDesignInput, ctx: ProviderContext) =>
+                op('voiceDesign')(ctx, input),
+            },
+          }
         : {}),
     } as unknown as ProviderDefinition
   })
@@ -251,6 +294,7 @@ export function proxyPlugin(desc: PluginDescriptor, proc: PluginProcess): Server
 export class ExternalPlugins {
   private found = new Map<string, Found>()
   private enabled: Set<string>
+  private closed = false
 
   constructor(
     private host: PluginHost,
@@ -270,8 +314,28 @@ export class ExternalPlugins {
   /** 扫描目录并启动已启用的插件 */
   async init() {
     this.scan()
-    for (const f of this.found.values())
-      if (this.enabled.has(f.id) && f.manifest) await this.start(f)
+    const pending: Startup[] = []
+    for (const f of this.found.values()) {
+      if (this.closed) return
+      if (!this.enabled.has(f.id) || !f.manifest || f.proc || f.starting) continue
+      const startup = await this.describe(f)
+      if (startup) pending.push(startup)
+    }
+    // 所有声明只取一次。等依赖提供方先注册，避免依赖目录的遍历顺序。
+    while (pending.length) {
+      const offered = new Set(
+        pending.flatMap((s) => s.definition.plugin.manifest.contributes.nodes),
+      )
+      const ready = pending.findIndex((s) =>
+        s.dependencies.every((key) => this.host.registry.nodes.has(key) || !offered.has(key)),
+      )
+      if (ready < 0) {
+        for (const s of pending) this.failed(s.found, s.proc, '模板的节点依赖存在循环')
+        return
+      }
+      const [startup] = pending.splice(ready, 1)
+      this.activate(startup!)
+    }
   }
 
   /** 重新读目录：新放进来的出现，删掉的（没在运行的）消失；已在运行的不动 */
@@ -299,17 +363,19 @@ export class ExternalPlugins {
       const id = manifest?.id ?? previousIds.get(dir) ?? d.name
       seen.add(id)
       const prev = this.found.get(id)
-      if (prev?.proc) continue
+      if (prev?.proc || prev?.starting) continue
       if (prev && prev.dir !== dir) {
         this.found.set(id, { ...prev, error: `和 ${prev.dir} 里的插件 id 重复` })
         continue
       }
       this.found.set(id, { id, dir, manifest, error })
     }
-    for (const [id, f] of this.found) if (!seen.has(id) && !f.proc) this.found.delete(id)
+    for (const [id, f] of this.found)
+      if (!seen.has(id) && !f.proc && !f.starting) this.found.delete(id)
   }
 
-  private async start(f: Found) {
+  private async describe(f: Found): Promise<Startup | undefined> {
+    if (this.closed) return
     const manifest = f.manifest!
     if (this.host.registry.plugin(f.id)?.builtin) {
       f.error = '和内置插件 id 重复'
@@ -321,6 +387,8 @@ export class ExternalPlugins {
       return
     }
     const proc = new PluginProcess(f.id, f.dir, entry, (m) => console.log(`[plugin ${f.id}] ${m}`))
+    // 启动中的实例也归这条记录所有。新操作可立即取代它，扫描不能替换它。
+    f.starting = proc
     try {
       const raw = await proc.request<unknown>('describe', null, { timeoutMs: DESCRIBE_TIMEOUT_MS })
       if (JSON.stringify(raw).length > DESCRIPTOR_MAX) throw new Error('插件声明太大')
@@ -329,26 +397,58 @@ export class ExternalPlugins {
         throw new Error('入口报上来的清单与已确认的磁盘清单不一致，请核对版本、贡献和权限')
       const sp = proxyPlugin(desc, proc)
       if (sp.plugin.manifest.id !== manifest.id) throw new Error('入口报上来的 id 和清单不一致')
-      const entryInfo = this.host.registry.register(sp, { builtin: false })
-      if (entryInfo.status === 'error') {
-        this.host.registry.unregister(f.id)
-        throw new Error(entryInfo.error)
-      }
-      f.proc = proc
-      f.sandbox = desc.sandbox
-      f.error = undefined
+      const own = new Set(manifest.contributes.nodes)
+      const dependencies = sp.plugin.templates.flatMap((t) =>
+        t.nodes.map((n) => nodeKey(n.type, n.version)).filter((key) => !own.has(key)),
+      )
+      return { found: f, proc, definition: sp, sandbox: desc.sandbox, dependencies }
     } catch (err) {
-      proc.kill()
-      f.error = `加载失败：${(err as Error).message}`
+      this.failed(f, proc, (err as Error).message)
     }
   }
 
+  private failed(f: Found, proc: PluginProcess, message: string) {
+    proc.close()
+    if (f.starting !== proc) return
+    f.starting = undefined
+    f.error = `加载失败：${message}`
+  }
+
+  private activate({ found: f, proc, definition, sandbox }: Startup) {
+    if (this.found.get(f.id) !== f || !this.enabled.has(f.id) || f.starting !== proc) {
+      proc.close()
+      return
+    }
+    try {
+      const entryInfo = this.host.registry.register(definition, { builtin: false })
+      if (entryInfo.status === 'error') {
+        if (this.host.registry.plugin(f.id) === entryInfo) this.host.registry.unregister(f.id)
+        throw new Error(entryInfo.error)
+      }
+      f.starting = undefined
+      f.proc = proc
+      f.sandbox = sandbox
+      f.error = undefined
+    } catch (err) {
+      this.failed(f, proc, (err as Error).message)
+    }
+  }
+
+  private async start(f: Found) {
+    const startup = await this.describe(f)
+    if (startup) this.activate(startup)
+  }
+
   private stop(f: Found) {
+    f.starting?.close()
+    f.starting = undefined
     if (f.proc) {
       this.host.registry.unregister(f.id)
-      f.proc.kill()
+      f.proc.close()
       f.proc = undefined
+      f.sandbox = undefined
     }
+    if (f.manifest) f.error = undefined
   }
 
   private save() {
@@ -435,6 +535,7 @@ export class ExternalPlugins {
   }
 
   close() {
-    for (const f of this.found.values()) f.proc?.kill()
+    this.closed = true
+    for (const f of this.found.values()) this.stop(f)
   }
 }

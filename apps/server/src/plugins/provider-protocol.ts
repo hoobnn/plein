@@ -1,6 +1,9 @@
 import {
   type AssetRef,
+  type Capability,
+  type ModelSpec,
   type PortValue,
+  type ProviderDefinition,
   ProviderError,
   type ProviderCallResult,
   type ProviderOutput,
@@ -34,6 +37,12 @@ export const providerFetch = ((input: Request, init?: RequestInit) =>
 
 /** 轮询平台任务的默认间隔 */
 export const DEFAULT_POLL_MS = 2_000
+
+/** 混合同步和异步接口的平台，展示操作、接受回执和实际查询都按原调用核对。 */
+export function canPoll(def: ProviderDefinition, model: ModelSpec, capability?: string): boolean {
+  const declared = model.capabilities.find((item) => item === capability)
+  return !!def.poll && (!capability || !!declared) && (def.pollable?.(model, declared) ?? true)
+}
 
 export class NodeRunError extends Error {
   /** 失败发生在哪一步（见 FailureStage）；任务恢复据此给出可执行的处理 */
@@ -87,7 +96,7 @@ export function credentialLostOf(err: unknown): CredentialLost | undefined {
   return (err as { credentialLost?: CredentialLost } | undefined)?.credentialLost
 }
 
-/** 文件结果在调用记录里的样子：直接给的字节转成 base64，过大时丢掉（只能重新查询平台） */
+/** 文件字节优先用磁盘暂存引用。无暂存绑定时才内联，超过预算则只保留元数据。 */
 export type RecordedOutput =
   | Exclude<ProviderOutput, { type: 'file' }>
   | (Omit<Extract<ProviderOutput, { type: 'file' }>, 'data'> & {
@@ -116,6 +125,10 @@ export interface SubmissionTrace {
 export type CallRecord = {
   trace?: SubmissionTrace
   provider?: string
+  /** 原始调用的模型引用和能力，用于核对升级后执行器发起的续查。 */
+  model?: string
+  capability?: Capability
+  dismissed?: true
   credentialId?: string
   credentialFingerprint?: string
   credentialLabel?: string
@@ -145,7 +158,7 @@ export type CallRecord = {
 export type CredentialUsage = Record<string, Record<string, number>>
 
 export function addCredentialUsage(usage: CredentialUsage, provider: string, record: CallRecord) {
-  if (!record.credentialId || record.state === 'done') return
+  if (!record.credentialId || record.state === 'done' || record.dismissed) return
   const credentials = (usage[provider] ??= {})
   credentials[record.credentialId] = (credentials[record.credentialId] ?? 0) + 1
 }
@@ -155,12 +168,31 @@ export function addCredentialUsage(usage: CredentialUsage, provider: string, rec
  */
 export const SHUTDOWN = Symbol('plein.shutdown')
 
+/** 人工恢复只处理目标调用，只有明确重提才可新建生成。随排队状态持久化，重启也生效。 */
+export interface CallReplay {
+  key: string
+  action: 'refetch' | 'attach' | 'resubmit'
+  /** 原作业只有一次调用，且只需按远端 ID 续查。 */
+  single?: true
+  /** 多条视频的其他候选不能再次提交或重复写入结果。 */
+  video?: true
+}
+
+export class SkippedVideoCall extends ProviderError {
+  constructor() {
+    super('invalid_input', '此条视频不在本次恢复范围内', { retryable: false })
+  }
+}
+
 export interface CallJournal {
   /** 所属任务；用来生成稳定的幂等键 */
   id?: string
+  replay?: CallReplay
+  /** 视频重跑执行器时，只能首次提交原任务中确实还在等平台名额的条目。 */
+  canSubmitVideo?(key: string): boolean
   get(key: string): CallRecord | undefined
   set(key: string, record: CallRecord, audit?: SubmissionAudit): void
-  delete(key: string): void
+  delete(key: string, retryable?: boolean): void
 }
 
 /** 提交时抛的错误是不是「不知道到没到平台」：网络断在半路、超时、响应读不出来 */
@@ -170,14 +202,21 @@ export function ambiguous(err: unknown) {
   return err.code === 'unknown' || err.code === 'timeout'
 }
 
-export function recordOutputs(outputs: ProviderOutput[]): RecordedOutput[] {
+export function recordOutputs(
+  outputs: ProviderOutput[],
+  spool?: (data: Uint8Array, index: number) => OutputSpoolRef,
+): RecordedOutput[] {
   let budget = RECORD_DATA_LIMIT
-  return outputs.map((o) => {
+  return outputs.map((o, index) => {
     if (o.type !== 'file' || !o.data) return o
     const { data, ...rest } = o
+    if (spool) return { ...rest, spool: spool(data, index) }
     if (data.byteLength > budget) return { ...rest, dropped: true as const }
     budget -= data.byteLength
-    return { ...rest, base64: Buffer.from(data).toString('base64') }
+    return {
+      ...rest,
+      base64: Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('base64'),
+    }
   })
 }
 
@@ -216,7 +255,7 @@ export interface CallStage {
 
 export interface RunNodeOptions {
   type: string
-  /** 文档里节点的版本；低于已安装版本时先迁移参数 */
+  /** 文档里节点的版本，优先使用对应执行器。找不到时才尝试迁移参数。 */
   version: number
   params?: Record<string, unknown>
   inputs?: Record<string, PortValue[]>
@@ -240,7 +279,8 @@ export interface ExternalExecutionContext {
 export interface ExternalSyncBinding {
   provider: 'jimeng-canvas' | 'jimeng-novel'
   target: string
-  remoteId: string
+  /** 未返回合法节点身份时保留待核对绑定，任务 ID 不能当作节点 ID。 */
+  remoteId?: string
   operationId: string
   title: string
   text: string

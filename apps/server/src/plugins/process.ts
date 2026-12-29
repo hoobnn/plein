@@ -35,6 +35,7 @@ interface Pending {
  */
 export class PluginProcess {
   private child: ChildProcess | null = null
+  private closed = false
   private pending = new Map<number, Pending>()
   private nextId = 1
   private crashes: number[] = []
@@ -68,7 +69,9 @@ export class PluginProcess {
       serialization: 'advanced',
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     })
+    this.stderr = []
     const keep = (chunk: Buffer) => {
+      if (this.child !== child) return
       for (const line of chunk.toString().split('\n')) {
         if (!line.trim()) continue
         this.stderr.push(line)
@@ -78,7 +81,7 @@ export class PluginProcess {
     }
     child.stdout?.on('data', keep)
     child.stderr?.on('data', keep)
-    child.on('message', (m) => this.onMessage(m as RpcMessage))
+    child.on('message', (m) => this.onMessage(child, m as RpcMessage))
     child.on('exit', (code, sig) => {
       if (this.child !== child) return
       this.child = null
@@ -96,8 +99,8 @@ export class PluginProcess {
     return child
   }
 
-  private onMessage(m: RpcMessage) {
-    if (!m || typeof m !== 'object') return
+  private onMessage(child: ChildProcess, m: RpcMessage) {
+    if (this.child !== child || !m || typeof m !== 'object') return
     if (m.t === 'res') {
       const p = this.pending.get(m.id)
       if (!p) return
@@ -108,7 +111,13 @@ export class PluginProcess {
       this.pending.get(m.ctx)?.note?.(m.method, m.params)
     } else if (m.t === 'req') {
       const owner = m.ctx !== undefined ? this.pending.get(m.ctx) : undefined
-      const reply = (msg: RpcMessage) => this.child?.send(msg)
+      // 子进程重启后会从 1 重新分配回调 ID。只能回复最初发出请求的那条通道。
+      const reply = (msg: RpcMessage) => {
+        if (this.child !== child || !child.connected) return
+        child.send(msg, (error) => {
+          if (error && this.child === child) this.kill()
+        })
+      }
       if (!owner?.handler) {
         reply({
           t: 'res',
@@ -126,11 +135,13 @@ export class PluginProcess {
   }
 
   /** 发一个请求；signal 中止时通知子进程，过一会儿还没收手就杀掉 */
-  request<T>(
+  async request<T>(
     method: string,
     params: unknown,
     opts: { signal?: AbortSignal; handler?: RpcHandler; note?: RpcNote; timeoutMs?: number } = {},
   ): Promise<T> {
+    opts.signal?.throwIfAborted()
+    if (this.closed) throw new Error('插件已停用或重新加载')
     const child = this.child ?? this.spawn()
     const id = this.nextId++
     return new Promise<T>((ok, fail) => {
@@ -142,7 +153,10 @@ export class PluginProcess {
         opts.signal?.removeEventListener('abort', onAbort)
       }
       const onAbort = () => {
-        child.send({ t: 'abort', id } satisfies RpcMessage)
+        if (this.child !== child || !child.connected) return
+        child.send({ t: 'abort', id } satisfies RpcMessage, (error) => {
+          if (error && this.child === child) this.kill()
+        })
         killer = setTimeout(() => {
           if (!this.pending.has(id)) return
           this.log(`取消后 ${ABORT_GRACE_MS / 1000} 秒没有收手，结束进程`)
@@ -163,8 +177,7 @@ export class PluginProcess {
         handler: opts.handler,
         note: opts.note,
       })
-      if (opts.signal?.aborted) onAbort()
-      else opts.signal?.addEventListener('abort', onAbort, { once: true })
+      opts.signal?.addEventListener('abort', onAbort, { once: true })
       if (opts.timeoutMs)
         timer = setTimeout(() => {
           const p = this.pending.get(id)
@@ -173,12 +186,28 @@ export class PluginProcess {
           p.fail(new Error(`插件 ${opts.timeoutMs! / 1000} 秒没有回应`))
           this.kill()
         }, opts.timeoutMs)
-      child.send({ t: 'req', id, method, params } satisfies RpcMessage)
+      const sendFailed = (error: Error | null) => {
+        if (!error) return
+        this.pending.get(id)?.fail(error)
+        this.pending.delete(id)
+      }
+      try {
+        opts.signal?.throwIfAborted()
+        child.send({ t: 'req', id, method, params } satisfies RpcMessage, sendFailed)
+      } catch (error) {
+        sendFailed(error as Error)
+      }
     })
   }
 
   get running() {
     return !!this.child
+  }
+
+  /** 停用或替换后旧代理不能再拉起进程。超时杀进程仍允许下次重试。 */
+  close() {
+    this.closed = true
+    this.kill()
   }
 
   kill() {

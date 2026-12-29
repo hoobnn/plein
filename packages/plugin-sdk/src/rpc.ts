@@ -12,6 +12,17 @@ export const RPC_VERSION = 1
 /** 单条消息上限：超过的请求或结果直接拒绝 */
 export const RPC_MAX_BYTES = 32 * 1024 * 1024
 
+export type RpcProviderOp =
+  | 'submit'
+  | 'poll'
+  | 'cancel'
+  | 'test'
+  | 'lookup'
+  | 'listRemoteModels'
+  | 'voiceClone'
+  | 'voiceStatus'
+  | 'voiceDesign'
+
 export type RpcMessage =
   | { t: 'req'; id: number; method: string; params: unknown; ctx?: number }
   | { t: 'res'; id: number; ok: true; value: unknown }
@@ -101,6 +112,9 @@ export const PluginDescriptor = z.object({
         id: z.string(),
         title: z.string(),
         settingsSchema: Json,
+        modelDefaults: z.record(z.string(), z.string()).optional(),
+        voiceClone: Json.optional(),
+        voiceDesign: Json.optional(),
         secrets: z.array(z.object({ name: z.string() }).loose()),
         models: z.array(
           z
@@ -116,6 +130,8 @@ export const PluginDescriptor = z.object({
           poll: z.boolean(),
           cancel: z.boolean(),
           lookup: z.boolean(),
+          listRemoteModels: z.boolean().optional(),
+          voiceStatus: z.boolean().optional(),
         }),
       })
       .loose(),

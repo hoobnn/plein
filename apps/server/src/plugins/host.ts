@@ -1,5 +1,6 @@
 import { personalizedPrompts, type CreativePreset } from '@plein/nodes'
 import { PluginMedia } from './plugin-media'
+import { resolveCallModel } from './call-model'
 import { sha256, canonicalHash } from '../hash'
 import { scopedSocket } from './socket'
 import { randomUUID } from 'node:crypto'
@@ -16,7 +17,6 @@ import {
   type NodeOutputs,
   nodeKey,
   type PluginManifest,
-  parseModelRef,
   type PollResult,
   portAccepts,
   type ProviderCallResult,
@@ -52,6 +52,7 @@ import {
   type CallJournal,
   type CallRecord,
   type CallStage,
+  canPoll,
   credentialLostOf,
   DEFAULT_POLL_MS,
   DEFAULT_TIMEOUT_MS,
@@ -67,6 +68,7 @@ import {
   type ExternalExecutionContext,
   type ExternalSyncBinding,
   SHUTDOWN,
+  SkippedVideoCall,
   shutdownOnly,
   stageOf,
   staged,
@@ -394,32 +396,58 @@ export class PluginHost {
       onDelta?: (text: string) => void
       /** 调用记录与这次调用的键，见 CallJournal */
       journal?: { store: CallJournal; key: string }
+      uploads?: Map<string, Map<string, Promise<string>>>
       execution?: ExternalExecutionContext
       onExternalSync?: (binding: ExternalSyncBinding) => void
     },
   ): Promise<ProviderCallResult> {
     const journal = opts.journal
     const recorded = journal?.store.get(journal.key)
+    const replay = journal?.store.replay
+    if (
+      !recorded &&
+      capability === 'video.generate' &&
+      journal?.store.canSubmitVideo &&
+      !journal.store.canSubmitVideo(journal.key)
+    )
+      throw new SkippedVideoCall()
+    if (journal && replay) {
+      const selected = journal.key === replay.key
+      if (!selected && replay.video) throw new SkippedVideoCall()
+      // 插件可能已经重载，或上次某一条提交明确失败而没有留下记录。
+      // 允许多步执行器读取已入库的依赖，不能把无法匹配的调用当作一次新的生成。
+      if (
+        (!selected && recorded?.state !== 'done') ||
+        (!recorded && replay.action !== 'resubmit') ||
+        recorded?.dismissed
+      )
+        throw new ProviderError('invalid_input', '无法匹配原调用，请核对平台任务；没有重新提交')
+    }
     if (recorded?.state === 'done') {
       // 内部记录仅存资产引用；恢复时还原公开 outputs.data，不能改变插件读取字节的合同。
       try {
         return await this.assets.activity.run(async () => {
-          for (const asset of recorded.result.assets)
-            await this.assets.verifyOriginal(opts.ownerId, asset.assetId)
-          return {
-            ...recorded.result,
-            outputs: await Promise.all(
-              recorded.result.outputs.map(async (output, index) => {
-                const asset = recorded.dataAssets?.[index]
-                if (!asset) return output
-                if (output.type !== 'file') throw new Error('已完成输出的字节引用与文件不匹配')
-                return {
-                  ...output,
-                  data: await this.assets.readOriginal(opts.ownerId, asset.assetId),
-                }
-              }),
-            ),
+          // 按内容逐个读取并校验，避免多个大文件并发读取，以及随后再次校验同一文件。
+          const bytes = new Map<string, Uint8Array>()
+          const outputs: ProviderOutput[] = []
+          for (const [index, output] of recorded.result.outputs.entries()) {
+            const asset = recorded.dataAssets?.[index]
+            if (!asset) {
+              outputs.push(output)
+              continue
+            }
+            if (output.type !== 'file') throw new Error('已完成输出的字节引用与文件不匹配')
+            const prior = bytes.get(asset.assetId)
+            // 同一素材出现在多个可变输出里时，各自仍有独立的字节视图。
+            const data = prior
+              ? prior.slice()
+              : await this.assets.readOriginal(opts.ownerId, asset.assetId)
+            if (!prior) bytes.set(asset.assetId, data)
+            outputs.push({ ...output, data })
           }
+          for (const id of new Set(recorded.result.assets.map((asset) => asset.assetId)))
+            if (!bytes.has(id)) await this.assets.verifyOriginal(opts.ownerId, id)
+          return { ...recorded.result, outputs }
         })
       } catch (error) {
         throw fetchFailed(
@@ -443,6 +471,8 @@ export class PluginHost {
         journal.key,
         {
           ...r,
+          model: ref,
+          capability,
           ...(trace ? { trace } : {}),
           ...(provider ? { provider } : {}),
           ...(credentialId ? { credentialId } : {}),
@@ -463,25 +493,8 @@ export class PluginHost {
       )
     }
 
-    const parsed = parseModelRef(ref)
-    if (!parsed) throw new ProviderError('invalid_input', `模型引用格式不正确：${ref}`)
+    const { parsed, entry, model } = resolveCallModel(this.registry, capability, ref, opts.usage)
     provider ??= parsed.provider
-    const entry = this.registry.providers.get(parsed.provider)
-    // 平台已移除或插件已卸载，重试不会恢复
-    if (!entry)
-      throw new ProviderError('unavailable', `平台 ${parsed.provider} 未安装，请重新选择模型`, {
-        retryable: false,
-      })
-    const model = entry.def.models.find((m) => m.id === parsed.model)
-    if (!model)
-      throw new ProviderError(
-        'invalid_input',
-        `平台 ${entry.def.title} 没有模型 ${parsed.model}，请重新选择已接入的模型`,
-      )
-    if (model.agentOnly && opts.usage !== 'agent')
-      throw new ProviderError('invalid_input', '该模型仅供 Plein 内置 Agent 使用')
-    if (!model.capabilities.includes(capability))
-      throw new ProviderError('invalid_input', `模型 ${model.title} 不支持 ${capability}`)
 
     // 节点上残留的取值（表单已隐藏）不该让整次生成失败。
     const unsupported = (['seed', 'duration', 'speed', 'instruction', 'audio'] as const).filter(
@@ -494,7 +507,14 @@ export class PluginHost {
     }
 
     const timeout = AbortSignal.timeout(this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-    const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
+    const lifetime = this.registry.providerLifetime(entry.plugin)
+    const signal = AbortSignal.any([
+      ...(lifetime ? [lifetime] : []),
+      timeout,
+      ...(opts.signal ? [opts.signal] : []),
+    ])
+    // 已经取到的输出仍按本次调用的清单入库，重载后不得读取新插件的权限。
+    const manifest = this.manifest(entry.plugin)
     // 同一个任务里的同一次调用，幂等键不变（重启、重新提交都一样）
     const idempotencyKey = journal?.store.id
       ? `plein-${sha256(`${journal.store.id}\n${journal.key}`).slice(0, 32)}`
@@ -552,11 +572,23 @@ export class PluginHost {
           execution: opts.execution,
           onExternalSync: opts.onExternalSync,
         })
+        if (opts.uploads && capability === 'video.generate') {
+          const key = canonicalHash({
+            provider,
+            credentialId,
+            credentialFingerprint,
+            settings: ctx.settings,
+          })
+          const uploads = opts.uploads.get(key) ?? new Map<string, Promise<string>>()
+          opts.uploads.set(key, uploads)
+          ctx.referenceUploads = uploads
+        }
         if (onDelta) ctx.stream = (d) => onDelta(d.text)
       }
       return ctx
     }
     const { def } = entry
+    const pollable = canPoll(def, model, capability)
     const limiter = this.limiter(parsed.provider, def.limits)
     const modelTitle = model.title
     const via =
@@ -577,26 +609,29 @@ export class PluginHost {
       outputIndex,
     })
     const saveFetched = async (outputs: ProviderOutput[], usage?: ProviderCallResult['usage']) => {
-      let saved = recordOutputs(outputs)
+      if (!journal) return
+      let saved: RecordedOutput[] | undefined
       const publish = () =>
         record({
           state: 'fetched',
-          outputs: saved,
+          // 构造暂存引用前就失败时，仍尽力留下原来的内联或 dropped 记录。
+          outputs: saved ?? recordOutputs(outputs),
           ...(usage ? { usage } : {}),
           ...(remote ? { remoteId: remote } : {}),
         })
       try {
         await this.assets.activity.run(async () => {
           spools.clear()
-          if (journal?.store.id) {
-            for (const [index, output] of outputs.entries()) {
-              if (output.type !== 'file' || !output.data) continue
-              const spool = this.assets.outputSpool.describe(output.data, binding(index))
-              const { data: _data, ...metadata } = output
-              saved[index] = { ...metadata, spool }
-              spools.set(index, spool)
-            }
-          }
+          saved = recordOutputs(
+            outputs,
+            journal.store.id
+              ? (data, index) => {
+                  const spool = this.assets.outputSpool.describe(data, binding(index))
+                  spools.set(index, spool)
+                  return spool
+                }
+              : undefined,
+          )
           // 在首次磁盘写入前保存调用绑定，闭合 rename 完成而 journal 尚未更新的退出窗口。
           publish()
           for (const [index, spool] of spools) {
@@ -613,14 +648,13 @@ export class PluginHost {
         })
       } catch (error) {
         // 预登记或磁盘失败不意味着未提交；尽力保留 fetched/dropped 事实，绝不退回 submit。
-        if (!journal?.store.get(journal.key) || journal.store.get(journal.key)?.state !== 'fetched')
-          publish()
+        if (journal.store.get(journal.key)?.state !== 'fetched') publish()
         throw fetchFailed(
           new ProviderError('unavailable', `平台输出暂存失败：${(error as Error).message}`, {
             retryable: false,
           }),
           remote,
-          !!(remote && def.poll),
+          !!remote && pollable,
         )
       }
     }
@@ -637,18 +671,35 @@ export class PluginHost {
 
     /** 轮询远端任务直到结束 */
     const pollUntilDone = async (remoteId: string, first: number) => {
+      if (!pollable || !def.poll)
+        throw new ProviderError('unavailable', '平台已受理，但当前不支持重新查询；没有重新提交', {
+          retryable: false,
+        })
       let wait = first
       try {
         for (;;) {
           await sleep(wait, signal)
-          const r: PollResult = await def.poll!(remoteId, providerCtx())
+          const r: PollResult = await def.poll(remoteId, providerCtx())
           if (r.state === 'succeeded') return r
           if (r.state === 'failed') {
             remoteFailed = true
             const err = new ProviderError(r.error.code, r.error.message, {
-              retryable: r.error.retryable,
+              // 已受理的视频终态不能走「再次提交」重试。保留平台原错误，用户仍可主动发起新作业。
+              retryable: journal?.store.canSubmitVideo ? false : r.error.retryable,
             })
             throw staged(err, r.error.code === 'cancelled' ? 'remote_canceled' : 'remote_failed')
+          }
+          // 短剧画布可能在首次受理后才补齐远端节点号。先持久化，再用完整回执续查和取消。
+          if (
+            parsed.provider === 'plein/jimeng-novel' &&
+            'remoteId' in r &&
+            typeof r.remoteId === 'string' &&
+            r.remoteId &&
+            r.remoteId !== remoteId
+          ) {
+            record({ state: 'pending', remoteId: r.remoteId })
+            remoteId = r.remoteId
+            remote = remoteId
           }
           // 平台未报告排队或生成时，只能确认已受理，不能推测实际进度。
           stage(
@@ -659,7 +710,12 @@ export class PluginHost {
         }
       } catch (err) {
         // 用户取消或超时：通知平台取消远端任务（尽力而为）；平台不一定停得下来，调用记录留着
-        if (signal.aborted && !remoteFailed && opts.signal?.reason !== SHUTDOWN) {
+        if (
+          signal.aborted &&
+          !lifetime?.aborted &&
+          !remoteFailed &&
+          opts.signal?.reason !== SHUTDOWN
+        ) {
           if (opts.signal?.aborted) record({ state: 'pending', remoteId, canceled: true })
           if (def.cancel) {
             // 生成的 signal 已中止；取消请求必须使用独立、有限时长的上下文。
@@ -688,15 +744,7 @@ export class PluginHost {
         fetched = await limiter.run(async () => {
           // 受理记录不能退回提交：平台升级移除了查询合同，或同步大文件没有可恢复字节时，
           // 保留原调用记录供人工处理，不能用新生成冒充“重新获取”。
-          if (recorded?.state === 'pending' && !def.poll)
-            throw new ProviderError(
-              'unavailable',
-              '平台已受理，但当前不支持重新查询；没有重新提交',
-              {
-                retryable: false,
-              },
-            )
-          if (recorded?.state === 'fetched' && !(recorded.remoteId && def.poll))
+          if (recorded?.state === 'fetched' && !(recorded.remoteId && pollable))
             throw fetchFailed(
               new ProviderError(
                 'unavailable',
@@ -708,13 +756,13 @@ export class PluginHost {
               recorded.remoteId,
               false,
             )
-          if (recorded?.state === 'pending' && def.poll) {
+          if (recorded?.state === 'pending') {
             // 之前已经提交过（重启、重试或重新获取）：接着轮询，不再提交
             remote = recorded.remoteId
             stage('accepted')
             return pollUntilDone(recorded.remoteId, 0)
           }
-          if (recorded?.state === 'fetched' && recorded.remoteId && def.poll) {
+          if (recorded?.state === 'fetched' && recorded.remoteId && pollable) {
             // 记录里的结果没存字节：再查一次平台拿结果
             remote = recorded.remoteId
             stage('accepted')
@@ -729,12 +777,15 @@ export class PluginHost {
               stage('accepted')
               return pollUntilDone(found.remoteId, 0)
             }
+            if (replay && replay.action !== 'resubmit')
+              throw unknownSubmit(def.title, '暂时查不到原任务，没有重新提交')
           }
           let submitted: Awaited<ReturnType<typeof def.submit>>
           let verified = false
           const context = providerCtx()
           for (;;) {
             stage('submitting')
+            signal.throwIfAborted()
             trace = { attemptId: randomUUID(), requestId: randomUUID() }
             // 同步落盘失败时不会进入 submit，更不会发请求。
             record({ state: 'submitting', at: Date.now() }, 'submit_started')
@@ -748,6 +799,11 @@ export class PluginHost {
               },
             }
             try {
+              if (parsed.provider === 'plein/jimeng-canvas')
+                Object.assign(context, {
+                  isSubmissionReplay:
+                    verified || recorded?.state === 'submitting' || recorded?.state === 'unknown',
+                })
               submitted = await def.submit(
                 {
                   capability,
@@ -763,7 +819,7 @@ export class PluginHost {
               if (opts.signal?.reason === SHUTDOWN) throw err
               // 没有调用记录（智能体、插件能力直接调用）时无从恢复，原样抛出
               if (!journal || !ambiguous(err)) {
-                journal?.store.delete(journal.key)
+                journal?.store.delete(journal.key, err instanceof ProviderError && err.retryable)
                 throw err
               }
               const message = (err as Error)?.message ?? String(err)
@@ -788,7 +844,7 @@ export class PluginHost {
           // 平台受理是持久事实；即使插件缺少查询实现，也先保存已知远端 ID。
           record({ state: 'pending', remoteId: submitted.remoteId })
           stage('accepted')
-          if (!def.poll)
+          if (!pollable)
             throw new ProviderError(
               'unavailable',
               `平台 ${def.title} 已受理，但当前不支持重新查询；没有重新提交`,
@@ -830,7 +886,7 @@ export class PluginHost {
           )
             providerCtx()
           assets = await this.storeOutputs(
-            parsed.provider,
+            manifest,
             outputs,
             opts.ownerId,
             storeSignal,
@@ -840,14 +896,21 @@ export class PluginHost {
         } catch (err) {
           // 结果地址过期：平台能再查就拿一份新地址再存一次
           const status = (err as { status?: number }).status
-          if (status && EXPIRED.has(status) && remote && def.poll && !storeSignal.aborted) {
+          if (
+            status &&
+            EXPIRED.has(status) &&
+            remote &&
+            pollable &&
+            def.poll &&
+            !storeSignal.aborted
+          ) {
             try {
               const again = await def.poll(remote, providerCtx())
               if (again.state !== 'succeeded') throw err
               outputs = again.outputs
               await saveFetched(outputs, fetched.usage)
               assets = await this.storeOutputs(
-                parsed.provider,
+                manifest,
                 outputs,
                 opts.ownerId,
                 storeSignal,
@@ -857,7 +920,7 @@ export class PluginHost {
             } catch (again) {
               throw fetchFailed(again, remote, true)
             }
-          } else throw fetchFailed(err, remote, !!(remote && def.poll))
+          } else throw fetchFailed(err, remote, !!remote && pollable)
         }
         const dataAssets: Record<number, AssetRef> = {}
         let fileIndex = 0
@@ -902,7 +965,7 @@ export class PluginHost {
       .catch((error) => {
         if (stageOf(error)) throw error
         // 包含 ingest 后的结果登记/公开字节恢复失败；已受理事实不能退回无恢复状态。
-        throw fetchFailed(error, remote, !!(remote && def.poll))
+        throw fetchFailed(error, remote, !!remote && pollable)
       })
   }
 
@@ -970,7 +1033,9 @@ export class PluginHost {
       onExternalSync?: (binding: ExternalSyncBinding) => void
     },
   ): ProviderContext {
-    const { def, plugin } = this.registry.providers.get(id)!
+    const entry = this.registry.providers.get(id)
+    if (!entry) throw new ProviderError('unavailable', `平台 ${id} 已停用`, { retryable: false })
+    const { def, plugin } = entry
     const manifest = this.manifest(plugin)
     const config = this.configs.get(id)
     const credential = this.configs.credential(id, opts.credentialId)
@@ -1032,14 +1097,13 @@ export class PluginHost {
   }
 
   private async storeOutputs(
-    provider: string,
+    manifest: PluginManifest,
     outputs: ProviderOutput[],
     ownerId: string,
     signal: AbortSignal,
     spools = new Map<number, OutputSpoolRef>(),
     binding?: (index: number) => SpoolBinding,
   ) {
-    const manifest = this.manifest(this.registry.providers.get(provider)!.plugin)
     const refs: AssetRef[] = []
     for (const [index, out] of outputs.entries()) {
       if (out.type !== 'file') continue
@@ -1080,20 +1144,21 @@ export class PluginHost {
   private limiter(id: string, limits?: { concurrency?: number; requestsPerMinute?: number }) {
     let l = this.limiters.get(id)
     if (!l) {
-      l = new Limiter(
-        limits?.concurrency ?? 4,
-        limits?.requestsPerMinute ?? Number.POSITIVE_INFINITY,
-      )
+      l = new Limiter(limits?.concurrency, limits?.requestsPerMinute)
       this.limiters.set(id, l)
-    }
+    } else l.configure(limits?.concurrency, limits?.requestsPerMinute)
     return l
   }
 
   // ── 节点执行 ──────────────────────────────────────
 
   async runNode(opts: RunNodeOptions): Promise<NodeOutputs> {
-    const node = this.registry.latestNode(opts.type)
-    if (!node) throw new NodeRunError('not_installed', `节点 ${opts.type} 未安装`)
+    const node = this.registry.nodeForRun(opts.type, opts.version)
+    if (!node)
+      throw new NodeRunError(
+        'not_installed',
+        `节点 ${nodeKey(opts.type, opts.version)} 未安装，且没有可迁移的执行器`,
+      )
     const key = nodeKey(node.def.type, node.def.version)
     const executor = this.registry.executors.get(key)
     if (!executor) throw new NodeRunError('not_executable', `节点 ${node.def.title} 没有执行器`)
@@ -1124,6 +1189,19 @@ export class PluginHost {
       const hash = canonicalHash({ capability, model, input })
       const n = seen.get(hash) ?? 0
       seen.set(hash, n + 1)
+      const replay = opts.journal?.replay
+      if (replay?.single && replay.action !== 'resubmit' && seen.size === 1 && n === 0) {
+        // 单次异步生成的续查只用已有 ID，不会送出新输入。执行器升级导致请求哈希变化时，
+        // 仍须确认是原模型、原能力；多条或缺身份依据的旧记录一律要求键精确匹配。
+        const original = opts.journal?.get(replay.key)
+        if (
+          original?.model === model &&
+          original.capability === capability &&
+          (original.state === 'pending' || original.state === 'fetched') &&
+          original.remoteId
+        )
+          return replay.key
+      }
       return `${hash}#${n}`
     }
     const ctx: ExecutorContext = {
@@ -1201,12 +1279,15 @@ export class PluginHost {
     },
   ): Pick<ExecutorContext, 'providers' | 'assets' | 'media'> {
     const { ownerId, signal } = opts
+    // 每次执行单独持有，禁止跨用户、跨作业复用上传凭据或已签名地址。
+    const uploads = new Map<string, Map<string, Promise<string>>>()
     return {
       providers: {
         call: (capability, model, input) =>
           this.call(capability, model, input, {
             ownerId,
             signal,
+            uploads,
             onProgress: opts.onProgress,
             onStage: opts.onStage,
             journal: opts.journal && {

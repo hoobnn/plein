@@ -9,6 +9,7 @@ import {
   PLUGIN_API_VERSION,
   type PluginManifest,
   type ProviderDefinition,
+  ProviderError,
   type ServerPluginDefinition,
   type PromptPresetDefinition,
   type TemplateDefinition,
@@ -37,9 +38,12 @@ interface Owned<T> {
  */
 export class PluginRegistry {
   private entries = new Map<string, PluginEntry>()
+  /** 按实际执行的定义保存版本，任务返回前热重载也不能将旧结果标成新版本。 */
+  private externalExecutors = new WeakMap<NodeDefinition, { plugin: string; version: string }>()
   readonly nodes = new Map<string, Owned<NodeDefinition>>()
   readonly executors = new Map<string, Owned<ExecutorDefinition>>()
   readonly providers = new Map<string, Owned<ProviderDefinition>>()
+  private providerLifetimes = new Map<string, AbortController>()
   readonly templates = new Map<string, Owned<TemplateDefinition>>()
   readonly prompts = new Map<string, Owned<PromptPresetDefinition>>()
   readonly elements = new Map<string, Owned<ElementTypeDefinition>>()
@@ -63,6 +67,12 @@ export class PluginRegistry {
 
   /** 卸下一个插件和它的全部贡献（停用、重新加载第三方插件时用） */
   unregister(id: string) {
+    this.providerLifetimes.get(id)?.abort(
+      new ProviderError('unavailable', '插件已停用或重新加载，请启用后再取回结果', {
+        retryable: false,
+      }),
+    )
+    this.providerLifetimes.delete(id)
     this.entries.delete(id)
     for (const map of [
       this.nodes,
@@ -85,6 +95,11 @@ export class PluginRegistry {
     return this.entries.get(id)
   }
 
+  /** 绑定本次注册，卸载时中断等待配额和待轮询的调用。 */
+  providerLifetime(plugin: string) {
+    return this.providerLifetimes.get(plugin)?.signal
+  }
+
   /** 某节点类型已安装的最新版本 */
   latestNode(type: string): Owned<NodeDefinition> | undefined {
     let best: Owned<NodeDefinition> | undefined
@@ -92,6 +107,26 @@ export class PluginRegistry {
       if (n.def.type === type && (!best || n.def.version > best.def.version)) best = n
     }
     return best
+  }
+
+  /** 画布能直接执行原版本时无需迁移，否则只选能迁移旧参数的执行器。 */
+  nodeForRun(type: string, version?: number): Owned<NodeDefinition> | undefined {
+    const key = nodeKey(type, version ?? 1)
+    const exact = this.nodes.get(key)
+    if (exact && this.executors.has(key)) return exact
+    if (version === undefined) return this.latestNode(type)
+    let target: Owned<NodeDefinition> | undefined
+    for (const [candidate, node] of this.nodes) {
+      const { def } = node
+      if (def.type !== type || def.version <= version || !def.migrate) continue
+      if (this.executors.has(candidate) && (!target || def.version > target.def.version))
+        target = node
+    }
+    return target ?? exact
+  }
+
+  executorIdentity(def: NodeDefinition) {
+    return this.externalExecutors.get(def)
   }
 
   private validate(sp: ServerPluginDefinition) {
@@ -208,8 +243,16 @@ export class PluginRegistry {
     const plugin = sp.plugin.manifest.id
     for (const def of sp.plugin.nodes)
       this.nodes.set(nodeKey(def.type, def.version), { def, plugin })
-    for (const def of sp.executors)
-      this.executors.set(nodeKey(def.node.type, def.node.version), { def, plugin })
+    for (const def of sp.executors) {
+      const key = nodeKey(def.node.type, def.node.version)
+      this.executors.set(key, { def, plugin })
+      if (!this.entries.get(plugin)?.builtin)
+        this.externalExecutors.set(this.nodes.get(key)!.def, {
+          plugin,
+          version: sp.plugin.manifest.version,
+        })
+    }
+    if (sp.providers.length) this.providerLifetimes.set(plugin, new AbortController())
     for (const def of sp.providers) this.providers.set(def.id, { def, plugin })
     for (const def of sp.plugin.templates) this.templates.set(def.id, { def, plugin })
     for (const def of sp.plugin.elements) this.elements.set(def.type, { def, plugin })

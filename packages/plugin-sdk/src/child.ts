@@ -1,7 +1,14 @@
 import { z } from 'zod'
 import type { ExecutorContext } from './executor'
 import { nodeKey } from './ids'
-import type { ProviderContext, ProviderDefinition } from './provider'
+import {
+  Capability,
+  describeProvider,
+  type ProviderContext,
+  type ProviderDefinition,
+  type VoiceCloneInput,
+  type VoiceDesignInput,
+} from './provider'
 import type { ServerPluginDefinition } from './plugin'
 import {
   fromRpcError,
@@ -10,6 +17,7 @@ import {
   type RpcFetchRequest,
   type RpcFetchResponse,
   type RpcMessage,
+  type RpcProviderOp,
   toRpcError,
 } from './rpc'
 
@@ -71,11 +79,14 @@ export function servePlugin(sp: ServerPluginDefinition) {
         ...(body ? { body } : {}),
       } satisfies RpcFetchRequest)
       const nullBody = [101, 204, 205, 304].includes(res.status)
-      return new Response(nullBody ? null : (res.body as unknown as BodyInit), {
-        status: res.status,
-        statusText: res.statusText,
-        headers: res.headers,
-      })
+      return new Response(
+        nullBody ? null : (res.body as unknown as ConstructorParameters<typeof Response>[0]),
+        {
+          status: res.status,
+          statusText: res.statusText,
+          headers: res.headers,
+        },
+      )
     }
 
   const providerCtx = (
@@ -137,7 +148,7 @@ export function servePlugin(sp: ServerPluginDefinition) {
     if (method === 'provider') {
       const p = params as {
         provider: string
-        op: 'submit' | 'poll' | 'cancel' | 'test' | 'lookup'
+        op: RpcProviderOp
         arg?: unknown
         settings: Record<string, unknown>
         secrets: Record<string, string>
@@ -157,6 +168,23 @@ export function servePlugin(sp: ServerPluginDefinition) {
           return def.test!(ctx)
         case 'lookup':
           return def.lookup!(p.arg as string, ctx)
+        case 'listRemoteModels': {
+          const models = await def.listRemoteModels!(ctx)
+          // 同步目录函数留在子进程内执行。缓存使用已接入的规范 ID，未匹配者保留原名。
+          const catalog = def.modelCatalog
+          if (!catalog) return models
+          const known = new Set(def.models.map((model) => model.id))
+          return models.map((model) => {
+            const id = catalog.resolve(model.id)
+            return id && known.has(id) ? { ...model, id } : model
+          })
+        }
+        case 'voiceClone':
+          return def.voiceClone!.clone(p.arg as VoiceCloneInput, ctx)
+        case 'voiceStatus':
+          return def.voiceClone!.status!(p.arg as string, ctx)
+        case 'voiceDesign':
+          return def.voiceDesign!.design(p.arg as VoiceDesignInput, ctx)
       }
     }
     throw new Error(`不认识的请求 ${method}`)
@@ -209,15 +237,36 @@ export function describe(sp: ServerPluginDefinition): PluginDescriptor {
     })),
     executors: sp.executors.map((e) => nodeKey(e.node.type, e.node.version)),
     providers: sp.providers.map((p) => {
-      const { settings, models, test, submit: _s, poll, cancel, lookup, ...rest } = p
+      // 复用设置页的纯数据投影，不把可选回调及插件的私有字段交给 IPC。
+      const {
+        plugin: _plugin,
+        supportsRemoteModels,
+        ...info
+      } = describeProvider(p, sp.plugin.manifest.id)
+      const catalog = p.modelCatalog
       return {
-        ...rest,
-        settingsSchema: schema(settings),
-        models: models.map(({ options, ...m }) => ({
-          ...m,
-          ...(options ? { optionsSchema: schema(options) } : {}),
-        })),
-        has: { test: !!test, poll: !!poll, cancel: !!cancel, lookup: !!lookup },
+        ...info,
+        limits: p.limits,
+        idempotent: p.idempotent,
+        remoteModelsSettings: p.remoteModelsSettings,
+        ...(catalog
+          ? {
+              modelDefaults: Object.fromEntries(
+                Capability.options.flatMap((capability) => {
+                  const id = catalog.defaultFor(capability)
+                  return id ? [[capability, id]] : []
+                }),
+              ),
+            }
+          : {}),
+        has: {
+          test: !!p.test,
+          poll: !!p.poll,
+          cancel: !!p.cancel,
+          lookup: !!p.lookup,
+          listRemoteModels: !!supportsRemoteModels,
+          voiceStatus: !!p.voiceClone?.status,
+        },
       }
     }),
     prompts: sp.plugin.prompts,

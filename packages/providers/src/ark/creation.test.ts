@@ -202,6 +202,34 @@ const withStorage = (replies: unknown[], over = {}) => {
 }
 
 describe('Seedance 多模态通路与任务类型', () => {
+  it('同一次执行共享在途的参考视频上传，上传失败后下个候选可重新上传', async () => {
+    const f = withStorage([
+      new Response(null, { status: 403 }),
+      new Response(null, { status: 200 }),
+      { id: 'one' },
+      { id: 'two' },
+    ])
+    f.ctx.referenceUploads = new Map()
+    const generate = () =>
+      arkProvider.submit(
+        {
+          capability: 'video.generate',
+          model: v25,
+          input: { prompt: '@video1 运镜', references: [video] },
+        },
+        f.ctx,
+      )
+    await expect(generate()).rejects.toThrow('尚未提交视频生成')
+    const replies = await Promise.all([generate(), generate()])
+    expect(replies).toMatchObject([{ state: 'pending' }, { state: 'pending' }])
+    expect(f.fetch.mock.calls.map(([, init]) => init?.method)).toEqual([
+      'PUT',
+      'PUT',
+      'POST',
+      'POST',
+    ])
+  })
+
   it.each([v25, v20, 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-mini-260615'])(
     '三类素材上传和引用编号：%s',
     async (model) => {

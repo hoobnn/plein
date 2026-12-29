@@ -1,6 +1,12 @@
-import { ProviderError } from '@plein/plugin-sdk'
-import type { PlatformAdapter } from 'modelbay'
-import { referenceStorageHost } from 'modelbay/ark/node'
+import { type ProviderContext, ProviderError } from '@plein/plugin-sdk'
+import type { AdapterContext, PlatformAdapter } from 'modelbay'
+import { createArkAdapter, createArkPlanAdapter } from 'modelbay/ark'
+import {
+  nodeOptions,
+  objectKey,
+  referenceStorageHost,
+  uploadReferenceVideo,
+} from 'modelbay/ark/node'
 import { z } from 'zod'
 import {
   adapterModels,
@@ -66,8 +72,25 @@ function withKeyPrefix(adapter: PlatformAdapter): PlatformAdapter {
   }
 }
 
-const apiAdapter = withKeyPrefix(channelAdapter('ark'))
-const planAdapter = withKeyPrefix(channelAdapter('ark-plan'))
+/** 多个候选引用同一原件时共享上传和签名地址，失败则允许下次重新上传。 */
+const uploadVideo: typeof uploadReferenceVideo = (ctx, file) => {
+  const uploads = (ctx as AdapterContext & Pick<ProviderContext, 'referenceUploads'>)
+    .referenceUploads
+  if (!uploads) return uploadReferenceVideo(ctx, file)
+  const key = objectKey(file.data, file.mime, REFERENCE_KEY_PREFIX)
+  const existing = uploads.get(key)
+  if (existing) return existing
+  const pending = uploadReferenceVideo(ctx, file).catch((err) => {
+    uploads.delete(key)
+    throw err
+  })
+  uploads.set(key, pending)
+  return pending
+}
+
+const options = { ...nodeOptions, uploadVideo }
+const apiAdapter = withKeyPrefix(createArkAdapter(channelAdapter('ark').models, options))
+const planAdapter = withKeyPrefix(createArkPlanAdapter(channelAdapter('ark-plan').models, options))
 
 // Plein 不开放自定义模型。modelbay 用 custom- 开头的占位声明承载自填的 Endpoint ID，
 // 没有可核对的参数和能力，声明里也没有专门的标记，只能按 ID 前缀排除。
@@ -105,6 +128,8 @@ export const arkProvider = adapterToProvider(apiAdapter, {
   docsUrl: 'https://ark.volcengine.com/region:cn-beijing/apiKey',
   description: 'Doubao Seed 对话、Seedream 图片、Seedance 视频和 Seed Audio 配乐与音效',
   settings,
+  pollable: (model, selected) =>
+    selected ? selected === 'video.generate' : model.capabilities.includes('video.generate'),
   secrets: [{ name: 'ARK_API_KEY', title: '火山方舟 API Key', required: true }, ...TOS_SECRETS],
   remoteModelsScope: ['text.chat', 'image.generate', 'video.generate'],
   listRemoteModels: listChannelModels(apiAdapter),
@@ -124,6 +149,9 @@ export const arkPlanProvider = adapterToProvider(planAdapter, {
   description:
     '套餐内置 Agent 对话、Seedream 图片、Seedance 视频、语音合成与识别；模型目录查询可选配 AK/SK',
   settings: planSettings,
+  pollable: (model, selected) =>
+    selected ? selected === 'video.generate' : model.capabilities.includes('video.generate'),
+  defaultSpeechVoice: (_, settings) => settings.voice,
   secrets: [
     { name: 'ARK_AGENT_PLAN_API_KEY', title: 'Agent Plan 专属 API Key', required: true },
     ...PLAN_DIRECTORY_SECRETS,

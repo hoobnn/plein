@@ -70,7 +70,9 @@ export const serverPlugin = defineServerPlugin(plugin, {
 
 可选的 `applyOutputs(params, outputs)`：运行成功后返回要写回参数的部分，比如分镜节点把镜头表写回 `shots`。
 
-参数或端口不兼容地变化时版本 +1，并提供 `migrate(params, fromVersion)`，画布上的旧节点在运行前自动升级参数。
+参数或端口不兼容时递增节点版本号。宿主优先使用与画布版本一致的定义和执行器。缺少对应执行器时，只有提供 `migrate(params, fromVersion)` 的新版节点才能接手。第三方插件暂不支持参数迁移，需要兼容旧画布时请同时提供旧版定义和执行器。
+
+本机插件的执行器逻辑变化时，即使节点参数和端口没变，也请更新清单里的 `version`。整组运行会按插件 ID 和插件版本区分缓存。
 
 执行器接收已校验的参数和上游输入，只能经过 `ctx.providers.call(能力, 模型引用, 输入)` 调用模型。宿主负责选平台、注入密钥、限流、轮询异步任务、取消，并把结果文件存入资产库，执行器获得的是资产引用。输出端口和类型会被校验。
 
@@ -104,6 +106,8 @@ export const serverPlugin = defineServerPlugin(plugin, {
 - `poll(remoteId, ctx)` / `cancel(remoteId, ctx)`：任务被取消或超时时宿主会调 `cancel`
 - `test(ctx)`：设置页的“测试连接”
 - `lookup(idempotencyKey, ctx)`（可选）：按幂等键查提交过的任务，找到返回 `{ remoteId }`，查不到返回 `null`（查不到不等于没受理，平台查询可能有延迟，只有同时声明了 `idempotent` 宿主才接着用同一个键提交，否则仍交给用户核查）；`idempotent: true`（可选）表示提交按 `ctx.idempotencyKey` 去重。两者都只在平台官方提供对应合同时声明。提交后没收到回应时，宿主有其一才自动核查或用同一个键重放，否则任务记为「提交结果未知」，等用户人工核查
+
+本机插件可以实现 `listRemoteModels`、`voiceClone.clone`、`voiceClone.status` 和 `voiceDesign.design`。如果定义了 `modelCatalog`，SDK 在加载时读取每种能力的 `defaultFor`，在拉取远端列表时用 `resolve` 将已接入模型的别名转换为目录 ID。两个同步函数都在子进程执行。
 
 没有免费远端鉴权探针时，声明 `testScope: 'configuration'`，设置页显示“检查配置”并说明未验证远端连接。不同鉴权方案可用 `credentialAlternatives` 声明任意一组必须完整填写的密钥，例如豆包 API Key 或 App ID + Access Key。
 

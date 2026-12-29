@@ -1,11 +1,12 @@
 import { minimaxVoiceClone, minimaxVoiceDesign } from 'modelbay/minimax'
 import { z } from 'zod'
-import { adapterToProvider, listChannelModels, providerPlugin } from '../bridge'
+import { adapterModels, adapterToProvider, listChannelModels, providerPlugin } from '../bridge'
 import { channelAdapter } from '../modelbay'
 
 /** 请求构造、校验、响应解析、轮询、声音复刻 / 设计都在 modelbay；这里只留宿主侧的设置、密钥、连接检查与插件声明。 */
 
 const adapter = channelAdapter('minimax')
+const models = adapterModels(adapter, 'minimax')
 const listRemoteModels = listChannelModels(adapter)
 const settings = z.object({
   region: z.enum(['cn', 'global']).default('cn').meta({ title: 'API 地区' }),
@@ -18,6 +19,10 @@ export const minimaxProvider = adapterToProvider(adapter, {
   docsUrl: 'https://platform.minimax.cn/console/keys?tab=api-keys',
   description: '对话、图片、H3 音画视频、配音、语音识别和音乐；生成使用按量 API Key',
   settings,
+  models,
+  defaultSpeechVoice: (_, settings) => settings.voice,
+  pollable: (model, selected) =>
+    selected ? selected === 'video.generate' : model.capabilities.includes('video.generate'),
   secrets: [
     {
       name: 'MINIMAX_API_KEY',
@@ -27,10 +32,15 @@ export const minimaxProvider = adapterToProvider(adapter, {
     },
   ],
   limits: { concurrency: 2 },
-  // 宿主语义：MiniMax 对话不接受 plein 传入的 extra（官方对话参数由适配器决定）
+  // 对话只转发该模型声明的专属参数，宿主通用参数和任意扩展项不能覆盖协议字段。
   prepareRequest(request) {
     if (request.capability !== 'text.chat') return request
-    const { extra: _ignored, ...input } = request.input as Record<string, unknown>
+    const { extra, ...input } = request.input as Record<string, unknown>
+    const shape = models.find((model) => model.id === request.model)?.options?.shape
+    if (shape && extra && typeof extra === 'object' && !Array.isArray(extra)) {
+      const selected = Object.entries(extra).filter(([name]) => Object.hasOwn(shape, name))
+      if (selected.length) input.extra = Object.fromEntries(selected)
+    }
     return { ...request, input } as typeof request
   },
   // 官方 /v1/models 是 OpenAI 兼容的对话模型列表，不覆盖图片 / 视频 / 语音 / 音乐

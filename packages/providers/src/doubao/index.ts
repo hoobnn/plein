@@ -33,6 +33,12 @@ export const doubaoProvider = adapterToProvider(adapter, {
   description: '语音合成、Seed Audio 音乐与音效、录音文件极速识别；测试仅检查本地配置',
   docsUrl: 'https://console.volcengine.com/speech/new/setting/apikeys?projectName=default',
   settings: speechSettings,
+  defaultSpeechVoice(model, { voice }) {
+    // 复刻模型须在节点上明确选择音色。3.0 遇到旧版预置音色时使用本模型的默认值。
+    if (model.id.startsWith('seed-icl-')) return
+    const fallback = model.limits?.speech?.defaultVoice
+    return fallback && TTS_VOICES.some((preset) => preset.id === voice) ? fallback : voice
+  },
   secrets: secrets.map((name) => ({
     name,
     title: SECRET_TITLES[name] ?? name,

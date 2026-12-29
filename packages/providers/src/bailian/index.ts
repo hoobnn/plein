@@ -1,12 +1,19 @@
 import {
   type CapabilityInput,
+  type ModelSpec,
   type ProviderContext,
   ProviderError,
   type ProviderRequest,
 } from '@plein/plugin-sdk'
 import { z } from 'zod'
-import { adapterModels, adapterToProvider, listChannelModels, providerPlugin } from '../bridge'
-import { channelAdapter } from '../modelbay'
+import {
+  adapterModels,
+  adapterToProvider,
+  listChannelModels,
+  optionsFromSchema,
+  providerPlugin,
+} from '../bridge'
+import { channelAdapter, registryFor } from '../modelbay'
 
 const adapter = channelAdapter('bailian')
 
@@ -32,7 +39,33 @@ const settings = z.object({
 })
 
 // 声明了 native 的百炼模型（文件转写、对口型、视频编辑等）只能走专用操作，节点只会提交通用能力
-const models = adapterModels(adapter, 'bailian', (declaration) => !declaration.native?.length)
+const channel = (model: ModelSpec) => registryFor(adapter).resolve(`bailian:${model.id}`)
+const models = adapterModels(adapter, 'bailian', (declaration) => !declaration.native?.length).map(
+  (model): ModelSpec => {
+    const resolved = channel(model)
+    const protocol = resolved?.channel.protocol
+    if (protocol === 'understanding') return { ...model, transcriptionLanguage: false }
+    // 适配器提交长图时强制选择类型，声明中的可选字段也要在表单和预检中体现此约束。
+    const schema = resolved?.declaration.optionsSchema
+    if (protocol === 'kling-long-image' && schema)
+      return {
+        ...model,
+        options: optionsFromSchema({
+          ...schema,
+          required: [
+            ...new Set([...(Array.isArray(schema.required) ? schema.required : []), 'skill']),
+          ],
+        }),
+      }
+    return model
+  },
+)
+
+function defaultSpeechVoice(model: ModelSpec, { voice }: z.output<typeof settings>) {
+  return model.voices?.some((item) => item.id === voice)
+    ? voice
+    : (model.limits?.speech?.defaultVoice ?? null)
+}
 
 /**
  * 节点总是带着模型提交，这时 modelbay 不会补默认音色，留空会被拒绝。
@@ -46,10 +79,7 @@ function withDefaultVoice(
   const input = request.input as CapabilityInput<'audio.speech'>
   if (input.voice) return request
   const model = models.find((item) => item.id === request.model)
-  const preferred = ctx.settings.voice
-  const voice = model?.voices?.some((item) => item.id === preferred)
-    ? preferred
-    : model?.limits?.speech?.defaultVoice
+  const voice = model && defaultSpeechVoice(model, ctx.settings)
   return voice ? ({ ...request, input: { ...input, voice } } as ProviderRequest) : request
 }
 
@@ -62,6 +92,17 @@ export const bailianProvider = adapterToProvider(adapter, {
   docsUrl: 'https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key',
   channel: 'bailian',
   models,
+  defaultSpeechVoice,
+  pollable(model, selected) {
+    // 原生文生图同步返回，第三方绘图、图像处理和视频走异步任务。
+    return (selected ? [selected] : model.capabilities).some(
+      (capability) =>
+        capability === 'video.generate' ||
+        capability === 'image.edit' ||
+        capability === 'image.process' ||
+        (capability === 'image.generate' && !!channel(model)?.channel.protocol),
+    )
+  },
   prepareRequest: withDefaultVoice,
   settings,
   secrets: [

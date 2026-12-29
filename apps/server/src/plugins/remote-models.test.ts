@@ -3,8 +3,7 @@
  * 传输层契约在 packages/providers 里测，这里关心合并、缓存上下文、代次保护与提交链路。
  */
 import { join } from 'node:path'
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import type { Catalog } from '@plein/protocol'
 import {
   definePlugin,
@@ -16,7 +15,7 @@ import {
 } from '@plein/plugin-sdk'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { z } from 'zod'
-import { bootServer, request, until } from '../testing'
+import { bootServer, request, tempDir, until } from '../testing'
 import { compareRemoteModels, RemoteModelCache } from './remote-models'
 
 const builtin = [
@@ -91,7 +90,7 @@ describe('缓存', () => {
   })
 
   it('空目录只留内存；有目录时原子落盘（0600）并可在重载后读回', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'plein-remote-'))
+    const dir = tempDir('plein-remote-')
     const first = new RemoteModelCache(dir)
     first.record('p', 'fp-a', '', [{ id: 'm1' }])
     const file = join(dir, 'remote-models.json')
@@ -104,7 +103,7 @@ describe('缓存', () => {
   })
 
   it('损坏的缓存文件按空缓存处理，不影响重新写入', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'plein-remote-'))
+    const dir = tempDir('plein-remote-')
     const file = join(dir, 'remote-models.json')
     writeFileSync(file, '{ 不是 JSON', { mode: 0o600 })
     const cache = new RemoteModelCache(dir)

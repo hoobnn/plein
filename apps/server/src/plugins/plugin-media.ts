@@ -12,6 +12,7 @@ import {
   ProviderError,
 } from '@plein/plugin-sdk'
 import { composeVideo, compositionDuration, validateComposeOverlays } from '../assets/compose'
+import { probeAssets } from '../assets/media-probes'
 import { analyzeVideo } from '../assets/shot-analysis'
 import { checkVideo } from '../assets/delivery-check'
 import {
@@ -37,6 +38,21 @@ export class PluginMedia {
     signal: AbortSignal,
     onProgress?: (fraction: number) => void,
   ): Pick<ExecutorContext, 'assets' | 'media'> {
+    // 实例属于单个任务，内容寻址的源文件在这次执行中只需探测一次。
+    const probes = new Map<string, Promise<MediaInfo>>()
+    const probe = async (ref: AssetRef) => {
+      signal.throwIfAborted()
+      let reading = probes.get(ref.assetId)
+      if (!reading) {
+        reading = this.probe(manifest, ownerId, ref).catch((error) => {
+          probes.delete(ref.assetId)
+          throw error
+        })
+        probes.set(ref.assetId, reading)
+      }
+      // 调用者可以修改返回值，不得影响稍后合成使用的源信息。
+      return { ...(await reading) }
+    }
     return {
       assets: {
         put: async (file) => {
@@ -53,7 +69,7 @@ export class PluginMedia {
       media: {
         renderComposition: (spec) =>
           this.renderComposition(manifest, ownerId, spec, signal, onProgress),
-        probe: (ref) => this.probe(manifest, ownerId, ref),
+        probe,
         checkVideo: async (ref, request) => {
           const localSignal = AbortSignal.any([
             signal,
@@ -85,8 +101,10 @@ export class PluginMedia {
           })
         },
         compose: (spec) =>
-          this.compose(manifest, ownerId, spec, signal, (f) =>
-            onProgress?.(Math.min(1, Math.max(0, f))),
+          withMediaAbort(signal, () =>
+            this.compose(manifest, ownerId, spec, signal, probe, (f) =>
+              onProgress?.(Math.min(1, Math.max(0, f))),
+            ),
           ),
       },
     }
@@ -227,39 +245,51 @@ export class PluginMedia {
     ownerId: string,
     spec: ComposeSpec,
     signal: AbortSignal,
+    probe: (ref: AssetRef) => Promise<MediaInfo>,
     onProgress: (fraction: number) => void,
   ): Promise<AssetRef> {
     const parsed = SequenceExportRequest.safeParse({ spec })
     if (!parsed.success)
       throw new ProviderError('invalid_input', '序列合成参数不合法', { retryable: false })
     spec = parsed.data.spec
-    const clips = await Promise.all(
-      spec.clips.map((c) => this.mediaPath(manifest, ownerId, c.asset)),
+    const paths = new Map<string, Promise<string>>()
+    const pathFor = ({ asset }: { asset: AssetRef }) => {
+      signal.throwIfAborted()
+      let path = paths.get(asset.assetId)
+      if (!path) {
+        path = this.mediaPath(manifest, ownerId, asset)
+        paths.set(asset.assetId, path)
+      }
+      return path
+    }
+    const clips = await Promise.all(spec.clips.map(pathFor))
+    const audio = await Promise.all(spec.audio.map(pathFor))
+    const overlays = await Promise.all((spec.overlays ?? []).map(pathFor))
+    // 每处来源声明都要检查，但同一原件只读一次。避免复用图层同时触发大量整文件校验。
+    const checks = new Set<string>()
+    for (const { asset } of spec.overlays ?? []) {
+      checks.add(asset.assetId)
+      if (asset.compositionSource) {
+        const source = CompositionSourceRef.parse(asset.compositionSource)
+        checks.add(source.bundleAssetId)
+        checks.add(source.manifestAssetId)
+        for (const id of source.dependencyAssetIds) checks.add(id)
+      }
+    }
+    for (const id of checks) {
+      signal.throwIfAborted()
+      await this.assets.verifyOriginal(ownerId, id)
+    }
+    const probed = await probeAssets(
+      [...spec.clips, ...(spec.overlays ?? [])].map((item) => item.asset),
+      probe,
+      signal,
     )
-    const audio = await Promise.all(
-      spec.audio.map((a) => this.mediaPath(manifest, ownerId, a.asset)),
-    )
-    const overlays = await Promise.all(
-      (spec.overlays ?? []).map(async (overlay) => {
-        await this.assets.verifyOriginal(ownerId, overlay.asset.assetId)
-        if (overlay.asset.compositionSource) {
-          const source = CompositionSourceRef.parse(overlay.asset.compositionSource)
-          for (const id of [
-            source.bundleAssetId,
-            source.manifestAssetId,
-            ...source.dependencyAssetIds,
-          ])
-            await this.assets.verifyOriginal(ownerId, id)
-        }
-        return this.mediaPath(manifest, ownerId, overlay.asset)
-      }),
-    )
-    const [infos, overlayInfos] = await Promise.all([
-      Promise.all(clips.map((f) => probeMedia(f))),
-      Promise.all(overlays.map((f) => probeMedia(f))),
-    ])
+    const infos = spec.clips.map((c) => probed.get(c.asset.assetId)!)
+    const overlayInfos = (spec.overlays ?? []).map((o) => probed.get(o.asset.assetId)!)
+    const duration = compositionDuration(spec, infos)
     try {
-      validateComposeOverlays(spec, overlayInfos, compositionDuration(spec, infos))
+      validateComposeOverlays(spec, overlayInfos, duration)
     } catch (error) {
       throw new ProviderError('invalid_input', (error as Error).message, { retryable: false })
     }
@@ -275,7 +305,7 @@ export class PluginMedia {
           width: spec.width,
           height: spec.height,
           fps: 30,
-          duration: compositionDuration(spec, infos),
+          duration,
           cues: spec.subtitles!.cues,
           style: spec.subtitles!.style,
           animation: spec.subtitles!.animation ?? 'pop',
@@ -284,7 +314,7 @@ export class PluginMedia {
     if (captionInput && !captionInput.success)
       throw new ProviderError(
         'invalid_input',
-        compositionDuration(spec, infos) > 300
+        duration > 300
           ? '动画字幕目前支持最长 300 秒的序列，请缩短序列或使用普通字幕'
           : `动画字幕参数不合法：${captionInput.error.issues[0]?.message ?? '请检查字幕数量、文本与时间'}`,
         { retryable: false },
@@ -295,7 +325,6 @@ export class PluginMedia {
     try {
       let renderedSpec = spec
       if (captionInput?.success) {
-        const duration = compositionDuration(spec, infos)
         const caption = await renderCaptionLayer(captionInput.data, `${dir}/captions`, {
           ...mediaToolPaths(),
           chromePath: motionChromePath(),

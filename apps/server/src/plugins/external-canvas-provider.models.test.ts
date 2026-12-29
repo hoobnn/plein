@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ProviderContext } from '@plein/plugin-sdk'
+import { ffmpegBin } from '../assets/media'
 import { runCli } from '../external-canvas/cli'
 import { jimengCanvasCliProvider, jimengNovelCliProvider } from './external-canvas-provider'
 
@@ -75,14 +77,29 @@ describe('外部画布模型目录', () => {
         return JSON.stringify({ status: 'success', data: { total: 1, unknownCount: 0 } })
       const out = args[args.indexOf('--out') + 1]!
       await mkdir(join(out, 'E01'), { recursive: true })
-      await writeFile(join(out, 'E01', 'S01.mp4'), Buffer.from('video'))
+      const video = execFileSync(ffmpegBin(), [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=black:s=32x32:r=4:d=1',
+        '-c:v',
+        'h264',
+        '-movflags',
+        'frag_keyframe+empty_moov',
+        '-f',
+        'mp4',
+        'pipe:1',
+      ])
+      await writeFile(join(out, 'E01', 'S01.mp4'), video)
       return JSON.stringify({ status: 'success', data: { nodeId: 'node-1' } })
     })
     await expect(
       jimengNovelCliProvider.submit(
         {
-          capability: 'image.generate',
-          model: 'novel-image',
+          capability: 'video.generate',
+          model: 'novel-video',
           input: {
             prompt: '测试短剧',
             references: [],
@@ -93,7 +110,7 @@ describe('外部画布模型目录', () => {
       ),
     ).resolves.toMatchObject({
       state: 'succeeded',
-      outputs: [{ kind: 'video', name: 'E01/S01.mp4' }],
+      outputs: [{ kind: 'video', mime: 'video/mp4', name: 'E01/S01.mp4' }],
     })
   })
 

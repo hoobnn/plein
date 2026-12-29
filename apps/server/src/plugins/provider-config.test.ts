@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Catalog, ProviderConfigView, ProviderTestResult } from '@plein/protocol'
 import { mockProvider } from '@plein/providers'
@@ -29,6 +29,29 @@ async function boot() {
 }
 
 describe('平台密钥组存储', () => {
+  it('保存失败不发布内存快照，保存其他平台不夹带失败改动，原操作可重试', () => {
+    const dir = tempDir()
+    const store = new ProviderConfigStore(dir)
+    const before = store.update('acme/demo', { enabled: false, secrets: { KEY: 'old' } })
+    store.setDefaultModel('text.chat', 'acme/demo:a')
+    const update = () => store.update('acme/demo', { enabled: true, secrets: { KEY: 'new' } })
+    const setModel = () => store.setDefaultModel('text.chat', 'acme/demo:b')
+    const paths = ['providers.json.tmp', 'models.json.tmp'].map((name) => join(dir, name))
+    for (const path of paths) mkdirSync(path)
+    expect(update).toThrow()
+    expect(setModel).toThrow()
+    expect(store.get('acme/demo')).toEqual(before)
+    expect(store.defaultModel('text.chat')).toBe('acme/demo:a')
+    for (const path of paths) rmdirSync(path)
+    store.update('acme/other', { enabled: true })
+    expect(new ProviderConfigStore(dir).get('acme/demo')).toEqual(before)
+    update()
+    setModel()
+    const saved = new ProviderConfigStore(dir)
+    expect(saved.get('acme/demo')).toMatchObject({ enabled: true, secrets: { KEY: 'new' } })
+    expect(saved.defaultModel('text.chat')).toBe('acme/demo:b')
+  })
+
   it('加载时迁移旧扁平密钥，重复加载保持幂等', () => {
     const dir = tempDir()
     const file = join(dir, 'providers.json')
@@ -139,6 +162,23 @@ describe('平台密钥组存储', () => {
 })
 
 describe('平台配置接口', () => {
+  it('等待模型列表只读取拉取状态，结束时才统计任务和返回完整配置', async () => {
+    const { server, call } = await boot()
+    server.plugins.configs.addCredential('plein/mock', '默认', { MOCK_API_KEY: 'k' })
+    const pending = vi.spyOn(server.plugins, 'remoteModelsPending').mockReturnValueOnce(true)
+    const usage = vi.spyOn(server.runs.store, 'credentialUsage')
+    try {
+      const url = '/api/providers/plein/mock/config?poll=remote-models'
+      expect((await call(url)).body).toEqual({ remoteModelsPending: true })
+      expect(usage).not.toHaveBeenCalled()
+      expect((await call(url)).body).toMatchObject({ credentials: [{ label: '默认' }] })
+      expect(usage).toHaveBeenCalledTimes(1)
+    } finally {
+      pending.mockRestore()
+      usage.mockRestore()
+    }
+  })
+
   it('未知平台返回 404，不合规设置与未知密钥都被拒绝', async () => {
     const { call } = await boot()
     expect((await call('/api/providers/acme/none/config')).status).toBe(404)
