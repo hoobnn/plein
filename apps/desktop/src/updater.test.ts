@@ -22,6 +22,7 @@ vi.mock('electron', async () => {
       getVersion: () => '0.3.0',
     },
     autoUpdater: new EventEmitter(),
+    powerSaveBlocker: { start: () => 1, stop: vi.fn() },
   }
 })
 vi.mock('electron-updater', async () => {
@@ -38,6 +39,8 @@ vi.mock('./profile', () => desktop)
 vi.mock('./prefs', () => prefs)
 
 const { setupUpdater } = await import('./updater')
+const { Activity } = await import('./activity')
+const { WindowProgress } = await import('./window-progress')
 const { autoUpdater: nativeUpdater } = await import('electron')
 const { autoUpdater: updater } = (await import('electron-updater')).default as unknown as {
   autoUpdater: import('node:events').EventEmitter & {
@@ -132,6 +135,50 @@ afterEach(() => {
 })
 
 describe('应用内更新状态', () => {
+  it('检查更新不干扰任务进度，下载优先并在结束时恢复最新任务进度', async () => {
+    const setProgressBar = vi.fn()
+    const win = { isDestroyed: () => false, setProgressBar, webContents: { send: vi.fn() } }
+    let current: BrowserWindow | null = win as unknown as BrowserWindow
+    const getWindow = () => current
+    const progress = new WindowProgress(getWindow)
+    const activity = new Activity(getWindow, vi.fn(), progress)
+    const controller = setupUpdater(getWindow, undefined, progress)
+    activity.handle({ type: 'jobs', running: 1, queued: 0, progress: 0.35 })
+    await controller.checkForUpdates()
+    await controller.checkForUpdates()
+    expect(setProgressBar.mock.calls).toEqual([[0.35]])
+
+    updater.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: true, updateInfo: info })
+    await controller.checkForUpdates()
+    updater.downloadUpdate.mockImplementationOnce(async () => {
+      updater.emit('download-progress', { percent: 40 })
+      activity.handle({ type: 'jobs', running: 1, queued: 0, progress: 0.67 })
+      expect(setProgressBar).toHaveBeenLastCalledWith(0.4)
+      nativeUpdater.emit('update-downloaded')
+      return []
+    })
+    await controller.download()
+    expect(setProgressBar.mock.calls).toEqual([[0.35], [0], [0.4], [0.67]])
+    current = null
+    activity.handle({ type: 'jobs', running: 1, queued: 0, progress: 0.91 })
+    const reopened = vi.fn()
+    current = { ...win, setProgressBar: reopened } as unknown as BrowserWindow
+    progress.refresh()
+    activity.reset()
+    expect(reopened.mock.calls).toEqual([[0.91], [-1]])
+  })
+
+  it('原生更新的关窗被页面拦截后可再次确认安装', async () => {
+    const controller = setup()
+    await findUpdate(controller)
+    await controller.download()
+    await controller.install()
+    expect(controller.installationRequested).toBe(true)
+    controller.cancelInstallation!()
+    expect(controller.installationRequested).toBe(false)
+    await controller.install()
+    expect(updater.quitAndInstall).toHaveBeenCalledTimes(2)
+  })
   it('禁用更新时提供原因和可读取状态，不注册事件、不设定时器或调用更新服务', async () => {
     desktop.canUpdate.mockReturnValue(false)
     desktop.readProfile.mockReturnValue('acceptance')

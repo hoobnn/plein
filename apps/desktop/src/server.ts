@@ -53,17 +53,27 @@ export function startServer(
     stdio: 'pipe',
   })
 
-  // 服务端日志同时写到控制台和 <userData>/logs/server.log
-  const logDir = join(app.getPath('userData'), 'logs')
-  mkdirSync(logDir, { recursive: true })
-  const log = createWriteStream(join(logDir, 'server.log'), { flags: 'a' })
+  // 目录创建、打开文件或后续写入都可能失败。日志不可用时仍保留控制台输出。
+  let log: ReturnType<typeof createWriteStream> | undefined
+  const logError = (error: unknown) => {
+    log = undefined
+    console.warn('无法写入 server.log，服务端日志仅输出到控制台', error)
+  }
+  try {
+    const logDir = join(app.getPath('userData'), 'logs')
+    mkdirSync(logDir, { recursive: true })
+    log = createWriteStream(join(logDir, 'server.log'), { flags: 'a' })
+    log.on('error', logError)
+  } catch (error) {
+    logError(error)
+  }
   child.stdout?.on('data', (d: Buffer) => {
     process.stdout.write(d)
-    log.write(d)
+    log?.write(d)
   })
   child.stderr?.on('data', (d: Buffer) => {
     process.stderr.write(d)
-    log.write(d)
+    log?.write(d)
   })
 
   let exited = false
@@ -71,7 +81,8 @@ export function startServer(
   const exit = new Promise<number>((resolve) => {
     child.once('exit', (code) => {
       exited = true
-      log.end()
+      log?.end()
+      log = undefined
       resolve(code)
       for (const fn of exitListeners) fn(code)
     })
@@ -80,6 +91,7 @@ export function startServer(
   let projectDirectories: DesktopProjectDirectory[] = []
   const activityListeners: Array<(activity: RunActivity) => void> = []
   return new Promise((resolve, reject) => {
+    let startupError: Error | undefined
     child.on('message', (msg: DesktopServerEvent) => {
       if (msg.type === 'project-directories') {
         projectDirectories = msg.directories
@@ -89,7 +101,10 @@ export function startServer(
         for (const fn of activityListeners) fn(msg.activity)
         return
       }
-      if (msg.type === 'error') reject(new Error(msg.message))
+      if (msg.type === 'error') {
+        startupError ??= Object.assign(new Error(msg.message), { code: msg.code })
+        return
+      }
       if (msg.type !== 'ready') return
       resolve({
         url: msg.url,
@@ -112,6 +127,9 @@ export function startServer(
         },
       })
     })
-    void exit.then((code) => reject(new Error(`服务端启动失败（退出码 ${code}），详见 server.log`)))
+    // 等本次启动的子进程退出后，主进程才能换端口重试。
+    void exit.then((code) =>
+      reject(startupError ?? new Error(`服务端启动失败（退出码 ${code}），详见 server.log`)),
+    )
   })
 }

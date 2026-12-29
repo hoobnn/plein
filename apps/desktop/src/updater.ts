@@ -9,6 +9,7 @@ import { app, autoUpdater as nativeUpdater, type BrowserWindow } from 'electron'
 import electronUpdater, { type UpdateInfo } from 'electron-updater'
 import { readUpdatePreferences, writeUpdatePreferences } from './prefs'
 import { canUpdate, readProfile } from './profile'
+import { WindowProgress } from './window-progress'
 
 const { autoUpdater } = electronUpdater
 
@@ -48,6 +49,7 @@ function releaseOf(info: ReleaseInfo, previous?: DesktopUpdateRelease): DesktopU
 export function setupUpdater(
   getWindow: () => BrowserWindow | null,
   beforeInstall: () => Promise<boolean> = async () => true,
+  windowProgress = new WindowProgress(getWindow),
 ) {
   const profile = readProfile(app.isPackaged, app.getAppPath())
   const enabled = canUpdate(profile, app.isPackaged, process.platform, process.env.PLEIN_UPDATE)
@@ -127,9 +129,12 @@ export function setupUpdater(
   }
   /** 把当前状态推给页面；检查计划变化时也要通知页面 */
   const publishSnapshot = () => {
+    windowProgress.set(
+      'download',
+      state.phase === 'downloading' ? (state.progress?.percent ?? 0) / 100 : undefined,
+    )
     const win = getWindow()
     if (!win || win.isDestroyed()) return
-    win.setProgressBar(state.phase === 'downloading' ? (state.progress?.percent ?? 0) / 100 : -1)
     win.webContents.send('plein:update-state', getState())
   }
   const current = (flight: Flight | null) =>
@@ -366,7 +371,7 @@ export function setupUpdater(
       publishSnapshot()
       return saved
     },
-    /** 原生安装先关闭所有窗口；必须在委托前确认，之后 before-quit 仍等待服务端保存。 */
+    /** 原生安装先关闭所有窗口；必须在委托前确认，之后 will-quit 仍等待服务端保存。 */
     install: (): Promise<void> => {
       if (installFlight) return installFlight
       if (
@@ -401,6 +406,10 @@ export function setupUpdater(
     /** 只有安装前确认成功后才为 true；主进程退出链据此跳过重复确认。 */
     get installationRequested() {
       return installationRequested
+    },
+    /** 页面拦截原生安装的窗口关闭后，允许重新确认并安装。 */
+    cancelInstallation() {
+      installationRequested = false
     },
   }
 }

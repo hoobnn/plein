@@ -18,8 +18,12 @@ import {
 } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
 import type { DesktopDataDirectory } from '@plein/protocol'
-import { DATA_DIRECTORY_MARKER as marker } from '@plein/protocol/local-server'
+import {
+  DATA_DIRECTORY_MARKER as marker,
+  PROJECT_DIRECTORY_FOLDER,
+} from '@plein/protocol/local-server'
 
 interface Location {
   path: string
@@ -35,6 +39,48 @@ const missing = (err: unknown) => (err as NodeJS.ErrnoException).code === 'ENOEN
 const within = (root: string, path: string) => {
   const rel = relative(root, path)
   return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel)
+}
+
+/** 与 writeProjectDirectory 使用同一边界。离线或上次同步失败的绑定也要检查。 */
+function checkProjectDirectories(database: string, destination: string, immutable: boolean) {
+  // SQLite 即便只读也会为 WAL 库创建辅助文件。只有离线且不依赖 WAL 的库可用 immutable。
+  const file = immutable ? pathToFileURL(database).href + '?immutable=1' : database
+  const db = new DatabaseSync(file, { readOnly: true })
+  try {
+    // 老版本数据库可能还未创建项目目录表。
+    if (
+      !db
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='project_directories'")
+        .get()
+    )
+      return
+    for (const { path } of db.prepare('SELECT path FROM project_directories').iterate()) {
+      if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('已绑定的项目目录路径无效')
+      if (within(destination, path) || within(join(path, PROJECT_DIRECTORY_FOLDER), destination))
+        throw new Error(`数据目录不能与已绑定的项目目录重叠：${path}`)
+    }
+  } finally {
+    db.close()
+  }
+}
+
+async function checkMigrationProjects(source: string, destination: string, offline: boolean) {
+  const maintenance = join(source, 'maintenance')
+  if (await exists(join(maintenance, 'restore-in-progress.json')))
+    throw new Error('请先取消迁移，在原目录完成未结束的数据恢复。')
+  const database = join(source, 'plein.db')
+  checkProjectDirectories(database, destination, offline && !(await exists(database + '-wal')))
+  // 同一重启还可执行已登记的恢复。该副本的绑定可能与当前数据库不同。
+  const request = join(maintenance, 'pending-restore.json')
+  if (!(await exists(request))) return
+  const pending = JSON.parse(await readFile(request, 'utf8'))
+  if (
+    pending?.version !== 1 ||
+    typeof pending.stage !== 'string' ||
+    !/^(?:restored|restore-staging)\/[0-9a-f-]{36}$/.test(pending.stage)
+  )
+    throw new Error('无法核对待恢复数据的项目目录。请先完成或取消恢复。')
+  checkProjectDirectories(join(maintenance, pending.stage, 'plein.db'), destination, true)
 }
 
 function validLocation(loc: unknown): loc is Location | null {
@@ -172,6 +218,7 @@ export class DataDirectories {
     if (within(source, path) || within(path, source))
       throw new Error('新旧数据目录不能相同或互相包含')
     if (await exists(path)) throw new Error(`目标已存在，请选择其他位置：${path}`)
+    await checkMigrationProjects(source, path, false)
     const pending = { path, id: randomUUID() }
     // Reserve on the chosen volume now. An empty mount point or another disk with the
     // same name after restart will not carry this identity.
@@ -202,7 +249,9 @@ export class DataDirectories {
     const { active, pending } = await this.read()
     if (!pending) return
     const stage = stagePath(pending)
-    if (!(await identified(pending.path, pending.id))) {
+    if (await identified(pending.path, pending.id)) {
+      await checkMigrationProjects(pending.path, await realpath(pending.path), true)
+    } else {
       if (!(await identified(stage, pending.id)))
         throw new Error(`请连接选择迁移时的磁盘：${dirname(pending.path)}`)
       if (await exists(pending.path)) throw new Error(`目标已存在：${pending.path}`)
@@ -212,6 +261,12 @@ export class DataDirectories {
         throw new Error('原数据目录含有同名目录标识文件')
       if (!(await lstat(join(source, 'plein.db'))).isFile())
         throw new Error('原数据目录缺少 Plein 数据库')
+      // 选定目标后仍然可以关联新项目，复制之前须重新读取全部绑定。
+      await checkMigrationProjects(
+        source,
+        join(await realpath(dirname(pending.path)), basename(pending.path)),
+        true,
+      )
       const copy = join(stage, 'data')
       // A previous process may have stopped halfway through copying into its reservation.
       await rm(copy, { recursive: true, force: true })

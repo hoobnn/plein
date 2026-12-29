@@ -20,20 +20,27 @@ import { type ServerHandle, startServer } from './server'
 import { setupUpdater } from './updater'
 import { waitForWeb } from './web-ready'
 import { restoreWindowState, trackWindowState } from './window-state'
+import { WindowProgress } from './window-progress'
 
 /** 服务端意外退出后自动重启；这段时间内又退出就不再重启，提示用户看日志 */
 const RESTART_WINDOW_MS = 60_000
 
 let server: ServerHandle | null = null
 let window: BrowserWindow | null = null
+let webReady = false
+let showRequested = false
+let quitAction: '退出' | '重启并迁移' | null = null
+let confirming = false
 let quitting = false
 let stopped = false
 let migrationScheduled = false
 let lastCrash = 0
 let directories: DataDirectories
-let updateInstallationConfirmed = () => false
+let updater: ReturnType<typeof setupUpdater>
 
-const activity = new Activity(() => window, openNode)
+const progress = new WindowProgress(() => window)
+const activity = new Activity(() => window, openNode, progress)
+const exitPending = () => confirming || quitAction !== null || quitting
 
 /** 点通知时要定位的节点；页面注册好监听后再发，窗口刚新建时也不会丢 */
 let pendingOpen: DesktopOpenNode | null = null
@@ -66,9 +73,17 @@ const primaryInstance = initializeProfile(
 if (!primaryInstance) app.quit()
 
 function showWindow() {
-  if (quitting) return null
-  if (!window && server) window = createWindow(isDev ? DEV_WEB_URL : server.url)
-  if (!window) return null
+  if (quitting || quitAction) return null
+  if (!webReady) {
+    showRequested = true
+    return null
+  }
+  showRequested = false
+  if (!window) {
+    window = createWindow(pageUrl())
+    progress.refresh()
+    return window
+  }
   if (window.isMinimized()) window.restore()
   window.show()
   window.focus()
@@ -123,7 +138,24 @@ function createWindow(url: string) {
     e.preventDefault()
     external(target)
   })
+  win.webContents.on('will-prevent-unload', (event) => {
+    // Electron 默认保留页面。只有明确放弃未保存改动时才允许继续关闭。
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      message: '还有改动没有保存',
+      detail: '离开会丢失这些改动。可以继续编辑，等保存完成后再离开。',
+      buttons: ['继续编辑', '丢弃改动并离开'],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    if (choice === 1) event.preventDefault()
+    else {
+      quitAction = null
+      updater.cancelInstallation?.()
+    }
+  })
   win.on('closed', () => {
+    if (window !== win) return
     window = null
     openReady = false
   })
@@ -139,8 +171,7 @@ async function boot() {
     credits: '开源 AI 无限画布，让故事在这里展开',
     iconPath: appIconPath(),
   })
-  const updater = setupUpdater(() => window, confirmUpdateInstall)
-  updateInstallationConfirmed = () => updater.installationRequested
+  updater = setupUpdater(() => window, confirmUpdateInstall, progress)
   installMenu(
     showWindow,
     updater.check
@@ -173,8 +204,7 @@ async function boot() {
       if (err) throw new Error(err)
     },
     'plein:choose-project-directory': async (id) => {
-      if (choosing || confirming || quitting || !window || !server)
-        throw new Error('目录操作进行中')
+      if (choosing || exitPending() || !window || !server) throw new Error('目录操作进行中')
       choosing = true
       try {
         return await chooseProjectDirectory(window, server, id)
@@ -187,7 +217,7 @@ async function boot() {
       return openProjectDirectory(server, id)
     },
     'plein:choose-data-directory': async () => {
-      if (choosing || confirming || quitting || !window) throw new Error('数据目录操作进行中')
+      if (choosing || exitPending() || !window) throw new Error('数据目录操作进行中')
       choosing = true
       try {
         const current = await directories.status()
@@ -209,7 +239,7 @@ async function boot() {
       }
     },
     'plein:cancel-data-migration': async () => {
-      if (confirming || quitting || choosing) throw new Error('数据目录操作进行中')
+      if (exitPending() || choosing) throw new Error('数据目录操作进行中')
       choosing = true
       try {
         const next = await directories.cancel()
@@ -220,14 +250,8 @@ async function boot() {
       }
     },
     'plein:restart-for-data-migration': async () => {
-      if (confirming || quitting || choosing || !server || !migrationScheduled) return
-      confirming = true
-      try {
-        if (activity.pending && !(await confirmQuit(activity.pending, '重启并迁移'))) return
-        await stop(true)
-      } finally {
-        confirming = false
-      }
+      if (exitPending() || choosing || !server || !migrationScheduled) return
+      await requestQuit('重启并迁移')
     },
     'plein:update-state': () => updater.getState(),
     'plein:update-check': () => updater.checkForUpdates(),
@@ -277,7 +301,7 @@ async function boot() {
     await fatal('Plein 无法启动', (err as Error).message)
     return
   }
-  window = createWindow(pageUrl())
+  showWindow()
 }
 
 async function migrateBeforeStartup() {
@@ -326,14 +350,17 @@ const pageUrl = () => (isDev ? DEV_WEB_URL : server!.url)
  * 尽量沿用上次的端口（网页的本地设置按端口保存），端口被占用时换一个。
  */
 async function launchServer() {
+  webReady = false
   const preferred = readPrefs().port ?? 0
   const paths = serverPaths()
   const dir = await directories.current()
-  server = await startServer(paths, dir.path, preferred, dir.id).catch((err: Error) => {
-    if (!preferred || isDev) throw err
-    console.warn(`端口 ${preferred} 不可用，改用随机端口：${err.message}`)
-    return startServer(paths, dir.path, 0, dir.id)
-  })
+  server = await startServer(paths, dir.path, preferred, dir.id).catch(
+    (err: NodeJS.ErrnoException) => {
+      if (!preferred || isDev || err.code !== 'EADDRINUSE') throw err
+      console.warn(`端口 ${preferred} 不可用，改用随机端口：${err.message}`)
+      return startServer(paths, dir.path, 0, dir.id)
+    },
+  )
   const port = Number(new URL(server.url).port)
   if (!isDev && port !== preferred) writePrefs({ port })
   server.onActivity((e) => activity.handle(e))
@@ -349,6 +376,7 @@ async function launchServer() {
     httpOnly: true,
     sameSite: 'strict',
   })
+  webReady = true
 }
 
 /** 服务端意外退出：自动重启一次并重新载入页面；短时间内再次退出才报错 */
@@ -363,6 +391,7 @@ async function crashed(code: number) {
     try {
       await launchServer()
       if (window && !window.isDestroyed()) void window.loadURL(pageUrl())
+      if (showRequested) showWindow()
       return
     } catch (err) {
       console.error('服务端重启失败', err)
@@ -392,22 +421,36 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' && server) app.quit()
 })
 
-let confirming = false
-
-// 退出前：有任务时先确认，再等服务端保存文档、关闭数据库
+// 先确认任务，随后让 Electron 正常关闭窗口。页面仍可在 beforeunload 时取消。
 app.on('before-quit', (e) => {
   if (stopped || !server) return
-  e.preventDefault()
-  if (quitting || confirming) return
-  if (activity.pending && !updateInstallationConfirmed()) {
-    confirming = true
-    void confirmQuit(activity.pending, '退出').then((ok) => {
-      confirming = false
-      if (ok) void stop()
-    })
+  if (quitting || confirming) {
+    e.preventDefault()
     return
   }
-  void stop()
+  if (quitAction) return
+  if (activity.pending && !updater.installationRequested) {
+    e.preventDefault()
+    void requestQuit('退出')
+  } else quitAction = '退出'
+})
+
+async function requestQuit(action: '退出' | '重启并迁移') {
+  confirming = true
+  try {
+    if (activity.pending && !(await confirmQuit(activity.pending, action))) return
+  } finally {
+    confirming = false
+  }
+  quitAction = action
+  app.quit()
+}
+
+// 只有所有窗口确实关闭后才停止服务。若页面取消关闭，继续同步和接收任务。
+app.on('will-quit', (e) => {
+  if (stopped || !server) return
+  e.preventDefault()
+  if (!quitting) void stop(quitAction === '重启并迁移')
 })
 
 async function stop(relaunch = false) {
@@ -424,7 +467,7 @@ async function stop(relaunch = false) {
 
 /** 原生 quitAndInstall 会先销毁窗口，任务确认必须发生在调用它之前。 */
 async function confirmUpdateInstall() {
-  if (quitting || confirming) return false
+  if (exitPending()) return false
   if (!activity.pending) return true
   confirming = true
   try {

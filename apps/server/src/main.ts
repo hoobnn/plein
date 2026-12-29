@@ -10,9 +10,9 @@ interface ParentPort {
 const parentPort = (process as { parentPort?: ParentPort }).parentPort
 
 const config = loadConfig()
-const running = await startServer(config).catch((err: Error) => {
+const running = await startServer(config).catch((err: NodeJS.ErrnoException) => {
   console.error('plein 启动失败：', err)
-  parentPort?.postMessage({ type: 'error', message: err.message })
+  parentPort?.postMessage({ type: 'error', message: err.message, code: err.code })
   process.exit(1)
 })
 

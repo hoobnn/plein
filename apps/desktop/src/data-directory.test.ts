@@ -79,6 +79,93 @@ it('取消或选择嵌套、符号链接别名、已有目录均不覆盖数据'
   expect(await readFile(join(target, 'existing'), 'utf8')).toBe('keep')
 })
 
+function bindProjects(source: string, ...paths: string[]) {
+  const db = new DatabaseSync(join(source, 'plein.db'))
+  try {
+    db.exec('CREATE TABLE project_directories(path TEXT NOT NULL)')
+    for (const path of paths) db.prepare('INSERT INTO project_directories VALUES (?)').run(path)
+  } finally {
+    db.close()
+  }
+}
+
+it('选择数据目录会检查所有项目的受管副本，允许同级独立目录', async () => {
+  const { profile, source, disk, target, open } = await fixture()
+  const managed = join(disk, 'Plein')
+  await mkdir(managed)
+  const alias = join(profile, '项目副本别名')
+  await symlink(managed, alias, 'dir')
+  bindProjects(source, join(profile, '离线项目'), disk)
+  await expect(open().schedule(join(alias, 'Plein Data'))).rejects.toThrow('项目目录重叠')
+  expect((await open().status()).pending).toBeNull()
+  expect(await readdir(managed)).toEqual([])
+  await open().schedule(target)
+  await open().migrate()
+  expect((await open().current()).path).toBe(target)
+  const db = new DatabaseSync(join(target, 'plein.db'), { readOnly: true })
+  try {
+    expect(db.prepare('SELECT COUNT(*) AS n FROM project_directories').get()?.n).toBe(2)
+  } finally {
+    db.close()
+  }
+})
+
+it('选择后新绑定的项目会在重启迁移时重新检查，保留原目录且可取消', async () => {
+  const { source, disk, open } = await fixture()
+  const managed = join(disk, 'Plein')
+  const target = join(managed, 'Plein Data')
+  await mkdir(managed)
+  await open().schedule(target)
+  bindProjects(source, disk)
+  await expect(open().migrate()).rejects.toThrow('项目目录重叠')
+  await expect(access(target)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect((await open().current()).path).toBe(source)
+  expect((await open().cancel()).pending).toBeNull()
+  expect(await readdir(managed)).toEqual([])
+})
+
+it.each(['restored', 'restore-staging'])('待恢复副本 %s 中的项目目录同样不可重叠', async (root) => {
+  const { source, disk, open } = await fixture()
+  const managed = join(disk, 'Plein')
+  const target = join(managed, 'Plein Data')
+  await mkdir(managed)
+  const stage = root + '/6b84433f-629e-4828-8fff-ebe1f4697cba'
+  const restored = join(source, 'maintenance', stage)
+  const request = join(source, 'maintenance/pending-restore.json')
+  await mkdir(restored, { recursive: true })
+  bindProjects(restored, disk)
+  await writeFile(request, JSON.stringify({ version: 1, stage }))
+  await expect(open().schedule(target)).rejects.toThrow('项目目录重叠')
+  expect(await readdir(managed)).toEqual([])
+})
+
+it('选择时读取活跃 WAL，离线检查不会在原目录重新生成 WAL 文件', async () => {
+  const { source, disk, target, open } = await fixture()
+  const managed = join(disk, 'Plein')
+  await mkdir(managed)
+  const db = new DatabaseSync(join(source, 'plein.db'))
+  try {
+    db.exec('PRAGMA journal_mode = WAL; CREATE TABLE project_directories(path TEXT NOT NULL)')
+    db.prepare('INSERT INTO project_directories VALUES (?)').run(disk)
+    await expect(open().schedule(join(managed, 'Plein Data'))).rejects.toThrow('项目目录重叠')
+    await open().schedule(target)
+  } finally {
+    db.close()
+  }
+  expect(await readdir(source)).toEqual(['plein.db'])
+  await open().migrate()
+  expect(await readdir(source)).toEqual(['plein.db'])
+})
+
+it('恢复中途被中断时先在原目录完成恢复，再允许迁移', async () => {
+  const { source, target, open } = await fixture()
+  await open().schedule(target)
+  await mkdir(join(source, 'maintenance'))
+  await writeFile(join(source, 'maintenance/restore-in-progress.json'), '{}')
+  await expect(open().migrate()).rejects.toThrow('完成未结束的数据恢复')
+  expect((await open().cancel()).path).toBe(source)
+})
+
 it('待迁移时拔盘或换同名盘会拒绝复制，原磁盘接回后可重试', async () => {
   const { disk, target, open } = await fixture()
   await open().schedule(target)

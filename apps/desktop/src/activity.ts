@@ -1,5 +1,6 @@
 import type { DesktopOpenNode, RunActivity } from '@plein/protocol'
 import { app, type BrowserWindow, Notification, powerSaveBlocker } from 'electron'
+import { WindowProgress } from './window-progress'
 
 /** 连续结束的任务攒一会儿再发通知，批量生成时不刷屏 */
 const NOTIFY_DELAY_MS = 1500
@@ -22,6 +23,7 @@ export class Activity {
   constructor(
     private window: () => BrowserWindow | null,
     private open: (target: DesktopOpenNode) => void,
+    private progress = new WindowProgress(window),
   ) {}
 
   handle(e: RunActivity) {
@@ -45,9 +47,7 @@ export class Activity {
   private jobs(pending: number, progress?: number) {
     this.pending = pending
     app.dock?.setBadge(pending ? String(pending) : '')
-    const win = this.window()
-    if (win && !win.isDestroyed())
-      win.setProgressBar(pending && progress !== undefined ? progress : -1)
+    this.progress.set('jobs', pending ? progress : undefined)
     if (pending && this.blocker === null)
       this.blocker = powerSaveBlocker.start('prevent-app-suspension')
     if (!pending && this.blocker !== null) {

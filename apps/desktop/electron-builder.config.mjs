@@ -1,13 +1,15 @@
-// macOS 安装包（electron-builder）。先运行 scripts/stage-server.mjs 和 scripts/build-ffmpeg.sh，
-// 根目录的 pnpm dist:desktop 会按顺序做完。
+// macOS 安装包（electron-builder）。首次打包先运行 pnpm --filter @plein/desktop ffmpeg，
+// 再在仓库根目录运行 pnpm dist:desktop。
 //
 // 签名与公证按环境变量决定：
 // - CSC_LINK（.p12 证书，可以是 base64）+ CSC_KEY_PASSWORD：用 Developer ID 证书签名；
 // - 再加 APPLE_ID、APPLE_APP_SPECIFIC_PASSWORD、APPLE_TEAM_ID：签名后提交 Apple 公证；
 // - 都没有时做 ad-hoc 签名，本机能打开，发给别人会被 Gatekeeper 拦（右键“打开”可绕过）。
 // CI 发版时这里只出 ad-hoc 签名的 .app（--dir），由 hoobnn/ci-workflows 的复用工作流全部重签、公证和打包。
-import { cpSync, existsSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { cpSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { minimumMacOS, verifyMacTargets } from './scripts/macos-target.mjs'
+import { packagedServerPaths } from './src/packaged-resources.ts'
 import { parseProfile, profileIdentity, parseAcceptanceNamespace } from './src/profile.ts'
 
 const profile = parseProfile(process.env.PLEIN_DESKTOP_PROFILE)
@@ -20,11 +22,7 @@ const namespace =
 const signed = Boolean(process.env.CSC_LINK || process.env.CSC_NAME)
 const notarize = signed && Boolean(process.env.APPLE_TEAM_ID && process.env.APPLE_ID)
 
-if (!existsSync('stage/server/main.mjs')) throw new Error('先运行 node scripts/stage-server.mjs')
-if (!existsSync('stage/ffmpeg/ffmpeg'))
-  console.warn(
-    '没有 stage/ffmpeg：安装包不附带 ffmpeg，运行时会从 PATH 查找（先运行 scripts/build-ffmpeg.sh）',
-  )
+packagedServerPaths('stage', 'darwin', '../web/dist')
 
 /** @type {import('electron-builder').Configuration} */
 export default {
@@ -47,9 +45,9 @@ export default {
     // extraResources 总会跳过 node_modules，原生模块在 afterPack 里补上
     { from: 'stage/server', to: 'server' },
     { from: '../web/dist', to: 'web' },
-    ...(existsSync('stage/ffmpeg/ffmpeg') ? [{ from: 'stage/ffmpeg', to: 'ffmpeg' }] : []),
+    { from: 'stage/ffmpeg', to: 'ffmpeg' },
     // 字幕字体：导出和预览共用（scripts/fetch-font.mjs）
-    ...(existsSync('stage/fonts') ? [{ from: 'stage/fonts', to: 'fonts' }] : []),
+    { from: 'stage/fonts', to: 'fonts' },
   ],
   // 原生模块已在 stage/server 里按当前平台准备好，Electron 侧没有原生依赖
   npmRebuild: false,
@@ -59,7 +57,7 @@ export default {
     target: ['dmg', 'zip'],
     category: 'public.app-category.video',
     icon: '../web/public/plein-icon-mac.png',
-    minimumSystemVersion: '12.0',
+    minimumSystemVersion: minimumMacOS,
     hardenedRuntime: true,
     entitlements: 'resources/entitlements.mac.plist',
     entitlementsInherit: 'resources/entitlements.mac.plist',
@@ -80,6 +78,8 @@ export default {
         ? join(ctx.appOutDir, `${ctx.packager.appInfo.productFilename}.app`, 'Contents/Resources')
         : join(ctx.appOutDir, 'resources')
     cpSync('stage/server/node_modules', join(resources, 'server/node_modules'), { recursive: true })
+    packagedServerPaths(resources, ctx.electronPlatformName)
+    if (ctx.electronPlatformName === 'darwin') verifyMacTargets(dirname(resources))
     // 自动更新从这里读来源和缓存目录（electron-updater）。electron-builder 只在打 dmg / zip 时自己写，
     // 发版 CI 用 --dir 出 .app，所以在这里写；上传 latest-mac.yml 由 release.yml 完成
     if (profile === 'production') {

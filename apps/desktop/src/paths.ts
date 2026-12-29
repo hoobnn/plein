@@ -28,7 +28,7 @@ export interface ServerPaths {
   cwd: string
   /** 前端构建产物；开发模式下由 Vite 提供，不需要 */
   webDist?: string
-  /** 安装包或本地 stage 中的 ffmpeg / ffprobe，不存在时服务端从 PATH 查找 */
+  /** 安装包必须包含 ffmpeg / ffprobe，仅未打包时可以从 PATH 查找 */
   ffmpeg?: string
   ffprobe?: string
   /** 随安装包附带的字幕字体，导出和预览共用 */

@@ -31,7 +31,7 @@ export PKG_CONFIG_PATH=$prefix/lib/pkgconfig
 export PKG_CONFIG_LIBDIR=$prefix/lib/pkgconfig
 if [ "$os" = Darwin ]; then
   # 与 Electron 支持的最低系统一致
-  export MACOSX_DEPLOYMENT_TARGET=12.0
+  export MACOSX_DEPLOYMENT_TARGET=13.0
 fi
 export CFLAGS="-O2 -fPIC ${CFLAGS:-}"
 

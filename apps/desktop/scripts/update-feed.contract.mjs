@@ -4,7 +4,7 @@ import { randomBytes, createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+import os, { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { gunzipSync } from 'node:zlib'
@@ -39,6 +39,15 @@ void test('最终 ZIP 不变，索引匹配，updater 6 通过 HTTP Range 重建
     assert.deepEqual(await readFile(zip), bytes, '生成 sidecar 不得修改最终 ZIP')
     const feed = load(await readFile(info.feed, 'utf8'))
     assert.equal(feed.version, version)
+    assert.equal(feed.minimumSystemVersion, '22.0.0')
+    // electron-updater 6 实际比较 Darwin 内核版本。macOS 12 仍是 Darwin 21。
+    const supports = () =>
+      AppUpdater.prototype.checkIfUpdateSupported.call({ _logger: logger }, feed)
+    const release = t.mock.method(os, 'release', () => '21.6.0')
+    assert.equal(supports(), false)
+    release.mock.mockImplementation(() => '22.0.0')
+    assert.equal(supports(), true)
+    release.mock.restore()
     assert.equal(feed.files[0].sha512, sha(bytes))
     assert.equal(feed.files[0].size, bytes.length)
     assert.equal(feed.files[0].url, `Plein-${version}-macOS-arm64.zip`)

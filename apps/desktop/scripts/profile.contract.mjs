@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import {
   canUpdate,
@@ -113,29 +113,94 @@ void test('验收包始终禁用更新；正式版更新条件兼容', () => {
   assert.equal(canUpdate('production', true, 'linux'), false)
 })
 
+const configUrl = new URL('../electron-builder.config.mjs', import.meta.url).href
+
+function createStage(dir) {
+  const desktop = join(dir, 'desktop')
+  createBundle(join(desktop, 'stage'))
+  mkdirSync(join(desktop, 'stage/server/node_modules'), { recursive: true })
+  mkdirSync(join(dir, 'web/dist'), { recursive: true })
+  writeFileSync(join(dir, 'web/dist/index.html'), 'fixture')
+  return desktop
+}
+
+void test('打包前必须有可执行的 ffmpeg、ffprobe 和可读取的字幕字体，错误给出准备命令', () =>
+  temporary((dir) => {
+    const cwd = createStage(dir)
+    const load = () =>
+      spawnSync(
+        process.execPath,
+        ['--input-type=module', '-e', `import ${JSON.stringify(configUrl)}`],
+        {
+          cwd,
+          encoding: 'utf8',
+        },
+      )
+    for (const [name, command] of [
+      ['ffmpeg/ffmpeg', 'ffmpeg'],
+      ['ffmpeg/ffprobe', 'ffmpeg'],
+      ['fonts/NotoSansCJKsc-Regular.otf', 'stage:server'],
+    ]) {
+      const file = join(cwd, 'stage', name)
+      rmSync(file)
+      const child = load()
+      assert.notEqual(child.status, 0)
+      assert.ok(child.stderr.includes(name), child.stderr)
+      assert.ok(child.stderr.includes(`pnpm --filter @plein/desktop ${command}`), child.stderr)
+      writeFileSync(file, 'fixture', { mode: 0o700 })
+    }
+    chmodSync(join(cwd, 'stage/ffmpeg/ffprobe'), 0o600)
+    const child = load()
+    assert.notEqual(child.status, 0)
+    assert.match(child.stderr, /ffprobe/)
+  }))
+
 void test('实际 electron-builder 配置冻结身份、输出目录，验收包不写正式更新源', () =>
   temporary((dir) => {
-    mkdirSync(join(dir, 'stage/server'), { recursive: true })
-    mkdirSync(join(dir, 'stage/ffmpeg'), { recursive: true })
-    writeFileSync(join(dir, 'stage/server/main.mjs'), '')
-    writeFileSync(join(dir, 'stage/ffmpeg/ffmpeg'), '')
-    mkdirSync(join(dir, 'stage/server/node_modules'), { recursive: true })
-    const configUrl = new URL('../electron-builder.config.mjs', import.meta.url).href
+    const cwd = createStage(dir)
     for (const profile of ['production', 'acceptance']) {
-      const resources = join(dir, `${profile}.app`, 'Contents/Resources')
-      mkdirSync(resources, { recursive: true })
+      const contents = join(dir, `${profile}.app`, 'Contents')
+      const resources = join(contents, 'Resources')
+      createBundle(resources)
+      const names = [
+        'Electron Framework.framework',
+        'Squirrel.framework',
+        'Plein Helper.app',
+        'Plein Helper (GPU).app',
+      ]
+      for (const name of names) mkdirSync(join(contents, 'Frameworks', name), { recursive: true })
       const code = `
       import config from ${JSON.stringify(configUrl)};
-      import { existsSync } from 'node:fs';
-      config.afterPack({ appOutDir: ${JSON.stringify(dir)}, electronPlatformName: 'darwin',
+      import assert from 'node:assert/strict';
+      import childProcess from 'node:child_process';
+      import { syncBuiltinESMExports } from 'node:module';
+      import { existsSync, rmSync } from 'node:fs';
+      const binaries = [];
+      let newer = '';
+      childProcess.execFileSync = (tool, args) => {
+        if (tool === 'plutil') return args[1] === 'LSMinimumSystemVersion' ? '13.0' : 'Plein';
+        assert.equal(tool, 'xcrun');
+        assert.deepEqual(args.slice(0, 2), ['vtool', '-show-build']);
+        binaries.push(args[2]);
+        return args[2] === newer ? 'minos 13.0\\nminos 13.1' : 'minos 13.0';
+      };
+      syncBuiltinESMExports();
+      const pack = () => config.afterPack({ appOutDir: ${JSON.stringify(dir)}, electronPlatformName: 'darwin',
         packager: { appInfo: { productFilename: ${JSON.stringify(profile)} } } });
+      pack();
+      const verified = binaries.slice();
+      for (newer of verified) assert.throws(pack, /需要 macOS 13.1/);
+      newer = '';
+      rmSync(${JSON.stringify(join(resources, 'ffmpeg/ffprobe'))});
+      assert.throws(pack, /ffprobe/);
       console.log(JSON.stringify({ id: config.appId, name: config.productName,
         output: config.directories.output, metadata: config.extraMetadata,
-        artifact: config.mac.artifactName,
+        artifact: config.mac.artifactName, resources: config.extraResources,
+        minimum: config.mac.minimumSystemVersion, verified,
         feed: existsSync(${JSON.stringify(join(resources, 'app-update.yml'))}) }));
     `
       const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
-        cwd: dir,
+        cwd,
         encoding: 'utf8',
         env: { ...process.env, PLEIN_DESKTOP_PROFILE: profile, PLEIN_VERSION: '0.9.0' },
       })
@@ -147,6 +212,20 @@ void test('实际 electron-builder 配置冻结身份、输出目录，验收包
       assert.equal(config.metadata.pleinDesktopProfile, profile)
       assert.equal(config.metadata.version, '0.9.0')
       assert.equal(config.feed, profile === 'production')
+      assert.equal(config.minimum, '13.0')
+      assert.deepEqual(config.verified.map((file) => basename(file)).sort(), [
+        'Electron Framework',
+        'Plein',
+        'Plein Helper',
+        'Plein Helper (GPU)',
+        'Squirrel',
+      ])
+      assert.deepEqual(config.resources, [
+        { from: 'stage/server', to: 'server' },
+        { from: '../web/dist', to: 'web' },
+        { from: 'stage/ffmpeg', to: 'ffmpeg' },
+        { from: 'stage/fonts', to: 'fonts' },
+      ])
       assert.equal(
         config.artifact,
         profile === 'production'

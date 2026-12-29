@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
+import { minimumDarwin } from './macos-target.mjs'
 
 const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('electron-builder'))
@@ -38,7 +39,7 @@ export async function prepareUpdate(zipPath, version) {
   const feed = join(dirname(zip), 'latest-mac.yml')
   await writeFile(
     feed,
-    `version: ${JSON.stringify(version)}\nfiles:\n  - url: ${name}\n    sha512: ${sha512}\n    size: ${size}\npath: ${name}\nsha512: ${sha512}\nreleaseDate: '${new Date().toISOString()}'\n`,
+    `version: ${JSON.stringify(version)}\nminimumSystemVersion: ${JSON.stringify(minimumDarwin)}\nfiles:\n  - url: ${name}\n    sha512: ${sha512}\n    size: ${size}\npath: ${name}\nsha512: ${sha512}\nreleaseDate: '${new Date().toISOString()}'\n`,
   )
   return { blockmap, feed, sha512, size }
 }
