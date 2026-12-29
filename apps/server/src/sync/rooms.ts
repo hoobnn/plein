@@ -1,3 +1,4 @@
+import { previewWriter } from '../storage/previews'
 import * as awarenessProtocol from 'y-protocols/awareness'
 import * as syncProtocol from 'y-protocols/sync'
 import * as decoding from 'lib0/decoding'
@@ -239,7 +240,7 @@ export class Room {
     const size = this.bufferBytes
     const merged = this.buffer.length === 1 ? this.buffer[0]! : Y.mergeUpdates(this.buffer)
     try {
-      this.store.append(this.id, merged)
+      this.store.append(this.id, merged, this.doc)
       this.compacted = false
       this.buffer.splice(0, count)
       this.bufferBytes -= size
@@ -260,7 +261,7 @@ export class Room {
   compact() {
     if (this.writeTimer) clearTimeout(this.writeTimer)
     this.writeTimer = null
-    this.store.replace(this.id, Y.encodeStateAsUpdate(this.doc))
+    this.store.replace(this.id, Y.encodeStateAsUpdate(this.doc), this.buffer.length > 0, this.doc)
     this.buffer = []
     this.bufferBytes = 0
     this.pending = 0
@@ -311,13 +312,14 @@ export class Room {
 /** Yjs 更新的持久化 */
 export interface DocStore {
   load(canvasId: string): Uint8Array[]
-  append(canvasId: string, update: Uint8Array): void
-  replace(canvasId: string, state: Uint8Array): void
+  append(canvasId: string, update: Uint8Array, doc?: Y.Doc): void
+  replace(canvasId: string, state: Uint8Array, hasNewEdits?: boolean, doc?: Y.Doc): void
   /** 卸载时内容与库里一致、不需要写入 */
   unchanged?(canvasId: string): void
 }
 
 export function sqliteDocStore(db: DB, onPersist?: (canvasId: string) => void): DocStore {
+  const preview = previewWriter(db)
   // 每次编辑都会走 append：预编译语句，不在热路径上重复生成 SQL
   const select = db
     .select({ data: docUpdates.data })
@@ -340,20 +342,23 @@ export function sqliteDocStore(db: DB, onPersist?: (canvasId: string) => void): 
     .prepare()
   return {
     load: (id) => select.all({ id }).map((r) => new Uint8Array(r.data)),
-    append(id, update) {
+    append(id, update, doc) {
       const at = Date.now()
       db.transaction(() => {
-        insert.run({ id, data: Buffer.from(update), at })
+        const saved = insert.run({ id, data: Buffer.from(update), at })
+        if (doc) preview(id, saved.lastInsertRowid, doc)
         touch.run({ id, at })
         onPersist?.(id)
       })
     },
-    replace: (id, state) =>
+    replace: (id, state, hasNewEdits, doc) =>
       db.transaction((tx) => {
         tx.delete(docUpdates).where(eq(docUpdates.canvas_id, id)).run()
-        tx.insert(docUpdates)
-          .values({ canvas_id: id, data: Buffer.from(state), created_at: Date.now() })
-          .run()
+        const at = Date.now()
+        const saved = insert.run({ id, data: Buffer.from(state), at })
+        if (doc) preview(id, saved.lastInsertRowid, doc)
+        // 关闭或卸载时，快照可能包含尚未走过 append 的更新。单纯压缩不算编辑。
+        if (hasNewEdits) touch.run({ id, at })
         onPersist?.(id)
       }),
     unchanged: (id) => onPersist?.(id),
@@ -423,6 +428,26 @@ export class Rooms {
       return fn(doc)
     } finally {
       doc.destroy()
+    }
+  }
+
+  /** 只读历史查询复用在线文档；离线画布只在临时副本上解析，不触发加载迁移或落盘。 */
+  withDocView<T>(id: string, fn: (doc: PleinDoc) => T, fallback: T): T {
+    if (this.dropped.has(id)) return fallback
+    if (this.rooms.has(id)) return this.withDoc(id, fn, fallback)
+    const snapshot = new Y.Doc()
+    let doc: PleinDoc | undefined
+    try {
+      try {
+        applyUpdates(snapshot, this.store.load(id))
+        doc = createDoc(snapshot, { schedule: () => {} })
+      } catch {
+        return fallback
+      }
+      return fn(doc)
+    } finally {
+      doc?.destroy()
+      snapshot.destroy()
     }
   }
 

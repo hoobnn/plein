@@ -25,6 +25,9 @@ export interface SourceRow {
   adopted: number
 }
 
+/** 显式引用可先于文件入库，只在建立索引时区分。 */
+export type SourceReference = SourceRow & { explicit?: boolean }
+
 /** 索引的构建状态 */
 export interface IndexMetaRow {
   version: number
@@ -74,12 +77,15 @@ export class MediaIndexStore {
     this.run('DELETE FROM media_sources')
   }
 
-  /** 替换某个来源的全部来源行；素材已不在清单里的不写入 */
-  replaceSources(type: MediaSource['type'], id: string, rows: SourceRow[]): void {
+  /**
+   * 显式引用可先于原件入库。读取以当前账号的素材表和用途为准，补回后立即显现。
+   * 参数里偶然出现的哈希仍只在素材已属于该账号时建立来源。
+   */
+  replaceSources(type: MediaSource['type'], id: string, rows: SourceReference[]): void {
     this.db.$client.transaction(() => {
       this.run('DELETE FROM media_sources WHERE source_type=? AND source_id=?', type, id)
       const put = this.db.$client.prepare(
-        "INSERT OR IGNORE INTO media_sources(owner_id,asset_id,source_type,source_id,locator,project_id,canvas_id,node_id,result_id,label,created_at,adopted) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM assets WHERE owner_id=? AND id=? AND scope!='preset')",
+        'INSERT OR IGNORE INTO media_sources(owner_id,asset_id,source_type,source_id,locator,project_id,canvas_id,node_id,result_id,label,created_at,adopted) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE ? OR EXISTS(SELECT 1 FROM assets WHERE owner_id=? AND id=?)',
       )
       for (const r of rows)
         put.run(
@@ -95,13 +101,35 @@ export class MediaIndexStore {
           r.label,
           r.created_at,
           r.adopted,
+          r.explicit ? 1 : 0,
           r.owner_id,
           r.asset_id,
         )
     })()
   }
 
-  /** 清掉源表里已删除的来源，并把资产库条目的项目补回索引 */
+  /** 画布和它的任务已被级联删除，命名检查点仍属项目。 */
+  dropCanvasSources(id: string) {
+    this.run("DELETE FROM media_sources WHERE canvas_id=? AND source_type IN ('canvas','job')", id)
+  }
+
+  /** 项目可能已经没有画布。检查点随项目删除，资产库条目则解除项目归属。 */
+  dropProjectSources(owner: string, id: string) {
+    this.db.$client.transaction(() => {
+      this.run(
+        "DELETE FROM media_sources WHERE owner_id=? AND project_id=? AND source_type='checkpoint'",
+        owner,
+        id,
+      )
+      this.run(
+        "UPDATE media_sources SET project_id=NULL WHERE owner_id=? AND project_id=? AND source_type='library'",
+        owner,
+        id,
+      )
+    })()
+  }
+
+  /** 全量重建收尾时核对清单，日常读取不再扫描整张索引。 */
   purgeDeletedSources(): void {
     for (const [kind, table] of [
       ['canvas', 'canvases'],
@@ -114,7 +142,6 @@ export class MediaIndexStore {
         kind,
       )
     this.run(
-      // 每次读素材库都会走到这里，只改项目确实变了的行
       "UPDATE media_sources SET project_id=(SELECT project_id FROM library_items WHERE id=media_sources.source_id) WHERE source_type='library' AND project_id IS NOT (SELECT project_id FROM library_items WHERE id=media_sources.source_id)",
     )
   }
@@ -167,8 +194,15 @@ export class MediaIndexStore {
 
   /** 检查点 */
   checkpoint(id: string) {
-    return this.one<{ owner_id: string; project_id: string; name: string; created_at: number }>(
-      'SELECT * FROM canvas_checkpoints WHERE id=?',
+    return this.one<{
+      id: string
+      owner_id: string
+      project_id: string
+      name: string
+      created_at: number
+      missing_assets: string | null
+    }>(
+      'SELECT id,owner_id,project_id,name,created_at,missing_assets FROM canvas_checkpoints WHERE id=?',
       id,
     )
   }
@@ -232,16 +266,13 @@ export class MediaIndexStore {
       conditions.push('a.kind=?')
       args.push(query.kind)
     }
-    if (query.projectId) {
+    if (query.projectId || query.adopted) {
+      // 两个条件要命中同一来源，其他项目采用该文件不改变本项目的候选状态。
       conditions.push(
-        'EXISTS(SELECT 1 FROM media_sources s WHERE s.owner_id=a.owner_id AND s.asset_id=a.id AND s.project_id=?)',
+        `EXISTS(SELECT 1 FROM media_sources s WHERE s.owner_id=a.owner_id AND s.asset_id=a.id${query.projectId ? ' AND s.project_id=?' : ''}${query.adopted ? ' AND s.adopted=1' : ''})`,
       )
-      args.push(query.projectId)
+      if (query.projectId) args.push(query.projectId)
     }
-    if (query.adopted)
-      conditions.push(
-        'EXISTS(SELECT 1 FROM media_sources s WHERE s.owner_id=a.owner_id AND s.asset_id=a.id AND s.adopted=1)',
-      )
     // 空格隔开的几个词都要匹配：文件名、来源（镜头描述、主体名）或所属项目
     for (const word of (query.q ?? '').split(/\s+/).filter(Boolean)) {
       conditions.push(
@@ -261,13 +292,15 @@ export class MediaIndexStore {
   }
 
   /** 从列表删除或恢复显示；文件和引用都不动 */
-  setRemoved(owner: string, ids: string[], at: number | null): void {
-    this.run(
-      `UPDATE assets SET removed_at=? WHERE owner_id=? AND scope!='preset' AND id IN (${ids.map(() => '?').join(',')})`,
+  setRemoved(owner: string, ids: string[], at: number | null): string[] {
+    return this.rows<{ id: string }>(
+      `UPDATE assets SET removed_at=? WHERE owner_id=? AND scope!='preset'
+       AND removed_at IS ${at === null ? 'NOT NULL' : 'NULL'}
+       AND id IN (${ids.map(() => '?').join(',')}) RETURNING id`,
       at,
       owner,
       ...ids,
-    )
+    ).map((row) => row.id)
   }
 
   /** 一批素材各自的来源数 */

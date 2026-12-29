@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, renameSync, unlinkSync } from 'node:fs'
-import { chmod, lstat, mkdir, readdir, rename, rm } from 'node:fs/promises'
+import { chmod, mkdir, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join, posix } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import {
@@ -18,12 +18,13 @@ import {
 import * as Y from 'yjs'
 import { z } from 'zod'
 import { type AssetStore, UploadTooLargeError } from '../assets/store'
+import { firstOwnerId } from '../auth'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
 import { documentReferences, readCanvas, readDocument } from '../media-index/references'
 import { backupInfo, backupManifest, restoreBackup, writeBackup } from './backup'
 import { clearPendingRestore, readPendingRestore, writePendingRestore } from './pending-restore'
-import { atomicJson, assertInsideDataDir, filesIn, jsonFile, scanTree } from './files'
+import { atomicJson, assertInsideDataDir, filesIn, jsonFile, scanTree, visitFiles } from './files'
 import { inspectLink, linkIdentity } from './symlinks'
 
 const DAY = 86_400_000
@@ -47,9 +48,11 @@ const AssetRow = z.object({
   width: z.number().nullable(),
   height: z.number().nullable(),
   duration: z.number().nullable(),
+  video_duration: z.number().positive().nullable().default(null),
   variants: z.string(),
   created_at: z.number(),
   scope: z.enum(['media', 'preset', 'both']).default('media'),
+  removed_at: z.number().nullable().default(null),
 })
 type AssetRow = z.infer<typeof AssetRow>
 const DiskFile = z.object({
@@ -68,6 +71,7 @@ const Trash = z.object({
   createdAt: z.number(),
   expiresAt: z.number(),
   state: z.enum(['pending', 'ready']),
+  recoveryError: z.string().optional(),
   items: z.array(Candidate),
 })
 type Trash = z.infer<typeof Trash>
@@ -117,6 +121,8 @@ export class MaintenanceService {
   private linkPlans = new Map<string, LinkPlan>()
   private timer: NodeJS.Timeout | null = null
   private closed = false
+  /** 轮换失败只重试清理。重启时 init 会主动轮换，不需要额外持久化计时器。 */
+  private pruneRetry: { at: number; newest?: string; message: string } | null = null
   private current: Promise<unknown> | null = null
   private now: () => number
   /** 符号链接与不可读目录的扫描结果；全量遍历有开销，短缓存并随维护操作失效。 */
@@ -131,7 +137,7 @@ export class MaintenanceService {
     await assertInsideDataDir(this.deps.dataDir, 'maintenance')
     await mkdir(this.root, { recursive: true, mode: 0o700 })
     await chmod(this.root, 0o700)
-    for (const dir of ['backups', 'trash', 'restored']) {
+    for (const dir of ['backups', 'trash', 'restored', 'restore-staging']) {
       const path = join(this.root, dir)
       await assertInsideDataDir(this.deps.dataDir, `maintenance/${dir}`)
       await mkdir(path, { recursive: true, mode: 0o700 })
@@ -154,17 +160,19 @@ export class MaintenanceService {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
         this.state.lastError = '维护设置读取失败，已使用默认设置；请重新保存。'
     }
-    // 中断的回收操作先恢复，防止数据库或文档指向已移动的文件。
-    for (const trash of await this.trashManifests())
-      if (trash.state === 'pending') await this.restoreTrashFiles(trash)
-    // A settings save may have committed just before the process stopped pruning.
-    if (settingsLoaded) {
+    // 各批次独立恢复，缺件只保留在待处理清单，不阻断工作区启动。
+    for (const trash of await this.trashManifests()) {
+      if (trash.state !== 'pending') continue
       try {
-        await this.pruneBackups()
+        await this.restoreTrashFiles(trash)
       } catch (error) {
-        this.state.lastError = `备份清理失败：${(error as Error).message}`
+        // 已登记的缺件直接在对应批次提示，修复后不再展示。
+        if (!trash.recoveryError)
+          this.state.lastError = `回收站恢复未完成：${(error as Error).message}`
       }
     }
+    // 设置可能已落盘，但进程在轮换完毕前中断。
+    if (settingsLoaded) await this.rotateBackups()
     if (this.state.settings.autoBackup && this.state.nextBackupAt == null)
       this.state.nextBackupAt = this.now() + this.state.settings.intervalHours * 3_600_000
     await this.saveState()
@@ -203,7 +211,7 @@ export class MaintenanceService {
     }
   }
 
-  private async backupList(): Promise<LocalBackup[]> {
+  private async backupList(unreadable?: string[]): Promise<LocalBackup[]> {
     await assertInsideDataDir(this.deps.dataDir, 'maintenance/backups')
     const list: LocalBackup[] = []
     for (const entry of await readdir(join(this.root, 'backups'), { withFileTypes: true })) {
@@ -217,8 +225,9 @@ export class MaintenanceService {
         const manifest = await backupManifest(dir)
         if (manifest.id !== entry.name) throw new Error('备份编号与目录不符')
         list.push(backupInfo(dir, manifest))
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      } catch {
+        // 缺失、损坏和暂时无法读取的清单都不参与恢复、删除或轮换。
+        unreadable?.push(dir)
       }
     }
     return list.sort((a, b) => b.createdAt - a.createdAt)
@@ -262,12 +271,27 @@ export class MaintenanceService {
     })
   }
 
+  private async rotateBackups(newest?: string) {
+    try {
+      await this.pruneBackups(newest)
+      this.pruneRetry = null
+    } catch (error) {
+      this.pruneRetry = {
+        at: this.now() + 15 * 60_000,
+        newest,
+        message: `备份清理失败，稍后重试清理：${(error as Error).message}`,
+      }
+    }
+  }
+
   private async pruneBackups(newest?: string) {
     const backups = await this.backupList()
     const limit = this.state.settings.keepBackups
     if (backups.length <= limit) return
-    const keep = await this.protectedBackups()
-    if (newest) keep.add(newest)
+    // 轮换重试前备份可能已被删除或变得不可读，不能让缺失的编号挤掉健康副本。
+    const available = new Set(backups.map((backup) => backup.id))
+    const keep = new Set([...(await this.protectedBackups())].filter((id) => available.has(id)))
+    if (newest && available.has(newest)) keep.add(newest)
     for (const backup of backups) {
       if (keep.size < limit) keep.add(backup.id)
       if (keep.has(backup.id)) continue
@@ -317,13 +341,18 @@ export class MaintenanceService {
         trash: [],
       }
     }
+    const unreadableBackups: string[] = []
+    const backups = await this.backupList(unreadableBackups)
     return {
       ...this.state,
+      lastError:
+        [this.state.lastError, this.pruneRetry?.message].filter(Boolean).join('；') || null,
       running: this.operation,
       skippedSymlinks: report.symlinks,
       linkedOriginals: this.linkedOriginals(report.symlinks),
       unreadableDirs: report.unreadableDirs,
-      backups: await this.backupList(),
+      backups,
+      unreadableBackups,
       pendingRestore: await this.pendingInfo(),
       trash: (await this.trashManifests()).map((t) => ({
         id: t.id,
@@ -331,6 +360,7 @@ export class MaintenanceService {
         assets: t.items.length,
         bytes: t.items.reduce((n, i) => n + i.files.reduce((m, f) => m + f.bytes, 0), 0),
         expiresAt: t.expiresAt,
+        recoveryError: t.recoveryError,
       })),
     }
   }
@@ -408,7 +438,7 @@ export class MaintenanceService {
     const reported = new Set((await this.skippedSymlinks()).symlinks)
     if (!paths.length || paths.some((path) => !reported.has(path)))
       throw new MaintenanceError('invalid', '只可选择维护页列出的符号链接')
-    const { revision, refs } = await this.references()
+    const { revision, refs } = await this.readStable(() => this.references())
     const assets = new Set(
       (
         this.deps.db.$client.prepare('SELECT DISTINCT id FROM assets').all() as { id: string }[]
@@ -476,7 +506,7 @@ export class MaintenanceService {
       await atomicJson(join(this.root, 'state.json'), nextState)
       this.state = nextState
       this.plans.clear()
-      await this.pruneBackups()
+      await this.rotateBackups()
     })
     return this.status()
   }
@@ -484,22 +514,14 @@ export class MaintenanceService {
   async backup(): Promise<LocalBackup> {
     return this.perform('backup', async () => {
       this.state.lastAttemptAt = this.now()
+      let backup: LocalBackup
       try {
         await this.saveState()
-        const backup = await writeBackup({
+        backup = await writeBackup({
           ...this.deps,
           root: join(this.root, 'backups'),
           now: this.now(),
         })
-        this.state.lastBackupAt = backup.createdAt
-        this.state.lastError = null
-        this.state.nextBackupAt = this.state.settings.autoBackup
-          ? this.now() + this.state.settings.intervalHours * 3_600_000
-          : null
-        await this.saveState()
-        // 成功后才轮换，失败不触碰已有备份。
-        await this.pruneBackups(backup.id)
-        return backup
       } catch (error) {
         this.state.lastError = (error as Error).message
         this.state.nextBackupAt = this.state.settings.autoBackup
@@ -508,6 +530,15 @@ export class MaintenanceService {
         await this.saveState()
         throw error
       }
+      // 副本已原子发布。后续记账、清理失败都不能触发生成新副本的短周期重试。
+      this.state.lastBackupAt = backup.createdAt
+      this.state.lastError = null
+      this.state.nextBackupAt = this.state.settings.autoBackup
+        ? this.now() + this.state.settings.intervalHours * 3_600_000
+        : null
+      await this.saveState()
+      await this.rotateBackups(backup.id)
+      return backup
     })
   }
 
@@ -525,6 +556,16 @@ export class MaintenanceService {
         /* lastError 持久化并在设置里展示 */
       }
     }
+    if (
+      this.pruneRetry &&
+      this.pruneRetry.at <= this.now() &&
+      !this.closed &&
+      !this.operation &&
+      !this.deps.assets.activity.busy
+    ) {
+      const { newest } = this.pruneRetry
+      await this.perform('cleanup', () => this.rotateBackups(newest))
+    }
     if (!this.closed && !this.operation && !this.deps.assets.activity.busy) {
       try {
         await this.purgeExpiredTrash()
@@ -540,6 +581,7 @@ export class MaintenanceService {
     return this.perform('restore', async () => {
       const backup = (await this.backupList()).find((b) => b.id === id)
       if (!backup) throw new MaintenanceError('not_found', '备份不存在')
+      await assertInsideDataDir(this.deps.dataDir, 'maintenance/restored')
       const path = join(this.root, 'restored', randomUUID())
       const missingAssets = await restoreBackup(backup.path, path)
       return { path, restartRequired: true, missingAssets }
@@ -569,7 +611,8 @@ export class MaintenanceService {
       if (!backup) throw new MaintenanceError('not_found', '备份不存在')
       // 先校验所选备份，坏备份不该耗掉一次当前数据的备份
       // 登记里的相对路径固定用 /，与校验正则一致，Windows 下也不变
-      const stage = posix.join('restored', randomUUID())
+      await assertInsideDataDir(this.deps.dataDir, 'maintenance/restore-staging')
+      const stage = posix.join('restore-staging', randomUUID())
       const missingAssets = await restoreBackup(backup.path, join(this.root, stage))
       try {
         // 不走 backup()：它会按保留份数轮换，可能挤掉正要恢复的这份
@@ -578,7 +621,6 @@ export class MaintenanceService {
           root: join(this.root, 'backups'),
           now: this.now(),
         })
-        await clearPendingRestore(this.deps.dataDir, stage)
         const requestedAt = this.now()
         await writePendingRestore(this.deps.dataDir, {
           stage,
@@ -605,7 +647,7 @@ export class MaintenanceService {
   async cancelRestore() {
     await this.perform('restore', async () => {
       await clearPendingRestore(this.deps.dataDir)
-      await this.pruneBackups()
+      await this.rotateBackups()
     })
   }
 
@@ -648,20 +690,36 @@ export class MaintenanceService {
       .all() as Array<{ name: string }>
     for (const { name } of tables) {
       if (
-        ['assets', 'media_sources', 'media_index_meta', 'doc_updates'].includes(name) ||
+        ['assets', 'media_sources', 'media_index_meta', 'canvas_previews', 'doc_updates'].includes(
+          name,
+        ) ||
         name.startsWith('sqlite_')
       )
         continue
       const escaped = name.replaceAll('"', '""')
-      let count = 0
-      for (const raw of this.deps.db.$client.prepare(`SELECT * FROM "${escaped}"`).iterate()) {
-        const row = raw as Record<string, unknown>
-        for (const value of Object.values(row)) scan(value)
-        if (name === 'canvas_checkpoints' && row.state instanceof Uint8Array)
-          for (const ref of readDocument(row.state, documentReferences)) refs.add(ref.assetId)
-        if (++count % 100 === 0) await setImmediate()
+      // 分页取完再让出。better-sqlite3 的活跃迭代器会阻止同连接上的其他事务。
+      // 检查点包含完整文档，避免一个批次同时载入上百份快照。
+      const limit = name === 'canvas_checkpoints' ? 2 : 100
+      const page = this.deps.db.$client
+        .prepare(
+          `SELECT rowid AS _scan_rowid, * FROM "${escaped}" WHERE rowid >= ? ORDER BY rowid LIMIT ?`,
+        )
+        .safeIntegers()
+      // 保留完整的 SQLite 有符号 64 位行号，避免跨页舍入或遗漏负行号。
+      let cursor = -(1n << 63n)
+      while (cursor < 1n << 63n) {
+        const rows = page.all(cursor, limit) as Array<
+          Record<string, unknown> & { _scan_rowid: bigint }
+        >
+        for (const row of rows) {
+          for (const value of Object.values(row)) scan(value)
+          if (name === 'canvas_checkpoints' && row.state instanceof Uint8Array)
+            for (const ref of readDocument(row.state, documentReferences)) refs.add(ref.assetId)
+        }
+        await setImmediate()
+        if (rows.length < limit) break
+        cursor = rows[rows.length - 1]!._scan_rowid + 1n
       }
-      await setImmediate()
     }
     // 识别journal属于持久任务事实：unknown/pending也必须保护，不能当缓存清理。
     // 传前缀而不是拼接绝对路径，subtitle-recognition 被换成链接时不会跟随。
@@ -680,12 +738,12 @@ export class MaintenanceService {
     return { refs, revision }
   }
 
-  private async scan() {
-    // 只为尚未发放token的读操作重建完整快照。50ms画布落盘也会改变revision；
-    // 不能复用上一轮引用，或给cleanup的旧token刷新revision。
+  /** 只在发放清理凭据前允许重读。画布的 50ms 缓冲落盘也会改变版本，
+   * 每次重试都从头核对引用。已确认的清理计划始终沿用原版本。 */
+  private async readStable<T>(read: () => Promise<T>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.scanOnce()
+        return await read()
       } catch (error) {
         if (!(error instanceof MaintenanceError) || error.code !== 'changed' || attempt >= 2)
           throw error
@@ -693,7 +751,7 @@ export class MaintenanceService {
     }
   }
 
-  private async scanOnce() {
+  private async scan() {
     if (this.deps.assets.activity.busy)
       throw new MaintenanceError('maintenance_busy', '素材正在写入，请稍后预检')
     const reference = await this.references()
@@ -728,8 +786,7 @@ export class MaintenanceService {
   }
 
   async space(): Promise<DataSpace> {
-    const scan = await this.scan()
-    const files = (await filesIn(this.deps.dataDir)).files
+    const scan = await this.readStable(() => this.scan())
     const out: DataSpace = {
       total: 0,
       database: 0,
@@ -748,7 +805,7 @@ export class MaintenanceService {
         0,
       ),
     }
-    for (const file of files) {
+    await visitFiles(this.deps.dataDir, (file) => {
       const kind = /^plein\.db(?:-|$)/.test(file.path)
         ? 'database'
         : file.path.startsWith('assets/')
@@ -761,17 +818,17 @@ export class MaintenanceService {
               ? 'backups'
               : file.path.startsWith('maintenance/trash/')
                 ? 'trash'
-                : file.path.startsWith('maintenance/restored/')
+                : /^maintenance\/(?:restored|restore-staging)\//.test(file.path)
                   ? 'restored'
                   : 'other'
       out.total += file.bytes
       out[kind] += file.bytes
-    }
+    })
     return out
   }
 
   async preview(): Promise<CleanupPreview> {
-    const scan = await this.scan()
+    const scan = await this.readStable(() => this.scan())
     const token = randomUUID(),
       expiresAt = this.now() + TTL
     const preview: CleanupPreview = {
@@ -805,12 +862,14 @@ export class MaintenanceService {
       await mkdir(dir, { recursive: true, mode: 0o700 })
       const trash: Trash = { id, createdAt, expiresAt, state: 'pending', items: plan.candidates }
       await atomicJson(join(dir, 'manifest.json'), trash)
+      let reached = 0
       try {
         // 目录预先异步建立；最终校验 + rename + 元数据事务之间不让出事件循环。
         for (const item of trash.items)
           for (const file of item.files)
             await mkdir(dirname(join(dir, file.path)), { recursive: true, mode: 0o700 })
         for (const item of trash.items) {
+          reached++
           // 异步的逐层路径检查全部先行；随后的让出窗口之后，同步复核 revision
           // 与文件状态，紧跟着移动和事务，中间不再让出事件循环。检查窗口里
           // 的编辑会被同步复核拦下，不会被吸收进 plan.revision。
@@ -821,8 +880,8 @@ export class MaintenanceService {
           await setImmediate()
           this.assertRevision(plan.revision)
           for (const file of item.files) {
-            const stat = lstatSync(join(this.deps.dataDir, file.path))
-            if (!stat.isFile() || stat.size !== file.bytes || stat.mtimeMs !== file.mtime)
+            const stat = lstatSync(join(this.deps.dataDir, file.path), { throwIfNoEntry: false })
+            if (!stat?.isFile() || stat.size !== file.bytes || stat.mtimeMs !== file.mtime)
               throw new MaintenanceError('changed', '素材文件已变化，请重新预检')
           }
           this.deps.db.$client.transaction(() => {
@@ -838,63 +897,95 @@ export class MaintenanceService {
         await atomicJson(join(dir, 'manifest.json'), trash)
         return { id, assets: trash.items.length, bytes: plan.preview.bytes, expiresAt }
       } catch (error) {
-        await this.restoreTrashFiles(trash)
+        // 当前项可能只移动了部分文件。尚未触及的后续项不参与回滚。
+        await this.restoreTrashFiles({
+          ...trash,
+          state: 'pending',
+          items: trash.items.slice(0, reached),
+        })
         throw error
       }
     })
   }
 
   private async restoreTrashFiles(trash: Trash) {
+    await assertInsideDataDir(this.deps.dataDir, `maintenance/trash/${trash.id}`)
     const root = join(this.root, 'trash', trash.id)
-    for (const item of trash.items)
-      for (const file of item.files) {
-        const source = join(root, file.path),
-          target = join(this.deps.dataDir, file.path)
-        // 源和目标都从 dataDir 起逐层检查：maintenance、maintenance/trash、
-        // 批次目录本身被换成链接时，读取和恢复都不得穿过；
-        // 必须在 mkdir 之前检查：穿过链接的 mkdir 本身就会在目录外落文件。
-        await assertInsideDataDir(this.deps.dataDir, `maintenance/trash/${trash.id}/${file.path}`)
-        await assertInsideDataDir(this.deps.dataDir, file.path)
-        await mkdir(dirname(target), { recursive: true, mode: 0o700 })
-        const sourceExists = await lstat(source).then(
-          () => true,
-          (e: NodeJS.ErrnoException) => {
-            if (e.code === 'ENOENT') return false
-            throw e
-          },
+    // 显式恢复和到期时发现新引用的批次都先登记，进程中断后仍能继续。
+    if (trash.state === 'ready') {
+      trash.state = 'pending'
+      await atomicJson(join(root, 'manifest.json'), trash)
+    }
+    const db = this.deps.db.$client
+    const owner = firstOwnerId(this.deps.db)
+    const adopted =
+      owner && db.prepare('SELECT 1 FROM local_workspace_adoptions WHERE owner_id=?').get(owner)
+        ? owner
+        : 'local'
+    // 相同内容可能已被重新导入。合并用途，保留当前媒体的名称和列表状态。
+    const insert =
+      db.prepare(`INSERT INTO assets(id,owner_id,kind,mime,name,size,width,height,duration,video_duration,variants,created_at,scope,removed_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(owner_id,id) DO UPDATE SET
+        scope=CASE WHEN assets.scope=excluded.scope THEN assets.scope ELSE 'both' END,
+        video_duration=CASE WHEN assets.kind='video' THEN coalesce(assets.video_duration,excluded.video_duration) ELSE assets.video_duration END,
+        name=CASE WHEN assets.scope='preset' THEN excluded.name ELSE assets.name END,
+        removed_at=CASE WHEN assets.scope='preset' THEN excluded.removed_at ELSE assets.removed_at END
+      WHERE assets.scope <> excluded.scope
+         OR (assets.kind='video' AND assets.video_duration IS NULL AND excluded.video_duration IS NOT NULL)`)
+    const restoreRows = db.transaction((item: Candidate) => {
+      for (const row of item.rows)
+        insert.run(
+          row.id,
+          row.owner_id === 'local' ? adopted : row.owner_id,
+          row.kind,
+          row.mime,
+          row.name,
+          row.size,
+          row.width,
+          row.height,
+          row.duration,
+          row.video_duration,
+          row.variants,
+          row.created_at,
+          row.scope,
+          row.removed_at,
         )
-        if (sourceExists) {
-          const targetExists = await lstat(target).then(
-            () => true,
-            (e: NodeJS.ErrnoException) => {
-              if (e.code === 'ENOENT') return false
-              throw e
-            },
-          )
-          if (!targetExists) await rename(source, target)
-        } else if (!existsSync(target)) throw new Error(`回收站和素材目录都缺少文件：${file.path}`)
+    })
+    const pending: Candidate[] = []
+    let failure: Error | undefined
+    for (const item of trash.items) {
+      try {
+        for (const file of item.files) {
+          // 在 mkdir 前逐层检查源与目标；不穿过被替换的父目录链接。
+          await assertInsideDataDir(this.deps.dataDir, `maintenance/trash/${trash.id}/${file.path}`)
+          await assertInsideDataDir(this.deps.dataDir, file.path)
+          const source = join(root, file.path),
+            target = join(this.deps.dataDir, file.path)
+          if (lstatSync(target, { throwIfNoEntry: false })?.isFile()) continue
+          if (!lstatSync(source, { throwIfNoEntry: false })?.isFile())
+            throw new MaintenanceError('changed', `回收站和素材目录都缺少文件：${file.path}`)
+          await mkdir(dirname(target), { recursive: true, mode: 0o700 })
+          await rename(source, target)
+        }
+        // 逐项提交，让已复原的文件立即可用，不受其他缺件影响。
+        restoreRows(item)
+      } catch (error) {
+        pending.push(item)
+        failure ??= error as Error
       }
-    this.deps.db.$client.transaction(() => {
-      const insert = this.deps.db.$client.prepare(
-        'INSERT OR IGNORE INTO assets(id,owner_id,kind,mime,name,size,width,height,duration,variants,created_at,scope) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-      )
-      for (const item of trash.items)
-        for (const row of item.rows)
-          insert.run(
-            row.id,
-            row.owner_id,
-            row.kind,
-            row.mime,
-            row.name,
-            row.size,
-            row.width,
-            row.height,
-            row.duration,
-            row.variants,
-            row.created_at,
-            row.scope,
-          )
-    })()
+    }
+    if (failure) {
+      await assertInsideDataDir(this.deps.dataDir, `maintenance/trash/${trash.id}`)
+      await atomicJson(join(root, 'manifest.json'), {
+        ...trash,
+        state: 'pending',
+        items: pending,
+        recoveryError: failure.message,
+      })
+      trash.recoveryError = failure.message
+      throw failure
+    }
     await rm(root, { recursive: true, force: true })
   }
 
@@ -902,17 +993,15 @@ export class MaintenanceService {
     return this.perform('restore', async () => {
       const trash = (await this.trashManifests()).find((t) => t.id === id)
       if (!trash) throw new MaintenanceError('not_found', '回收记录不存在')
-      // pending 状态的清单改写同样不得穿过 maintenance、trash 层的链接。
-      await assertInsideDataDir(this.deps.dataDir, `maintenance/trash/${id}`)
-      trash.state = 'pending'
-      await atomicJson(join(this.root, 'trash', id, 'manifest.json'), trash)
       await this.restoreTrashFiles(trash)
       return { assets: trash.items.length }
     })
   }
 
   private async purgeExpiredTrash() {
-    const expired = (await this.trashManifests()).filter((t) => t.expiresAt <= this.now())
+    const expired = (await this.trashManifests()).filter(
+      (t) => t.state === 'ready' && t.expiresAt <= this.now(),
+    )
     if (!expired.length) return
     await this.perform('cleanup', async () => {
       for (const trash of expired) {

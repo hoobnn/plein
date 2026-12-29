@@ -19,8 +19,12 @@ import {
 } from '@plein/protocol'
 import { z } from 'zod'
 import * as Y from 'yjs'
+import { probeMedia } from '../assets/media'
+import { presetImageFormat } from '../assets/store'
+import { CheckpointStore } from '../checkpoints/store'
 import {
   checkpointAssetIds,
+  checkpointScope,
   parseCheckpointArchive,
   type CheckpointArchive,
 } from '../checkpoints/archive'
@@ -256,6 +260,14 @@ export async function inspectPackage(
       )
     await rm(pkg, { force: true })
 
+    for (const asset of manifest.assets) {
+      if (!asset.imageScope) continue
+      const format =
+        asset.kind === 'image' && (await presetImageFormat(staged.get(asset.file.path)!))
+      if (!format)
+        throw new PackageError('corrupt', `无法读取预设参考图「${asset.name}」，${reexport}`)
+      asset.mime = 'image/' + format
+    }
     const availableSources = new Set(manifest.assets.map((asset) => asset.id))
     for (const item of manifest.library) {
       if (libraryCompositionReferences(item).some((id) => !availableSources.has(id)))
@@ -332,7 +344,6 @@ export async function inspectPackage(
 
     const token = randomUUID()
     const expires = Date.now() + PENDING_TTL
-    stagePending(token, { owner, dir, manifest, staged, docs, jobs: jobList, checkpoints, expires })
 
     const hit = conflicts(deps, owner, manifest, jobList)
     const { host } = deps
@@ -346,7 +357,7 @@ export async function inspectPackage(
     if (newer) notices.push(`${newer} 张画布来自更新版本的 Plein，导入后只读打开`)
     if (manifest.checkpoints.length)
       notices.push(`${manifest.checkpoints.length} 个命名检查点和它们引用的素材会完整迁入`)
-    return {
+    const preview: ProjectImportPreview = {
       token,
       expiresAt: expires,
       formatVersion: manifest.formatVersion,
@@ -379,6 +390,8 @@ export async function inspectPackage(
       missing: manifest.missing,
       notices,
     }
+    stagePending(token, { owner, dir, manifest, staged, docs, jobs: jobList, checkpoints, expires })
+    return preview
   } catch (err) {
     await rm(dir, { recursive: true, force: true })
     throw err
@@ -443,7 +456,11 @@ async function commitImportActive(
   token: string,
 ): Promise<ProjectImportResult | null> {
   const p = getPending(token)
-  if (!p || p.owner !== owner || p.expires < Date.now()) return null
+  if (!p || p.owner !== owner) return null
+  if (p.expires <= Date.now()) {
+    await dropPending(token)
+    return null
+  }
   // 同一个令牌只能确认一次，并发的第二次当作不存在
   takePending(token)
   try {
@@ -480,10 +497,29 @@ async function commitImportActive(
       const scope = (a.kind === 'image' && a.imageScope) || 'media'
       const existing = store.scope(owner, a.id)
       if (existing) {
-        // 目标已单独保存过同一张图时，只补齐另一种归属。保留素材原名和移除状态。
-        if (existing !== 'both' && scope !== existing) {
-          const asset = store.get(owner, a.id)
-          if (asset?.kind === 'image') placed.push({ ...asset, name: a.name, scope: 'both' })
+        const asset = store.get(owner, a.id)!
+        await store.reuseOriginal(asset, file)
+        // 从已核验的原件识别旧库的普通文件，不能仅凭包里声明的 MIME 把它登记为预设。
+        if (asset.kind === 'file' && a.kind === 'image') {
+          const recovered = await store.recoverImage(asset)
+          if (recovered) placed.push({ ...recovered, scope })
+          else if (scope !== 'media') throw new Error(`无法生成预设参考图「${a.name}」的缩略图`)
+        } else if (asset.kind === 'image' && existing !== 'both' && scope !== existing) {
+          // 目标已单独保存过同一张图时，只补齐另一种归属。
+          placed.push({ ...asset, name: a.name, scope: 'both' })
+        } else if (
+          asset.kind === 'video' &&
+          asset.videoDuration === undefined &&
+          a.kind === 'video' &&
+          a.videoDuration !== undefined
+        ) {
+          // 和首次入库一样优先使用本机探测值，探测失败才取包内记录。只在提交事务里补缺。
+          const info = await probeMedia(store.originalPath(a.id)).catch(() => null)
+          placed.push({
+            ...asset,
+            scope: existing,
+            videoDuration: info?.videoDuration ?? a.videoDuration,
+          })
         }
         continue
       }
@@ -494,15 +530,21 @@ async function commitImportActive(
         width: asset.width ?? a.width,
         height: asset.height ?? a.height,
         duration: asset.duration ?? a.duration,
+        videoDuration:
+          asset.kind === 'video' ? (asset.videoDuration ?? a.videoDuration) : undefined,
         createdAt: a.createdAt,
       })
     }
     const docs = new Map(m.canvases.map((c) => [c.id, remapDoc(p.docs.get(c.id)!, map)]))
 
-    const title = hit.project ? `${m.project.title}（副本）` : m.project.title
+    // 给后缀预留空间。按协议的 UTF-16 长度裁剪时不拆开最后一个字符。
+    const suffix = '（副本）'
+    const title = hit.project
+      ? m.project.title.slice(0, 200 - suffix.length).replace(/[\uD800-\uDBFF]$/, '') + suffix
+      : m.project.title
     const now = Date.now()
     deps.db.transaction((tx) => {
-      for (const a of placed) store.insert(tx, owner, a, a.scope)
+      for (const a of placed) store.insert(tx, owner, a, a.scope, { preserveRemoval: true })
       db.insertProject(tx, {
         id: projectId,
         owner_id: owner,
@@ -571,21 +613,29 @@ async function commitImportActive(
           checkpoint.sourceCanvasId && m.canvases.some((cv) => cv.id === checkpoint.sourceCanvasId)
             ? id(checkpoint.sourceCanvasId)
             : null
-        db.insertCheckpoint({
-          id: checkpointId,
-          owner_id: owner,
-          project_id: projectId,
-          source_canvas_id: sourceCanvasId,
-          source_canvas_title: checkpoint.sourceCanvasTitle,
-          name: checkpoint.name,
-          state,
-          history: JSON.stringify(history),
-          created_at: checkpoint.createdAt,
-          content_hash: sha256(state),
-        })
+        const scope = checkpointScope(
+          checkpoint.scopeCanvasId ?? checkpoint.sourceCanvasId,
+          archive.history,
+        )
         const refs = checkpointAssetIds(state, (asset) => !!store.get(owner, asset))
-        db.insertCheckpointAssets(checkpointId, owner, refs.ids)
-        deps.mediaIndex?.refreshCheckpoint(checkpointId)
+        new CheckpointStore(deps.db).insert(
+          {
+            id: checkpointId,
+            owner_id: owner,
+            project_id: projectId,
+            source_canvas_id: sourceCanvasId,
+            scope_canvas_id: scope ? id(scope) : null,
+            missing_assets: JSON.stringify(refs.missing),
+            source_canvas_title: checkpoint.sourceCanvasTitle,
+            name: checkpoint.name,
+            state,
+            history: JSON.stringify(history),
+            created_at: checkpoint.createdAt,
+            content_hash: sha256(state),
+          },
+          refs.ids,
+          () => deps.mediaIndex?.refreshCheckpoint(checkpointId),
+        )
       }
       for (const canvas of m.canvases) deps.mediaIndex?.refreshCanvas(id(canvas.id))
       for (const job of p.jobs) deps.mediaIndex?.refreshJob(id(job.id))

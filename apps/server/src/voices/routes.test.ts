@@ -40,6 +40,101 @@ async function setup() {
 }
 
 describe('我的音色', () => {
+  it('同一槽位与样本再次训练后，其他存储实例的过期状态和试听写回也要被忽略', async () => {
+    const { server, sample, post } = await setup()
+    vi.spyOn(server.plugins, 'cloneVoice').mockResolvedValue({ status: 'training' })
+    const body = {
+      provider: 'plein/mock',
+      voiceId: 'test-slot',
+      name: '旁白',
+      sampleAssetId: sample.id,
+    }
+    const first = (await (await post(body)).json()) as Voice
+    const staleStore = new VoiceStore(server.db)
+    const stale = staleStore.get('local', first.id)!
+    expect((await post(body)).status).toBe(201)
+    const fresh = new VoiceStore(server.db).get('local', first.id)!
+    expect(fresh.trainingId).not.toEqual(stale.trainingId)
+    expect(staleStore.setStatus('local', stale, 'ready', null)).toEqual(fresh)
+    expect(staleStore.setPreview('local', stale, sample.id)).toEqual(fresh)
+    expect(staleStore.get('local', first.id)).toEqual(fresh)
+  })
+
+  it.each(['ready', 'failed', 'preview'] as const)(
+    '旧训练的 %s 回包不能写到重新训练的槽位',
+    async (mode) => {
+      const { server, sample, post, list } = await setup()
+      const input = { provider: 'plein/mock', voiceId: 'test-slot', sampleAssetId: sample.id }
+      const next = wav()
+      next[next.length - 1] = 1
+      const second = await server.assets.ingest('local', Readable.from([next]), {
+        mime: 'audio/wav',
+        name: 'second.wav',
+      })
+      vi.spyOn(server.plugins, 'cloneVoice').mockResolvedValue({ status: 'training' })
+      const first = (await (await post({ ...input, name: '旧训练' })).json()) as Voice
+      expect(first).not.toHaveProperty('trainingId')
+      let resume!: () => void
+      const hold = new Promise<void>((resolve) => {
+        resume = resolve
+      })
+      const status = vi.spyOn(server.plugins, 'voiceStatus').mockImplementationOnce(async () => {
+        if (mode !== 'preview') await hold
+        if (mode === 'failed') throw new Error('旧查询失败')
+        return { status: 'ready', preview: { data: wav(), mime: 'audio/wav' } }
+      })
+      const ingest = vi.spyOn(server.assets, 'ingest').mockImplementationOnce(async () => {
+        await hold
+        return sample
+      })
+      const pending = request(server, '/api/voices/' + first.id + '/refresh', { method: 'POST' })
+      await vi.waitFor(() => expect(mode === 'preview' ? ingest : status).toHaveBeenCalledTimes(1))
+      const retrained = await post({ ...input, name: '新训练', sampleAssetId: second.id })
+      resume()
+      expect(retrained.status).toBe(201)
+      const expected = {
+        id: first.id,
+        name: '新训练',
+        sampleAssetId: second.id,
+        status: 'training',
+        message: null,
+        previewAssetId: null,
+      }
+      expect(await (await pending).json()).toMatchObject(expected)
+      expect(await list()).toMatchObject([expected])
+      expect(ingest).toHaveBeenCalledTimes(mode === 'preview' ? 1 : 0)
+    },
+  )
+
+  it('同一训练的手动刷新先成功，后到的旧失败不能回滚状态', async () => {
+    const { server, sample, post } = await setup()
+    const first = (await (
+      await post({ provider: 'plein/mock', name: '旁白', sampleAssetId: sample.id })
+    ).json()) as Voice
+    let resume!: () => void
+    const hold = new Promise<void>((resolve) => {
+      resume = resolve
+    })
+    const status = vi
+      .spyOn(server.plugins, 'voiceStatus')
+      .mockImplementationOnce(async () => {
+        await hold
+        throw new Error('旧请求失败')
+      })
+      .mockResolvedValueOnce({ status: 'ready' })
+    const refresh = () =>
+      request(server, '/api/voices/' + first.id + '/refresh', { method: 'POST' })
+    const previous = refresh()
+    await vi.waitFor(() => expect(status).toHaveBeenCalledTimes(1))
+    expect(await (await refresh()).json()).toMatchObject({ status: 'ready' })
+    resume()
+    expect(await (await previous).json()).toMatchObject({ status: 'ready', message: null })
+    expect(new VoiceStore(server.db).get('local', first.id)).toMatchObject({
+      status: 'ready',
+      message: null,
+    })
+  })
+
   it('上传样本复刻：先记训练中，拉列表时向平台查到可用', async () => {
     const { sample, post, list } = await setup()
     const res = await post({

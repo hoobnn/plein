@@ -177,7 +177,7 @@ export function listProjects(db: DB, owner: string): Project[] {
 }
 
 /** 一个项目；不属于该所有者时没有 */
-export function getProject(db: DB, owner: string, id: string): Project | undefined {
+export function getProject(db: Conn, owner: string, id: string): Project | undefined {
   const row = db
     .select(projectColumns)
     .from(projects)
@@ -186,6 +186,19 @@ export function getProject(db: DB, owner: string, id: string): Project | undefin
     .groupBy(projects.id)
     .get()
   return row ? toProject(row) : undefined
+}
+
+/** 自动补首画布时在同一写事务里重新判断空项目，多个窗口并发打开也只补一张。 */
+export function ensureFirstCanvas(db: DB, owner: string, projectId: string, title: string) {
+  return db.transaction(
+    (tx) => {
+      const project = getProject(tx, owner, projectId)
+      if (!project) return null
+      if (project.lastCanvasId) return { id: project.lastCanvasId, created: false }
+      return { id: insertCanvas(tx, owner, projectId, title), created: true }
+    },
+    { behavior: 'immediate' },
+  )
 }
 
 /** 新建项目，同时建第一张画布 */

@@ -1,5 +1,5 @@
 import type { DB } from '../storage/db'
-import type { CheckpointRow } from './archive'
+import type { CheckpointRow, CheckpointSummaryRow } from './archive'
 
 /**
  * 检查点的存储模块：SQL 收在这里，服务层只拿结构化数据。
@@ -68,12 +68,38 @@ export class CheckpointStore {
   }
 
   /** 按条件分页列出检查点；条件与参数由调用方拼好 */
-  list(conditions: string[], args: unknown[], limit: number): CheckpointRow[] {
+  list(conditions: string[], args: unknown[], limit: number): CheckpointSummaryRow[] {
     return this.db.$client
       .prepare(
-        `SELECT * FROM canvas_checkpoints WHERE ${conditions.join(' AND ')} ORDER BY created_at DESC,id DESC LIMIT ?`,
+        `SELECT id,owner_id,project_id,source_canvas_id,source_canvas_title,name,created_at,missing_assets
+          FROM canvas_checkpoints WHERE ${conditions.join(' AND ')} ORDER BY created_at DESC,id DESC LIMIT ?`,
       )
-      .all(...args, limit) as CheckpointRow[]
+      .all(...args, limit) as CheckpointSummaryRow[]
+  }
+
+  /** 每页查一次外键保护的素材。显式缺失项可能在保存之后重新入库，需再核对归属。 */
+  assets(owner: string, ids: string[]) {
+    return this.db.$client
+      .prepare(
+        'SELECT checkpoint_id,asset_id FROM checkpoint_assets WHERE owner_id=? AND checkpoint_id IN (SELECT value FROM json_each(?))',
+      )
+      .all(owner, JSON.stringify(ids)) as { checkpoint_id: string; asset_id: string }[]
+  }
+
+  available(owner: string, ids: string[]) {
+    if (!ids.length) return new Set<string>()
+    const found = this.db.$client
+      .prepare('SELECT id FROM assets WHERE owner_id=? AND id IN (SELECT value FROM json_each(?))')
+      .all(owner, JSON.stringify(ids)) as { id: string }[]
+    return new Set(found.map((r) => r.id))
+  }
+
+  indexMissing(row: CheckpointSummaryRow, missing: string[]) {
+    this.db.$client
+      .prepare(
+        'UPDATE canvas_checkpoints SET missing_assets=? WHERE owner_id=? AND id=? AND missing_assets IS NULL',
+      )
+      .run(JSON.stringify(missing), row.owner_id, row.id)
   }
 
   /** 写入一条检查点与它引用的素材；回调在同一事务内执行 */
@@ -81,7 +107,7 @@ export class CheckpointStore {
     this.db.$client.transaction(() => {
       this.db.$client
         .prepare(
-          'INSERT INTO canvas_checkpoints(id,owner_id,project_id,source_canvas_id,source_canvas_title,name,state,history,created_at,content_hash) VALUES(@id,@owner_id,@project_id,@source_canvas_id,@source_canvas_title,@name,@state,@history,@created_at,@content_hash)',
+          'INSERT INTO canvas_checkpoints(id,owner_id,project_id,source_canvas_id,scope_canvas_id,missing_assets,source_canvas_title,name,state,history,created_at,content_hash) VALUES(@id,@owner_id,@project_id,@source_canvas_id,@scope_canvas_id,@missing_assets,@source_canvas_title,@name,@state,@history,@created_at,@content_hash)',
         )
         .run(row)
       const pin = this.db.$client.prepare(

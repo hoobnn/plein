@@ -22,6 +22,40 @@ async function fixture() {
 }
 
 describe('资产库条目接口', () => {
+  it('两个窗口独立加图、改名时合并，同一槽位的过期替换返回冲突且不部分写入', async () => {
+    const f = await fixture()
+    const { id } = (await (
+      await f.create({ kind: 'character', name: '林夏' })
+    ).json()) as LibraryItem
+    const read = async () =>
+      (await (await request(f.server, '/api/library/' + id)).json()) as LibraryItem
+    const [a, b] = await Promise.all([read(), read()])
+    const images = [{ slot: 'portrait', assetId: ASSET }]
+    expect(
+      (await f.patch(id, { images, expected: { images: a.images, coverAssetId: null } })).status,
+    ).toBe(200)
+    const rename = await f.patch(id, {
+      name: '小夏',
+      description: '新版',
+      expected: { name: b.name, description: b.description },
+    })
+    expect(rename.status).toBe(200)
+    expect(await rename.json()).toMatchObject({ name: '小夏', images })
+    const [c, d] = await Promise.all([read(), read()])
+    const replacement = [{ slot: 'portrait', assetId: 'b'.repeat(64) }]
+    expect(
+      (await f.patch(id, { images: replacement, expected: { images: c.images } })).status,
+    ).toBe(200)
+    const conflict = await f.patch(id, {
+      images: [{ slot: 'portrait', assetId: 'c'.repeat(64) }],
+      name: '夏',
+      expected: { images: d.images, name: d.name },
+    })
+    expect(conflict.status).toBe(409)
+    expect(await conflict.json()).toMatchObject({ error: 'library_conflict' })
+    expect(await read()).toMatchObject({ images: replacement, name: '小夏', description: '新版' })
+  })
+
   it('创建后能按类别读回，非法参数和不存在的项目被拒绝', async () => {
     const f = await fixture()
     const created = await f.create({ kind: 'prop', name: '旧打火机', description: '磨砂黑' })

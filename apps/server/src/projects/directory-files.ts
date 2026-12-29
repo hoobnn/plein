@@ -4,13 +4,13 @@ import { lstat, mkdir, mkdtemp, open, realpath, rename, rm, writeFile } from 'no
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { ProjectPackageManifest, type PackageFile } from '@plein/protocol'
+import { PROJECT_DIRECTORY_FOLDER as managedFolder } from '@plein/protocol/local-server'
 import { sha256 } from '../hash'
 import { assertInsideDataDir, hashFile, safeRelative } from '../maintenance/files'
 import type { DirectoryBinding } from './directory-store'
 import { planExport } from './package-export'
 import { MANIFEST, MANIFEST_LIMIT, type PackageDeps } from './package-types'
 
-const managedFolder = 'Plein'
 const invalid = '目录中的 Plein 文件夹不属于此项目或已被更换。请选择其他目录，原内容已保留。'
 const unavailable = '项目目录不可用，请连接存储设备或重新选择目录。'
 const optionalStat = (path: string) =>
@@ -163,7 +163,7 @@ export async function writeProjectDirectory(
       ? await readSnapshot(target, projectId, binding?.marker)
       : null
   const previous = last?.snapshot
-  const plan = await planExport(deps, owner, projectId, 'all')
+  const plan = await planExport(deps, owner, projectId, 'all', 'directory')
   if (!plan) throw new Error('项目不存在')
   if (plan.manifest.missing.length)
     throw new Error(

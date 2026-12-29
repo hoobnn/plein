@@ -12,10 +12,14 @@ import {
 } from 'node:fs/promises'
 import { dirname, join, posix } from 'node:path'
 
-export async function atomicJson(path: string, value: unknown) {
+export function atomicJson(path: string, value: unknown) {
+  return atomicText(path, JSON.stringify(value, null, 2))
+}
+
+export async function atomicText(path: string, value: string) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   const part = `${path}.part`
-  await writeFile(part, JSON.stringify(value, null, 2), { mode: 0o600 })
+  await writeFile(part, value, { mode: 0o600 })
   await chmod(part, 0o600)
   await rename(part, path)
 }
@@ -27,6 +31,7 @@ export async function jsonFile(path: string): Promise<unknown> {
 interface WalkOptions {
   /** false 时只收集路径，不逐个 lstat 统计文件大小。 */
   stats: boolean
+  visit?: (file: WalkResult['files'][number]) => void
   /** 相对 root 的目录名；整个子树不扫描，也不算跳过项。 */
   skip: Set<string>
 }
@@ -53,30 +58,33 @@ async function walk(
   options: WalkOptions,
   /** 递归进入的子目录已由父级 readdir 确认类型，不再重复 lstat 前缀。 */
   typed = false,
+  result: WalkResult = { files: [], symlinks: [], unreadableDirs: [] },
 ): Promise<WalkResult> {
-  const empty = (): WalkResult => ({ files: [], symlinks: [], unreadableDirs: [] })
+  const { files, symlinks, unreadableDirs } = result
   // 扫描根本身若是符号链接（如整个 assets 目录被替换），同样不进入。
   if (prefix && !typed) {
-    if (options.skip.has(prefix)) return empty()
+    if (options.skip.has(prefix)) return result
     const stat = await lstat(join(root, prefix)).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return null
       throw error
     })
-    if (!stat) return empty()
-    if (stat.isSymbolicLink()) return { files: [], symlinks: [prefix], unreadableDirs: [] }
+    if (!stat) return result
+    if (stat.isSymbolicLink()) {
+      symlinks.push(prefix)
+      return result
+    }
   }
-  const files: Array<{ path: string; bytes: number; mtime: number }> = []
-  const symlinks: string[] = []
-  const unreadableDirs: string[] = []
   let entries: Dirent[]
   try {
     entries = await readdir(join(root, prefix), { withFileTypes: true })
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     // 目录消失或不可读都不让整体失败：前者当空目录，后者跳过并上报。
-    if (code === 'ENOENT') return empty()
-    if ((code === 'EACCES' || code === 'EPERM') && prefix)
-      return { files: [], symlinks: [], unreadableDirs: [prefix] }
+    if (code === 'ENOENT') return result
+    if ((code === 'EACCES' || code === 'EPERM') && prefix) {
+      unreadableDirs.push(prefix)
+      return result
+    }
     throw error
   }
   for (const entry of entries) {
@@ -84,28 +92,25 @@ async function walk(
     if (options.skip.has(path)) continue
     if (entry.isSymbolicLink()) symlinks.push(path)
     else if (entry.isDirectory()) {
-      const nested = await walk(root, path, options, true)
-      files.push(...nested.files)
-      symlinks.push(...nested.symlinks)
-      unreadableDirs.push(...nested.unreadableDirs)
+      await walk(root, path, options, true, result)
     } else if (entry.isFile() && options.stats) {
       const stat = await lstat(join(root, path))
-      files.push({ path, bytes: stat.size, mtime: stat.mtimeMs })
+      const file = { path, bytes: stat.size, mtime: stat.mtimeMs }
+      if (options.visit) options.visit(file)
+      else files.push(file)
     }
   }
-  return { files, symlinks, unreadableDirs }
+  return result
 }
 
-export interface FileScan {
-  files: Array<{ path: string; bytes: number; mtime: number }>
-  /** 因权限不足而跳过的目录（相对 root）；完整性敏感的调用方必须检查。 */
-  unreadableDirs: string[]
+/** 空间统计只需要累计字节数，无需同时保留全部备份的文件记录。 */
+export async function visitFiles(root: string, visit: NonNullable<WalkOptions['visit']>) {
+  await walk(root, '', { stats: true, skip: new Set(), visit })
 }
 
 /** 列出 root/prefix 下的普通文件；符号链接不跟随也不统计，避免越出数据目录。 */
-export async function filesIn(root: string, prefix = ''): Promise<FileScan> {
-  const { files, unreadableDirs } = await walk(root, prefix, { stats: true, skip: new Set() })
-  return { files, unreadableDirs }
+export function filesIn(root: string, prefix = ''): Promise<WalkResult> {
+  return walk(root, prefix, { stats: true, skip: new Set() })
 }
 
 /** 收集 root/prefix 下的符号链接路径（相对 root）；只记录，不跟随、不读取、不删除。 */

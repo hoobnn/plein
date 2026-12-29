@@ -1,6 +1,6 @@
 import { sha256 } from '../hash'
 import { existsSync } from 'node:fs'
-import { referenceAssets, referenceMedia, shotAssetMention } from '@plein/capabilities'
+import { referenceAssets, referenceMedia, mentionTargetsIn } from '@plein/capabilities'
 import {
   type CanvasElement,
   type PleinDoc,
@@ -11,7 +11,7 @@ import {
 } from '@plein/doc'
 import {
   findMentions,
-  mentionName,
+  sortMentionTargets,
   libraryKind,
   libraryReferenceImageIds,
   profileOf,
@@ -28,6 +28,8 @@ import {
   type LibraryUpdates,
 } from '@plein/protocol'
 import { Hono } from 'hono'
+import { boundReferenceTokens } from '@plein/plugin-sdk'
+import { readCanvas } from '../media-index/references'
 import { parseJsonBody } from '../http/validation'
 import { z } from 'zod'
 import type { AuthEnv } from '../auth'
@@ -199,7 +201,7 @@ export function librarySyncRoutes(deps: Deps) {
       const wanted = projection(item)
       const result: LibraryUpdates = { revision: libraryRevision(item), cards: [] }
       for (const canvas of listCanvases(deps.db, owner))
-        deps.rooms.withDoc(canvas.id, (doc) => {
+        readCanvas(deps.db, deps.rooms, canvas.id, (doc) => {
           for (const card of doc.elements()) {
             if (
               card.params?.libraryId !== item.id ||
@@ -308,49 +310,71 @@ export function librarySyncRoutes(deps: Deps) {
           },
           422,
         )
-      for (const t of input.data.targets)
-        deps.rooms.withDoc(t.canvasId, (doc) => {
-          const card = doc.get(t.nodeId)!
+      const groups = new Map<string, typeof input.data.targets>()
+      for (const target of input.data.targets) {
+        const group = groups.get(target.canvasId) ?? []
+        group.push(target)
+        groups.set(target.canvasId, group)
+      }
+      // 改名影响旧名和新名两组的序号。先按原 ID 计算整批替换，不能让中间态参与解析。
+      const plans = new Map<string, RenamePlan>()
+      for (const [canvasId, group] of groups) {
+        const ids = group
+          .filter((t) => t.mode === 'update' && (t.fields ?? fields).includes('name'))
+          .map((t) => t.nodeId)
+        if (!ids.length) continue
+        const plan = deps.rooms.withDoc(canvasId, (doc) => planRename(doc, ids, wanted.name))
+        if (!plan)
+          return c.json(
+            { error: 'conflict', message: '同步后的名称会使已有引用指向其他素材，请调整名称' },
+            409,
+          )
+        plans.set(canvasId, plan)
+      }
+      for (const [canvasId, group] of groups)
+        deps.rooms.withDoc(canvasId, (doc) => {
           doc.ydoc.transact(() => {
-            if (t.mode !== 'update') {
-              setParams(doc, card.id, { libraryPinned: t.mode === 'keep' })
-              return
+            plans.get(canvasId)?.(doc)
+            for (const t of group) {
+              const card = doc.get(t.nodeId)!
+              if (t.mode !== 'update') {
+                setParams(doc, card.id, { libraryPinned: t.mode === 'keep' })
+                continue
+              }
+              const selected = new Set(t.fields ?? fields)
+              const params: Record<string, unknown> = {
+                libraryRevision: input.data.revision,
+                libraryPinned: false,
+              }
+              for (const field of ['description', 'voice', 'profile', 'sceneViews'] as const)
+                if (selected.has(field)) params[field] = wanted[field]
+              if (selected.has('references')) {
+                removeEdges(
+                  doc,
+                  inputEdges(doc, card.id, 'references').map((x) => x.id),
+                )
+                // Disconnect old edges only; the original media elements and candidate history remain.
+                const refs = wanted.references
+                  .map((id) => deps.assets.get(owner, id)!)
+                  .map((a) => ({
+                    assetId: a.id,
+                    ...(a.kind === 'video' && item.videoCompositionSource
+                      ? { compositionSource: item.videoCompositionSource }
+                      : {}),
+                    kind: a.kind as 'image' | 'video',
+                    width: a.width,
+                    height: a.height,
+                    name: a.name,
+                  }))
+                addReferences(doc, card, refs)
+              }
+              setParams(doc, card.id, params)
             }
-            const selected = new Set(t.fields ?? fields)
-            const params: Record<string, unknown> = {
-              libraryRevision: input.data.revision,
-              libraryPinned: false,
-            }
-            if (selected.has('name') && card.name !== wanted.name)
-              renameReferences(doc, card, wanted.name)
-            for (const field of ['description', 'voice', 'profile', 'sceneViews'] as const)
-              if (selected.has(field)) params[field] = wanted[field]
-            if (selected.has('references')) {
-              removeEdges(
-                doc,
-                inputEdges(doc, card.id, 'references').map((x) => x.id),
-              )
-              // Disconnect old edges only; the original media elements and candidate history remain.
-              const refs = wanted.references
-                .map((id) => deps.assets.get(owner, id)!)
-                .map((a) => ({
-                  assetId: a.id,
-                  ...(a.kind === 'video' && item.videoCompositionSource
-                    ? { compositionSource: item.videoCompositionSource }
-                    : {}),
-                  kind: a.kind as 'image' | 'video',
-                  width: a.width,
-                  height: a.height,
-                  name: a.name,
-                }))
-              addReferences(doc, card, refs)
-            }
-            setParams(doc, card.id, params)
           }, doc.origin)
           doc.flush()
         })
       const pendingCanvases: string[] = []
-      for (const canvasId of new Set(input.data.targets.map((t) => t.canvasId))) {
+      for (const canvasId of groups.keys()) {
         try {
           deps.rooms.get(canvasId).flush()
         } catch {
@@ -403,49 +427,87 @@ function addReferences(doc: PleinDoc, card: CanvasElement, refs: CardRef[]) {
   }
 }
 
-/** Preserve already unambiguous @ references when an approved library update renames a card. */
-function renameReferences(doc: PleinDoc, card: CanvasElement, name: string) {
-  const targets = [...doc.elements()].flatMap((el) => {
-    const name = mentionName(el)
-    return name
-      ? [
-          {
-            id: el.id,
-            name,
-            ...(el.nodeType === 'plein/character'
-              ? { profile: profileOf(el.params?.profile) }
-              : {}),
-            ...(el.nodeType === 'plein/scene'
-              ? { sceneViews: sceneViewsOf(el.params?.sceneViews) }
-              : {}),
-          },
-        ]
-      : []
-  })
-  const edits: Array<{
-    id: string
-    key: string
-    value: string
-    mentions: ReturnType<typeof findMentions>
-  }> = []
-  for (const el of doc.elements())
-    for (const [key, value] of Object.entries(el.params ?? {})) {
-      if (typeof value !== 'string' || !value.includes('@')) continue
-      const mentions = findMentions(value, targets).filter((m) => m.id === card.id)
-      if (mentions.length) edits.push({ id: el.id, key, value, mentions })
+type RenamePlan = (doc: PleinDoc) => void
+
+/** 只替换文本中的名称和序号，保留档案、视角后缀以及显式绑定的别名。 */
+function planRename(doc: PleinDoc, ids: string[], name: string): RenamePlan | null {
+  const changed = new Set(ids.filter((id) => doc.get(id)?.name !== name))
+  if (!changed.size) return () => {}
+  const before = mentionTargetsIn(doc)
+  const after = before.map((t) => (changed.has(t.id) ? { ...t, name } : t))
+  // 之前留空的卡片不在目标表里，补名后也会改变同名组的序号。
+  const named = new Set(before.map((t) => t.id))
+  for (const id of changed) if (!named.has(id)) after.push({ id, name })
+  const names = new Map<string, string[]>()
+  for (const t of sortMentionTargets(after)) {
+    const peers = names.get(t.name) ?? []
+    peers.push(t.id)
+    names.set(t.name, peers)
+  }
+  const patches: RenamePlan[] = []
+  for (const el of doc.elements()) {
+    const values = Object.entries(el.params ?? {})
+    if (el.kind === 'markdown' && el.text) values.push(['', el.text])
+    for (const [key, text] of values) {
+      if (typeof text !== 'string' || !text.includes('@')) continue
+      const bound = boundReferenceTokens(text, el.params)
+      const mentions = findMentions(text, before).filter(
+        (m) => m.id && !bound.some((t) => t.start <= m.start && m.start < t.end),
+      )
+      if (!mentions.length) continue
+      const edits = mentions.map((m) => {
+        const newName = changed.has(m.id!) ? name : m.name
+        const peers = names.get(newName)!
+        const ordinal = peers.indexOf(m.id!) + 1
+        const suffix = m.start + 1 + m.name.length
+        const end = suffix + (text.slice(suffix).match(/^#\d{1,3}/)?.[0].length ?? 0)
+        const numbered = peers.length > 1 || (newName === m.name && m.index !== undefined)
+        const token =
+          newName === m.name && (!numbered || m.index === ordinal)
+            ? text.slice(m.start, end)
+            : '@' + newName + (numbered ? '#' + ordinal : '')
+        return { start: m.start, end, token, id: m.id, numbered }
+      })
+      // 最长名称优先匹配可能吞掉正文中的相邻汉字，必要时给唯一项也补 #1。
+      const rewrite = () => {
+        let value = '',
+          offset = 0
+        const positions = new Map<number, (typeof edits)[number]>()
+        for (const edit of edits) {
+          value += text.slice(offset, edit.start)
+          positions.set(value.length, edit)
+          value += edit.token
+          offset = edit.end
+        }
+        value += text.slice(offset)
+        for (const m of findMentions(value, after))
+          if (m.id && m.id === positions.get(m.start)?.id) positions.delete(m.start)
+        return { value, unresolved: positions }
+      }
+      let result = rewrite()
+      if (result.unresolved.size) {
+        for (const edit of result.unresolved.values()) {
+          if (edit.numbered) return null
+          edit.token += '#1'
+        }
+        result = rewrite()
+        if (result.unresolved.size) return null
+      }
+      if (text === result.value) continue
+      if (key) patches.push((target) => setParams(target, el.id, { [key]: result.value }))
+      else
+        patches.push((target) => {
+          const ytext = target.getText(el.id)!
+          for (const edit of edits.toReversed()) {
+            if (edit.token === text.slice(edit.start, edit.end)) continue
+            ytext.delete(edit.start, edit.end - edit.start)
+            ytext.insert(edit.start, edit.token)
+          }
+        })
     }
-  updateElement(doc, card.id, { name })
-  const token = shotAssetMention(doc, doc.get(card.id)!)
-  for (const edit of edits) {
-    let value = edit.value
-    for (const mention of edit.mentions.toReversed()) {
-      const end =
-        mention.start +
-        1 +
-        mention.name.length +
-        (mention.index === undefined ? 0 : `#${mention.index}`.length)
-      value = value.slice(0, mention.start) + token + value.slice(end)
-    }
-    setParams(doc, edit.id, { [edit.key]: value })
+  }
+  return (target) => {
+    for (const id of changed) updateElement(target, id, { name })
+    for (const patch of patches) patch(target)
   }
 }

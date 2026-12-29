@@ -1,7 +1,7 @@
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import type { JobStatus } from '@plein/protocol'
 import type { Conn, DB } from '../storage/db'
-import { canvases, docUpdates, jobs, libraryItems, projects } from '../storage/schema'
+import { assets, canvases, docUpdates, jobs, libraryItems, projects } from '../storage/schema'
 
 /**
  * 项目包的数据访问：导出要读什么、导入要写什么，都收在这里。
@@ -69,20 +69,6 @@ export interface PackageDocUpdateRow {
   created_at: number
 }
 
-/** 检查点主记录：原生 SQL 写入，字段与迁移脚本一致 */
-export interface PackageCheckpointRow {
-  id: string
-  owner_id: string
-  project_id: string
-  source_canvas_id: string | null
-  source_canvas_title: string
-  name: string
-  state: Buffer
-  history: string
-  created_at: number
-  content_hash: string
-}
-
 export class PackageStore {
   constructor(private db: DB) {}
 
@@ -133,6 +119,21 @@ export class PackageStore {
       .from(libraryItems)
       .where(and(eq(libraryItems.owner_id, owner), inArray(libraryItems.id, ids)))
       .all()
+  }
+
+  /** 一次读取快照的素材元数据和图片归属。用 JSON 数组避免超过 SQL 绑定参数上限。 */
+  referencedAssets(owner: string, ids: string[]) {
+    const rows = this.db
+      .select()
+      .from(assets)
+      .where(
+        and(
+          eq(assets.owner_id, owner),
+          sql`${assets.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
+        ),
+      )
+      .all()
+    return new Map(rows.map((row) => [row.id, row]))
   }
 
   /** 这些画布上的运行记录 */
@@ -218,33 +219,5 @@ export class PackageStore {
 
   insertJob(conn: Conn, row: PackageJobRow): void {
     conn.insert(jobs).values(row).run()
-  }
-
-  /** 检查点主记录：原生 SQL，字段与迁移脚本一致 */
-  insertCheckpoint(row: PackageCheckpointRow): void {
-    this.db.$client
-      .prepare(
-        'INSERT INTO canvas_checkpoints(id,owner_id,project_id,source_canvas_id,source_canvas_title,name,state,history,created_at,content_hash) VALUES(?,?,?,?,?,?,?,?,?,?)',
-      )
-      .run(
-        row.id,
-        row.owner_id,
-        row.project_id,
-        row.source_canvas_id,
-        row.source_canvas_title,
-        row.name,
-        row.state,
-        row.history,
-        row.created_at,
-        row.content_hash,
-      )
-  }
-
-  /** 检查点引用的素材 */
-  insertCheckpointAssets(checkpointId: string, ownerId: string, assetIds: string[]): void {
-    const pin = this.db.$client.prepare(
-      'INSERT INTO checkpoint_assets(checkpoint_id,owner_id,asset_id) VALUES(?,?,?)',
-    )
-    for (const asset of assetIds) pin.run(checkpointId, ownerId, asset)
   }
 }

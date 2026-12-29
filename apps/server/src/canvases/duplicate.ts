@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { DuplicateCanvas } from '@plein/protocol'
+import * as Y from 'yjs'
+import { decodeSyncCredential, includesSnapshot } from '../sync/snapshot'
 import { canvasState } from '../media-index/references'
 import type { MediaIndex } from '../media-index/service'
 import { remapDoc } from '../projects/package-remap'
@@ -19,7 +21,7 @@ import type { Rooms } from '../sync/rooms'
 
 export class CanvasOpError extends Error {
   constructor(
-    readonly status: 404 | 400,
+    readonly status: 404 | 400 | 409,
     message: string,
   ) {
     super(message)
@@ -52,6 +54,12 @@ export function duplicateCanvas(
   if (!source) throw new CanvasOpError(404, '画布不存在')
   const projectId = opts.projectId ?? source.project_id
   if (!ownsProject(deps.db, owner, projectId)) throw new CanvasOpError(404, '项目不存在')
+
+  // 从快照检查到副本写入没有异步切换。单看时钟无法发现还没同步的纯删除。
+  const expected = decodeSyncCredential(opts.expectedSnapshot)
+  if (expected === null) throw new CanvasOpError(400, '画布同步凭据无效')
+  if (expected && !includesSnapshot(Y.snapshot(deps.rooms.get(id).doc), expected))
+    throw new CanvasOpError(409, '本机编辑尚未同步，请等待连接恢复后重试复制')
 
   const newId = newCanvasId()
   const map = new Map<string, string>([[id, newId]])

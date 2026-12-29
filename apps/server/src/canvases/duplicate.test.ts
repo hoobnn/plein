@@ -1,8 +1,9 @@
-import { createElement, currentResult } from '@plein/doc'
+import { createDoc, createElement, currentResult, deleteElements } from '@plein/doc'
 import type { Canvas, Project } from '@plein/protocol'
 import { describe, expect, it } from 'vite-plus/test'
 import * as Y from 'yjs'
 import type { Server } from '../app'
+import { snapshotCredential } from '../sync/snapshot'
 import { addNode, bootServer, createCanvas, mockSettings, request, until } from '../testing'
 import { CanvasOpError, duplicateCanvas, moveCanvasTo } from './duplicate'
 
@@ -38,6 +39,34 @@ const elementIds = (server: Server, id: string) =>
   server.rooms.withDoc(id, (d) => [...d.elementMaps.keys()].sort())
 
 describe('复制画布', () => {
+  it.each(['纯删除', '新增'])('等待客户端快照同步才创建副本（%s）', async (op) => {
+    const { server } = await bootServer()
+    const { id, doc } = await createCanvas(server)
+    const old = addNode(doc, 'plein/chat')
+    const local = new Y.Doc()
+    Y.applyUpdate(local, Y.encodeStateAsUpdate(doc.ydoc))
+    const client = createDoc(local, { schedule: () => {} })
+    if (op === '纯删除') {
+      deleteElements(client, [old])
+      expect(Y.encodeStateVector(local)).toEqual(Y.encodeStateVector(doc.ydoc))
+    } else addNode(client, 'plein/text')
+    const path = `/api/canvases/${id}/duplicate`
+    const body = { expectedSnapshot: snapshotCredential(local) }
+    expect((await call(server, path, 'POST', { expectedSnapshot: '?' })).status).toBe(400)
+    expect(await call(server, path, 'POST', body)).toMatchObject({
+      status: 409,
+      body: { error: 'sync_pending' },
+    })
+    expect((await call<Canvas[]>(server, '/api/canvases')).body).toHaveLength(1)
+    Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(local))
+    const copy = await call<Canvas>(server, path, 'POST', body)
+    expect(copy.status).toBe(201)
+    expect(elementIds(server, copy.body.id)).toEqual([...client.elementMaps.keys()].sort())
+    client.destroy()
+    local.destroy()
+    doc.destroy()
+  })
+
   it('复制出完整内容和结果，运行记录换新 id，原画布不受影响', async () => {
     const s = await seed()
     const before = Y.encodeStateAsUpdate(s.server.rooms.get(s.id).doc)

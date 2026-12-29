@@ -2,7 +2,7 @@ import { API, CreateLibraryItem, LibraryKind, UpdateLibraryItem } from '@plein/p
 import { Hono } from 'hono'
 import { parseJsonBody } from '../http/validation'
 import type { AuthEnv } from '../auth'
-import { LibrarySourceError, type LibraryStore } from '../library/store'
+import { LibraryEditConflict, LibrarySourceError, type LibraryStore } from '../library/store'
 import type { DB } from '../storage/db'
 import { ownsProject } from '../storage/canvases'
 
@@ -47,6 +47,8 @@ export function libraryRoutes(db: DB, library: LibraryStore) {
       try {
         return c.json(library.update(owner, c.req.param('id'), body.data)!)
       } catch (error) {
+        if (error instanceof LibraryEditConflict)
+          return c.json({ error: 'library_conflict', message: error.message }, 409)
         if (error instanceof LibrarySourceError)
           return c.json({ error: 'invalid_source', message: error.message }, 422)
         throw error

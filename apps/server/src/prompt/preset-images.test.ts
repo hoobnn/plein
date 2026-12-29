@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 import sharp from 'sharp'
 import { expect, it } from 'vite-plus/test'
 import type { AuthEnv } from '../auth'
-import { bootServer, request, until } from '../testing'
+import { addNode, bootServer, createCanvas, request, until } from '../testing'
 import { presetImageRoutes } from './preset-image-routes'
 import { presetRoutes } from './preset-routes'
 
@@ -22,6 +22,28 @@ const post = (body: RequestInit['body']) => ({
   body,
 })
 const json = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) })
+
+it('普通导入同一预设图后，已有分镜来源立即可见，结果与重建一致', async () => {
+  const { server } = await bootServer()
+  await until(() => server.mediaIndex.ready)
+  const { id: canvasId, doc } = await createCanvas(server)
+  const png = await file('#449933')
+  const { id } = (await (await request(server, API.presetImages, post(png))).json()) as {
+    id: string
+  }
+  const board = addNode(doc, 'plein/storyboard', { params: { styleImages: [id] } })
+  server.rooms.get(canvasId).flush()
+  const list = () => server.mediaIndex.list('local', { q: '', limit: 10 }).items
+  expect(list()).toEqual([])
+  expect((await request(server, API.asset(id) + '/sources')).status).toBe(404)
+  expect((await request(server, API.assets, post(png))).status).toBe(201)
+  const promoted = list()
+  expect(promoted).toMatchObject([{ id, sourceCount: 1, sources: [{ canvasId, nodeId: board }] }])
+  const projectId = promoted[0]!.sources[0]!.projectId!
+  expect(server.mediaIndex.list('local', { q: '', limit: 10, projectId }).items).toEqual(promoted)
+  await server.mediaIndex.rebuild()
+  expect(list()).toEqual(promoted)
+})
 
 it('内置项单独上传、复制、恢复，图片不进素材库也不会被恢复默认连带清除', async () => {
   const { server } = await bootServer()

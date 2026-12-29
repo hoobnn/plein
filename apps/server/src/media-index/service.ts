@@ -9,28 +9,15 @@ import type {
 import type * as Y from 'yjs'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
-import { documentReferences, readCanvas, stringReferences } from './references'
-import { MediaIndexStore } from './store'
+import { checkpointMissingAssets } from '../checkpoints/archive'
+import { ASSET_HASH, documentReferences, readCanvas, stringReferences } from './references'
+import { MediaIndexStore, type SourceReference, type SourceRow } from './store'
 
-const INDEX_VERSION = 6
+const INDEX_VERSION = 7
 /** 最多缓存这么多张画布的元素清单 */
 const ELEMENT_IDS_LIMIT = 200
 type SqlRow = Record<string, unknown>
 type SourceKind = MediaSource['type']
-type SourceRow = {
-  owner_id: string
-  asset_id: string
-  source_type: SourceKind
-  source_id: string
-  locator: string
-  project_id: string | null
-  canvas_id: string | null
-  node_id: string | null
-  result_id: string | null
-  label: string
-  created_at: number
-  adopted: number
-}
 
 export class MediaIndexError extends Error {
   constructor(
@@ -140,7 +127,7 @@ export class MediaIndex {
         this.detach.delete(id)
         this.dirty.delete(id)
         this.elementIdCache.delete(id)
-        this.projectSafely(() => this.purgeDeletedSources())
+        this.projectSafely(() => this.store().dropCanvasSources(id))
       }),
     )
     for (const id of this.rooms.loaded()) watch(id)
@@ -272,8 +259,11 @@ export class MediaIndex {
   refreshLibrarySafely(id: string) {
     this.projectSafely(() => this.refreshLibrary(id))
   }
+  dropProjectSafely(owner: string, id: string) {
+    this.projectSafely(() => this.store().dropProjectSources(owner, id))
+  }
 
-  private replace(type: SourceKind, id: string, rows: SourceRow[]) {
+  private replace(type: SourceKind, id: string, rows: SourceReference[]) {
     this.store().replaceSources(type, id, rows)
   }
 
@@ -303,6 +293,7 @@ export class MediaIndex {
         label: `${row.title} / ${ref.label}`,
         created_at: row.created_at,
         adopted: +ref.adopted,
+        explicit: ref.explicit && ASSET_HASH.test(ref.assetId),
       })),
     )
   }
@@ -383,26 +374,35 @@ export class MediaIndex {
 
   refreshCheckpoint(id: string) {
     const cp = this.store().checkpoint(id)
-    const refs = this.store().checkpointAssets(id)
+    if (!cp) {
+      this.replace('checkpoint', id, [])
+      return
+    }
+    const refs = new Set(
+      this.store()
+        .checkpointAssets(id)
+        .map((row) => row.asset_id),
+    )
+    for (const asset of checkpointMissingAssets(this.db, cp, refs))
+      if (ASSET_HASH.test(asset)) refs.add(asset)
     this.replace(
       'checkpoint',
       id,
-      cp
-        ? refs.map((r) => ({
-            owner_id: cp.owner_id,
-            asset_id: r.asset_id,
-            source_type: 'checkpoint',
-            source_id: id,
-            locator: r.asset_id,
-            project_id: cp.project_id,
-            canvas_id: null,
-            node_id: null,
-            result_id: null,
-            label: cp.name,
-            created_at: cp.created_at,
-            adopted: 0,
-          }))
-        : [],
+      [...refs].map((asset) => ({
+        owner_id: cp.owner_id,
+        asset_id: asset,
+        source_type: 'checkpoint',
+        source_id: id,
+        locator: asset,
+        project_id: cp.project_id,
+        canvas_id: null,
+        node_id: null,
+        result_id: null,
+        label: cp.name,
+        created_at: cp.created_at,
+        adopted: 0,
+        explicit: true,
+      })),
     )
   }
 
@@ -414,7 +414,6 @@ export class MediaIndex {
     if (!this.ready)
       throw new MediaIndexError('media_index_building', '正在建立素材索引，请稍后重试')
     this.flush()
-    this.purgeDeletedSources()
   }
   private requireProject(owner: string, id?: string) {
     if (id && !this.store().projectExists(owner, id))
@@ -438,7 +437,7 @@ export class MediaIndex {
   }
 
   setRemoved(owner: string, ids: string[], removed: boolean) {
-    this.store().setRemoved(owner, ids, removed ? Date.now() : null)
+    return this.store().setRemoved(owner, ids, removed ? Date.now() : null)
   }
 
   list(owner: string, query: MediaLibraryQuery): MediaLibraryPage {
@@ -497,6 +496,7 @@ export class MediaIndex {
         width: r.width ?? undefined,
         height: r.height ?? undefined,
         duration: r.duration ?? undefined,
+        videoDuration: r.video_duration ?? undefined,
         variants: json(r.variants as string) ?? [],
         createdAt: r.created_at,
         sourceCount,

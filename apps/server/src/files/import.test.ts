@@ -1,10 +1,15 @@
 import http from 'node:http'
+import { randomBytes } from 'node:crypto'
+import { Readable } from 'node:stream'
 import type { AddressInfo } from 'node:net'
 import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import sharp from 'sharp'
-import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vite-plus/test'
+import * as interchange from '../assets/interchange'
+import * as projectPackage from '../projects/package'
 import { bootServer, createCanvas, request, tempDir } from '../testing'
+import { fileRoutes } from './routes'
 
 /** 同内容的资产只存一份，名字沿用先入库的那份；要区分的测试给不同颜色 */
 const png = (background = '#336699') =>
@@ -392,8 +397,42 @@ describe('取出文件', () => {
     }
   })
 
-  it('export_sequence_project 返回可下载的票据地址', async () => {
-    const assetId = await importPng('#66ff66')
+  it('代理转发 HEAD，并主动关闭上游意外返回的流或错误响应', async () => {
+    const { tickets } = running.server.files!
+    const grant = tickets.issueDownload('local', {
+      kind: 'proxy',
+      path: '/api/media/sequence-export/abc',
+    })
+    for (const [method, status] of [
+      ['HEAD', 200],
+      ['GET', 404],
+    ] as const) {
+      const cancel = vi.fn()
+      const app = fileRoutes({
+        tickets,
+        assets: running.server.assets,
+        canvasApi: async (owner, req) => {
+          expect(owner).toBe('local')
+          expect(req.method).toBe(method)
+          return new Response(new ReadableStream({ cancel }), { status })
+        },
+      })
+      const res = await app.request(grant.url, { method })
+      expect(res.status).toBe(status)
+      expect(cancel).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('export_sequence_project 的 HEAD 不启动大文件打包，同一票据 GET 可正常下载', async () => {
+    const data = await sharp(randomBytes(512 * 512 * 3), {
+      raw: { width: 512, height: 512, channels: 3 },
+    })
+      .png()
+      .toBuffer()
+    const { id: assetId } = await running.server.assets.ingest('local', Readable.from([data]), {
+      mime: 'image/png',
+      name: '噪点.png',
+    })
     const r = await rpc('perform_canvas_action', {
       action: 'export_sequence_project',
       input: {
@@ -412,14 +451,29 @@ describe('取出文件', () => {
     expect(link.uri).toContain('/mcp/files/')
     expect(link.mimeType).toBe('application/zip')
     // 只登记过的内部路径可被代理：票据背后确实是导出路由
-    const res = await get(link.uri!, { method: 'HEAD' })
+    const pack = vi.spyOn(interchange, 'sequencePackage')
+    onTestFinished(() => {
+      pack.mockRestore()
+    })
+    const head = await get(link.uri!, { method: 'HEAD' })
+    expect(head.status).toBe(200)
+    expect(head.body).toBeNull()
+    expect(head.headers.get('content-disposition')).toContain('cut.zip')
+    expect(pack).not.toHaveBeenCalled()
+    const res = await get(link.uri!)
     expect(res.status).toBe(200)
+    expect(res.headers.get('content-disposition')).toBe(head.headers.get('content-disposition'))
+    expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(data.length)
+    expect(pack).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('项目包导出与导入', () => {
-  const get = (url: string) =>
-    running.server.app.request(new URL(url).pathname, { headers: { host: '127.0.0.1:8787' } })
+  const get = (url: string, method = 'GET') =>
+    running.server.app.request(new URL(url).pathname, {
+      method,
+      headers: { host: '127.0.0.1:8787' },
+    })
   const projectOf = async () =>
     (
       (await (await request(running.server, `/api/canvases/${canvasId}`)).json()) as {
@@ -438,8 +492,24 @@ describe('项目包导出与导入', () => {
     const info = JSON.parse(exported.text) as { download_url: string; name: string }
     expect(info.name.endsWith('.plein')).toBe(true)
     expect(exported.content.some((c) => c.type === 'resource_link')).toBe(true)
+    const pack = vi.spyOn(projectPackage, 'exportProject')
+    onTestFinished(() => {
+      pack.mockRestore()
+    })
+    const head = await get(info.download_url, 'HEAD')
+    expect(head.status).toBe(200)
+    expect(head.body).toBeNull()
+    const other = running.server.files!.tickets.issueDownload('other', {
+      kind: 'proxy',
+      path: `/api/projects/${projectId}/package`,
+    })
+    expect((await get(other.url, 'HEAD')).status).toBe(404)
+    expect(head.headers.get('content-disposition')).toContain('.plein')
+    expect(pack).not.toHaveBeenCalled()
     const res = await get(info.download_url)
     expect(res.status).toBe(200)
+    expect(res.headers.get('content-disposition')).toBe(head.headers.get('content-disposition'))
+    expect(pack).toHaveBeenCalledTimes(1)
     const pkg = Buffer.from(await res.arrayBuffer())
 
     // 本机路径

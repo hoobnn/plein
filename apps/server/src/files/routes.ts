@@ -76,16 +76,19 @@ export function fileRoutes(deps: {
       const res = await canvasApi(
         ownerId,
         new Request(`http://plein.internal${target.path}`, {
-          method: 'GET',
+          method: c.req.method,
           signal: c.req.raw.signal,
         }),
       )
-      if (!res.ok || !res.body) return c.json(gone, 404)
+      const head = c.req.method === 'HEAD'
+      // 代理没有接管的正文必须主动关闭，包括出错或上游忽略 HEAD 的情况。
+      if (!res.ok || head) await res.body?.cancel().catch(() => {})
+      if (!res.ok || (!head && !res.body)) return c.json(gone, 404)
       const headers = new Headers()
       for (const k of ['content-type', 'content-disposition', 'content-length'])
         if (res.headers.has(k)) headers.set(k, res.headers.get(k)!)
       headers.set('Cache-Control', 'no-store')
       headers.set('X-Content-Type-Options', 'nosniff')
-      return new Response(c.req.method === 'HEAD' ? null : res.body, { status: 200, headers })
+      return new Response(head ? null : res.body, { status: 200, headers })
     })
 }

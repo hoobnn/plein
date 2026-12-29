@@ -42,7 +42,7 @@ async function videoFixture() {
       '-i',
       `color=${color}:s=160x90:r=10:d=1`,
       '-c:v',
-      'libx264',
+      'h264',
       '-pix_fmt',
       'yuv420p',
       file,

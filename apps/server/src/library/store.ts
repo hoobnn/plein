@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { stableStringify } from '@plein/canonical'
 import { compositionAssetIds } from '@plein/doc'
 import { CompositionSourceRef } from '@plein/plugin-sdk'
 import { normalizeLibraryImages } from '@plein/nodes'
@@ -78,6 +79,12 @@ const dataOf = (kind: LibraryKind, i: LibraryData): string =>
 export class LibrarySourceError extends Error {
   constructor() {
     super('参考视频的动态合成来源无效、缺失或不属于当前用户')
+  }
+}
+
+export class LibraryEditConflict extends Error {
+  constructor() {
+    super('其他窗口已修改同一项内容。请保留本地修改，重新打开条目后核对。')
   }
 }
 
@@ -177,7 +184,16 @@ export class LibraryStore {
   update(owner: string, id: string, body: UpdateLibraryItem): LibraryItem | null {
     const cur = this.get(owner, id)
     if (!cur) return null
-    const { name, projectId, favorite, ...patch } = UpdateLibraryItem.parse(body)
+    const { expected, ...changes } = UpdateLibraryItem.parse(body)
+    if (expected) {
+      for (const key of Object.keys(expected) as (keyof typeof expected)[]) {
+        const value = stableStringify(cur[key] ?? null)
+        if (value === stableStringify(expected[key] ?? null)) continue
+        if (changes[key] !== undefined && value === stableStringify(changes[key])) continue
+        throw new LibraryEditConflict()
+      }
+    }
+    const { name, projectId, favorite, ...patch } = changes
     const data = {
       ...cur,
       ...patch,
@@ -189,7 +205,7 @@ export class LibraryStore {
             : cur.videoCompositionSource,
     }
     this.assertVideoSource(owner, data.video, data.videoCompositionSource)
-    const edited = Object.keys(body).some((k) => k !== 'favorite')
+    const edited = Object.keys(changes).some((k) => k !== 'favorite')
     this.db
       .update(libraryItems)
       .set({

@@ -1,4 +1,4 @@
-import type { AgentKind, AssetKind, ExternalContent, JobStatus } from '@plein/protocol'
+import type { AgentItem, AgentKind, AssetKind, ExternalContent, JobStatus } from '@plein/protocol'
 import { sql } from 'drizzle-orm'
 import {
   blob,
@@ -71,6 +71,17 @@ export const docUpdates = sqliteTable(
   (t) => [index('doc_updates_canvas').on(t.canvas_id, t.id)],
 )
 
+/** 画布预览是可重建摘要。仅当 update_id 等于该画布的最新增量编号时可用。 */
+export const canvasPreviews = sqliteTable('canvas_previews', {
+  canvas_id: text()
+    .primaryKey()
+    .references(() => canvases.id, { onDelete: 'cascade' }),
+  update_id: integer().notNull(),
+  elements: integer().notNull(),
+  /** 候选素材编号按封面优先级排列。实际衍生图与访问权限在读取时批量检查。 */
+  asset_ids: text().notNull(),
+})
+
 /** 资产内容按哈希共享存储，元数据按所有者各一行 */
 export const assets = sqliteTable(
   'assets',
@@ -84,6 +95,7 @@ export const assets = sqliteTable(
     width: integer(),
     height: integer(),
     duration: real(),
+    video_duration: real(),
     variants: text().notNull(),
     created_at: integer().notNull(),
     /** 文件去重不合并业务归属。预设专用图片不进入素材列表，普通上传后才有双重归属。 */
@@ -263,7 +275,7 @@ export const impactDecisions = sqliteTable(
   (t) => [index('impact_decisions_canvas').on(t.canvas_id, t.created_at)],
 )
 
-/** 本机智能体会话：对话记录存 JSON，cli_session 是 Claude Code / Codex 自己的会话 id，用于续聊 */
+/** 本机智能体会话：cli_session 是 Claude Code / Codex 自己的会话 id，用于续聊 */
 export const agentSessions = sqliteTable(
   'agent_sessions',
   {
@@ -283,11 +295,29 @@ export const agentSessions = sqliteTable(
     /** 自动压缩得到的较早对话摘要，JSON（{ text, at, turns }）；重置上下文时清空。 */
     context_summary: text(),
     title: text().notNull(),
+    /** 旧版展示记录，首次写入会话时原子转存到 agent_session_items。 */
     items: text().notNull(),
     created_at: integer().notNull(),
     updated_at: integer().notNull(),
   },
   (t) => [index('agent_sessions_canvas').on(t.canvas_id, t.updated_at)],
+)
+
+/** 展示条目按首次出现的顺序排列，工具完成、审批等更新原条目，保留顺序。 */
+export const agentSessionItems = sqliteTable(
+  'agent_session_items',
+  {
+    seq: integer().primaryKey({ autoIncrement: true }),
+    session_id: text()
+      .notNull()
+      .references(() => agentSessions.id, { onDelete: 'cascade' }),
+    item_id: text().notNull(),
+    item: text({ mode: 'json' }).$type<AgentItem>().notNull(),
+  },
+  (t) => [
+    uniqueIndex('agent_session_items_id').on(t.session_id, t.item_id),
+    index('agent_session_items_order').on(t.session_id, t.seq),
+  ],
 )
 
 /** 资产库：角色 / 场景 / 道具 / 风格 / 特效。图片等二进制在 assets，这里只存设定与资产 id */
@@ -328,7 +358,7 @@ export const libraryItems = sqliteTable(
   (t) => [index('library_owner').on(t.owner_id, t.kind, t.updated_at)],
 )
 
-/** 一轮智能体执行的原始交换与业务回执；展示摘要仍在 agent_sessions.items。 */
+/** 一轮智能体执行的原始交换与业务回执；展示记录在 agent_session_items。 */
 export const agentTurns = sqliteTable(
   'agent_turns',
   {
@@ -369,7 +399,9 @@ export const mediaSources = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.owner_id, t.asset_id, t.source_type, t.source_id, t.locator] }),
     index('media_sources_project').on(t.owner_id, t.project_id, t.asset_id),
-    index('media_sources_source').on(t.owner_id, t.source_type, t.source_id),
+    // 刷新按全局唯一的来源 id 替换，来源已删除时没有可供查询的 owner。
+    index('media_sources_source').on(t.source_type, t.source_id, t.owner_id),
+    index('media_sources_canvas').on(t.canvas_id),
   ],
 )
 
@@ -389,6 +421,10 @@ export const canvasCheckpoints = sqliteTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
     source_canvas_id: text().references(() => canvases.id, { onDelete: 'set null' }),
+    // 导航外键会在删源时置空，文档内的作用域仍需用于还原。
+    scope_canvas_id: text(),
+    // 保存时未入库、不能写入 checkpoint_assets 的显式引用。NULL 表示旧版尚未索引。
+    missing_assets: text(),
     source_canvas_title: text().notNull(),
     name: text().notNull(),
     state: blob({ mode: 'buffer' }).notNull(),

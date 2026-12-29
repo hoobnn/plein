@@ -7,6 +7,7 @@ import type { LocalBackup } from '@plein/protocol'
 import { storedOutputSpoolRefs, type OutputSpoolRef } from '../assets/output-spool'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
+import { markRestoredWorkspace } from './restored-jobs'
 import {
   atomicJson,
   copyChecked,
@@ -284,6 +285,10 @@ export async function restoreBackup(source: string, destination: string): Promis
     } finally {
       sqlite.close()
     }
+    // 只读完整性检查可能生成空的 WAL 和共享内存文件，恢复时不带入这些运行时文件。
+    for (const suffix of ['-wal', '-shm'])
+      await rm(join(part, 'plein.db' + suffix), { force: true })
+    await markRestoredWorkspace(part)
     await rename(part, destination)
     return missingAssets
   } catch (error) {

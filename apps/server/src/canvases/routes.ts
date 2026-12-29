@@ -6,10 +6,10 @@ import type { MediaIndex } from '../media-index/service'
 import { CanvasOpError, duplicateCanvas, moveCanvasTo } from './duplicate'
 import {
   deleteCanvas,
+  ensureFirstCanvas,
   getCanvas,
   insertCanvas,
   insertProject,
-  listCanvases,
   ownsProject,
   toCanvas,
   updateCanvasTitle,
@@ -24,16 +24,23 @@ export function canvasRoutes(db: DB, rooms: Rooms, preview: Previewer, mediaInde
   const notFound = { error: 'not_found', message: '画布不存在' }
 
   return new Hono<AuthEnv>()
-    .get(API.canvases, (c) => {
+    .get(API.canvases, async (c) => {
       const owner = c.var.principal.id
       const projectId = c.req.query('projectId') || undefined
-      return c.json(listCanvases(db, owner, projectId).map((cv) => preview(owner, cv)))
+      return c.json(await preview.canvases(owner, projectId))
     })
     .post(API.canvases, async (c) => {
       const body = await parseJsonBody(c.req, CreateCanvas, 'invalid-json-or-null')
       if (!body.success) return c.json({ error: 'invalid', message: body.error.message }, 400)
       const owner = c.var.principal.id
       let projectId = body.data.projectId
+      if (body.data.whenEmpty) {
+        if (!projectId)
+          return c.json({ error: 'invalid', message: '自动创建首画布需指定项目' }, 400)
+        const first = ensureFirstCanvas(db, owner, projectId, body.data.title)
+        if (!first) return c.json({ error: 'not_found', message: '项目不存在' }, 404)
+        return c.json(toCanvas(get(owner, first.id)!), first.created ? 201 : 200)
+      }
       if (projectId && !ownsProject(db, owner, projectId))
         return c.json({ error: 'not_found', message: '项目不存在' }, 404)
       // 没指定项目：旧客户端和脚本照常能建，顺手建一个同名项目
@@ -68,8 +75,11 @@ export function canvasRoutes(db: DB, rooms: Rooms, preview: Previewer, mediaInde
       try {
         return c.json(duplicateCanvas(ops, c.var.principal.id, c.req.param('id'), body.data), 201)
       } catch (err) {
-        if (err instanceof CanvasOpError)
-          return c.json({ error: 'not_found', message: err.message }, err.status)
+        if (err instanceof CanvasOpError) {
+          const error =
+            err.status === 409 ? 'sync_pending' : err.status === 400 ? 'invalid' : 'not_found'
+          return c.json({ error, message: err.message }, err.status)
+        }
         throw err
       }
     })

@@ -8,14 +8,8 @@ import {
   type PleinDoc,
 } from '@plein/doc'
 import { CompositionSourceRef } from '@plein/plugin-sdk'
-import {
-  SHOT_ANALYSIS_TYPE,
-  shotAnalysisAssets,
-  DELIVERY_CHECK_TYPE,
-  deliveryCheckAssets,
-  isAiAnalysisType,
-  aiAnalysisAssets,
-} from '@plein/nodes'
+import { aiAnalysisAssets } from '@plein/nodes'
+import { resultAssetReferences } from '@plein/capabilities'
 import * as Y from 'yjs'
 import { derivationAssets } from '@plein/protocol'
 import type { DB } from '../storage/db'
@@ -131,22 +125,9 @@ export function documentReferences(doc: PleinDoc): AssetReference[] {
     const adopted = adoptedResultIds(el)
     for (const assetId of continuityAssets(el.production?.continuity))
       add(assetId, `production/continuity/${assetId}`, null, false, true)
-    for (const r of el.results ?? []) {
-      if ('assetId' in r.value) {
-        add(r.value.assetId, `result/${r.id}`, r.id, adopted.has(r.id), true)
-        // 合成结果带着自己的源工程素材一起登记
-        for (const id of compositionAssetIds(r.value.compositionSource))
-          add(id, `result/${r.id}/composition/${id}`, r.id, adopted.has(r.id), true)
-      } else if (el.nodeType === SHOT_ANALYSIS_TYPE && r.value.type === 'json')
-        for (const assetId of shotAnalysisAssets(r.value.value))
-          add(assetId, `result/${r.id}/analysis/${assetId}`, r.id, adopted.has(r.id), true)
-      else if (el.nodeType === DELIVERY_CHECK_TYPE && r.value.type === 'json')
-        for (const assetId of deliveryCheckAssets(r.value.value))
-          add(assetId, `result/${r.id}/delivery-check/${assetId}`, r.id, adopted.has(r.id), true)
-      else if (isAiAnalysisType(el.nodeType) && r.value.type === 'json')
-        for (const assetId of aiAnalysisAssets(r.value.value))
-          add(assetId, `result/${r.id}/ai-analysis/${assetId}`, r.id, adopted.has(r.id), true)
-    }
+    for (const r of el.results ?? [])
+      for (const ref of resultAssetReferences(el.nodeType, r))
+        add(ref.assetId, ref.locator, r.id, adopted.has(r.id), true)
     for (const delivery of el.deliveries ?? [])
       add(
         delivery.assetId,

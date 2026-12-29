@@ -1,10 +1,12 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import type { UpdateVoice, Voice, VoiceStatus } from '@plein/protocol'
 import { and, desc, eq } from 'drizzle-orm'
 import type { DB } from '../storage/db'
 import { voices } from '../storage/schema'
 
 type VoiceRow = typeof voices.$inferSelect
+/** 平台槽位可以重复训练，异步写回必须绑定这一次训练。旧记录首次重训前使用空版本。 */
+export type StoredVoice = Voice & { trainingId: string }
 
 /** data 列里存的字段 */
 type VoiceData = Pick<
@@ -20,9 +22,10 @@ type VoiceData = Pick<
   | 'credentialLabel'
 >
 
-const toVoice = (r: VoiceRow): Voice => {
-  const d = JSON.parse(r.data) as Partial<VoiceData>
+const toVoice = (r: VoiceRow): StoredVoice => {
+  const d = JSON.parse(r.data) as Partial<StoredVoice>
   return {
+    trainingId: d.trainingId ?? '',
     id: r.id,
     provider: r.provider,
     voiceId: r.voice_id,
@@ -42,8 +45,9 @@ const toVoice = (r: VoiceRow): Voice => {
   }
 }
 
-const dataOf = (v: VoiceData) =>
+const dataOf = (v: VoiceData & { trainingId: string }) =>
   JSON.stringify({
+    trainingId: v.trainingId,
     message: v.message,
     source: v.source,
     previewAssetId: v.previewAssetId,
@@ -63,7 +67,7 @@ export class VoiceStore {
     return and(eq(voices.id, id), eq(voices.owner_id, owner))
   }
 
-  list(owner: string): Voice[] {
+  list(owner: string): StoredVoice[] {
     return this.db
       .select()
       .from(voices)
@@ -73,12 +77,12 @@ export class VoiceStore {
       .map(toVoice)
   }
 
-  get(owner: string, id: string): Voice | null {
+  get(owner: string, id: string): StoredVoice | null {
     const row = this.db.select().from(voices).where(this.mine(owner, id)).get()
     return row ? toVoice(row) : null
   }
 
-  find(owner: string, provider: string, voiceId: string): Voice | null {
+  find(owner: string, provider: string, voiceId: string): StoredVoice | null {
     const row = this.db
       .select()
       .from(voices)
@@ -97,13 +101,14 @@ export class VoiceStore {
   save(
     owner: string,
     v: Pick<Voice, 'provider' | 'voiceId' | 'name' | 'status'> & VoiceData,
-  ): Voice {
+  ): StoredVoice {
     const now = Date.now()
+    const data = dataOf({ ...v, trainingId: randomUUID() })
     const existing = this.find(owner, v.provider, v.voiceId)
     if (existing) {
       this.db
         .update(voices)
-        .set({ name: v.name, status: v.status, data: dataOf(v), updated_at: now })
+        .set({ name: v.name, status: v.status, data, updated_at: now })
         .where(this.mine(owner, existing.id))
         .run()
       return this.get(owner, existing.id)!
@@ -118,7 +123,7 @@ export class VoiceStore {
         voice_id: v.voiceId,
         name: v.name,
         status: v.status,
-        data: dataOf(v),
+        data,
         created_at: now,
         updated_at: now,
       })
@@ -126,7 +131,7 @@ export class VoiceStore {
     return this.get(owner, id)!
   }
 
-  update(owner: string, id: string, patch: UpdateVoice): Voice | null {
+  update(owner: string, id: string, patch: UpdateVoice): StoredVoice | null {
     const cur = this.get(owner, id)
     if (!cur) return null
     const next = { ...cur, ...patch }
@@ -139,9 +144,14 @@ export class VoiceStore {
   }
 
   /** 记下训练状态；message 为空表示清掉上次的错误 */
-  setStatus(owner: string, id: string, status: VoiceStatus, message: string | null) {
+  setStatus(
+    owner: string,
+    { id, trainingId }: StoredVoice,
+    status: VoiceStatus,
+    message: string | null,
+  ) {
     const cur = this.get(owner, id)
-    if (!cur) return null
+    if (!cur || cur.trainingId !== trainingId) return cur
     this.db
       .update(voices)
       .set({ status, data: dataOf({ ...cur, message }), updated_at: Date.now() })
@@ -150,9 +160,9 @@ export class VoiceStore {
     return this.get(owner, id)
   }
 
-  setPreview(owner: string, id: string, previewAssetId: string) {
+  setPreview(owner: string, { id, trainingId }: StoredVoice, previewAssetId: string) {
     const cur = this.get(owner, id)
-    if (!cur) return null
+    if (!cur || cur.trainingId !== trainingId) return cur
     this.db
       .update(voices)
       .set({ data: dataOf({ ...cur, previewAssetId }), updated_at: Date.now() })

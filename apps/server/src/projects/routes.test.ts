@@ -18,6 +18,31 @@ async function boot() {
 const PNG = 'a'.repeat(64)
 
 describe('项目与画布', () => {
+  it('多窗口同时打开空项目只自动补一张画布，显式新建仍可创建多张', async () => {
+    const { call } = await boot()
+    const { body: project } = await call<Project>('/api/projects', 'POST', { title: '空项目' })
+    await call('/api/canvases/' + project.lastCanvasId, 'DELETE')
+    const auto = () =>
+      call<Canvas>('/api/canvases', 'POST', {
+        projectId: project.id,
+        whenEmpty: true,
+        title: '画布 1',
+      })
+    const first = await Promise.all([auto(), auto()])
+    expect(first.map(({ status }) => status).sort((a, b) => a - b)).toEqual([200, 201])
+    expect(first[0].body.id).toBe(first[1].body.id)
+    const { body: added } = await call<Canvas>('/api/canvases', 'POST', {
+      projectId: project.id,
+      title: '画布 2',
+    })
+    expect((await auto()).body.id).toBe(added.id)
+    expect((await call<Canvas[]>('/api/projects/' + project.id + '/canvases')).body).toHaveLength(2)
+    expect((await call('/api/canvases', 'POST', { whenEmpty: true })).status).toBe(400)
+    expect(
+      (await call('/api/canvases', 'POST', { projectId: 'missing', whenEmpty: true })).status,
+    ).toBe(404)
+  })
+
   it('新建项目自带第一张画布，可以再加画布，删除项目连画布一起删', async () => {
     const { call } = await boot()
     const { body: p } = await call<Project>('/api/projects', 'POST', { title: '短剧一' })

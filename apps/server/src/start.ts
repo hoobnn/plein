@@ -1,5 +1,5 @@
 import type { AddressInfo } from 'node:net'
-import { serve } from '@hono/node-server'
+import { createAdaptorServer } from '@hono/node-server'
 import { WebSocketServer } from 'ws'
 import { createServer, type Server } from './app'
 import type { Config } from './config'
@@ -15,20 +15,33 @@ export interface RunningServer {
 
 /** 启动 HTTP + WebSocket 服务；命令行入口和桌面端都通过它启动 */
 export async function startServer(config: Config): Promise<RunningServer> {
-  const server = await createServer(config)
   const wss = new WebSocketServer({ noServer: true })
-  const http = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
-    const s = serve(
-      {
-        fetch: server.app.fetch,
-        hostname: config.host,
-        port: config.port,
-        websocket: { server: wss },
-      },
-      () => resolve(s),
-    )
-    s.once('error', reject)
+  // createServer 会恢复并派发排队任务，必须先占住端口，否则换端口重启会中断首次提交。
+  let server: Server
+  const http = createAdaptorServer({
+    fetch: (request, env) =>
+      server ? server.app.fetch(request, env) : new Response('服务正在启动', { status: 503 }),
+    hostname: config.host,
+    websocket: { server: wss },
   })
+  try {
+    await new Promise<void>((resolve, reject) => {
+      http.once('error', reject)
+      http.listen(config.port, config.host, () => {
+        http.off('error', reject)
+        resolve()
+      })
+    })
+    server = await createServer(config)
+  } catch (error) {
+    wss.close()
+    if (http.listening) {
+      const closed = new Promise<void>((resolve) => http.close(() => resolve()))
+      if ('closeAllConnections' in http) http.closeAllConnections()
+      await closed
+    }
+    throw error
+  }
   const { address, port, family } = http.address() as AddressInfo
   const host = family === 'IPv6' ? `[${address}]` : address
   // 智能体 CLI 和服务端在同一台机器上，走回环地址

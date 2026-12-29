@@ -18,7 +18,13 @@ export function openDb(dataDir: string, fileMustExist = false): DB {
     if (!lstatSync(path, { throwIfNoEntry: false })?.isFile())
       throw new Error(`已配置的数据目录缺少数据库：${path}`)
   } else mkdirSync(dataDir, { recursive: true })
-  return wrapDb(new Database(path, { fileMustExist }))
+  const sqlite = new Database(path, { fileMustExist })
+  try {
+    return wrapDb(sqlite)
+  } catch (error) {
+    sqlite.close()
+    throw error
+  }
 }
 
 /** 给现成的连接（测试里的内存库）设好 pragma、跑迁移，包成 Drizzle 实例 */

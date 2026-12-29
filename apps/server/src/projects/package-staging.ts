@@ -22,34 +22,41 @@ export interface Pending {
   expires: number
 }
 
-const pending = new Map<string, Pending>()
+const pending = new Map<string, { item: Pending; timer: ReturnType<typeof setTimeout> }>()
 
 export async function dropPending(token: string) {
-  const p = pending.get(token)
-  if (!p) return
-  pending.delete(token)
-  await rm(p.dir, { recursive: true, force: true })
+  const p = takePending(token)
+  if (p) await rm(p.dir, { recursive: true, force: true })
 }
 
 /** 清掉过期未确认的暂存 */
 export async function sweep() {
   const now = Date.now()
-  for (const [token, p] of pending) if (p.expires < now) await dropPending(token)
+  for (const [token, { item }] of pending) if (item.expires <= now) await dropPending(token)
 }
 
 /** 登记一次预检通过的包 */
 export function stagePending(token: string, p: Pending) {
-  pending.set(token, p)
+  const timer = setTimeout(
+    () => {
+      void dropPending(token).catch((error) => console.error('清理过期导入暂存失败', error))
+    },
+    Math.max(0, p.expires - Date.now()),
+  )
+  timer.unref()
+  pending.set(token, { item: p, timer })
 }
 
 /** 取一次预检通过的包（不删除） */
 export function getPending(token: string): Pending | undefined {
-  return pending.get(token)
+  return pending.get(token)?.item
 }
 
 /** 取走一次预检通过的包（确认导入时用，令牌只能确认一次） */
 export function takePending(token: string): Pending | undefined {
-  const p = pending.get(token)
-  if (p) pending.delete(token)
-  return p
+  const entry = pending.get(token)
+  if (!entry) return
+  pending.delete(token)
+  clearTimeout(entry.timer)
+  return entry.item
 }

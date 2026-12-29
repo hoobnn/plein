@@ -1,16 +1,21 @@
 import { and, desc, eq } from 'drizzle-orm'
-import type { UserTemplate } from '@plein/protocol'
+import { TemplateData, type UserTemplate } from '@plein/protocol'
 import type { DB } from '../storage/db'
 import { templates } from '../storage/schema'
 
 type TemplateRow = Omit<typeof templates.$inferSelect, 'owner_id'>
 
-const toTemplate = (r: TemplateRow): UserTemplate => ({
-  id: r.id,
-  title: r.title,
-  createdAt: r.created_at,
-  data: JSON.parse(r.data),
-})
+const toTemplate = (r: TemplateRow): UserTemplate => {
+  const raw = JSON.parse(r.data)
+  const parsed = TemplateData.safeParse(raw)
+  // 老模板也补齐根标记。层级有误的保留原数据，用户仍可查看或删除，铺设前单独提示。
+  return {
+    id: r.id,
+    title: r.title,
+    createdAt: r.created_at,
+    data: parsed.success ? parsed.data : raw,
+  }
+}
 
 /** 某人的模板列表：按创建时间倒序 */
 export function listTemplates(db: DB, ownerId: string): UserTemplate[] {

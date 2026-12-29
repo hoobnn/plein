@@ -21,7 +21,8 @@ import {
 import { Hono } from 'hono'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { findMentions, profileOf } from '@plein/nodes'
+import { findMentions, imageNode, profileOf } from '@plein/nodes'
+import { applyMentions, mentionEdges } from '../runs/mentions'
 import type { AuthEnv } from '../auth'
 import { insertCanvas, insertProject } from '../storage/canvases'
 import { addNode, bootServer, mockModel, mockSettings } from '../testing'
@@ -132,6 +133,106 @@ async function fixture() {
 }
 
 describe('跨画布资产库版本同步', () => {
+  it('只读差异包含未打开画布，读取后不创建房间或标脏索引', async () => {
+    const s = await fixture()
+    const { rooms, mediaIndex } = s.server
+    rooms.unload(s.b.canvasId)
+    const loaded = rooms.loaded()
+    expect(loaded).not.toContain(s.b.canvasId)
+    mediaIndex.flush()
+    const refresh = vi.spyOn(mediaIndex, 'refreshCanvas')
+    try {
+      const report = await s.read()
+      expect(report.cards.map((c) => c.canvasId)).toContain(s.b.canvasId)
+      expect(rooms.loaded()).toEqual(loaded)
+      mediaIndex.flush()
+      expect(refresh).not.toHaveBeenCalled()
+    } finally {
+      refresh.mockRestore()
+    }
+  })
+
+  it.each([[0], [1], [0, 2]])(
+    '改名同步后旧名组与新名组的参考图和依赖仍按原 ID 解析 %s',
+    async (...indices) => {
+      const s = await fixture()
+      const { doc } = s.a
+      const old = [
+        s.a.card,
+        ...Array.from({ length: 2 }, () => addNode(doc, 'plein/character', { name: s.item.name })),
+      ].sort()
+      const next = addNode(doc, 'plein/character', { name: '新角色' })
+      old.forEach((id, i) =>
+        setParams(doc, id, { libraryId: indices.includes(i) ? s.item.id : null }),
+      )
+      const prompt = '@旧角色#1 和 @旧角色#2 与 @旧角色#3 拜访 @新角色'
+      const image = addNode(doc, 'plein/image', { params: { prompt } })
+      const idList = [...old, next]
+      const sources = async () => {
+        const applied = await applyMentions(doc, doc.get(image)!, imageNode, {}, async (id) => ({
+          references: [
+            { kind: 'image', type: 'image', assetId: String(idList.indexOf(id)).repeat(64) },
+          ],
+        }))
+        expect(applied.blocked).toEqual([])
+        expect(applied.refs.map((r) => r.elementId)).toEqual(idList)
+        return { inputs: applied.inputs, edges: mentionEdges(doc) }
+      }
+      const before = await sources()
+      s.updated()
+      const report = await s.read()
+      const targets = report.cards.filter((c) => c.canvasId === s.a.canvasId)
+      expect(targets).toHaveLength(indices.length)
+      const res = await s.apply({
+        revision: report.revision,
+        targets: targets.map((c) => ({ ...c, mode: 'update', fields: ['name'] })),
+      })
+      expect(res.status).toBe(200)
+      expect(await sources()).toEqual(before)
+    },
+  )
+
+  it('同步产生的长名称不能抢走正文中紧邻汉字的短名称引用', async () => {
+    const s = await fixture()
+    const { doc, card } = s.a
+    addNode(doc, 'plein/character', { name: '新' })
+    const image = addNode(doc, 'plein/image', { params: { prompt: '@新角色扮演，@旧角色出场' } })
+    s.updated()
+    const report = await s.read()
+    const result = await s.apply({
+      revision: report.revision,
+      targets: [
+        { ...report.cards.find((t) => t.nodeId === card)!, mode: 'update', fields: ['name'] },
+      ],
+    })
+    expect(result.status).toBe(200)
+    expect(doc.get(image)!.params!.prompt).toBe('@新#1角色扮演，@新角色出场')
+  })
+
+  it('空名称卡片加入重名组，原有引用仍保持原指向', async () => {
+    const s = await fixture()
+    const { doc, card } = s.a
+    updateElement(doc, card, { name: '' })
+    const other = addNode(doc, 'plein/character', { name: '新角色' })
+    const shorter = addNode(doc, 'plein/character', { name: '新' })
+    const image = addNode(doc, 'plein/image', { params: { prompt: '@新角色 和 @新来到门口' } })
+    s.updated()
+    const report = await s.read()
+    const result = await s.apply({
+      revision: report.revision,
+      targets: [
+        { ...report.cards.find((t) => t.nodeId === card)!, mode: 'update', fields: ['name'] },
+      ],
+    })
+    expect(result.status).toBe(200)
+    const tokens = findMentions(doc.get(image)!.params!.prompt as string, [
+      { id: card, name: '新角色' },
+      { id: other, name: '新角色' },
+      { id: shorter, name: '新' },
+    ])
+    expect(tokens.map((m) => m.id)).toEqual([other, shorter])
+  })
+
   it('分组内角色同步参考图使用世界坐标，并避开列位置上的已有卡片', async () => {
     const f = await fixture()
     const frame = groupElements(f.a.doc, [f.a.card])!

@@ -81,7 +81,7 @@ async function video(server: Server, color: string) {
     '-t',
     '5',
     '-c:v',
-    'libx264',
+    'h264',
     '-pix_fmt',
     'yuv420p',
     '-c:a',

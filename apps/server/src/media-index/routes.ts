@@ -23,7 +23,8 @@ export function mediaLibraryRoutes(index: MediaIndex) {
     const body = await parseJsonBody(c.req, RemoveMedia)
     if (!body.success)
       return c.json({ error: 'invalid', message: validationMessage(body.error) }, 400)
-    index.setRemoved(c.var.principal.id, body.data.ids, body.data.removed)
+    const ids = index.setRemoved(c.var.principal.id, body.data.ids, body.data.removed)
+    if (body.data.returnChanged) return c.json({ ids })
     return c.body(null, 204)
   })
   app.get('/api/assets/:id/sources', (c) => {

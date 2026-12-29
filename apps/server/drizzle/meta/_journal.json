@@ -127,6 +127,13 @@
       "when": 1798517884304,
       "tag": "0017_preset_image_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798531407433,
+      "tag": "0018_workspace_history_and_media",
+      "breakpoints": true
     }
   ]
 }

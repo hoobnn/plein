@@ -8,7 +8,7 @@ import type { AuthEnv } from '../auth'
 import { credentialFingerprint as fingerprintOf } from '../plugins/config-store'
 import type { PluginHost } from '../plugins/host'
 import { executionOutcome } from '../plugins/provider-protocol'
-import { generatedVoiceId, type VoiceStore } from './store'
+import { generatedVoiceId, type StoredVoice, type VoiceStore } from './store'
 
 /** 同一音色两次查状态至少隔这么久，列表反复拉取时不刷平台接口 */
 const STATUS_INTERVAL = 15_000
@@ -24,10 +24,16 @@ export function voiceRoutes(deps: { voices: VoiceStore; host: PluginHost; assets
   const { voices, host, assets } = deps
   const notFound = { error: 'not_found', message: '音色不存在' }
   const forbidden = { error: 'forbidden', message: '只读成员不能修改音色' }
-  const checkedAt = new Map<string, number>()
+  // 同一训练也可能有定时轮询和手动刷新并发。用请求身份排序，避免同一毫秒内撞号。
+  const checks = new Map<string, { trainingId: string; at: number }>()
+  function startCheck(voice: StoredVoice) {
+    const check = { trainingId: voice.trainingId, at: Date.now() }
+    checks.set(voice.id, check)
+    return check
+  }
 
   /** 密钥状态只反映读取当下，不写回音色，避免配置恢复后留下过期标记。 */
-  const withCredentialState = (voice: Voice): Voice => {
+  const withCredentialState = ({ trainingId: _, ...voice }: StoredVoice): Voice => {
     if (!voice.credentialId) return { ...voice, credentialState: null }
     const credential = host.configs.credential(voice.provider, voice.credentialId)
     if (!credential) return { ...voice, credentialState: 'missing' }
@@ -39,31 +45,34 @@ export function voiceRoutes(deps: { voices: VoiceStore; host: PluginHost; assets
 
   async function savePreview(
     owner: string,
-    voice: Voice,
+    voice: StoredVoice,
     state: VoiceCreationResult,
-  ): Promise<Voice> {
+    check: ReturnType<typeof startCheck>,
+  ): Promise<StoredVoice> {
     if (!state.preview) return voice
     try {
       const asset = await assets.ingest(owner, Readable.from([state.preview.data]), {
         mime: state.preview.mime,
         name: `${voice.name}-试听`,
       })
-      return voices.setPreview(owner, voice.id, asset.id) ?? voice
+      if (checks.get(voice.id) !== check) return voices.get(owner, voice.id) ?? voice
+      return voices.setPreview(owner, voice, asset.id) ?? voice
     } catch {
       // 音色已经在远端创建，试听保存失败不能丢失 ID 或诱发重复创建。
-      return voice
+      return voices.get(owner, voice.id) ?? voice
     }
   }
 
-  async function refresh(owner: string, voice: Voice, force = false): Promise<Voice> {
+  async function refresh(owner: string, voice: StoredVoice, force = false): Promise<StoredVoice> {
     if (
       voice.status !== 'training' &&
       !(force && voice.source !== 'register' && voice.provider === 'doubao/speech')
     )
       return voice
-    const last = checkedAt.get(voice.id) ?? 0
-    if (!force && Date.now() - last < STATUS_INTERVAL) return voice
-    checkedAt.set(voice.id, Date.now())
+    const last = checks.get(voice.id)
+    if (!force && last?.trainingId === voice.trainingId && Date.now() - last.at < STATUS_INTERVAL)
+      return voice
+    const check = startCheck(voice)
     try {
       const state = await host.voiceStatus(
         voice.provider,
@@ -75,23 +84,22 @@ export function voiceRoutes(deps: { voices: VoiceStore; host: PluginHost; assets
         voice.credentialLabel ?? undefined,
         voice.name,
       )
-      if (!state) return voice
-      return savePreview(
+      if (!state || checks.get(voice.id) !== check) return voices.get(owner, voice.id) ?? voice
+      const updated = voices.setStatus(
         owner,
-        voices.setStatus(
-          owner,
-          voice.id,
-          state.status,
-          state.status === 'failed' ? state.message : null,
-        ) ?? voice,
-        state,
+        voice,
+        state.status,
+        state.status === 'failed' ? state.message : null,
       )
+      if (!updated || updated.trainingId !== voice.trainingId) return updated ?? voice
+      return savePreview(owner, updated, state, check)
     } catch (err) {
+      if (checks.get(voice.id) !== check) return voices.get(owner, voice.id) ?? voice
       // 查不到状态不等于训练失败，保持训练中，把原因带给界面
       return (
         voices.setStatus(
           owner,
-          voice.id,
+          voice,
           voice.status,
           `查询训练状态失败：${providerError(err).message}`,
         ) ?? voice
@@ -206,8 +214,10 @@ export function voiceRoutes(deps: { voices: VoiceStore; host: PluginHost; assets
           credentialFingerprint,
           credentialLabel,
         })
-        checkedAt.set(voice.id, Date.now())
-        return c.json(withCredentialState(await savePreview(owner, voice, state)), 201)
+        return c.json(
+          withCredentialState(await savePreview(owner, voice, state, startCheck(voice))),
+          201,
+        )
       } catch (err) {
         const e = providerError(err)
         if (!acceptedVoiceId && e.outcome === 'unknown') {
@@ -256,8 +266,8 @@ export function voiceRoutes(deps: { voices: VoiceStore; host: PluginHost; assets
     })
     .delete('/api/voices/:id', (c) => {
       if (c.var.principal.role === 'viewer') return c.json(forbidden, 403)
-      return voices.remove(c.var.principal.id, c.req.param('id'))
-        ? c.body(null, 204)
-        : c.json(notFound, 404)
+      if (!voices.remove(c.var.principal.id, c.req.param('id'))) return c.json(notFound, 404)
+      checks.delete(c.req.param('id'))
+      return c.body(null, 204)
     })
 }

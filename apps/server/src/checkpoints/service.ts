@@ -35,7 +35,13 @@ import type { MediaIndex } from '../media-index/service'
 import { newCanvasId } from '../storage/canvases'
 import type { DB } from '../storage/db'
 import type { Rooms } from '../sync/rooms'
-import { checkpointAssetIds, type CheckpointRow } from './archive'
+import {
+  checkpointAssetIds,
+  checkpointMissingAssets,
+  checkpointScope,
+  type CheckpointRow,
+  type CheckpointSummaryRow,
+} from './archive'
 import { CheckpointStore } from './store'
 import { compositionReferences } from '../media-index/references'
 import { includesSnapshot } from '../sync/snapshot'
@@ -74,22 +80,45 @@ export class CheckpointService {
     if (!row) throw new CheckpointError('not_found', '检查点不存在')
     return row
   }
-  private metadata(row: CheckpointRow): CanvasCheckpoint {
-    const refs = checkpointAssetIds(
-      row.state,
-      (asset) => !!this.deps.assets.get(row.owner_id, asset),
+  private checkState(row: CheckpointRow) {
+    if (sha256(row.state) !== row.content_hash)
+      throw new CheckpointError('invalid', '检查点内容已损坏，无法预览或恢复。请尝试其他版本。')
+  }
+
+  private metadata(owner: string, rows: CheckpointSummaryRow[]): CanvasCheckpoint[] {
+    if (!rows.length) return []
+    const store = this.store()
+    const pinned = new Map(rows.map((row) => [row.id, new Set<string>()]))
+    for (const ref of store.assets(owner, [...pinned.keys()]))
+      pinned.get(ref.checkpoint_id)!.add(ref.asset_id)
+
+    const missing = rows.map((row) =>
+      checkpointMissingAssets(this.deps.db, row, pinned.get(row.id)!),
     )
-    const absent = refs.ids.filter((asset) => !existsSync(this.deps.assets.originalPath(asset)))
-    return {
-      id: row.id,
-      projectId: row.project_id,
-      sourceCanvasId: row.source_canvas_id,
-      sourceCanvasTitle: row.source_canvas_title,
-      name: row.name,
-      createdAt: row.created_at,
-      assets: refs.ids.length,
-      missingAssets: [...new Set([...refs.missing, ...absent])],
-    }
+    const recovered = store.available(owner, [...new Set(missing.flat())])
+    const exists = new Map<string, boolean>()
+    return rows.map((row, i) => {
+      const ids = pinned.get(row.id)!
+      const missingAssets: string[] = []
+      for (const id of missing[i]!) {
+        if (recovered.has(id)) ids.add(id)
+        else missingAssets.push(id)
+      }
+      for (const id of ids) {
+        if (!exists.has(id)) exists.set(id, existsSync(this.deps.assets.originalPath(id)))
+        if (!exists.get(id)) missingAssets.push(id)
+      }
+      return {
+        id: row.id,
+        projectId: row.project_id,
+        sourceCanvasId: row.source_canvas_id,
+        sourceCanvasTitle: row.source_canvas_title,
+        name: row.name,
+        createdAt: row.created_at,
+        assets: ids.size,
+        missingAssets,
+      }
+    })
   }
 
   private checkCompositionSources(owner: string, doc: ReturnType<typeof createDoc>) {
@@ -161,11 +190,14 @@ export class CheckpointService {
         })
       }
       const state = Buffer.from(Y.encodeStateAsUpdate(copy))
+      const refs = checkpointAssetIds(state, (asset) => !!this.deps.assets.get(owner, asset))
       const row: CheckpointRow = {
         id: id('cp'),
         owner_id: owner,
         project_id: canvas.project_id,
         source_canvas_id: canvasId,
+        scope_canvas_id: canvasId,
+        missing_assets: JSON.stringify(refs.missing),
         source_canvas_title: canvas.title,
         name: request.name,
         state,
@@ -173,9 +205,8 @@ export class CheckpointService {
         created_at: Date.now(),
         content_hash: sha256(state),
       }
-      const refs = checkpointAssetIds(state, (asset) => !!this.deps.assets.get(owner, asset))
       this.store().insert(row, refs.ids, () => this.deps.index.refreshCheckpoint(row.id))
-      return this.metadata(row)
+      return this.metadata(owner, [row])[0]!
     } finally {
       doc?.destroy()
       copy.destroy()
@@ -213,7 +244,7 @@ export class CheckpointService {
     const shown = rows.slice(0, query.limit),
       last = shown.at(-1)
     return {
-      items: shown.map((r) => this.metadata(r)),
+      items: this.metadata(owner, shown),
       nextCursor:
         rows.length > query.limit && last
           ? Buffer.from(
@@ -231,7 +262,8 @@ export class CheckpointService {
 
   detail(owner: string, checkpointId: string): CheckpointDetail {
     const row = this.row(owner, checkpointId)
-    return { ...this.metadata(row), state: Buffer.from(row.state).toString('base64') }
+    this.checkState(row)
+    return { ...this.metadata(owner, [row])[0]!, state: Buffer.from(row.state).toString('base64') }
   }
   remove(owner: string, checkpointId: string) {
     this.row(owner, checkpointId)
@@ -243,15 +275,23 @@ export class CheckpointService {
     const ydoc = new Y.Doc()
     let doc: ReturnType<typeof createDoc> | undefined
     try {
-      Y.applyUpdate(ydoc, row.state)
-      doc = createDoc(ydoc, { schedule: () => {} })
+      this.checkState(row)
+      let history: PackageJob[]
+      try {
+        Y.applyUpdate(ydoc, row.state)
+        doc = createDoc(ydoc, { schedule: () => {} })
+        history = JSON.parse(row.history)
+        if (!Array.isArray(history)) throw new Error()
+      } catch {
+        throw new CheckpointError('invalid', '检查点内容已损坏，无法恢复。请尝试其他版本。')
+      }
       if (doc.readOnly)
         throw new CheckpointError('unsupported_version', '请升级 Plein 后再恢复这个检查点')
       this.checkCompositionSources(owner, doc)
-      const history = JSON.parse(row.history) as PackageJob[]
       const remap = new Map<string, string>()
       const canvasId = newCanvasId()
-      if (row.source_canvas_id) remap.set(row.source_canvas_id, canvasId)
+      const scope = checkpointScope(row.scope_canvas_id ?? row.source_canvas_id, history)
+      if (scope) remap.set(scope, canvasId)
       for (const el of doc.elements())
         for (const result of el.results ?? [])
           if (!remap.has(result.runId)) remap.set(result.runId, id('run'))

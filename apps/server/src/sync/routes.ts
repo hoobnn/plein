@@ -11,9 +11,11 @@ import type { Conn, Rooms } from './rooms'
 
 /** 画布不存在或已删除：客户端据此清掉本机缓存（见 apps/web/src/canvas/CanvasView.tsx） */
 const CLOSE_DELETED = 4404
+/** 整库已被恢复：旧连接必须停下，不能把旧文档或删除集自动合入备份。 */
+const CLOSE_RESTORED = 4409
 
-/** Yjs 同步入口：/sync/<画布 id>，与 y-websocket 客户端兼容 */
-export function syncRoutes(db: DB, rooms: Rooms) {
+/** Yjs 同步入口：/sync/[恢复代号/]<画布 id>，与 y-websocket 客户端兼容 */
+export function syncRoutes(db: DB, rooms: Rooms, syncEpoch: string) {
   return (
     new Hono<AuthEnv>()
       // 服务端是否已经收到浏览器这一版文档（含删除）：浏览器据此判断能否安全离开或提交
@@ -43,17 +45,21 @@ export function syncRoutes(db: DB, rooms: Rooms) {
           )
         return c.json({ included: true, persisted: true })
       })
-      .get(
-        '/sync/:room',
+      .on(
+        'GET',
+        ['/sync/:room', '/sync/:epoch/:room'],
         upgradeWebSocket((c) => {
           const id = c.req.param('room')!
           const readOnly = c.var.principal.role === 'viewer'
           // 不存在（或已删除）的画布也先完成握手再以 4404 关闭：浏览器拿不到握手失败的 HTTP 状态，
           // 直接回 404 时客户端只会无限重连，带着本机缓存停在一张已经不存在的画布上
-          const missing = !ownsCanvas(db, c.var.principal.id, id)
+          const stale = (c.req.param('epoch') ?? '') !== syncEpoch
+          const missing = !stale && !ownsCanvas(db, c.var.principal.id, id)
           let conn: Conn | null = null
           return {
             onOpen(_evt, ws) {
+              // 必须先判定代号。旧画布在备份里可能不存在，4404 会误清除浏览器的草稿。
+              if (stale) return ws.close(CLOSE_RESTORED, 'workspace restored')
               if (missing) return ws.close(CLOSE_DELETED, 'canvas not found')
               conn = {
                 readOnly,

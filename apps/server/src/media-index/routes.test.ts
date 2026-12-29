@@ -1,9 +1,10 @@
 import { Readable } from 'node:stream'
-import { createElement, deleteElements } from '@plein/doc'
+import { createDoc, createElement, deleteElements } from '@plein/doc'
 import { Hono } from 'hono'
 import { describe, expect, it, onTestFinished } from 'vite-plus/test'
 import type { AuthEnv } from '../auth'
-import { bootServer, createCanvas, until } from '../testing'
+import { insertCanvas, insertProject } from '../storage/canvases'
+import { bootServer, createCanvas, request, until } from '../testing'
 import { MediaIndexError, createMediaIndex, type MediaIndex } from './service'
 import { mediaLibraryRoutes } from './routes'
 
@@ -234,6 +235,61 @@ describe('素材检索的合同', () => {
     expect(second.body.items.map((item: { id: string }) => item.id)).toContain(a.id)
   })
 
+  it('项目和采用条件必须命中同一条来源', async () => {
+    const s = await setup()
+    const x = await s.asset('甲')
+    const y = await s.asset('乙')
+    const other = await createCanvas(s.server)
+    const project = s.server.db.$client
+      .prepare('SELECT project_id FROM canvases WHERE id=?')
+      .get(other.id) as { project_id: string }
+    for (const [doc, adopted] of [
+      [s.doc, x.id],
+      [other.doc, y.id],
+    ] as const)
+      createElement(doc, {
+        kind: 'node',
+        nodeType: 'plein/image',
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        results: [x, y].map((a) => ({
+          id: a.id,
+          runId: a.id,
+          port: 'image',
+          at: 1,
+          value: { type: 'image', assetId: a.id, kind: 'image' },
+        })),
+        adopted,
+      })
+    const ids = (projectId?: string) =>
+      s.index.list('local', { projectId, adopted: '1', q: '', limit: 10 }).items.map((a) => a.id)
+    expect(ids(s.projectId)).toEqual([x.id])
+    expect(ids(project.project_id)).toEqual([y.id])
+    expect(ids().sort()).toEqual([x.id, y.id].sort())
+  })
+
+  it('撤销只反转实际改动的素材，重复请求不计入变更', async () => {
+    const s = await setup()
+    const a = await s.asset('已显示')
+    const b = await s.asset('已删除')
+    const change = async (ids: string[], removed: boolean) => {
+      const response = await s.call('/api/assets/removal', {
+        method: 'POST',
+        body: JSON.stringify({ ids, removed, returnChanged: true }),
+      })
+      expect(response.status).toBe(200)
+      return response.body.ids as string[]
+    }
+    expect(await change([b.id], true)).toEqual([b.id])
+    const changed = await change([a.id, b.id], false)
+    expect(changed).toEqual([b.id])
+    expect(await change(changed, true)).toEqual([b.id])
+    expect(await change([b.id], true)).toEqual([])
+    expect((await s.call('/api/assets')).body.items).toMatchObject([{ id: a.id }])
+  })
+
   it('每条素材的来源行在 SQL 层限到三条：返回三条但来源数是真实总数', async () => {
     const s = await setup()
     const asset = await s.asset('来源很多')
@@ -252,7 +308,92 @@ describe('素材检索的合同', () => {
     expect(item.sourceCount).toBe(5)
   })
 
-  it('一页素材的来源数与来源行一起查，查询次数不随素材条数增长', async () => {
+  it('按来源替换和移除画布时都能用索引定位，不遍历所有者的全部来源', async () => {
+    const s = await setup()
+    const sql = s.server.db.$client
+    const plan = (where: string, ...params: string[]) =>
+      sql.prepare('EXPLAIN QUERY PLAN DELETE FROM media_sources WHERE ' + where).all(...params)
+    expect(plan('source_type=? AND source_id=?', 'canvas', s.canvasId)).toContainEqual(
+      expect.objectContaining({
+        detail: expect.stringMatching(/SEARCH media_sources .*source_type=\? AND source_id=\?/),
+      }),
+    )
+    expect(plan("canvas_id=? AND source_type IN ('canvas','job')", s.canvasId)).toContainEqual(
+      expect.objectContaining({
+        detail: expect.stringMatching(/SEARCH media_sources .*canvas_id=\?/),
+      }),
+    )
+  })
+
+  it('同一内容归多个所有者时，重建和删除只影响对应画布的来源', async () => {
+    const s = await setup()
+    const asset = await s.asset('共用原件')
+    const bytes = await s.server.assets.readOriginal('local', asset.id)
+    const other = await s.server.assets.ingest('other', Readable.from([bytes]), {
+      mime: asset.mime,
+      name: '他人的副本',
+    })
+    expect(other.id).toBe(asset.id)
+    const project = insertProject(s.server.db, 'other', '另一项目')
+    const canvas = insertCanvas(s.server.db, 'other', project, '另一画布')
+    for (const id of [s.canvasId, canvas]) {
+      const room = s.server.rooms.get(id)
+      const doc = id === s.canvasId ? s.doc : createDoc(room.doc, { schedule: () => {} })
+      createElement(doc, { kind: 'image', assetId: asset.id, x: 0, y: 0, w: 10, h: 10 })
+      room.flush()
+    }
+    await s.index.rebuild()
+    const ids = (owner: string) =>
+      s.index.sources(owner, asset.id, { limit: 50 }).items.map((item) => item.canvasId)
+    expect(ids('local')).toEqual([s.canvasId])
+    expect(ids('other')).toEqual([canvas])
+    expect(
+      (await request(s.server, `/api/canvases/${s.canvasId}`, { method: 'DELETE' })).status,
+    ).toBe(204)
+    expect(ids('local')).toEqual([])
+    expect(ids('other')).toEqual([canvas])
+  })
+
+  it('补建期间删除画布、添加来源，删除空项目后只解除该项目的资产库归属', async () => {
+    const s = await setup()
+    const a = await s.asset('同份素材')
+    createElement(s.doc, { kind: 'image', assetId: a.id, x: 0, y: 0, w: 10, h: 10 })
+    s.server.rooms.get(s.canvasId).flush()
+    const other = await createCanvas(s.server)
+    const rebuilding = s.index.rebuild()
+    createElement(other.doc, { kind: 'image', assetId: a.id, x: 0, y: 0, w: 10, h: 10 })
+    s.server.rooms.get(other.id).flush()
+    s.server.library.create('local', {
+      kind: 'prop',
+      name: '盒子',
+      images: [{ slot: 'main', assetId: a.id }],
+      projectId: s.projectId,
+      description: '',
+      tags: {},
+      voice: null,
+      video: null,
+      models: [],
+      profile: null,
+    })
+    expect(
+      (await request(s.server, `/api/canvases/${s.canvasId}`, { method: 'DELETE' })).status,
+    ).toBe(204)
+    await rebuilding
+    const sources = () => s.index.sources('local', a.id, { limit: 50 }).items
+    expect(sources()).toEqual([
+      expect.objectContaining({ type: 'canvas', canvasId: other.id }),
+      expect.objectContaining({ type: 'library', projectId: s.projectId }),
+    ])
+    expect(
+      (await request(s.server, `/api/projects/${s.projectId}`, { method: 'DELETE' })).status,
+    ).toBe(204)
+    expect(sources()).toEqual([
+      expect.objectContaining({ type: 'canvas', canvasId: other.id }),
+      expect.objectContaining({ type: 'library', projectId: null }),
+    ])
+  })
+
+  it('一页素材的来源数与来源行一起查，查询次数不随素材条数增长，静态查询不清理全库', async () => {
     const s = await setup()
     for (let i = 0; i < 12; i++) await s.asset(`批量${i}`)
     const sqls: string[] = []
@@ -274,6 +415,8 @@ describe('素材检索的合同', () => {
     ).toHaveLength(0)
     // 来源行在 SQL 层就限到三条，不把整页的来源行都拉回来
     expect(sqls.some((sql) => sql.includes('ROW_NUMBER()'))).toBe(true)
+    s.index.sources('local', page.items[0]!.id, { limit: 50 })
+    expect(sqls.filter((sql) => /^\s*(DELETE FROM|UPDATE) media_sources/i.test(sql))).toEqual([])
   })
 })
 

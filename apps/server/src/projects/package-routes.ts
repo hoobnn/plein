@@ -1,7 +1,9 @@
 import { Readable } from 'node:stream'
 import { API, PROJECT_PACKAGE_EXT } from '@plein/protocol'
 import { Hono } from 'hono'
+import { safeName } from '../assets/interchange'
 import type { AuthEnv } from '../auth'
+import { getProject } from '../storage/canvases'
 import {
   commitImport,
   discardImport,
@@ -39,15 +41,23 @@ export function packageRoutes(deps: PackageDeps) {
     })
     .get('/api/projects/:id/package', async (c) => {
       try {
-        const out = await exportProject(
-          deps,
-          c.var.principal.id,
-          c.req.param('id'),
-          candidates(c.req.query('history')),
-        )
-        if (!out) return c.json(notFound, 404)
-        const file = `${out.name}${PROJECT_PACKAGE_EXT}`
-        return new Response(Readable.toWeb(out.stream) as ReadableStream, {
+        const owner = c.var.principal.id
+        const id = c.req.param('id')
+        let name: string
+        let body: ReadableStream | null = null
+        if (c.req.method === 'HEAD') {
+          // 只检查归属、返回文件名，避免为没有消费者的请求启动 ZIP 流。
+          const project = getProject(deps.db, owner, id)
+          if (!project) return c.json(notFound, 404)
+          name = safeName(project.title)
+        } else {
+          const out = await exportProject(deps, owner, id, candidates(c.req.query('history')))
+          if (!out) return c.json(notFound, 404)
+          name = out.name
+          body = Readable.toWeb(out.stream) as ReadableStream
+        }
+        const file = `${name}${PROJECT_PACKAGE_EXT}`
+        return new Response(body, {
           headers: {
             'Content-Type': 'application/zip',
             // 带一个 ASCII 的 filename 兜底，不认 filename* 的客户端也能拿到扩展名

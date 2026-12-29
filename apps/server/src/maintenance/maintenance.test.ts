@@ -5,6 +5,7 @@ import {
   mkdir,
   chmod,
   readFile,
+  readdir,
   rename,
   rm,
   symlink,
@@ -297,6 +298,26 @@ describe('本机数据维护', () => {
     expect(lstatSync(other).isSymbolicLink()).toBe(true)
   })
 
+  it('链接预检期间画布有新增引用并落盘，重新读完整引用再给出计划', async () => {
+    const f = await fixture()
+    const asset = await f.asset()
+    const path = f.assets.originalPath(asset.id)
+    await rm(path)
+    await symlink('gone', path)
+    const doc = f.canvas('canvas')
+    const paths = (await f.service.status()).skippedSymlinks
+    const pending = f.service.previewSymlinks(paths)
+    // 预检先等已缓存的链接列表，再读取画布并让出事件循环。
+    await Promise.resolve()
+    createElement(doc, { kind: 'image', assetId: asset.id, x: 0, y: 0, w: 10, h: 10 })
+    f.rooms.get('canvas').flush()
+    const plan = await pending
+    expect(plan.paths).toEqual([])
+    expect(plan.protected).toEqual([{ path: paths[0], reason: expect.stringContaining('引用') }])
+    expect(lstatSync(path).isSymbolicLink()).toBe(true)
+    doc.destroy()
+  })
+
   it('链接预检后新增引用、预检过期或素材写入期间均不能执行删除', async () => {
     const f = await fixture()
     const asset = await f.asset()
@@ -396,6 +417,59 @@ describe('本机数据维护', () => {
     expect(status.lastError).toContain('素材文件缺失')
     expect(status.backups.map((b) => b.id)).toEqual([old.id])
     expect(status.nextBackupAt).toBe(f.now() + 15 * 60_000)
+  })
+
+  it('损坏清单单独保留，健康备份仍能恢复并按原间隔轮换', async () => {
+    const f = await fixture()
+    await f.service.settings(MaintenanceSettings.parse({ keepBackups: 2 }))
+    const bad = await f.service.backup()
+    f.advance(1)
+    const good = await f.service.backup()
+    await writeFile(join(bad.path, 'manifest.json'), '{损坏')
+    expect(await f.service.status()).toMatchObject({
+      backups: [good],
+      unreadableBackups: [bad.path],
+    })
+    expect((await f.service.restoreCopy(good.id)).missingAssets).toEqual([])
+    await expect(f.service.deleteBackups([bad.id])).rejects.toMatchObject({ code: 'not_found' })
+    f.advance(DAY)
+    await f.service.tick()
+    const status = await f.service.status()
+    expect(status.nextBackupAt).toBe(f.now() + DAY)
+    expect(status.backups).toHaveLength(2)
+    for (let i = 0; i < 2; i++) {
+      f.advance(15 * 60_000)
+      await f.service.tick()
+      expect((await f.service.status()).backups).toEqual(status.backups)
+    }
+    f.advance(DAY)
+    await f.service.tick()
+    expect((await f.service.status()).backups).toHaveLength(2)
+    expect(await readdir(join(f.root, 'maintenance', 'backups'))).toHaveLength(3)
+    expect(await readFile(join(bad.path, 'manifest.json'), 'utf8')).toBe('{损坏')
+  })
+
+  it('已发布后轮换失败，15 分钟后只重试轮换，不再生成备份', async () => {
+    const f = await fixture()
+    await f.service.settings(MaintenanceSettings.parse({ keepBackups: 1 }))
+    const old = await f.service.backup()
+    const marker = join(f.root, 'maintenance', 'pending-restore.json')
+    await writeFile(marker, '{坏登记')
+    f.advance(DAY)
+    await f.service.tick()
+    const { backups, lastError, nextBackupAt } = await f.service.status()
+    expect(lastError).toContain('备份清理失败')
+    expect(nextBackupAt).toBe(f.now() + DAY)
+    expect(backups).toHaveLength(2)
+    expect(backups[1]).toEqual(old)
+    await rm(marker)
+    f.advance(15 * 60_000)
+    await f.service.tick()
+    expect(await f.service.status()).toMatchObject({
+      backups: [backups[0]],
+      lastError: null,
+      nextBackupAt,
+    })
   })
 
   it('空库连续手动备份时间戳相同也始终保留刚完成的新备份', async () => {
@@ -693,6 +767,49 @@ describe('本机数据维护', () => {
     },
   )
 
+  it.each(['preview', 'space'] as const)(
+    '%s 在模板分页让出时允许并行写入，变化后复扫首批引用',
+    async (method) => {
+      const f = await fixture()
+      const asset = await f.asset()
+      const db = f.db.$client
+      const insert = db.prepare(
+        'INSERT INTO templates(id,owner_id,title,data,created_at) VALUES(?,?,?,?,?)',
+      )
+      db.transaction(() => {
+        for (let i = 0; i < 501; i++) insert.run(String(i), 'local', '模板', '{}', i)
+      })()
+      let armed = false,
+        written = false
+      let writeError: unknown
+      // 读到第一页时安排下一轮事件循环写回同一张表。此时仍有四百多行未扫描。
+      db.function('observe_scan', { deterministic: true }, (id) => {
+        if (armed && id === '0') {
+          armed = false
+          setImmediate(() => {
+            try {
+              db.prepare("UPDATE templates SET data=? WHERE id='0'").run(
+                JSON.stringify({ assetId: asset.id }),
+              )
+              written = true
+            } catch (error) {
+              writeError = error
+            }
+          })
+        }
+        return 1
+      })
+      db.exec(
+        'ALTER TABLE templates ADD COLUMN observed INTEGER GENERATED ALWAYS AS (observe_scan(id)) VIRTUAL',
+      )
+      armed = true
+      const result = await f.service[method]()
+      expect(writeError).toBeUndefined()
+      expect(written).toBe(true)
+      expect('unusedAssets' in result ? result.unusedAssets : result.assets).toBe(0)
+    },
+  )
+
   it('持续写入时空间扫描有界退出，不发放不一致的清理预检', async () => {
     const f = await fixture(),
       asset = await f.asset(),
@@ -764,6 +881,87 @@ describe('本机数据维护', () => {
     await expect(f.service.cleanup(preview.token)).rejects.toMatchObject({ code: 'changed' })
     expect(f.assets.get('local', asset.id)).toBeTruthy()
     expect(existsSync(f.assets.originalPath(asset.id))).toBe(true)
+  })
+
+  it('最后一件原件消失时独立恢复其他素材和元数据，残项不会阻断重启或被过期清除', async () => {
+    const f = await fixture()
+    await f.service.settings(MaintenanceSettings.parse({ autoBackup: false, trashDays: 1 }))
+    const ids = [(await f.asset()).id, (await f.asset()).id].sort()
+    const first = ids[0]!,
+      missing = ids[1]!
+    f.db.$client.prepare('UPDATE assets SET removed_at=123 WHERE id=?').run(first)
+    const removed = () =>
+      f.db.$client.prepare('SELECT removed_at FROM assets WHERE id=?').pluck().get(first)
+    const path = f.assets.originalPath(missing)
+    const bytes = await readFile(path)
+    const plan = await f.service.preview()
+    await rm(path)
+    await expect(f.service.cleanup(plan.token)).rejects.toThrow('缺少文件')
+    expect(existsSync(f.assets.originalPath(first))).toBe(true)
+    expect(f.assets.get('local', first)).toBeTruthy()
+    expect(removed()).toBe(123)
+    await f.service.close()
+    const second = await f.start()
+    const pending = (await second.status()).trash
+    expect(pending).toHaveLength(1)
+    expect(pending[0]).toMatchObject({ assets: 1, recoveryError: expect.stringContaining(missing) })
+    f.advance(2 * DAY)
+    await second.tick()
+    expect((await second.status()).trash).toEqual(pending)
+    await writeFile(path, bytes)
+    await second.restoreTrash(pending[0]!.id)
+    expect((await second.status()).trash).toEqual([])
+    expect(removed()).toBe(123)
+  })
+
+  it('回收后恢复保留视频轨时长和媒体列表移除时间，旧清单未记录时按空值读入', async () => {
+    const f = await fixture()
+    const { id } = await f.asset()
+    f.db.$client
+      .prepare(
+        "UPDATE assets SET kind='video',duration=12,video_duration=5,removed_at=123 WHERE id=?",
+      )
+      .run(id)
+    for (const legacy of [false, true]) {
+      const batch = (await f.service.cleanup((await f.service.preview()).token)).id!
+      if (legacy) {
+        const path = join(f.root, 'maintenance', 'trash', batch, 'manifest.json')
+        const manifest = JSON.parse(await readFile(path, 'utf8'))
+        delete manifest.items[0].rows[0].removed_at
+        delete manifest.items[0].rows[0].video_duration
+        await atomicJson(path, manifest)
+      }
+      await f.service.restoreTrash(batch)
+      expect(f.db.$client.prepare('SELECT removed_at FROM assets WHERE id=?').pluck().get(id)).toBe(
+        legacy ? null : 123,
+      )
+      expect(f.assets.get('local', id)).toMatchObject({
+        duration: 12,
+        videoDuration: legacy ? undefined : 5,
+      })
+    }
+  })
+
+  it('回收后同一视频已重新入库时只补缺失的轨道时长，保留现有名称、用途和移除状态', async () => {
+    const f = await fixture()
+    const asset = await f.asset()
+    f.db.$client
+      .prepare("UPDATE assets SET kind='video',duration=12,video_duration=5 WHERE id=?")
+      .run(asset.id)
+    const batch = (await f.service.cleanup((await f.service.preview()).token)).id!
+    f.assets.insert(f.db, 'local', { ...asset, kind: 'video', name: '重新入库.mp4', duration: 12 })
+    f.db.$client.prepare('UPDATE assets SET removed_at=123 WHERE id=?').run(asset.id)
+    await f.service.restoreTrash(batch)
+    expect(
+      f.db.$client
+        .prepare('SELECT name,scope,removed_at,video_duration FROM assets WHERE id=?')
+        .get(asset.id),
+    ).toEqual({
+      name: '重新入库.mp4',
+      scope: 'media',
+      removed_at: 123,
+      video_duration: 5,
+    })
   })
 
   it('备份和清理不与正在写入的素材或导入竞争，exclusive期间新写入等待', async () => {

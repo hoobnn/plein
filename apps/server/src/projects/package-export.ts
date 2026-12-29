@@ -1,8 +1,9 @@
 import { sha256 } from '../hash'
+import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { relative, sep } from 'node:path'
-import { assertInsideDataDir } from '../maintenance/files'
+import { assertInsideDataDir, hashFile } from '../maintenance/files'
 import { once } from 'node:events'
 import { PassThrough, type Readable } from 'node:stream'
 import {
@@ -11,7 +12,7 @@ import {
   createDoc,
   sequenceSegmentAssets,
   adoptedResultIds,
-  fixedReferencedResultIds,
+  indexFixedResultIds,
   relatedOutputIds,
   replaceResults,
   type CanvasElement,
@@ -59,6 +60,7 @@ import {
   ASSET_ID,
   HISTORY,
   MANIFEST,
+  MANIFEST_LIMIT,
   PACKAGE_LIMIT,
   RUNNING_NOTE,
   PackageError,
@@ -84,6 +86,13 @@ interface ExportPlan {
   files: Map<string, string>
   jobs: number
   bytes: number
+}
+
+function damagedAsset(asset: { name: string; id: string }) {
+  return new PackageError(
+    'hash_mismatch',
+    `素材「${asset.name}」（${asset.id}）原件与记录不符，请从备份恢复或重新上传原件后重试。`,
+  )
 }
 
 function loadState(store: PackageStore, deps: PackageDeps, canvasId: string): Y.Doc {
@@ -125,6 +134,7 @@ export async function planExport(
   owner: string,
   projectId: string,
   candidates: PackageCandidates,
+  destination: 'archive' | 'directory' = 'archive',
 ): Promise<ExportPlan | null> {
   const { assets: store, host } = deps
   const db = new PackageStore(deps.db)
@@ -132,6 +142,9 @@ export async function planExport(
   if (!project) return null
   const scrub = pathScrubber(deps.dataDir)
   const rows = db.projectCanvases(owner, projectId)
+  // 与下方的文档快照在同一同步区间读取。检查原件期间运行可能已经结束。
+  const canvasIds = rows.map((r) => r.id)
+  const jobRows = canvasIds.length ? db.canvasJobs(owner, canvasIds) : []
 
   const blobs = new Map<string, Uint8Array>()
   const files = new Map<string, string>()
@@ -155,6 +168,7 @@ export async function planExport(
     const ydoc = loadState(db, deps, row.id)
     const doc = createDoc(ydoc, { schedule: () => {} })
     try {
+      const fixed = candidates === 'current' ? indexFixedResultIds(doc.elements(), row.id) : null
       ydoc.transact(() => {
         for (const el of doc.elements()) {
           const where = `${row.title} / ${el.name ?? el.nodeType ?? el.kind}`
@@ -179,15 +193,10 @@ export async function planExport(
             // （视频配对的尾帧等）一并保留；all 保留全部历史。
             const keepIds =
               candidates === 'all' ? new Set(el.results.map((r) => r.id)) : adoptedResultIds(el)
-            if (candidates !== 'all') {
+            if (fixed) {
               // 与手工删除共用同一套完整身份核对：画布、节点、端口、候选、运行、
               // 文件都对上才算固定引用；同名节点或同 id 换了运行的候选不能带进来。
-              const fixed = fixedReferencedResultIds(doc.elements(), {
-                canvasId: row.id,
-                nodeId: el.id,
-                results: el.results,
-              })
-              for (const id of fixed) keepIds.add(id)
+              for (const id of fixed(el.id, el.results)) keepIds.add(id)
               // 固定候选的关联输出（配对尾帧等）一并带走，返工时才配得上对。
               for (const id of [...keepIds])
                 for (const related of relatedOutputIds(el.results, id)) keepIds.add(related)
@@ -272,6 +281,11 @@ export async function planExport(
 
   const packageCheckpoints: PackageCheckpoint[] = []
   for (const [i, checkpoint] of checkpointRows(deps.db, owner, projectId).entries()) {
+    if (sha256(checkpoint.state) !== checkpoint.content_hash)
+      throw new PackageError(
+        'corrupt',
+        `检查点「${checkpoint.name}」内容已损坏，请先从备份恢复该版本。`,
+      )
     // 命名保存的候选不能被当前画布的 current/all 选项删掉。
     readDocument(checkpoint.state, (doc) => {
       try {
@@ -312,6 +326,7 @@ export async function planExport(
     packageCheckpoints.push({
       id: checkpoint.id,
       sourceCanvasId: checkpoint.source_canvas_id,
+      scopeCanvasId: checkpoint.scope_canvas_id ?? undefined,
       sourceCanvasTitle: checkpoint.source_canvas_title,
       name: checkpoint.name,
       createdAt: checkpoint.created_at,
@@ -380,8 +395,10 @@ export async function planExport(
   // 素材：只带自己名下、文件还在的；明确引用却找不到的记为缺失，参数里碰巧像资产 id 的值找不到就忽略
   const packageAssets: PackageAsset[] = []
   let bytes = 0
+  const sources = db.referencedAssets(owner, [...assetRefs.keys()])
   for (const [id, ref] of assetRefs) {
-    const asset = store.get(owner, id)
+    const asset = sources.get(id)
+    const imageScope = asset?.kind === 'image' ? asset.scope : undefined
     const file = store.originalPath(id)
     if (asset) {
       if (!ASSET_ID.test(id)) throw new PackageError('unsafe_path', '素材标识无效')
@@ -394,7 +411,12 @@ export async function planExport(
       if (ref.explicit) missing.push({ kind: 'asset', id, where: ref.where })
       continue
     }
-    const imageScope = asset.kind === 'image' ? store.scope(owner, id) : undefined
+    // 目录同步在复制时校验内容，已有的原件可按同步标记复用。
+    if (
+      info.size !== asset.size ||
+      (destination === 'archive' && (await hashFile(file).catch(() => null)) !== id)
+    )
+      throw damagedAsset(asset)
     const path = `assets/${id}`
     files.set(path, file)
     bytes += info.size
@@ -405,17 +427,16 @@ export async function planExport(
       mime: asset.mime,
       name: asset.name,
       size: info.size,
-      width: asset.width,
-      height: asset.height,
-      duration: asset.duration,
-      createdAt: asset.createdAt,
+      width: asset.width ?? undefined,
+      height: asset.height ?? undefined,
+      duration: asset.duration ?? undefined,
+      videoDuration: asset.video_duration ?? undefined,
+      createdAt: asset.created_at,
       file: { path, sha256: id, size: info.size },
     })
   }
 
   // 运行记录：只作历史。调用日志里有远端任务号和结果地址，不导出；运行中的改成已取消
-  const canvasIds = rows.map((r) => r.id)
-  const jobRows = canvasIds.length ? db.canvasJobs(owner, canvasIds) : []
   let history: PackageFile | null = null
   if (jobRows.length) {
     const list: PackageJob[] = jobRows.map((j) => {
@@ -461,6 +482,25 @@ export async function planExport(
       nodes: [...nodes.values()],
     },
     missing,
+  }
+  const parsed = ProjectPackageManifest.safeParse(manifest)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    if (issue?.path[0] === 'canvases' && issue.code === 'too_big' && issue.origin === 'array')
+      throw new PackageError(
+        'corrupt',
+        `项目含 ${rows.length} 张画布，超过 ${issue.maximum} 张上限，请先将部分画布移至其他项目。`,
+      )
+    throw new PackageError(
+      'corrupt',
+      `项目清单不符合格式要求（${issue?.path.join('.') || '根'}，${issue?.message}），请调整项目内容后重试。`,
+    )
+  }
+  if (destination === 'archive') {
+    if (files.size + blobs.size + 1 >= 0xffff)
+      throw new PackageError('corrupt', '项目包文件过多，请缩小导出范围或使用整目录备份。')
+    if (Buffer.byteLength(JSON.stringify(manifest, null, 2)) > MANIFEST_LIMIT)
+      throw new PackageError('corrupt', '项目清单过大，请缩小导出范围或使用整目录备份。')
   }
   for (const b of blobs.values()) bytes += b.byteLength
   return { title: project.title, manifest, blobs, files, jobs: jobRows.length, bytes }
@@ -516,13 +556,21 @@ export async function exportProject(
     text(MANIFEST, strToU8(JSON.stringify(plan.manifest, null, 2)))
     for (const [path, data] of plan.blobs) text(path, data)
     // 素材多半已经压缩过（图片、视频），原样存进去
-    for (const [path, file] of plan.files) {
+    for (const asset of plan.manifest.assets) {
+      const path = asset.file.path
       const entry = new ZipPassThrough(path)
       zip.add(entry)
-      for await (const chunk of createReadStream(file)) {
+      // 预检之后原件仍可能变化，只在实际写出的内容匹配时封包。
+      const hash = createHash('sha256')
+      let size = 0
+      for await (const chunk of createReadStream(plan.files.get(path)!)) {
+        size += chunk.length
+        if (size > asset.size) throw damagedAsset(asset)
+        hash.update(chunk)
         entry.push(chunk as Uint8Array)
         if (out.writableNeedDrain) await once(out, 'drain')
       }
+      if (size !== asset.size || hash.digest('hex') !== asset.id) throw damagedAsset(asset)
       entry.push(new Uint8Array(0), true)
     }
     zip.end()

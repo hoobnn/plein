@@ -1,4 +1,5 @@
 import { renameSync } from 'node:fs'
+import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import {
   addResults,
@@ -25,7 +26,8 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import sharp from 'sharp'
 import * as Y from 'yjs'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { hasFfmpeg } from '../assets/media'
+import * as mediaTools from '../assets/media'
+import { assetDuration } from '../assets/store'
 import type { Server } from '../app'
 import { jobs, projects } from '../storage/schema'
 import {
@@ -740,9 +742,15 @@ describe('项目包导入', () => {
     expect(manifest.assets.find((a) => a.id === three)?.imageScope).toBe('both')
     const { server: other } = await bootServer()
     await media(other, colors[1]!)
+    // 旧库已按普通文件收下相同字节，既缺图片元数据，也没有预设归属。
+    const legacy = await other.assets.ingest('local', Readable.from([await png(colors[3]!)]), {
+      mime: 'application/binary',
+      name: '天气.bin',
+    })
+    expect(legacy).toMatchObject({ id: scene, kind: 'file' })
     await call(other, '/api/assets/removal', {
       method: 'POST',
-      body: JSON.stringify({ ids: [two], removed: true }),
+      body: JSON.stringify({ ids: [two, scene], removed: true }),
     })
     const { result } = await importInto(other, data)
     const imported = openDoc(other, result.canvasId!)
@@ -760,9 +768,105 @@ describe('项目包导入', () => {
     await other.mediaIndex.rebuild()
     expect((await call(other, '/api/assets')).body).toMatchObject({ items: [{ id: three }] })
     expect((await call(other, '/api/assets?removed=1')).body).toMatchObject({
-      items: [{ id: two, name: '独立导入.png' }],
+      items: expect.arrayContaining([
+        expect.objectContaining({ id: two, name: '独立导入.png' }),
+        expect.objectContaining({
+          id: scene,
+          name: '天气.bin',
+          kind: 'image',
+          mime: 'image/png',
+          width: 16,
+          height: 16,
+          variants: expect.arrayContaining(['thumb-256']),
+        }),
+      ]),
     })
+    expect(
+      manifestOf(await download(other, result.projectId)).assets.find((a) => a.id === scene)
+        ?.imageScope,
+    ).toBe('both')
     expect((await call(other, '/api/catalog')).body).toMatchObject({ presetEdits: [] })
+  })
+
+  it('项目包预检拒绝把不可解码的普通文件登记为预设参考图', async () => {
+    const { server } = await bootServer()
+    const { id: canvasId, doc } = await createCanvas(server)
+    const { body: canvas } = await call<Canvas>(server, '/api/canvases/' + canvasId)
+    const { id } = await server.assets.ingest('local', Readable.from(['invalid']), {
+      mime: 'application/binary',
+      name: '旧文件.bin',
+    })
+    createElement(doc, { kind: 'image', assetId: id, x: 0, y: 0, w: 16, h: 16 })
+    const data = await download(server, canvas.projectId)
+    const files = unzipSync(data)
+    const manifest = manifestOf(data)
+    Object.assign(manifest.assets[0]!, { kind: 'image', imageScope: 'preset', mime: 'image/png' })
+    files['manifest.json'] = strToU8(JSON.stringify(manifest))
+    expect(await upload(server, zipSync(files))).toMatchObject({
+      status: 422,
+      body: { error: 'corrupt' },
+    })
+    expect(server.assets.get('local', id)?.kind).toBe('file')
+    expect(server.assets.hasPresetImage('local', id)).toBe(false)
+  })
+
+  it('视频轨时长随项目包和媒体库传递，复用文件时优先本机记录与探测结果', async () => {
+    const { server } = await bootServer()
+    const { id: canvasId, doc } = await createCanvas(server)
+    const { body: canvas } = await call<Canvas>(server, '/api/canvases/' + canvasId)
+    const { id } = await server.assets.ingest('local', Readable.from(['video-with-longer-audio']), {
+      mime: 'application/binary',
+      name: '视频.mp4',
+    })
+    server.db.$client
+      .prepare(
+        "UPDATE assets SET kind='video',mime='video/mp4',duration=12,video_duration=5 WHERE id=?",
+      )
+      .run(id)
+    createElement(doc, { kind: 'video', assetId: id, x: 0, y: 0, w: 32, h: 18 })
+    const data = await download(server, canvas.projectId)
+    expect(manifestOf(data).assets).toMatchObject([{ id, duration: 12, videoDuration: 5 }])
+
+    const { server: other } = await bootServer()
+    const available = vi.spyOn(mediaTools, 'hasFfmpeg').mockResolvedValue(false)
+    const probe = vi.spyOn(mediaTools, 'probeMedia').mockRejectedValue(new Error('无 ffprobe'))
+    try {
+      await importInto(other, data)
+      await other.mediaIndex.rebuild()
+      expect((await call(other, '/api/assets')).body).toMatchObject({
+        items: [{ id, duration: 12, videoDuration: 5 }],
+      })
+      const clear = () =>
+        other.db.$client
+          .prepare(
+            "UPDATE assets SET video_duration=NULL,removed_at=123,name='保留.mp4' WHERE id=?",
+          )
+          .run(id)
+      clear()
+      const legacy = manifestOf(data)
+      delete legacy.assets[0]!.videoDuration
+      await importInto(
+        other,
+        zipSync({ ...unzipSync(data), 'manifest.json': strToU8(JSON.stringify(legacy)) }),
+      )
+      expect(assetDuration(other.db, 'local', id, true)).toBe(12)
+      await importInto(other, data)
+      expect(assetDuration(other.db, 'local', id, true)).toBe(5)
+      expect((await call(other, '/api/assets?removed=1')).body).toMatchObject({
+        items: [{ id, name: '保留.mp4', videoDuration: 5 }],
+      })
+      clear()
+      probe.mockResolvedValue({ hasVideo: true, hasAudio: true, duration: 12, videoDuration: 4.9 })
+      await importInto(other, data)
+      expect(assetDuration(other.db, 'local', id, true)).toBe(4.9)
+      probe.mockClear()
+      await importInto(other, data)
+      expect(assetDuration(other.db, 'local', id, true)).toBe(4.9)
+      expect(probe).not.toHaveBeenCalled()
+    } finally {
+      available.mockRestore()
+      probe.mockRestore()
+    }
   })
 
   it('旧角色图片槽位在导出与导入时兼容规范化，重复用途和未知槽位仍完整往返', async () => {
@@ -813,7 +917,7 @@ describe('项目包导入', () => {
     files['manifest.json'] = strToU8(JSON.stringify(legacy))
     const data = zipSync(files)
     await s.close()
-    renameSync(s.dataDir, `${s.dataDir}-gone`)
+    renameSync(s.dataDir, join(tempDir(), 'gone'))
 
     const { server } = await bootServer({ dataDir: tempDir() })
     const { preview, result } = await importInto(server, data)
@@ -1072,7 +1176,7 @@ describe('项目包校验', () => {
   })
 })
 
-const ffmpeg = await hasFfmpeg()
+const ffmpeg = await mediaTools.hasFfmpeg()
 
 describe.skipIf(!ffmpeg)('项目包迁移后导出成片', () => {
   it('迁入新目录后，用迁入的镜头视频在本机 ffmpeg 合成序列', async () => {
@@ -1099,7 +1203,7 @@ describe.skipIf(!ffmpeg)('项目包迁移后导出成片', () => {
     await runNode(a.server, canvasId, v2)
     const data = await download(a.server, canvas.projectId)
     await a.close()
-    renameSync(a.dataDir, `${a.dataDir}-gone`)
+    renameSync(a.dataDir, join(tempDir(), 'gone'))
 
     const { server } = await bootServer({ dataDir: tempDir() })
     mockSettings(server, {})

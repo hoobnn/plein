@@ -16,18 +16,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { crc32, deflateRawSync } from 'node:zlib'
-import { expandedNodes, expandShots, nodeElementOf, type ShotSource } from '@plein/capabilities'
+import { expandedNodes, expandShots, type ShotSource } from '@plein/capabilities'
 import {
   connect,
   createDoc,
   createElement,
   currentResult,
-  type PleinDoc,
-  type Port,
+  type ElementMap,
+  readResults,
   setParam,
 } from '@plein/doc'
-import { corePlugin, type Shot, STORYBOARD_TYPE } from '@plein/nodes'
-import { describeNode, type NodeDefinition } from '@plein/plugin-sdk'
+import { type Shot, STORYBOARD_TYPE } from '@plein/nodes'
 import type {
   Canvas,
   LibraryItem,
@@ -42,6 +41,7 @@ import * as Y from 'yjs'
 import { createServer, type Server } from '../src/app'
 import { hasFfmpeg, mediaCaps } from '../src/assets/media'
 import { loadConfig } from '../src/config'
+import { addNode, makeNode } from '../src/testing/nodes'
 import {
   agentSessions,
   assets,
@@ -95,42 +95,6 @@ const openDoc = (server: Server, canvasId: string) =>
   createDoc(server.rooms.get(canvasId).doc, { schedule: () => {} })
 
 // ── 画布构造 ─────────────────────────────────────────
-
-const DEFS = new Map(corePlugin.nodes.map((d) => [d.type, d as unknown as NodeDefinition]))
-
-function addNode(
-  doc: PleinDoc,
-  nodeType: string,
-  opts: { params?: Record<string, unknown>; name?: string; x?: number; y?: number } = {},
-) {
-  const def = DEFS.get(nodeType)
-  const toPort = (p: { id: string; label: string; type: Port['type']; multiple?: boolean }) =>
-    ({ id: p.id, label: p.label, type: p.type, ...(p.multiple ? { multiple: true } : {}) }) as Port
-  return createElement(doc, {
-    kind: 'node',
-    nodeType,
-    nodeVersion: 1,
-    ...(opts.name !== undefined ? { name: opts.name } : {}),
-    ...(opts.params ? { params: opts.params } : {}),
-    ...(def
-      ? {
-          ports: {
-            inputs: def.inputs.map((p) => toPort(p as never)),
-            outputs: def.outputs.map((p) => toPort(p as never)),
-          },
-        }
-      : {}),
-    x: opts.x ?? 0,
-    y: opts.y ?? 0,
-    w: 200,
-    h: 200,
-  })
-}
-
-const make = (type: string) => {
-  const def = DEFS.get(type)
-  return def && nodeElementOf(describeNode(def, 'plein/core'))
-}
 
 async function idle(server: Server, canvasId: string, nodeId: string) {
   const end = Date.now() + 30_000
@@ -257,7 +221,7 @@ async function sixShotDrama(server: Server, ffmpeg: boolean, subtitles: boolean)
     x: -800,
   })
   const ids = [1, 2, 3, 4, 5, 6].map((n) => `shot_${n}`)
-  expandShots(doc, board, ids, make)
+  expandShots(doc, board, ids, makeNode)
   const byShot = (n: number, role: ShotSource['role']) =>
     expandedNodes(doc, board)
       .get(`shot_${n}`)!
@@ -570,9 +534,15 @@ function pkgCounts(p: Pkg): Counts {
   let elements = 0
   let results = 0
   for (const c of p.manifest.canvases) {
-    const els = Object.values(docJson(p.files[c.file.path]!).elements)
-    elements += els.length
-    for (const el of els) results += Array.isArray(el.results) ? el.results.length : 0
+    const ydoc = new Y.Doc()
+    try {
+      Y.applyUpdate(ydoc, p.files[c.file.path]!)
+      const els = ydoc.getMap<ElementMap>('elements')
+      elements += els.size
+      for (const el of els.values()) results += readResults(el).length
+    } finally {
+      ydoc.destroy()
+    }
   }
   const history = p.manifest.history
     ? (JSON.parse(strFromU8(p.files[p.manifest.history.path]!)) as unknown[]).length
@@ -721,6 +691,13 @@ async function verifyImport(
   const again = await exportPkg(server, result.projectId, fx.candidates)
   const map = idMapping(pkg, again)
   const left = canonical(pkg)
+  // 迁入的交付记录属于历史。只调整源包的预期值，确保漏标也会报差异。
+  for (const canvas of left.manifest.canvases) {
+    for (const el of Object.values(canvas.doc.elements)) {
+      if (!Array.isArray(el.deliveries)) continue
+      for (const delivery of el.deliveries) delivery.historical = true
+    }
+  }
   const right = deepReplace(canonical(again), map) as ReturnType<typeof canonical>
   if (asCopy && right.manifest.project.title.endsWith('（副本）')) {
     right.manifest.project.title = right.manifest.project.title.slice(0, -'（副本）'.length)

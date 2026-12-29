@@ -100,6 +100,7 @@ export async function createAuth(
   secrets: Secrets,
   opts: {
     publicUrl?: string
+    syncEpoch?: string
     externalCanvas?: boolean
     projectDirectories?: boolean
     onOwnerCreated?: () => void
@@ -165,8 +166,10 @@ export async function createAuth(
   const routes = new Hono<AuthEnv>()
     .get('/api/session', async (c) => {
       const principal = await provider.authenticate(c)
+      c.header('Cache-Control', 'no-store')
       return c.json({
         principal,
+        ...(principal && opts.syncEpoch ? { syncEpoch: opts.syncEpoch } : {}),
         authRequired: provider.required,
         ...(opts.projectDirectories ? { projectDirectories: true } : {}),
         ...(opts.externalCanvas ? { externalCanvas: true } : {}),

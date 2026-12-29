@@ -2,6 +2,7 @@ import { API, CreateProject, UpdateProject } from '@plein/protocol'
 import { Hono } from 'hono'
 import { parseJsonBody } from '../http/validation'
 import type { AuthEnv } from '../auth'
+import type { MediaIndex } from '../media-index/service'
 import {
   deleteProject,
   getProject,
@@ -14,29 +15,16 @@ import type { DB } from '../storage/db'
 import type { Previewer } from '../storage/previews'
 import type { Rooms } from '../sync/rooms'
 
-const MAX_COVERS = 4
-
 /** 项目：列表、新建（同时建第一张画布）、改名、删除（其下画布一并删除，资产库条目保留） */
-export function projectRoutes(db: DB, rooms: Rooms, preview: Previewer) {
+export function projectRoutes(db: DB, rooms: Rooms, preview: Previewer, mediaIndex: MediaIndex) {
   const notFound = { error: 'not_found', message: '项目不存在' }
 
-  /** 封面：按画布从新到旧，取各画布的缩略图凑满 4 张 */
-  const covers = (owner: string, id: string) => {
-    const out: string[] = []
-    for (const cv of listCanvases(db, owner, id)) {
-      for (const src of preview(owner, cv).covers ?? []) {
-        if (!out.includes(src)) out.push(src)
-        if (out.length === MAX_COVERS) return out
-      }
-    }
-    return out
-  }
-
   return new Hono<AuthEnv>()
-    .get(API.projects, (c) => {
+    .get(API.projects, async (c) => {
       const owner = c.var.principal.id
       const rows = listProjects(db, owner)
-      return c.json(rows.map((r) => ({ ...r, covers: covers(owner, r.id) })))
+      const covers = await preview.projectCovers(owner)
+      return c.json(rows.map((r) => ({ ...r, covers: covers.get(r.id) ?? [] })))
     })
     .post(API.projects, async (c) => {
       const body = await parseJsonBody(c.req, CreateProject, 'invalid-json-or-null')
@@ -71,6 +59,7 @@ export function projectRoutes(db: DB, rooms: Rooms, preview: Previewer) {
       const deleted = deleteProject(db, owner, id)
       if (!deleted) return c.json(notFound, 404)
       for (const cv of ids) rooms.drop(cv)
+      mediaIndex.dropProjectSafely(owner, id)
       return c.body(null, 204)
     })
 }

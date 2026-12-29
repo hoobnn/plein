@@ -177,4 +177,22 @@ export const MIGRATIONS: Migration[] = [
     hash: '948ed9a2ac4c6649f2609ea2f0f91787322f158742511d1d4384b03e772ad7ad',
     statements: ["ALTER TABLE `assets` ADD `scope` text DEFAULT 'media' NOT NULL;"],
   },
+  {
+    tag: '0018_workspace_history_and_media',
+    when: 1798531407433,
+    hash: '528bceeebdaac53f9be7e111529bd63413368d79dad44d0d5f2501b277827510',
+    statements: [
+      'CREATE TABLE `agent_session_items` (\n\t`seq` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`session_id` text NOT NULL,\n\t`item_id` text NOT NULL,\n\t`item` text NOT NULL,\n\tFOREIGN KEY (`session_id`) REFERENCES `agent_sessions`(`id`) ON UPDATE no action ON DELETE cascade\n);',
+      'CREATE UNIQUE INDEX `agent_session_items_id` ON `agent_session_items` (`session_id`,`item_id`);',
+      'CREATE INDEX `agent_session_items_order` ON `agent_session_items` (`session_id`,`seq`);',
+      'CREATE TABLE `canvas_previews` (\n\t`canvas_id` text PRIMARY KEY NOT NULL,\n\t`update_id` integer NOT NULL,\n\t`elements` integer NOT NULL,\n\t`asset_ids` text NOT NULL,\n\tFOREIGN KEY (`canvas_id`) REFERENCES `canvases`(`id`) ON UPDATE no action ON DELETE cascade\n);',
+      'DROP INDEX `media_sources_source`;',
+      'CREATE INDEX `media_sources_canvas` ON `media_sources` (`canvas_id`);',
+      'CREATE INDEX `media_sources_source` ON `media_sources` (`source_type`,`source_id`,`owner_id`);',
+      'ALTER TABLE `assets` ADD `video_duration` real;',
+      'ALTER TABLE `canvas_checkpoints` ADD `scope_canvas_id` text;',
+      'ALTER TABLE `canvas_checkpoints` ADD `missing_assets` text;',
+      'UPDATE `canvas_checkpoints` SET `scope_canvas_id` = `source_canvas_id` WHERE `source_canvas_id` IS NOT NULL;',
+    ],
+  },
 ]
