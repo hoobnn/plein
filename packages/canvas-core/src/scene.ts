@@ -1,6 +1,6 @@
 import { type CanvasElement, compareZ, type DocChange, type PleinDoc, type Rect } from '@plein/doc'
 import RBush from 'rbush'
-import { containsPoint } from './geometry'
+import { containsPoint, union } from './geometry'
 
 interface Item {
   minX: number
@@ -34,7 +34,9 @@ export class Scene {
   private items = new Map<string, Item>()
   private tree = new RBush<Item>()
   private parentOf = new Map<string, string | null>()
-  private zOf = new Map<string, string>()
+  // 文档里的原始关系可能暂时悬空或成环，不能只用当前生效的父子索引追踪。
+  private structure = new Map<string, Pick<CanvasElement, 'parentId' | 'kind' | 'z'>>()
+  private rawChildren = new Map<string, Set<string>>()
   private childIds = new Map<string | null, Set<string>>([[null, new Set()]])
   private transient = new Map<string, Transient>()
   private orderDirty = true
@@ -52,13 +54,14 @@ export class Scene {
     this.localGeometry.clear()
     this.items.clear()
     this.parentOf.clear()
-    this.zOf.clear()
+    this.structure.clear()
+    this.rawChildren.clear()
     this.childIds = new Map([[null, new Set()]])
     const els = [...this.doc.elements()]
     for (const el of els) {
       removed.delete(el.id)
       this.link(el.id, this.doc.effectiveParent(el))
-      this.zOf.set(el.id, el.z)
+      this.trackStructure(el.id, el)
       this.localGeometry.set(el.id, { x: el.x, y: el.y, w: el.w, h: el.h })
     }
     for (const el of els) this.computeRect(el.id)
@@ -78,22 +81,34 @@ export class Scene {
       geometry,
       structure: false,
     }
-    const visited = new Set<string>()
-    const queue = [...change.elements]
-    for (let i = 0; i < queue.length; i++) {
-      const id = queue[i]!
-      if (visited.has(id)) continue
-      visited.add(id)
+    const affected = new Set(change.elements)
+    const recheck = new Set<string>()
+    for (const id of change.elements) {
+      const el = this.doc.get(id)
+      const old = this.structure.get(id)
+      if (el && old?.z !== el.z) {
+        this.orderDirty = true
+        update.structure = true
+      }
+      if (old?.parentId !== el?.parentId || old?.kind !== el?.kind) recheck.add(id)
+      else if (old?.z === el?.z) continue
+      this.trackStructure(id, el)
+    }
+    // 按批次最终父链向下扩展，含刚恢复的分组和成环或解环的后代。
+    for (const id of recheck) {
+      for (const child of this.rawChildren.get(id) ?? []) {
+        recheck.add(child)
+        affected.add(child)
+      }
+    }
+    for (const id of affected) {
       const el = this.doc.get(id)
       if (!el) {
         if (!this.parentOf.has(id)) continue
-        // 子元素可能因父元素消失而变成根，重新评估
-        for (const c of this.childIds.get(id) ?? []) queue.push(c)
         this.unlink(id)
         this.removeItem(id)
         this.rects.delete(id)
         this.localGeometry.delete(id)
-        this.zOf.delete(id)
         this.transient.delete(id)
         update.removed.add(id)
         update.structure = true
@@ -106,11 +121,7 @@ export class Scene {
         this.link(id, parent)
         update.structure = true
       }
-      if (this.zOf.get(id) !== el.z) {
-        this.zOf.set(id, el.z)
-        this.orderDirty = true
-        update.structure = true
-      }
+      if (!parentChanged && !change.elements.has(id)) continue
       update.changed.add(id)
       const previous = this.localGeometry.get(id)
       if (
@@ -213,6 +224,11 @@ export class Scene {
     return this.rects.keys()
   }
 
+  /** 分组不裁剪内容，组框外的子元素也占用画布范围。 */
+  bounds() {
+    return union(this.rects.values())
+  }
+
   // ── 交互预览 ────────────────────────────────────────
 
   /** 设置预览几何（局部坐标），返回需要重画的元素 */
@@ -246,6 +262,24 @@ export class Scene {
 
   // ── 内部 ────────────────────────────────────────────
 
+  private trackStructure(id: string, el: CanvasElement | undefined) {
+    const old = this.structure.get(id)
+    if (old?.parentId !== el?.parentId) {
+      if (old?.parentId != null) {
+        const children = this.rawChildren.get(old.parentId)!
+        children.delete(id)
+        if (!children.size) this.rawChildren.delete(old.parentId)
+      }
+      if (el?.parentId != null) {
+        const children = this.rawChildren.get(el.parentId) ?? new Set<string>()
+        children.add(id)
+        this.rawChildren.set(el.parentId, children)
+      }
+    }
+    if (el) this.structure.set(id, { parentId: el.parentId, kind: el.kind, z: el.z })
+    else this.structure.delete(id)
+  }
+
   private link(id: string, parent: string | null) {
     this.parentOf.set(id, parent)
     let set = this.childIds.get(parent)
@@ -259,7 +293,10 @@ export class Scene {
 
   private unlink(id: string) {
     if (!this.parentOf.has(id)) return
-    this.childIds.get(this.parentOf.get(id) ?? null)?.delete(id)
+    const parent = this.parentOf.get(id) ?? null
+    const children = this.childIds.get(parent)
+    children?.delete(id)
+    if (parent !== null && !children?.size) this.childIds.delete(parent)
     this.parentOf.delete(id)
     this.orderDirty = true
   }

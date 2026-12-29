@@ -39,6 +39,29 @@ function setup(xs: number[]) {
 
 const drawn = (g: Graphics) => g.context.instructions.length
 
+it('新线和改连预览移动只重画端口层，原连线只在拾起、放回时重画', () => {
+  const { doc, layer, ids, update } = setup([0, 200, 50_000, 50_200])
+  const from = layer.port(ids[0]!, 'out', 'out')!
+  const picked = [...doc.edges()][0]!.id
+  const all = drawn(layer.edges)
+  const scan = vi.spyOn(doc, 'edges')
+  const preview = { from, x: 180, y: 300, target: null, picked: null }
+  for (let x = 150; x < 160; x++) {
+    layer.setPreview({ ...preview, x })
+    expect(update()).toEqual([0, 0])
+    expect(drawn(layer.ports)).toBeGreaterThan(0)
+  }
+  expect(scan).not.toHaveBeenCalled()
+  layer.setPreview({ ...preview, picked })
+  expect(update()[0]).toBe(1)
+  expect(drawn(layer.edges)).toBeLessThan(all)
+  layer.setPreview({ ...preview, picked, x: 220 })
+  expect(update()[0]).toBe(0)
+  layer.setPreview(null)
+  expect(update()[0]).toBe(1)
+  expect(drawn(layer.edges)).toBe(all)
+})
+
 it('改参数和进度不重画连线，运行状态、位置和连线变化才重画', () => {
   const { doc, ids, update } = setup([0, 200, 400])
   doc.mutable(ids[1]!)!.set('name', '改名')

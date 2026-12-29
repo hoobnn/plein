@@ -39,6 +39,63 @@ beforeEach(() => vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout
 afterEach(() => vi.useRealTimers())
 
 describe('TexturePool', () => {
+  it('批量申请、加载、释放不重新遍历纹理总表', async () => {
+    const { pool, load, unload } = setup({ budgetBytes: 1024 * 1024 })
+    const entries = (pool as unknown as { entries: Map<string, unknown> }).entries
+    const scan = vi.spyOn(entries, 'values')
+    const owner = pool.createOwner()
+    const leases = Array.from({ length: 1000 }, (_, index) => owner.acquire('/' + index))
+    await Promise.all(leases.map((lease) => lease.promise))
+    expect(load).toHaveBeenCalledTimes(1000)
+    owner.dispose()
+    await flush()
+    expect(unload).toHaveBeenCalledTimes(1000)
+    expect(scan).not.toHaveBeenCalled()
+    expect(pool.stats).toMatchObject({ estimatedTextureBytes: 0, owners: 0, queuedLoads: 0 })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('取消队列中的项后，新加入项按请求次序接着加载', async () => {
+    const first = deferred<Sample>()
+    const load = vi.fn(async (url: string) =>
+      url.endsWith('/a') ? first.promise : { url, bytes: 8 },
+    )
+    const { pool } = setup({ concurrency: 1, load })
+    const owner = pool.createOwner()
+    const a = owner.acquire('/a')
+    const b = owner.acquire('/b')
+    const c = owner.acquire('/c')
+    await flush()
+    b.release()
+    const d = owner.acquire('/d')
+    first.resolve({ url: '/a', bytes: 8 })
+    await Promise.all([a.promise, c.promise, d.promise])
+    expect(load.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/a', '/c', '/d'])
+    expect(pool.stats).toMatchObject({ readyTextures: 3, queuedLoads: 0 })
+    owner.dispose()
+    await flush()
+  })
+
+  it('再次占用最老闲置项时，下一个闲置项按各自到期时间回收', async () => {
+    const { pool, unload } = setup()
+    const owner = pool.createOwner()
+    const a = owner.acquire('/a'),
+      b = owner.acquire('/b')
+    await Promise.all([a.promise, b.promise])
+    a.release()
+    await vi.advanceTimersByTimeAsync(200)
+    b.release()
+    const again = owner.acquire('/a')
+    await vi.advanceTimersByTimeAsync(900)
+    expect(unload).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(unload).toHaveBeenCalledExactlyOnceWith('http://localhost/b')
+    again.release()
+    owner.dispose()
+    await flush()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('shares one texture across owners and never evicts another owner’s lease', async () => {
     const { pool, load, unload } = setup()
     const first = pool.createOwner()

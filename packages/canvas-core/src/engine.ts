@@ -3,6 +3,7 @@ import {
   AUDIO_SIZE,
   arrangeElements,
   bringToFront,
+  captureUndoStep,
   type ClipboardData,
   deleteElements,
   exportElements,
@@ -59,6 +60,7 @@ export interface EngineOptions extends Omit<
   renderers?: RendererRegistry
   /** 元素变化使在途手势失效时，由外壳提示用户。 */
   onInteractionInterrupted?(): void
+  onConnectionRejected?(): void
   clipboard?: {
     copy(doc: PleinDoc, ids: Iterable<string>): ClipboardData
     paste(doc: PleinDoc, data: ClipboardData, opts: ImportOptions): string[]
@@ -132,6 +134,8 @@ export class Engine {
   readonly selection = new Selection()
   readonly scene: Scene
   private app = new Application()
+  private phase: 'new' | 'initializing' | 'ready' | 'destroyed' = 'new'
+  private destroyRequested = false
   /** 独立渲染组：平移缩放只改这一组的变换矩阵，不逐个更新子元素 */
   private world = new Container({ sortableChildren: true, isRenderGroup: true })
   private grid = new DotGrid()
@@ -159,8 +163,9 @@ export class Engine {
   private stopEditing = () => {}
   private pan: PanState = { space: false, hand: false }
   private toolValue: Tool = 'select'
-  /** 画布在别的页面后面时：只留撤销重做，看不见的元素不响应其余快捷键和剪贴板 */
-  background = false
+  /** 后台继续同步文档，保留撤销重做和低频 GPU 回收。 */
+  private inBackground = false
+  private maintenanceDue = false
   /** 元素或几何变了，必须重新裁剪；只动相机时先看上次的裁剪范围够不够 */
   private viewDirty = true
   /** 画面变化或低频维护时提交一帧，其余时间跳过绘制 */
@@ -211,6 +216,21 @@ export class Engine {
   }
 
   async init() {
+    if (this.phase !== 'new') throw new Error('画布引擎只能初始化一次')
+    this.phase = 'initializing'
+    try {
+      await this.initRenderer()
+      this.phase = 'ready'
+      if (this.destroyRequested) this.destroy()
+      else this.mount()
+    } catch (error) {
+      if (this.phase === 'initializing') this.phase = 'new'
+      this.destroy()
+      throw error
+    }
+  }
+
+  private async initRenderer() {
     if (this.opts.theme) Object.assign(theme, this.opts.theme)
     const { host, background = theme.background } = this.opts
     await this.app.init({
@@ -224,6 +244,10 @@ export class Engine {
       eventMode: 'none',
       eventFeatures: { move: false, globalMove: false, click: false, wheel: false },
     })
+  }
+
+  private mount() {
+    const { host } = this.opts
     if (this.app.renderer.type === RendererType.WEBGL) {
       this.previewShader = createPreviewShader()
       // Pixi 重建 GPU 资源后，静止的按需画布也必须重新提交一帧。
@@ -247,12 +271,22 @@ export class Engine {
     this.views.sync(this.scene.rebuild())
     // 不用 Pixi 默认的每帧渲染，改为在 frame() 里按需渲染
     this.app.ticker.remove(this.app.render, this.app)
-    this.app.ticker.add(() => this.frame())
+    const tick = () => this.frame()
+    this.app.ticker.add(tick)
+    this.disposers.push(() => this.app.ticker.remove(tick))
     const scheduler = this.app.renderer.scheduler
-    const maintenance = scheduler.repeat(() => this.requestRender(), IDLE_MAINTENANCE_MS, false)
+    const maintenance = scheduler.repeat(
+      () => {
+        this.maintenanceDue = true
+        this.requestRender()
+      },
+      IDLE_MAINTENANCE_MS,
+      false,
+    )
     this.disposers.push(() => scheduler.cancel(maintenance))
 
     const input = attachInput(host, this.camera, this.pan, (e) => this.showContextMenu(e))
+    this.disposers.push(input.dispose)
     this.stopInputMotion = input.cancel
     const interactions = attachInteractions({
       el: host,
@@ -266,13 +300,13 @@ export class Engine {
       preview: (patches) => this.preview(patches),
       commit: (write) => this.commit(write),
       onInterrupted: () => this.opts.onInteractionInterrupted?.(),
+      onConnectionRejected: this.opts.onConnectionRejected,
       connectToEmpty: (from, world, client) =>
         this.emitMenu({ kind: 'connect', from, world, client }),
     })
     this.stopEditing = interactions.cancelEditing
+    this.disposers.push(interactions.dispose)
     this.disposers.push(
-      input.dispose,
-      interactions.dispose,
       this.camera.onChange(() => {
         if (!this.advancingFlight) {
           this.flight = null
@@ -280,11 +314,15 @@ export class Engine {
         }
         this.cameraDirty = true
       }),
+    )
+    this.disposers.push(
       this.selection.onChange(() => {
         this.overlay.markDirty()
         this.edges.markDirty()
         this.emit()
       }),
+    )
+    this.disposers.push(
       this.doc.subscribe((change) => {
         const update = this.scene.apply(change)
         this.views.sync(update)
@@ -295,9 +333,9 @@ export class Engine {
         this.contentDirty = true
         this.emit()
       }),
-      this.attachShortcuts(),
-      this.attachActivate(),
     )
+    this.disposers.push(this.attachShortcuts())
+    this.disposers.push(this.attachActivate())
 
     const onResize = () => {
       this.camera.setViewport(this.app.screen.width, this.app.screen.height)
@@ -330,13 +368,29 @@ export class Engine {
       host.removeEventListener('wheel', stopFlight)
       host.removeEventListener('pointerdown', stopFlight)
     })
-    observer.observe(host)
     this.disposers.push(() => observer.disconnect())
+    observer.observe(host)
     onResize()
     this.syncCamera()
   }
 
   // ── 状态 ────────────────────────────────────────────
+
+  get background() {
+    return this.inBackground
+  }
+
+  set background(hidden: boolean) {
+    if (hidden === this.inBackground) return
+    this.inBackground = hidden
+    if (!hidden) {
+      this.cameraDirty = true
+      this.viewDirty = true
+      this.contentDirty = true
+      this.edges.markDirty()
+      this.overlay.markDirty()
+    }
+  }
 
   get tool() {
     return this.toolValue
@@ -557,22 +611,17 @@ export class Engine {
    */
   arrange(ids?: Iterable<string>): ArrangeResult | null {
     if (this.doc.readOnly) return null
-    const count = (this.opts.arrange ?? arrangeElements)(this.doc, ids)
+    const { value: count, step } = captureUndoStep(this.doc, () =>
+      (this.opts.arrange ?? arrangeElements)(this.doc, ids),
+    )
     if (count === 0) return null
     // 通知界面适配视口前先让场景读到新位置，否则会按整理前的包围盒缩放。
     this.doc.flush()
-    const undo = this.doc.undo
-    const item = undo.undoStack.at(-1)
-    const stale = () => undo.undoStack.at(-1) !== item
     const result: ArrangeResult = {
       scope: ids ? 'selection' : 'canvas',
       count,
-      stale,
-      revert: () => {
-        if (this.doc.readOnly || stale()) return false
-        undo.undo()
-        return true
-      },
+      stale: () => !step || step.stale(),
+      revert: () => step?.revert() ?? false,
     }
     for (const fn of this.arrangeListeners) fn(result)
     return result
@@ -606,8 +655,9 @@ export class Engine {
   /** 缩放到包住指定元素（默认全部） */
   zoomToFit(ids?: Iterable<string>, padding = 64) {
     this.doc.flush()
-    const list = ids ? [...ids] : [...this.scene.children(null)]
-    const box = union(list.map((id) => this.scene.rect(id)).filter((r) => !!r))
+    const box = ids
+      ? union([...ids].map((id) => this.scene.rect(id)).filter((r) => !!r))
+      : this.contentBounds()
     if (box) this.camera.fit(box, padding)
   }
 
@@ -638,9 +688,9 @@ export class Engine {
     this.emit()
   }
 
-  /** 全部顶层元素的外包矩形；空画布为 null（小地图用） */
+  /** 全部元素的外包矩形；空画布为 null（小地图用） */
   contentBounds(): Rect | null {
-    return union([...this.scene.children(null)].map((id) => this.scene.rect(id)).filter((r) => !!r))
+    return this.scene.bounds()
   }
 
   /** 在视口中央弹出节点选择器（Tab） */
@@ -783,6 +833,8 @@ export class Engine {
   }
 
   private frame() {
+    if (this.inBackground && !this.maintenanceDue) return
+    this.maintenanceDue = false
     if (this.flight) this.stepFlight(performance.now())
     if (this.glide) this.stepGlide(performance.now())
     // 缩放停下来的那一帧：按最终缩放把线宽画准
@@ -974,18 +1026,35 @@ export class Engine {
   }
 
   destroy() {
+    if (this.phase === 'destroyed') return
+    if (this.phase === 'initializing') {
+      // Pixi 尚在安装插件，等 init 完成再释放，期间不挂载、不接受输入。
+      this.destroyRequested = true
+      return
+    }
+    const appReady = this.phase === 'ready'
+    this.phase = 'destroyed'
     this.disposers.forEach((d) => {
       d()
     })
+    this.disposers.length = 0
     this.views.destroy()
     this.textureOwner.dispose()
     this.edges.destroy()
     this.overlay.destroy()
+    this.highlight.destroy()
     this.grid.destroy()
+    this.world.destroy({ children: true })
     // 程序源码缓存可被其他引擎共享，只销毁本引擎的 Shader 和绑定，不销毁共享 Program。
     this.previewShader?.destroy()
     this.previewShader = undefined
     // 主画布与只读预览可同时存在；销毁单个引擎不能释放其他 renderer 的全局资源。
-    this.app.destroy({ removeView: true, releaseGlobalResources: false }, { children: true })
+    const options = { removeView: true, releaseGlobalResources: false }
+    if (appReady) this.app.destroy(options, { children: true })
+    else {
+      // renderer 创建失败时 Pixi 插件未完整初始化，不能运行 Application.destroy。
+      this.app.stage.destroy({ children: true })
+      this.app.renderer?.destroy(options)
+    }
   }
 }

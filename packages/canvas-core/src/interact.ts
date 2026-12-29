@@ -68,6 +68,8 @@ export interface InteractHost {
   ): void
   /** 对象变化导致在途手势失效，由外壳提供简短反馈。 */
   onInterrupted?(): void
+  /** 改连落在无效目标上，保留原连接。 */
+  onConnectionRejected?(): void
 }
 
 type Gesture =
@@ -246,6 +248,8 @@ export function attachInteractions(host: InteractHost) {
       const f = froms.find((f) => canConnect(f, p))
       if (f) pairs.push({ from: f, target: p })
     })
+    // 没有第二个可选端口时，单连输入是否已有连接不影响选择。
+    if (pairs.length < 2) return pairs[0] ?? null
     // 同一输出连接点同时提供视频和尾帧等类型时，优先节点声明里的主输出。
     if (from.side === 'out') pairs.sort((a, b) => froms.indexOf(a.from) - froms.indexOf(b.from))
     const taken = (p: PortRef) =>
@@ -430,6 +434,14 @@ export function attachInteractions(host: InteractHost) {
     }
   }
 
+  // 每个候选只向上走自己的父链，避免多选拖动逐一配对所有可见元素。
+  const inMovingSubtree = (id: string, moving: ReadonlySet<string>) => {
+    for (let p: string | null = id; p !== null; p = scene.parent(p)) {
+      if (moving.has(p)) return true
+    }
+    return false
+  }
+
   const dragMove = (
     g: Extract<Gesture, { kind: 'move' }>,
     x: number,
@@ -439,11 +451,11 @@ export function attachInteractions(host: InteractHost) {
     let dx = x - g.wx
     let dy = y - g.wy
     const moved = { ...g.box, x: g.box.x + dx, y: g.box.y + dy }
+    const moving = new Set(g.ids)
     if (!noSnap) {
-      const moving = new Set(g.ids)
       const targets = scene
         .query(camera.viewRect)
-        .filter((id) => !moving.has(id) && !g.ids.some((m) => scene.isAncestor(m, id)))
+        .filter((id) => !inMovingSubtree(id, moving))
         .map((id) => scene.rect(id)!)
       const snap = snapMove(moved, targets, SNAP_PX / camera.zoom)
       dx += snap.dx
@@ -459,7 +471,6 @@ export function attachInteractions(host: InteractHost) {
     }
     host.preview(patches)
     // 归组按元素中心判断，和指针位置不一定一致：会换组时把目标分组标出来
-    const moving = new Set(g.ids)
     const frames = g.ids.flatMap((id) => {
       const r = scene.rect(id)
       const frame = r && frameAt(r, moving)
@@ -503,10 +514,12 @@ export function attachInteractions(host: InteractHost) {
     switch (g.kind) {
       case 'connect': {
         const r = resolve(g.from, w.x, w.y, g.picked)
+        // 预览结束后未选中节点的端口会隐藏，松手位置要在此之前判定。
+        const occupied = !r && (scene.hitTest(w.x, w.y) || findPortAt(w.x, w.y))
         edges.setPreview(null)
         if (r) {
           const [out, inp] = r.from.side === 'out' ? [r.from, r.target] : [r.target, r.from]
-          const old = g.picked && [...doc.edges()].find((edge) => edge.id === g.picked)
+          const old = g.picked && doc.getEdge(g.picked)
           if (
             old &&
             old.from[0] === out.elementId &&
@@ -516,12 +529,14 @@ export function attachInteractions(host: InteractHost) {
           )
             break
           commit(() => {
-            if (g.picked) removeEdges(doc, [g.picked])
-            connect(doc, [out.elementId, out.port.id], [inp.elementId, inp.port.id])
+            const edge = connect(doc, [out.elementId, out.port.id], [inp.elementId, inp.port.id])
+            if (g.picked && edge) removeEdges(doc, [g.picked])
+            if (g.picked && !edge) host.onConnectionRejected?.()
           })
         } else if (g.picked) {
-          commit(() => removeEdges(doc, [g.picked!]))
-        } else if (!scene.hitTest(w.x, w.y)) {
+          if (occupied) host.onConnectionRejected?.()
+          else commit(() => removeEdges(doc, [g.picked!]))
+        } else if (!occupied) {
           host.connectToEmpty?.(g.from, w, { x: e.clientX, y: e.clientY })
         }
         break
@@ -562,10 +577,7 @@ export function attachInteractions(host: InteractHost) {
     scene.hitTest(
       r.x + r.w / 2,
       r.y + r.h / 2,
-      (f) =>
-        scene.get(f)?.kind === 'frame' &&
-        !moving.has(f) &&
-        ![...moving].some((m) => scene.isAncestor(m, f)),
+      (f) => scene.get(f)?.kind === 'frame' && !inMovingSubtree(f, moving),
     )
 
   /** 拖动结束后按元素中心所在的最内层 Frame 归组；拖出 Frame 则回到外层 */

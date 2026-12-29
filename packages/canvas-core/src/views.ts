@@ -9,6 +9,9 @@ interface ViewNode {
   kids: Container
   /** 元素自身的显示对象，首次进入视口时才创建 */
   body: ElementView | null
+  /** 内容快照可因换主题失效，渲染器类型仍需保留到视图销毁。 */
+  kind?: CanvasElement['kind']
+  nodeType?: string
   inView: boolean
   /** 上次画 body 用的元素快照与尺寸：只是挪位置（拖动、平移父级）时不用重画 */
   drawn: { el: CanvasElement; key: string; w: number; h: number } | null
@@ -71,6 +74,12 @@ export class ElementViews {
       if (!node || !local || !el) continue
       node.root.position.set(local.x, local.y)
       if (!node.body) continue
+      if (node.kind !== el.kind || node.nodeType !== el.nodeType) {
+        this.destroyBody(node)
+        this.offscreen.delete(id)
+        if (node.inView) this.mountBody(node, el, local)
+        continue
+      }
       if (!node.inView) {
         if (force) node.drawn = null
         continue
@@ -121,10 +130,9 @@ export class ElementViews {
    */
   cull(view: Rect, zoom: number): boolean {
     const high = zoom >= DETAIL_ZOOM
-    let changed = high !== this.highDetail
-    if (high !== this.highDetail) {
-      this.highDetail = high
-    }
+    const detailChanged = high !== this.highDetail
+    let changed = detailChanged
+    this.highDetail = high
     const m = CULL_MARGIN_PX / zoom
     const rect = { x: view.x - m, y: view.y - m, w: view.w + m * 2, h: view.h + m * 2 }
     this.culled = { rect, zoom }
@@ -139,7 +147,7 @@ export class ElementViews {
       if (!this.visible.has(id)) {
         this.setInView(id, true)
         changed = true
-      } else if (changed) this.nodes.get(id)?.body?.setDetail?.(high)
+      } else if (detailChanged) this.nodes.get(id)?.body?.setDetail?.(high)
     }
     this.visible = next
     this.pruneOffscreen()
@@ -203,24 +211,28 @@ export class ElementViews {
     if (inView && !node.body) {
       const el = this.scene.get(id)
       const local = this.scene.localRect(id)
-      if (el && local) {
-        node.body = this.registry.create(
-          { ...el, ...local },
-          { ...this.ctx, initialDetail: this.highDetail },
-        )
-        this.resident++
-        node.drawn = { el, key: contentKey(el), w: local.w, h: local.h }
-        node.body.setDetail?.(this.highDetail)
-        node.root.addChildAt(node.body.display, 0)
-      }
-    }
-    if (inView && node.body) {
+      if (el && local) this.mountBody(node, el, local)
+    } else if (inView && node.body) {
       node.body.setDetail?.(this.highDetail)
       node.body.setZoom?.(this.zoom)
       this.refresh([id])
     }
     if (node.body) node.body.display.visible = inView
     this.updateVisibility(node)
+  }
+
+  private mountBody(node: ViewNode, el: CanvasElement, local: Rect) {
+    node.body = this.registry.create(
+      { ...el, ...local },
+      { ...this.ctx, initialDetail: this.highDetail },
+    )
+    node.kind = el.kind
+    node.nodeType = el.nodeType
+    this.resident++
+    node.drawn = { el, key: contentKey(el), w: local.w, h: local.h }
+    node.body.setDetail?.(this.highDetail)
+    node.body.setZoom?.(this.zoom)
+    node.root.addChildAt(node.body.display, 0)
   }
 
   private destroyBody(node: ViewNode) {

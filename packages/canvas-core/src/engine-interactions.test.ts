@@ -176,6 +176,25 @@ it.each([{ isComposing: true }, { keyCode: 229 }])(
   },
 )
 
+it.each(['incompatible', 'duplicate', 'source'] as const)(
+  '改连时落在 %s 上保留原连线，不写撤销历史',
+  async (target) => {
+    const f = await setup()
+    const image = createElement(f.doc, box({ assetId: 'image', x: 400, y: 400 }))
+    connect(f.doc, [f.a, 'out'], [f.b, 'in'])
+    connect(f.doc, [f.a, 'out'], [f.c, 'in'])
+    f.doc.flush()
+    f.doc.undo.clear()
+    const before = f.snapshot()
+    const to = f.point(target === 'source' ? f.a : target === 'duplicate' ? f.c : image)
+    f.pointer('pointerdown', f.point(f.b, 'in'))
+    f.pointer('pointermove', to)
+    f.pointer('pointerup', to)
+    expect(f.snapshot()).toEqual(before)
+    expect(f.doc.undo.undoStack).toHaveLength(0)
+  },
+)
+
 it.each(['cancel', 'wheel', 'zoom', 'readonly', 'deleted', 'reconnect', 'same', 'empty'] as const)(
   '拾起已有连线 %s 的确认边界和单步撤销',
   async (action) => {

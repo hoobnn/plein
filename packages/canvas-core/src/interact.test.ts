@@ -1,11 +1,50 @@
-import { createElement, groupElements, ungroupElements } from '@plein/doc'
-import { node, openDoc } from '@plein/doc/testing'
-import { afterEach, describe, expect, it } from 'vite-plus/test'
+import { createElement, createElements, groupElements, ungroupElements } from '@plein/doc'
+import { box, node, openDoc } from '@plein/doc/testing'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { initEngine, pointerEvent } from './testing'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
   for (const cleanup of cleanups.splice(0).reverse()) cleanup()
+})
+
+it('多选吸附只逐个查看候选的父链，不与每个移动元素配对', async () => {
+  const doc = openDoc()
+  const ids = createElements(
+    doc,
+    Array.from({ length: 400 }, (_, i) => box({ x: (i % 20) * 120, y: Math.floor(i / 20) * 100 })),
+  )
+  doc.flush()
+  const { engine, host, cleanup } = await initEngine(doc)
+  cleanups.push(() => doc.destroy(), cleanup)
+  engine.zoomToFit()
+  engine.selection.set(ids.filter((_, i) => i % 20 < 10))
+  const pair = vi.spyOn(engine.scene, 'isAncestor')
+  const parent = vi.spyOn(engine.scene, 'parent')
+  const { x, y } = engine.camera.worldToScreen(50, 40)
+  host.dispatchEvent(pointerEvent('pointerdown', { clientX: x, clientY: y }))
+  host.dispatchEvent(pointerEvent('pointermove', { clientX: x + 8, clientY: y + 8 }))
+  expect(engine.scene.hasTransient()).toBe(true)
+  expect(pair.mock.calls.length + parent.mock.calls.length).toBeLessThan(ids.length * 4)
+  host.dispatchEvent(pointerEvent('pointercancel'))
+})
+
+it('拖动组框时，吸附和归组都忽略随动的嵌套组', async () => {
+  const doc = openDoc()
+  const frame = createElement(doc, box({ kind: 'frame', x: 100, y: 100, w: 300, h: 300 }))
+  const nested = createElement(
+    doc,
+    box({ kind: 'frame', parentId: frame, x: 5, y: 4, w: 280, h: 280 }),
+  )
+  doc.flush()
+  const { engine, host, cleanup } = await initEngine(doc)
+  cleanups.push(() => doc.destroy(), cleanup)
+  engine.selection.set([frame])
+  host.dispatchEvent(pointerEvent('pointerdown', { clientX: 103, clientY: 180 }))
+  host.dispatchEvent(pointerEvent('pointermove', { clientX: 107, clientY: 185 }))
+  host.dispatchEvent(pointerEvent('pointerup', { clientX: 107, clientY: 185 }))
+  expect(doc.get(frame)).toMatchObject({ parentId: null, x: 104, y: 105 })
+  expect(doc.get(nested)).toMatchObject({ parentId: frame, x: 5, y: 4 })
 })
 
 it.each(['move', 'ungroup', 'lock'] as const)(

@@ -1,5 +1,5 @@
 import { bringToFront, createElement, deleteElements, moveElements, setParent } from '@plein/doc'
-import { box, openDoc } from '@plein/doc/testing'
+import { box, openDoc, syncPeer } from '@plein/doc/testing'
 import { describe, expect, it } from 'vite-plus/test'
 import { mapRect, resizeBox, snapMove } from './geometry'
 import { Scene } from './scene'
@@ -20,6 +20,49 @@ function setup() {
 }
 
 describe('Scene', () => {
+  it('并发归组与删除后，撤销恢复父级时重算存活子项的命中和父子关系', () => {
+    const { doc, scene, sync } = setup()
+    const frame = createElement(doc, box({ kind: 'frame', x: 700, y: 400, w: 400, h: 300 }))
+    const child = createElement(doc, box({ x: 740, y: 460 }))
+    sync()
+    const peer = openDoc()
+    syncPeer(doc.ydoc, peer.ydoc)
+    doc.undo.clear()
+    deleteElements(doc, [frame])
+    setParent(peer, [child], frame)
+    syncPeer(peer.ydoc, doc.ydoc)
+    sync()
+    expect(scene.parent(child)).toBeNull()
+    expect(scene.hitTest(50, 70)).toBe(child)
+    doc.undo.undo()
+    sync()
+    expect(scene.children(frame)).toEqual([child])
+    expect(scene.rect(child)).toEqual(new Scene(doc).rect(child))
+    expect(scene.hitTest(750, 470)).toBe(child)
+    expect(scene.hitTest(50, 70)).toBeNull()
+    peer.destroy()
+    peer.ydoc.destroy()
+    doc.destroy()
+    doc.ydoc.destroy()
+  })
+
+  it('父链成环和解环后，未直接更改的后代与重建场景一致', () => {
+    const { doc, scene, sync } = setup()
+    const a = createElement(doc, box({ kind: 'frame', x: 100 }))
+    const b = createElement(doc, box({ kind: 'frame', parentId: a, x: 100 }))
+    const c = createElement(doc, box({ parentId: b, x: 10 }))
+    sync()
+    for (const parent of [b, null]) {
+      doc.mutable(a)!.set('parentId', parent)
+      sync()
+      const rebuilt = new Scene(doc)
+      for (const id of [a, b, c]) {
+        expect(scene.parent(id)).toBe(rebuilt.parent(id))
+        expect(scene.rect(id)).toEqual(rebuilt.rect(id))
+      }
+    }
+  })
+
   it('内容和 z 序更新保留自身与后代的几何对象，仍通知内容重画', () => {
     const { doc, scene, sync } = setup()
     const frame = createElement(doc, box({ kind: 'frame', w: 500, h: 500 }))

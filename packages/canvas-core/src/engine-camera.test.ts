@@ -1,9 +1,9 @@
 import { createElement, type PleinDoc, type Rect } from '@plein/doc'
-import { node, openDoc } from '@plein/doc/testing'
+import { box, node, openDoc } from '@plein/doc/testing'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import type { Engine } from './engine'
 import { contains } from './geometry'
-import { initEngine } from './testing'
+import { initEngine, pointerEvent } from './testing'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -22,6 +22,26 @@ async function setup(build: (doc: PleinDoc) => void = () => {}) {
 const view = ({ camera }: Engine) => ({ x: camera.x, y: camera.y, zoom: camera.zoom })
 const flying = (engine: Engine) => !!(engine as unknown as { flight: unknown }).flight
 const inView = (engine: Engine, r: Rect) => contains(engine.camera.viewRect, r)
+
+it('缩小组框后适应画布和小地图仍涵盖组框外的后代，定位指定元素不受影响', async () => {
+  const { engine, doc, host } = await setup()
+  const frame = createElement(doc, box({ kind: 'frame', w: 3000, h: 500 }))
+  const nested = createElement(doc, box({ kind: 'frame', x: 100, parentId: frame }))
+  const child = createElement(doc, box({ parentId: nested, x: 2600, y: 200 }))
+  engine.zoomToFit()
+  engine.selection.set([frame])
+  for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+    const at = engine.camera.worldToScreen(type === 'pointerdown' ? 3000 : 300, 500)
+    host.dispatchEvent(pointerEvent(type, { clientX: at.x, clientY: at.y }))
+  }
+  expect(doc.get(frame)!.w).toBeCloseTo(300)
+  expect(doc.worldRect(child)!.x).toBe(2700)
+  engine.zoomToFit([frame])
+  expect(inView(engine, doc.worldRect(child)!)).toBe(false)
+  engine.zoomToFit()
+  expect(engine.contentBounds()).toEqual({ x: 0, y: 0, w: 2800, h: 500 })
+  for (const id of [frame, nested, child]) expect(inView(engine, doc.worldRect(id)!)).toBe(true)
+})
 
 describe('平滑定位被其他镜头命令接管', () => {
   const actions: Array<[string, (engine: Engine, latest: string) => void]> = [

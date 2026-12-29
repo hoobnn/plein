@@ -66,9 +66,15 @@ function cancelled() {
 /** All owners share Pixi's URL cache; only this pool may unload leased previews. */
 export class TexturePool<T> {
   private entries = new Map<string, Entry<T>>()
+  /** 按请求和最后释放顺序维护，加载与回收都不扫描活跃纹理。 */
+  private queued = new Set<Entry<T>>()
+  private nextLoad?: SetIterator<Entry<T>>
+  private idle = new Set<Entry<T>>()
+  private readyBytes = 0
   private unloading = new Map<string, { promise: Promise<void>; bytes: number }>()
   private owners = new Set<TextureOwner<T>>()
   private timer: ReturnType<typeof setTimeout> | undefined
+  private deadline?: number
   private pumping = false
   private inFlight = 0
   private hits = 0
@@ -101,11 +107,12 @@ export class TexturePool<T> {
         let released = false
         const owned: TextureLease<T> = {
           promise: lease.promise,
-          release() {
+          release: () => {
             if (released) return
             released = true
             leases.delete(owned)
             lease.release()
+            if (!disposed) this.trim()
           },
         }
         leases.add(owned)
@@ -114,7 +121,7 @@ export class TexturePool<T> {
       dispose: () => {
         if (disposed) return
         disposed = true
-        for (const lease of [...leases]) lease.release()
+        for (const lease of leases) lease.release()
         this.owners.delete(owner)
         this.trim()
       },
@@ -187,11 +194,12 @@ export class TexturePool<T> {
         predecessor: this.unloading.get(url)?.promise,
       }
       this.entries.set(url, entry)
+      this.queued.add(entry)
+      this.schedulePump()
     }
     const acquired = entry
     acquired.refs++
-    this.schedulePump()
-    this.trim()
+    if (this.idle.delete(acquired)) this.trim()
     let released = false
     return {
       promise: acquired.promise,
@@ -200,28 +208,34 @@ export class TexturePool<T> {
         released = true
         acquired.refs--
         if (acquired.refs > 0) return
-        acquired.idleAt = this.now()
         if (acquired.state === 'queued') {
+          this.queued.delete(acquired)
+          if (!this.queued.size) this.nextLoad = undefined
           if (this.entries.get(url) === acquired) this.entries.delete(url)
           acquired.reject(cancelled())
+        } else if (acquired.state === 'ready') {
+          acquired.idleAt = this.now()
+          this.idle.add(acquired)
         }
-        this.trim()
       },
     }
   }
 
   private schedulePump() {
-    if (this.pumping) return
+    if (this.pumping || !this.queued.size || this.inFlight >= this.concurrency) return
     this.pumping = true
     queueMicrotask(() => {
       this.pumping = false
-      for (const entry of this.entries.values()) {
-        if (this.inFlight >= this.concurrency) break
-        if (entry.state !== 'queued' || entry.refs === 0) continue
+      // 复用迭代器，避免每个并发批次从头跨过已出队的槽位。
+      this.nextLoad ??= this.queued.values()
+      while (this.queued.size && this.inFlight < this.concurrency) {
+        const entry = this.nextLoad.next().value!
+        this.queued.delete(entry)
         entry.state = 'loading'
         this.inFlight++
         void this.load(entry)
       }
+      if (!this.queued.size) this.nextLoad = undefined
     })
   }
 
@@ -238,6 +252,7 @@ export class TexturePool<T> {
       const texture = await this.options.load(entry.url)
       entry.bytes = Math.max(0, this.options.estimateBytes(texture))
       entry.state = 'ready'
+      this.readyBytes += entry.bytes
       if (entry.refs === 0) {
         // No consumer ever presented this result; do not retain abandoned work.
         entry.reject(cancelled())
@@ -256,6 +271,8 @@ export class TexturePool<T> {
 
   private unload(entry: Entry<T>) {
     if (entry.refs > 0 || entry.state !== 'ready') return
+    this.idle.delete(entry)
+    this.readyBytes -= entry.bytes
     if (this.entries.get(entry.url) === entry) this.entries.delete(entry.url)
     this.evicted++
     const promise = Promise.resolve()
@@ -270,31 +287,35 @@ export class TexturePool<T> {
   }
 
   private trim() {
-    clearTimeout(this.timer)
-    this.timer = undefined
-    let bytes = 0
-    const idle: Entry<T>[] = []
-    for (const entry of this.entries.values()) {
-      if (entry.state !== 'ready') continue
-      bytes += entry.bytes
-      if (entry.refs === 0) idle.push(entry)
-    }
-    idle.sort((a, b) => a.idleAt - b.idleAt)
+    if (!this.idle.size && this.timer === undefined) return
     const now = this.now()
-    let idleCount = idle.length
-    for (const entry of idle) {
+    let deadline: number | undefined
+    for (const entry of this.idle) {
       if (
         this.owners.size === 0 ||
-        bytes > this.budget ||
-        idleCount > this.idleLimit ||
+        this.readyBytes > this.budget ||
+        this.idle.size > this.idleLimit ||
         now - entry.idleAt >= this.idleMs
       ) {
-        bytes -= entry.bytes
-        idleCount--
         this.unload(entry)
-      } else if (this.timer === undefined) {
-        this.timer = setTimeout(() => this.trim(), Math.max(1, entry.idleAt + this.idleMs - now))
+      } else {
+        deadline = entry.idleAt + this.idleMs
+        break
       }
+    }
+    if (this.deadline === deadline) return
+    clearTimeout(this.timer)
+    this.timer = undefined
+    this.deadline = deadline
+    if (deadline !== undefined) {
+      this.timer = setTimeout(
+        () => {
+          this.timer = undefined
+          this.deadline = undefined
+          this.trim()
+        },
+        Math.max(1, deadline - now),
+      )
     }
   }
 }

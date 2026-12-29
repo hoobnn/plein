@@ -250,7 +250,8 @@ const mediaRenderer: ElementRenderer = (el, ctx) => {
     update(next) {
       if (next.assetId !== current.assetId) large = false
       current = next
-      const size = high || large ? 'large' : 'small'
+      // 音视频只有一份封面或波形，同一 URL 放大时不会再次触发加载回调。
+      const size = high || large || next.kind !== 'image' ? 'large' : 'small'
       const url = next.assetId ? ctx.assetUrl?.(next.assetId, next.kind, size) : undefined
       slot.setSource(next.assetId, url, (tex) => {
         if (size === 'large') large = true
@@ -283,11 +284,11 @@ const mediaRenderer: ElementRenderer = (el, ctx) => {
  * Markdown：只画底板，正文由 DOM 覆盖层渲染。
  * 缩得很小时覆盖层隐藏，用几条灰线示意正文，不画文字。
  */
-const markdownRenderer: ElementRenderer = (el) => {
+const markdownRenderer: ElementRenderer = (el, ctx) => {
   const display = new Container()
   const bg = new Graphics()
   display.addChild(bg)
-  let high = true
+  let high = ctx.initialDetail ?? true
   let current = el
   const view: ElementView = {
     display,
@@ -306,6 +307,7 @@ const markdownRenderer: ElementRenderer = (el) => {
       }
     },
     setDetail(next) {
+      if (next === high) return
       high = next
       view.update(current)
     },

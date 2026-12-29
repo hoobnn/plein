@@ -1,10 +1,11 @@
 import { createElements } from '@plein/doc'
 import { box, openDoc } from '@plein/doc/testing'
-import { Container } from 'pixi.js'
+import { Container, Graphics, Texture, TextureSource } from 'pixi.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { RendererRegistry } from './renderers'
 import { Scene } from './scene'
 import { ElementViews, OFFSCREEN_BODY_LIMIT, OFFSCREEN_BODY_MS } from './views'
+import { TexturePool } from './textures'
 
 function setup(count = 1) {
   const doc = openDoc()
@@ -39,6 +40,76 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 describe('ElementViews residency', () => {
+  it.each([false, true])('原位导入音频时释放旧文本底板并加载波形（短暂离屏 %s）', async (away) => {
+    const doc = openDoc()
+    const id = createElements(doc, [box({ kind: 'markdown', text: '旧卡片' })])[0]!
+    doc.flush()
+    const scene = new Scene(doc)
+    const registry = new RendererRegistry()
+    const create = vi.spyOn(registry, 'create')
+    const waveform = new Texture({ source: new TextureSource({ width: 256, height: 64 }) })
+    const load = vi.fn(async (_url: string) => waveform)
+    const pool = new TexturePool({ load, unload: async () => {}, estimateBytes: () => 65536 })
+    const owner = pool.createOwner()
+    const views = new ElementViews(scene, registry, {
+      textures: owner,
+      assetUrl: (asset) => '/' + asset + '/waveform',
+    })
+    views.sync(scene.rebuild())
+    const off = doc.subscribe((change) => views.sync(scene.apply(change)))
+    views.cull(near, 1)
+    const old = create.mock.results[0]!.value.display
+    if (away) {
+      views.cull(far, 1)
+      views.refreshAll()
+    }
+    doc.mutable(id)!.set('kind', 'audio')
+    doc.mutable(id)!.set('assetId', 'imported')
+    doc.flush()
+    expect(old.destroyed).toBe(true)
+    if (away) expect(views.stats.residentBodies).toBe(0)
+    views.cull(near, 1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(load).toHaveBeenCalledExactlyOnceWith('http://localhost/imported/waveform')
+    expect(views.stats).toMatchObject({
+      residentBodies: 1,
+      offscreenBodies: 0,
+      previews: { total: 1, ready: 1 },
+    })
+    off()
+    views.destroy()
+    owner.dispose()
+    waveform.destroy(true)
+    doc.destroy()
+  })
+
+  it('同级裁剪只移出一张文本卡时其余卡片不重绘，跨级时只画一次', () => {
+    const doc = openDoc()
+    createElements(
+      doc,
+      Array.from({ length: 100 }, (_, i) => box({ kind: 'markdown', x: i ? i * 120 : -1900 })),
+    )
+    const scene = new Scene(doc)
+    const views = new ElementViews(scene, new RendererRegistry(), {})
+    views.sync(scene.rebuild())
+    const clear = vi.spyOn(Graphics.prototype, 'clear')
+    try {
+      const initial = { x: 0, y: 0, w: 12000, h: 8000 }
+      views.cull(initial, 0.1)
+      expect(clear).toHaveBeenCalledTimes(100)
+      clear.mockClear()
+      views.cull({ ...initial, x: 1300 }, 0.1)
+      expect(views.visibleCount).toBe(99)
+      expect(clear).not.toHaveBeenCalled()
+      views.cull(initial, 1)
+      expect(clear).toHaveBeenCalledTimes(99)
+    } finally {
+      clear.mockRestore()
+      views.destroy()
+      doc.destroy()
+    }
+  })
+
   it('passes low detail before creation and reuses a body within the offscreen grace', async () => {
     const { doc, views, created } = setup()
     views.cull(near, 0.1)

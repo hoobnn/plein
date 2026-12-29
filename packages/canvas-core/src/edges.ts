@@ -122,8 +122,10 @@ export class EdgeLayer {
   }
 
   setPreview(p: EdgePreview | null) {
+    // 预览画在端口层。只有拾起或放回一条已有连线才影响静态层。
+    if ((this.preview?.picked ?? null) !== (p?.picked ?? null)) this.markDirty()
     this.preview = p
-    this.markDirty()
+    this.portsDirty = true
   }
 
   setHover(p: PortRef | null) {

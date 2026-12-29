@@ -3,11 +3,10 @@
  * 只替代 Pixi GPU 初始化与浏览器 DOM 边界；Engine.init 的相机、文档订阅、交互与撤销接线保持真实。
  */
 import type { PleinDoc } from '@plein/doc'
-import { type Application, type Container, RendererType } from 'pixi.js'
+import { type Application, RendererType } from 'pixi.js'
 import { vi } from 'vite-plus/test'
 import { Engine } from './engine'
 import type { DotGrid } from './grid'
-import type { HighlightLayer } from './highlight'
 
 /** 宿主元素：事件、指针捕获与固定布局 */
 export class FakeHost extends EventTarget {
@@ -40,10 +39,10 @@ export function pointerEvent(type: string, props: Record<string, unknown> = {}) 
 }
 
 /**
- * 运行真实 Engine.init（使用桩化的 Pixi Application）。
+ * 准备引擎与桩化的 Pixi Application，由调用方决定何时初始化。
  * 返回 cleanup，由调用方在 afterEach 中执行。
  */
-export async function initEngine(doc: PleinDoc, opts: { width?: number; height?: number } = {}) {
+export function prepareEngine(doc: PleinDoc, opts: { width?: number; height?: number } = {}) {
   const { width = 1200, height = 800 } = opts
   const win = Object.assign(new EventTarget(), { devicePixelRatio: 1 })
   vi.stubGlobal('window', win)
@@ -68,8 +67,6 @@ export async function initEngine(doc: PleinDoc, opts: { width?: number; height?:
   const engine = new Engine({ host: host as unknown as HTMLElement, doc })
   const internals = engine as unknown as {
     app: Application
-    world: Container
-    highlight: HighlightLayer
     grid: DotGrid
   }
   const { app } = internals
@@ -79,7 +76,7 @@ export async function initEngine(doc: PleinDoc, opts: { width?: number; height?:
     type: RendererType.WEBGPU,
     canvas: {},
     screen: { width, height },
-    scheduler: { repeat: () => 0, cancel() {} },
+    scheduler: { repeat: vi.fn((_run: () => void) => 0), cancel: vi.fn() },
     on() {},
     off() {},
   })
@@ -88,7 +85,9 @@ export async function initEngine(doc: PleinDoc, opts: { width?: number; height?:
     add(fn: () => void) {
       frame = fn
     },
-    remove() {},
+    remove(fn: () => void) {
+      if (frame === fn) frame = () => {}
+    },
   }
   vi.spyOn(app, 'init').mockImplementation(async () => {
     Object.assign(app, { renderer, ticker, resize() {}, render() {} })
@@ -97,12 +96,9 @@ export async function initEngine(doc: PleinDoc, opts: { width?: number; height?:
   let now = 1000
   vi.spyOn(performance, 'now').mockImplementation(() => now)
   vi.spyOn(app, 'destroy').mockImplementation(() => {})
-  await engine.init()
   const cleanup = () => {
     engine.destroy()
-    app.stage.destroy({ children: true })
-    internals.world.destroy({ children: true })
-    internals.highlight.destroy()
+    if (!app.stage.destroyed) app.stage.destroy({ children: true })
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   }
@@ -111,5 +107,11 @@ export async function initEngine(doc: PleinDoc, opts: { width?: number; height?:
     now = at
     frame()
   }
-  return { engine, host, tick, cleanup }
+  return { engine, host, tick, cleanup, app, grid: internals.grid, scheduler: renderer.scheduler }
+}
+
+export async function initEngine(doc: PleinDoc, opts: { width?: number; height?: number } = {}) {
+  const fixture = prepareEngine(doc, opts)
+  await fixture.engine.init()
+  return fixture
 }

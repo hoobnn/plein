@@ -105,6 +105,38 @@ it.each(['image', 'video', 'audio', 'node', 'markdown', 'frame'] as const)(
 )
 
 describe('preview renderer detail', () => {
+  it.each(['video', 'audio'] as const)('%s 低细节首载和加载中放大都只校正一次', async (kind) => {
+    for (const zoom of ['before', 'pending', 'ready']) {
+      const doc = openDoc()
+      const id = createElement(doc, box({ kind, assetId: 'asset' }))
+      const texture = new Texture({ source: new TextureSource({ width: 90, height: 160 }) })
+      const load = vi.fn(async () => texture)
+      const pool = new TexturePool({
+        load,
+        unload: async () => {},
+        estimateBytes: () => 90 * 160 * 4,
+      })
+      const owner = pool.createOwner()
+      const onContentSize = vi.fn()
+      const view = new RendererRegistry().create(doc.get(id)!, {
+        initialDetail: zoom === 'before',
+        textures: owner,
+        assetUrl: () => (kind === 'video' ? '/poster' : '/waveform'),
+        onContentSize,
+      })
+      if (zoom === 'pending') view.setDetail?.(true)
+      await flush()
+      view.setDetail?.(true)
+      await flush()
+      expect(load).toHaveBeenCalledOnce()
+      expect(onContentSize).toHaveBeenCalledExactlyOnceWith(id, 90, 160)
+      view.destroy()
+      owner.dispose()
+      texture.destroy(true)
+      doc.destroy()
+    }
+  })
+
   it.each(['image', 'node'] as const)(
     '%s first requests only the initial detail tier',
     async (kind) => {
