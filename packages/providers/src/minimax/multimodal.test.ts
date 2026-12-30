@@ -124,7 +124,9 @@ const scenes: Array<[string, Partial<CapabilityInput<'video.generate'>>, string[
 ]
 for (const model of ['MiniMax-H3', 'MiniMax-H3-Highspeed', 'MiniMax-H3-Lite', 'MiniMax-H3-Max']) {
   describe(`${model} 所有输入组合`, () => {
-    it.each(scenes)('%s', async (_, media, roles) => {
+    // H3-Max 的尾帧须与首帧成对
+    const supported = scenes.filter(([name]) => model !== 'MiniMax-H3-Max' || name !== 'last frame')
+    it.each(supported)('%s', async (_, media, roles) => {
       const f = setup([{ task_id: 'matrix-task' }])
       await expect(
         minimaxProvider.submit(
@@ -141,13 +143,30 @@ for (const model of ['MiniMax-H3', 'MiniMax-H3-Highspeed', 'MiniMax-H3-Lite', 'M
             `${role === 'reference_video' ? 'video' : role === 'reference_audio' ? 'audio' : 'image'}_url`,
         ),
       )
-      expect(f.body().ratio).toBe(media.firstFrame || media.lastFrame ? 'adaptive' : '16:9')
+      // 省略画幅时由素材决定比例；文生视频和 Lite 的参考模式不支持 adaptive
+      const adaptive =
+        media.firstFrame || media.lastFrame || (media.references && model !== 'MiniMax-H3-Lite')
+      expect(f.body().ratio).toBe(adaptive ? 'adaptive' : '16:9')
       expect(f.fetch).toHaveBeenCalledOnce()
     })
   })
 }
 
 describe('MiniMax 提交前素材检查', () => {
+  it('H3-Max 拒绝单独的尾帧', async () => {
+    const f = setup()
+    await expect(
+      minimaxProvider.submit(
+        {
+          capability: 'video.generate',
+          model: 'MiniMax-H3-Max',
+          input: { prompt: 'p', lastFrame: image },
+        },
+        f.ctx,
+      ),
+    ).rejects.toMatchObject({ code: 'invalid_input' })
+    expect(f.fetch).not.toHaveBeenCalled()
+  })
   it.each(['', '   ', '\n\t'])('空提示词 %j 不发送请求', async (prompt) => {
     const f = setup()
     await expect(

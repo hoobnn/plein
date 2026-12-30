@@ -16,7 +16,7 @@ const available = ['ffmpeg', 'ffprobe'].every(
 afterEach(() => vi.restoreAllMocks())
 
 describe.skipIf(!available)('MiniMax 真实素材经过宿主到 HTTP 请求的本地验收', () => {
-  it('首帧、三类参考使用真实文件，仅尾帧被拒；非法尺寸、编码和帧率在联网前阻断', async () => {
+  it('首帧、三类参考使用真实文件，仅尾帧按型号放行；非法尺寸、编码和帧率在联网前阻断', async () => {
     const { server } = await bootServer()
     server.plugins.configs.update('minimax/api', {
       enabled: true,
@@ -71,9 +71,9 @@ describe.skipIf(!available)('MiniMax 真实素材经过宿主到 HTTP 请求的�
     const good = await clip('good', 30, h264)
     const slow = await clip('slow', 10, h264)
     const unsupported = await clip('unsupported', 30, ['-c:v', 'mpeg4'])
-    const prepare = async (mode: string, assets: Array<typeof frame>) => {
+    const prepare = async (mode: string, assets: Array<typeof frame>, model = 'MiniMax-H3') => {
       const target = addNode(doc, 'plein/video', {
-        params: { mode, model: 'minimax/api:MiniMax-H3', prompt: '缓慢移动并以参考画面结束' },
+        params: { mode, model: `minimax/api:${model}`, prompt: '缓慢移动并以参考画面结束' },
       })
       for (const asset of assets) {
         if (asset.kind === 'file') throw new Error('测试只接受图片、视频或音频')
@@ -96,11 +96,12 @@ describe.skipIf(!available)('MiniMax 真实素材经过宿主到 HTTP 请求的�
       expect(preview.status).toBe('ready')
       return server.runs.wait(server.runs.start(id, target, 'local'))
     }
-    // H3 不开放仅尾帧：运行前直接拒绝，不发请求
-    const lastOnly = await prepare('lastFrame', [frame])
+    // H3 可以只传尾帧，H3-Max 的尾帧须与首帧成对：运行前直接拒绝，不发请求
+    expect((await prepare('lastFrame', [frame])).preview.status).toBe('ready')
+    const lastOnly = await prepare('lastFrame', [frame], 'MiniMax-H3-Max')
     expect(lastOnly.preview.status).toBe('blocked')
     expect(lastOnly.preview.blocked).toEqual([
-      { code: 'prepare_failed', message: 'MiniMax-H3 不支持「仅尾帧」模式，请更换模式或模型' },
+      { code: 'prepare_failed', message: 'MiniMax-H3-Max 不支持「仅尾帧」模式，请更换模式或模型' },
     ])
     expect(await run('image', [frame])).toBe('succeeded')
     const body = (index: number) => JSON.parse(String(http.mock.calls[index]![1]!.body))

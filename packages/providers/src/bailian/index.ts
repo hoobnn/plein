@@ -94,12 +94,13 @@ export const bailianProvider = adapterToProvider(adapter, {
   models,
   defaultSpeechVoice,
   pollable(model, selected) {
-    // 原生文生图同步返回，第三方绘图、图像处理和视频走异步任务。
+    // 原生文生图同步返回，第三方绘图、图像处理、视频和音乐走异步任务。
     return (selected ? [selected] : model.capabilities).some(
       (capability) =>
         capability === 'video.generate' ||
         capability === 'image.edit' ||
         capability === 'image.process' ||
+        capability === 'audio.music' ||
         (capability === 'image.generate' && !!channel(model)?.channel.protocol),
     )
   },

@@ -681,3 +681,8 @@ it('Qwen Audio ASR 3.1 读取本地音频并将分句时间戳换算成秒', asy
     ],
   })
 })
+
+it('HappyShrimp 音乐走异步任务，宿主可以轮询取回结果', () => {
+  const model = bailianProvider.models.find((item) => item.id === 'happyshrimp-2.0')!
+  expect(bailianProvider.pollable!(model, 'audio.music')).toBe(true)
+})

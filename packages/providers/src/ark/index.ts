@@ -147,7 +147,7 @@ export const arkPlanProvider = adapterToProvider(planAdapter, {
   models: arkModels(planAdapter, 'ark-plan'),
   canvasId: planCanvasId,
   description:
-    '套餐内置 Agent 对话、Seedream 图片、Seedance 视频、语音合成与识别；模型目录查询可选配 AK/SK',
+    '套餐内置 Agent 对话、Seedream 图片、Seedance 视频、Seed Audio 配乐与音效、语音合成与识别；模型目录查询可选配 AK/SK',
   settings: planSettings,
   pollable: (model, selected) =>
     selected ? selected === 'video.generate' : model.capabilities.includes('video.generate'),

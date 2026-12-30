@@ -21,6 +21,9 @@ const REQUIRED_OPTIONS: Record<string, Record<string, unknown>> = {
   'kling/kling-v4-long-image-generation': { skill: 'webpage' },
 }
 
+/** 只在业务空间专属域名提供的模型。其他模型仍按默认域名检查。 */
+const WORKSPACE_MODELS = ['happyshrimp-2.0']
+
 /** 没有默认音色的模型要指定音色：列了系统音色的取第一个，其余按复刻音色提交。 */
 const inputFor = (capability: Capability, model: ModelSpec) => ({
   ...INPUTS[capability],
@@ -65,6 +68,10 @@ describe('内置平台经宿主沙箱提交', () => {
       for (const model of def.models)
         for (const capability of model.capabilities.filter((item) => submittable(model, item))) {
           fetch.mockClear()
+          if (id === 'aliyun/bailian')
+            configs.update(id, {
+              settings: { workspaceId: WORKSPACE_MODELS.includes(model.id) ? 'ws-test' : '' },
+            })
           const error = await host
             .call(capability, `${id}:${model.id}`, inputFor(capability, model) as never, {
               ownerId: 'local',
