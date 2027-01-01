@@ -24,24 +24,24 @@ catalog:
   zod: 4.6.7
   "@playwright/test": 1.66.1
   ws: ^8.23.4
-  "@hyperframes/player": 0.10.79
-  "@hyperframes/sdk": 0.10.79
+  "@hyperframes/player": 0.10.84
+  "@hyperframes/sdk": 0.10.84
   "@types/node": ^26.6.12
   "@types/ws": ^8.18.2
   fflate: ^0.8.4
   modelbay: 0.10.4
   sharp: ^0.35.6
-  tsx: ^4.23.16
+  tsx: ^4.23.18
   typescript: ^7.1.2
   y-websocket: ^3.1.0
 overrides:
   vite@*: "catalog:"
   # @volcengine/tos-sdk 把 axios 锁在 ^0.21.1，0.21.4 带 10 项 high 漏洞；0.x 分支的修复版为 >=0.36.0
   axios: 0.36.0
-  # undici 7.30.2 修复 7.30.1 的安全问题，node-gyp 使用 6.x 的修复版本
-  "@electron/get>undici": 7.30.2
-  "@hyperframes/engine>undici": 7.30.2
-  "node-gyp>undici": 6.29.1
+  # undici 各大版本固定到含安全修复的最新版；HyperFrames 与服务端共用 8.x
+  "@electron/get>undici": 7.30.5
+  "@hyperframes/engine>undici": 8.14.1
+  "node-gyp>undici": 6.29.2
   # 与 engine 解析的 puppeteer-core 对齐，移除旧 chromium-bidi 引入的易受攻击 zod 3
   "@hyperframes/engine>puppeteer": 25.19.0
   "@hyperframes/producer>puppeteer": 25.19.0
@@ -50,17 +50,17 @@ overrides:
   # electron-builder 的 ajv 带 fast-uri 3.1.8（URI 欺骗等 4 项），3.1.9 修复
   "fast-uri@<3.1.9": 3.1.9
   # electron-builder 锁 minimatch ~10，globparts 放大导致 DoS，修复只在 11.0.1 以上
-  "app-builder-lib>minimatch": 11.0.12
-  "@electron/universal>minimatch": 11.0.12
+  "app-builder-lib>minimatch": 11.0.31
+  "@electron/universal>minimatch": 11.0.31
   # asar 4 使用 Promise 版 glob。旧 asar 3 对 glob 7 的回调接口有硬依赖。
   "@electron/asar": 4.3.4
-  "glob@<14.0.6": 14.0.6
+  "glob@<15.0.14": 15.0.20
   # temp 仅清理已创建的具体路径，使用下方补丁直接调用 Node 文件 API。
   "temp@0.9.4>rimraf": "-"
   # markdownlint 的数学扩展锁 katex ^0.16，原型污染可绕过 trust 限制，修复只在 0.18.2 以上
-  "micromark-extension-math>katex": 0.19.1
-  # electron-builder 与 node-gyp 仍声明 tar ^7，7.x 带 PAX 解析、符号链接逃逸等 19 项漏洞，修复只在 8.0.2 以上；8.1.5 另修复泄露进程内存和解压中断时退出进程
-  tar: 8.1.5
+  "micromark-extension-math>katex": 0.19.6
+  # electron-builder 与 node-gyp 仍声明 tar ^7，7.x 带 PAX 解析、符号链接逃逸等 19 项漏洞，修复只在 8.0.2 以上；8.1.5 另修复泄露进程内存和解压中断时退出进程，8.2.1 修复盘符根路径绕过等
+  tar: 8.2.3
   # electron-builder 的 builder-util 锁 cross-spawn 7.0.6，Windows 上的命令 / 参数注入修复在 7.1.0
   "cross-spawn@<7.1.0": 7.1.2
   # electron-builder 与 electron-updater 锁 semver 7.7.x，ReDoS 修复在 7.8.6

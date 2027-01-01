@@ -31,6 +31,7 @@ const SourceManifest = z.object({
       '0.10.33',
       '0.10.46',
       '0.10.79',
+      '0.10.84',
     ]),
   }),
   params: MotionParams,

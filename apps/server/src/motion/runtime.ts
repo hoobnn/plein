@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { MotionError } from './process'
 
-export const HYPERFRAMES_VERSION = '0.10.79'
+export const HYPERFRAMES_VERSION = '0.10.84'
 export const GSAP_VERSION = '3.15.1'
-export const FONT_VERSION = '6.0.0'
+export const FONT_VERSION = '6.0.2'
 export interface MotionRuntimeAssets {
   gsapPath: string
   /** CSS contains all Chinese unicode-range subsets, with project-relative font URLs. */
