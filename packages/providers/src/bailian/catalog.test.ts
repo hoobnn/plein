@@ -42,9 +42,12 @@ describe('百炼目录', () => {
         'qwen3-tts-flash',
         'cosyvoice-v3.5-plus',
         'qwen-image-3.0-pro',
+        'qwen-image-3.5',
         'wanx2.1-imageedit',
         'qwen3-asr-flash',
         'qwen-audio-3.1-asr-flash',
+        'qwen-audio-4-tts',
+        'qwen-audio-4-asr',
       ]),
     )
   })
